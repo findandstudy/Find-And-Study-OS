@@ -45,6 +45,7 @@ export interface MetaInbound {
   channel: "messenger" | "instagram";
   /** The sender's page-scoped (PSID) / IG-scoped (IGSID) id. Also the thread key. */
   externalUserId: string;
+  receivingAccountId?: string;
   displayName?: string;
   text: string;
   externalMessageId: string;
@@ -117,8 +118,13 @@ export function parseMetaMessaging(
         typeof evt.timestamp === "number" ? evt.timestamp : Number(evt.timestamp);
       const timestamp = Number.isFinite(tsNum) && tsNum > 0 ? new Date(tsNum) : new Date();
 
+      const recipientId = asRecord(evt.recipient).id;
+      const account = recipientId ?? entry.id;
+      const receivingAccountId = typeof account === "string" && (entry.id == null || entry.id === account)
+        ? account : undefined;
       out.push({
         channel,
+        receivingAccountId,
         externalUserId,
         text,
         externalMessageId: mid,

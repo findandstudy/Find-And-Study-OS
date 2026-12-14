@@ -43,9 +43,12 @@ test("only a new identity is eligible for registration; existing Telegram stays 
 
 test("webhook integration serializes registration and blocks null routing", () => {
   const source = readFileSync(new URL("../src/routes/webhooks.ts", import.meta.url), "utf8");
-  const direct = source.slice(source.indexOf("async function ensureChannelAccount"), source.indexOf("const MIME_EXT"));
+  const direct = source.slice(source.indexOf("async function signedDirectAccounts"), source.indexOf("const MIME_EXT"));
   assert.match(direct, /pg_advisory_xact_lock\(hashtext\('channel-account-management'\), 0\)/);
   assert.equal((direct.match(/eq\(channelAccountsTable.provider, "direct"\)/g) ?? []).length, 2);
+  assert.equal((direct.match(/pg_advisory_xact_lock/g) ?? []).length,2);
+  assert.match(direct, /inArray\(channelAccountsTable.externalAccountId/);
+  assert.match(direct, /verify\(raw, signature, config.appSecret\)/);
   assert.equal((source.match(/if \(channelAccountId == null\)/g) ?? []).length, 3);
   const zernio = source.slice(source.indexOf('router.post("/webhooks/zernio"'));
   assert.match(zernio, /pg_advisory_xact_lock\(hashtext\('channel-account-management'\), 0\)/);

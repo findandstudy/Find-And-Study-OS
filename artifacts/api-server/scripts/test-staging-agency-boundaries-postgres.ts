@@ -69,6 +69,89 @@ test("staging access boundaries with disposable organisations and sessions", asy
   const [note]=await db.insert(notesTable).values({
     resourceId:foreign.id,resourceType:"student",content:"branch-only",authorId:manager.id,isInternal:true
   }).returning();
+  await t.test("signed inbound batches prove every receiving account before any registration or CRM write",async()=>{
+    const {createHmac}=await import("node:crypto");
+    const {channelAccountsTable:accounts,integrationsTable:integrations}=await import("@workspace/db");
+    const key=randomUUID(),foreignKey=randomUUID(),verifyToken=randomUUID();
+    const a=randomUUID(),b=randomUUID(),c=randomUUID(),legacy=randomUUID();
+    const add=async(channel:string,externalAccountId:string,secret:string,isActive=true)=>{
+      const [row]=await db.insert(accounts).values({provider:"direct",channel,externalAccountId,isActive,displayName:"TEST webhook",
+        configEncrypted:JSON.stringify({appSecret:secret,webhookVerifyToken:verifyToken})}).returning();
+      return row.id;
+    };
+    const fixture=async(name:string,config:Record<string,string>)=>{
+      await db.insert(integrations).values({key:name,name:"TEST webhook",isEnabled:true,category:"test",config})
+        .onConflictDoUpdate({target:integrations.key,set:{config,isEnabled:true}});
+    };
+    await fixture("whatsapp",{phoneNumberId:legacy,appSecret:key});
+    const aid=await add("whatsapp",a,key), bid=await add("whatsapp",b,key);
+    await add("whatsapp",c,foreignKey);
+    const endpoint=origin+"/api/webhooks/";
+    const post=async(route:string,data:unknown,secret:string,extra:Record<string,string>={})=>{
+      const body=JSON.stringify(data);
+      const sig=createHmac("sha256",secret).update(body).digest("hex");
+      const response=await fetch(endpoint+route,{method:"POST",redirect:"manual",body,headers:{
+        "content-type":"application/json","x-hub-signature-256":"sha256="+sig,"x-late-signature":sig,...extra}});
+      return {status:response.status,data:await response.json().catch(()=>null)};
+    };
+    const batch=(...ids:(string|undefined)[])=>({entry:ids.map(id=>({changes:[{value:{
+      metadata:{phone_number_id:id},messages:[{id:randomUUID(),from:"12025550198",type:"text",text:{body:"TEST"}}]}}]}))});
+    const messageAccounts=async(ids:string[])=> (await pool.query(
+      "SELECT m.external_message_id,c.channel_account_id FROM messages m JOIN conversations c ON c.id=m.conversation_id WHERE m.external_message_id=ANY($1::text[])",
+      [ids])).rows;
+    const ids=(payload:ReturnType<typeof batch>)=>payload.entry.map(e=>e.changes[0].value.messages[0].id);
+    for(const invalid of [batch(a,c),batch(legacy,c),batch(a,undefined),batch(randomUUID()),batch(c)]) {
+      assert.equal((await post("whatsapp",invalid,key)).status,401);
+      assert.equal((await messageAccounts(ids(invalid))).length,0);
+    }
+    assert.equal((await db.select().from(accounts).where(eq(accounts.externalAccountId,legacy))).length,0);
+    const valid=batch(a,b);
+    assert.equal((await post("whatsapp",valid,key)).data?.processed,2);
+    assert.equal((await post("whatsapp",valid,key)).data?.processed,2);
+    const rows=await messageAccounts(ids(valid));
+    assert.equal(rows.length,2);
+    assert.deepEqual(ids(valid).map(id=>rows.find(r=>r.external_message_id===id)?.channel_account_id),[aid,bid]);
+    assert.equal((await post("whatsapp",batch(legacy),key)).data?.processed,1);
+    await add("whatsapp",a,key,false);
+    assert.equal((await post("whatsapp",batch(a),key)).status,401);
+    await db.update(accounts).set({isActive:false}).where(eq(accounts.id,bid));
+    assert.equal((await post("whatsapp",batch(b),key)).status,401);
+    const page=randomUUID(),pageId=await add("messenger",page,key);
+    const messaging=(account:string,recipient:string)=>({object:"page",entry:[{id:account,messaging:[{
+      sender:{id:randomUUID()},recipient:{id:recipient},message:{mid:randomUUID(),text:"TEST"}
+    }]}]});
+    assert.equal((await post("meta",messaging(page,c),key)).status,401);
+    const dm=messaging(page,page);
+    assert.equal((await post("meta",dm,foreignKey)).status,401);
+    assert.equal((await post("meta",dm,key)).data?.processed,1);
+    assert.equal((await messageAccounts([dm.entry[0].messaging[0].message.mid]))[0].channel_account_id,pageId);
+    for(const route of ["whatsapp","meta"]) {
+      const challenge=await fetch(endpoint+route+"?hub.mode=subscribe&hub.challenge=test&hub.verify_token="+verifyToken);
+      assert.equal(challenge.status,200);
+      assert.match(challenge.headers.get("content-type")??"",/^text\/plain/);
+      assert.equal(await challenge.text(),"test");
+    }
+    await fixture("zernio",{webhookSecret:key});
+    const zid=randomUUID(),event={event:"message.received",account:{id:zid,platform:"whatsapp"},
+      message:{id:randomUUID(),platform:"whatsapp",direction:"incoming",conversationId:randomUUID(),
+        sender:{id:"12025550197",phoneNumber:"+12025550197"},text:"TEST"}};
+    assert.equal((await post("zernio",event,foreignKey)).status,401);
+    assert.ok((await post("zernio",{...event,message:{...event.message,platform:"instagram"}},key)).data.skipped);
+    assert.ok((await post("zernio",{...event,message:{...event.message,conversationId:""}},key)).data.skipped);
+    assert.equal((await db.select().from(accounts).where(eq(accounts.externalAccountId,zid))).length,0);
+    assert.equal((await post("zernio",event,key)).status,200);
+    assert.equal((await messageAccounts([event.message.id])).length,1);
+    const formId=randomUUID();
+    await fixture("web_form",{formId,secret:key});
+    const headers={"x-webform-token":key,"x-webform-timestamp":String(Math.floor(Date.now()/1000)),"x-webform-request-id":randomUUID()};
+    const form={form_id:formId,message:"TEST",submission_id:randomUUID()};
+    assert.equal((await post("web-form/other",form,key,headers)).status,404);
+    assert.equal((await post("web-form",form,key)).status,401);
+    assert.equal((await post("web-form",form,key,headers)).status,200);
+    assert.equal((await post("web-form/"+formId,form,key,headers)).data.replayed,true);
+    assert.equal((await post("web-form",{...form,message:"changed"},key,headers)).status,409);
+  });
+
   await t.test("legacy diagnostic events project IDs and decisions without contact data or arbitrary payloads",async()=>{
     const { logAudit }=await import("../src/lib/auth");
     const { writeAudit }=await import("../src/lib/auditLog");

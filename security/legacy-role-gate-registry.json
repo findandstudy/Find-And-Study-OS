@@ -1400,7 +1400,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/webhooks.ts",
-      "sha256": "cf5b13f2cae7309be6d94c19022148a1942c1a7f97971a438bad0d3dc5a2892e",
+      "sha256": "91a12a19ad8fbf4dd7bdae887c26f567fbd4d1f9d5fb30e10b49e53c9e86c636",
       "routeRegistrations": 7,
       "requireAuth": 0,
       "requireRole": 0,

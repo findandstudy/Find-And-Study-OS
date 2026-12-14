@@ -2,7 +2,7 @@ import { Router, type IRouter, type Request, type Response, type NextFunction } 
 import express from "express";
 import rateLimit from "express-rate-limit";
 import { db, integrationsTable, channelAccountsTable } from "@workspace/db";
-import { eq, and, isNull, sql } from "drizzle-orm";
+import { eq, and, inArray, sql } from "drizzle-orm";
 import { signedWhatsAppSender } from "../lib/inbox/identityResolver";
 import { processInboundMessage } from "../lib/inbox/processInbound";
 import { maybeAutoReply } from "../lib/inbox/botAutoReply";
@@ -12,9 +12,10 @@ import { verifyMetaSignature, hasMetaChanges } from "../lib/inbox/channels/meta-
 import { parseMessengerWebhook, type MessengerConfig } from "../lib/inbox/channels/messenger";
 import { parseInstagramWebhook, type InstagramConfig } from "../lib/inbox/channels/instagram";
 import { CHANNEL_MESSENGER, CHANNEL_INSTAGRAM } from "../lib/inbox/channels/constants";
-import { resolveInboundAccount, parseAccountConfig } from "../lib/inbox/channelAccountConfig";
+import { parseAccountConfig } from "../lib/inbox/channelAccountConfig";
 import { zernioWebhookChannel, existingZernioWebhookAccount } from "../lib/inbox/webhookAccountIdentity";
-import { decryptConfig, decryptString } from "../lib/encryption";
+import { decryptConfig } from "../lib/encryption";
+import { logOperationalError } from "../lib/operationalLog";
 import { logAudit } from "../lib/auth";
 import crypto from "crypto";
 import { PgRateLimitStore } from "../lib/pgRateLimiter";
@@ -97,42 +98,73 @@ async function getWhatsAppConfig(): Promise<WhatsAppConfig | null> {
   return (decryptConfig(row.config as Record<string, any>) as WhatsAppConfig) || {};
 }
 
-type WhatsAppSigningSecretCandidate = {
-  source: "matched_account" | "legacy_integration" | "configured_account";
-  appSecret: string;
-};
+function usableCredential(value: unknown): value is string {
+  return typeof value === "string" && !!value.trim() && !value.startsWith("enc::") && !value.includes("•");
+}
 
-/**
- * Build the closed set of trusted Meta app secrets that may sign a WhatsApp
- * delivery. Multiple phone numbers can belong to the same Meta app, while old
- * installations may still keep the app secret in the legacy integration row.
- * Trying only the phone-number row makes a valid delivery fail when that row's
- * copied secret is stale. We never accept an unsigned request and never source
- * a secret from the request itself.
- */
-async function getWhatsAppSigningSecretCandidates(
-  matchedConfig: WhatsAppConfig | null,
-  legacyConfig: WhatsAppConfig | null,
-): Promise<WhatsAppSigningSecretCandidate[]> {
-  const candidates: WhatsAppSigningSecretCandidate[] = [];
-  const seen = new Set<string>();
-  const add = (source: WhatsAppSigningSecretCandidate["source"], value: unknown) => {
-    if (typeof value !== "string" || !value || seen.has(value)) return;
-    seen.add(value);
-    candidates.push({ source, appSecret: value });
-  };
-  add("matched_account", matchedConfig?.appSecret);
-  add("legacy_integration", legacyConfig?.appSecret);
-  try {
-    const rows = await db
-      .select({ configEncrypted: channelAccountsTable.configEncrypted })
-      .from(channelAccountsTable)
-      .where(and(eq(channelAccountsTable.channel, "whatsapp"), eq(channelAccountsTable.provider, "direct"), eq(channelAccountsTable.isActive, true)));
-    for (const row of rows) add("configured_account", parseAccountConfig(row.configEncrypted).appSecret);
-  } catch (err) {
-    console.error("[WEBHOOK] WhatsApp signing-secret candidate lookup failed", err);
+type MetaChannel = "whatsapp" | "messenger" | "instagram";
+function receiver(channel: MetaChannel, config: Record<string, unknown>) {
+  return channel === "whatsapp" ? config.phoneNumberId
+    : channel === "messenger" ? config.pageId : config.igBusinessAccountId || config.pageId;
+}
+
+// A signature proves a delivery only for the receivers that actually have
+// that signing key. Validate the whole batch before registering any receiver.
+// Rows created by the old integration use its exact identity, not a nearby key.
+async function signedDirectAccounts(channel: MetaChannel, displayName: string,
+  recipients: (string | undefined)[], raw: Buffer, signature: string | undefined) {
+  const targets = new Set<string>();
+  if (typeof signature !== "string" || !/^sha256=[a-f0-9]{64}$/.test(signature)) return null;
+  for (const id of recipients) {
+    if (typeof id !== "string" || !/^[A-Za-z0-9_-]{1,160}$/.test(id)) return null;
+    targets.add(id);
   }
-  return candidates;
+  if (targets.size > 64) return null;
+  const key = channel === "messenger" ? "facebook_messenger" : channel;
+  const verify = channel === "whatsapp" ? verifyWhatsAppSignature : verifyMetaSignature;
+  return db.transaction(async tx => {
+    await tx.execute(sql`SET LOCAL lock_timeout = '2000ms'`);
+    await tx.execute(sql`SET LOCAL statement_timeout = '5000ms'`);
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('channel-account-management'), 0)`);
+    const [integration] = await tx.select().from(integrationsTable)
+      .where(eq(integrationsTable.key, key)).for("share");
+    const legacy = integration?.isEnabled ? decryptConfig(integration.config as Record<string, any>) : null;
+    const accounts = new Map<string,number>();
+    if (!targets.size) {
+      return usableCredential(legacy?.appSecret) && verify(raw, signature, legacy.appSecret) ? accounts : null;
+    }
+    const rows = await tx.select().from(channelAccountsTable).where(and(
+      eq(channelAccountsTable.channel, channel), eq(channelAccountsTable.provider, "direct"),
+      inArray(channelAccountsTable.externalAccountId, [...targets]),
+    )).limit(targets.size + 1).for("share");
+    // Even inactive duplicates prevent selecting an arbitrary owner.
+    if (rows.length > targets.size) return null;
+    const registration: string[] = [];
+    const verified = new Set<string>();
+    for (const id of targets) {
+      const matches = rows.filter(row => row.externalAccountId === id);
+      const row = matches[0];
+      if (matches.length > 1 || (row && (!row.isActive || row.status !== "active"))) return null;
+      const explicit = row?.configEncrypted != null;
+      const config = explicit ? parseAccountConfig(row.configEncrypted) : legacy;
+      if (!config || !usableCredential(config.appSecret)) return null;
+      const identity = receiver(channel, config);
+      if ((!explicit || identity != null) && identity !== id) return null;
+      if (!verified.has(config.appSecret)) {
+        if (!verify(raw, signature, config.appSecret)) return null;
+        verified.add(config.appSecret);
+      }
+      if (row) accounts.set(id, row.id);
+      else registration.push(id);
+    }
+    for (const externalAccountId of registration) {
+      const [created] = await tx.insert(channelAccountsTable).values({
+        channel, externalAccountId, provider: "direct", displayName, status: "active",
+      }).returning({ id:channelAccountsTable.id });
+      accounts.set(externalAccountId, created.id);
+    }
+    return accounts;
+  });
 }
 
 async function getMessengerConfig(): Promise<MessengerConfig | null> {
@@ -147,42 +179,27 @@ async function getInstagramConfig(): Promise<InstagramConfig | null> {
   return (decryptConfig(row.config as Record<string, any>) as InstagramConfig) || {};
 }
 
-async function ensureChannelAccount(channel: string, displayName: string, externalAccountId?: string): Promise<number | null> {
-  try {
-    return await db.transaction(async (tx) => {
-      await tx.execute(sql`SET LOCAL lock_timeout = '2000ms'`);
-      await tx.execute(sql`SET LOCAL statement_timeout = '5000ms'`);
-      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('channel-account-management'), 0)`);
-      if (externalAccountId) {
-        const existing = await tx
-          .select()
-          .from(channelAccountsTable)
-          .where(and(eq(channelAccountsTable.channel, channel), eq(channelAccountsTable.provider, "direct"), eq(channelAccountsTable.externalAccountId, externalAccountId)))
-          .limit(2);
-        // A known disabled or ambiguous identity must not escape into legacy
-        // processing or create a second active row.
-        if (existing.length > 0) return existing.length === 1 && existing[0].isActive ? existing[0].id : null;
-        const [created] = await tx
-          .insert(channelAccountsTable)
-          .values({ channel, provider: "direct", displayName, externalAccountId, status: "active" })
-          .returning();
-        return created.id;
-      }
-      const existing = await tx.select().from(channelAccountsTable)
-        .where(and(eq(channelAccountsTable.channel, channel), eq(channelAccountsTable.provider, "direct"), isNull(channelAccountsTable.externalAccountId)))
-        .limit(2);
-      if (existing.length > 0) return existing.length === 1 && existing[0].isActive ? existing[0].id : null;
-      const [created] = await tx
-        .insert(channelAccountsTable)
-        .values({ channel, provider: "direct", displayName, status: "active" })
-        .returning();
-      return created.id;
-    });
-  } catch (err) {
-    // Infrastructure/lock failures must remain retryable provider failures;
-    // only a known inactive/ambiguous account may be acknowledged as ignored.
-    throw err;
-  }
+async function ensureChannelAccount(channel: "web_form", displayName: string, externalAccountId: string,
+  expectedConfig: unknown): Promise<number | null> {
+  if (!externalAccountId) return null;
+  return db.transaction(async tx => {
+    await tx.execute(sql`SET LOCAL lock_timeout = '2000ms'`);
+    await tx.execute(sql`SET LOCAL statement_timeout = '5000ms'`);
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('channel-account-management'), 0)`);
+    const [active] = await tx.select({id:integrationsTable.id}).from(integrationsTable)
+      .where(and(eq(integrationsTable.key,channel),eq(integrationsTable.isEnabled,true),
+        eq(integrationsTable.config,expectedConfig))).for("share");
+    if (!active) return null;
+    const existing = await tx.select().from(channelAccountsTable)
+      .where(and(eq(channelAccountsTable.channel, channel), eq(channelAccountsTable.provider, "direct"),
+        eq(channelAccountsTable.externalAccountId, externalAccountId))).limit(2).for("share");
+    if (existing.length) return existing.length === 1 && existing[0].isActive &&
+      existing[0].status === "active" ? existing[0].id : null;
+    const [created] = await tx.insert(channelAccountsTable)
+      .values({ channel, provider: "direct", displayName, externalAccountId, status: "active" })
+      .returning({ id: channelAccountsTable.id });
+    return created.id;
+  });
 }
 
 const MIME_EXT: Record<string, string> = {
@@ -205,9 +222,6 @@ const MIME_EXT: Record<string, string> = {
  * explicit filename: prefer the last URL path segment (when it has an
  * extension), otherwise "<type>.<ext>" from the mime type, otherwise the type.
  */
-// One-time-per-boot flag for the inbound-attachment key diagnostic log.
-let attachmentKeysLogged = false;
-
 function deriveAttachmentName(url: string, type: string, mimeType?: string): string | undefined {
   try {
     const seg = decodeURIComponent(new URL(String(url)).pathname.split("/").pop() ?? "");
@@ -221,52 +235,6 @@ function deriveAttachmentName(url: string, type: string, mimeType?: string): str
   return type && type !== "file" ? type : undefined;
 }
 
-function asRec(v: unknown): Record<string, unknown> {
-  return v && typeof v === "object" ? (v as Record<string, unknown>) : {};
-}
-
-/**
- * Extract the WhatsApp Business phone_number_id from a webhook payload. This is
- * the per-account identifier used to pick the correct channel_account secret.
- * Path: entry[].changes[].value.metadata.phone_number_id
- */
-function extractWhatsAppPhoneNumberId(payload: unknown): string | undefined {
-  const entries = Array.isArray(asRec(payload).entry) ? (asRec(payload).entry as unknown[]) : [];
-  for (const e of entries) {
-    const changes = Array.isArray(asRec(e).changes) ? (asRec(e).changes as unknown[]) : [];
-    for (const c of changes) {
-      const meta = asRec(asRec(asRec(c).value).metadata);
-      const id = meta.phone_number_id;
-      if (typeof id === "string" && id) return id;
-      if (id != null) return String(id);
-    }
-  }
-  return undefined;
-}
-
-/**
- * Extract the receiving Meta account id (page id for Messenger, IG-scoped id
- * for Instagram DMs) from a Meta messaging payload. Prefers the per-message
- * recipient.id and falls back to entry[].id.
- */
-function extractMetaRecipientId(payload: unknown): string | undefined {
-  const entries = Array.isArray(asRec(payload).entry) ? (asRec(payload).entry as unknown[]) : [];
-  for (const e of entries) {
-    const messaging = Array.isArray(asRec(e).messaging) ? (asRec(e).messaging as unknown[]) : [];
-    for (const evt of messaging) {
-      const rid = asRec(asRec(evt).recipient).id;
-      if (typeof rid === "string" && rid) return rid;
-      if (rid != null) return String(rid);
-    }
-  }
-  for (const e of entries) {
-    const eid = asRec(e).id;
-    if (typeof eid === "string" && eid) return eid;
-    if (eid != null) return String(eid);
-  }
-  return undefined;
-}
-
 /**
  * Gather every webhook verify token that should be accepted for a channel:
  * the active channel_accounts' tokens plus the legacy single-config token.
@@ -275,7 +243,7 @@ function extractMetaRecipientId(payload: unknown): string | undefined {
  */
 async function gatherVerifyTokens(channel: string, legacyToken?: string): Promise<string[]> {
   const tokens = new Set<string>();
-  if (legacyToken) tokens.add(legacyToken);
+  if (usableCredential(legacyToken)) tokens.add(legacyToken);
   try {
     const rows = await db
       .select()
@@ -284,10 +252,10 @@ async function gatherVerifyTokens(channel: string, legacyToken?: string): Promis
     for (const r of rows) {
       const cfg = parseAccountConfig(r.configEncrypted);
       const t = cfg.webhookVerifyToken;
-      if (typeof t === "string" && t) tokens.add(t);
+      if (usableCredential(t)) tokens.add(t);
     }
   } catch (err) {
-    console.error("[WEBHOOK] gatherVerifyTokens error:", err);
+    logOperationalError("webhook.verification_failed", err);
   }
   return [...tokens];
 }
@@ -298,9 +266,9 @@ router.get("/webhooks/whatsapp", webhookLimiter, async (req: Request, res: Respo
   const challenge = req.query["hub.challenge"];
   const legacy = await getWhatsAppConfig();
   const expectedTokens = await gatherVerifyTokens("whatsapp", legacy?.webhookVerifyToken);
-  const matches = typeof token === "string" && expectedTokens.some((t) => t === token);
-  if (mode === "subscribe" && matches && challenge) {
-    res.status(200).send(String(challenge));
+  const matches = typeof token === "string" && expectedTokens.some((t) => timingSafeEq(t, token));
+  if (mode === "subscribe" && matches && typeof challenge === "string" && challenge.length > 0 && challenge.length <= 512) {
+    res.status(200).type("text/plain").set("Cache-Control","no-store").send(challenge);
     return;
   }
   logAudit(null, "webhook_auth_failed", "webhook:whatsapp:verify", undefined, {
@@ -326,56 +294,14 @@ router.post("/webhooks/whatsapp", webhookLimiter, rawJson, async (req: Request, 
     return;
   }
 
-  const phoneNumberId = extractWhatsAppPhoneNumberId(payload);
-  // Per-account first; fall back to the legacy single-config integration only
-  // when no active channel_account matches the inbound phone_number_id.
-  const perAccount = await resolveInboundAccount<WhatsAppConfig>("whatsapp", phoneNumberId);
-  const legacyConfig = await getWhatsAppConfig();
-  const config = perAccount?.config ?? legacyConfig;
-  if (!config) {
-    res.status(200).json({ ok: true, ignored: "integration disabled" });
-    return;
-  }
-
-  // Always verify against a closed set of configured secrets. This supports
-  // several phone numbers under one Meta app without weakening authentication.
-  const secretCandidates = await getWhatsAppSigningSecretCandidates(perAccount?.config ?? null, legacyConfig);
-  const matchedSecret = secretCandidates.find((candidate) =>
-    verifyWhatsAppSignature(raw, sig, candidate.appSecret),
-  );
-  if (!matchedSecret) {
-    logAudit(null, "webhook_auth_failed", "webhook:whatsapp", undefined, {
-      reason: "invalid_or_missing_signature",
-      hasSig: Boolean(sig),
-      configuredSecretCount: secretCandidates.length,
-      perAccount: Boolean(perAccount),
-    }, req.ip);
-    console.warn("[WEBHOOK] WhatsApp signature verification failed", {
-      hasSig: Boolean(sig),
-      configuredSecretCount: secretCandidates.length,
-    });
-    res.status(401).json({ error: "Invalid or missing signature" });
-    return;
-  }
-  if (matchedSecret.source !== "matched_account") {
-    console.info("[WEBHOOK] WhatsApp signature accepted via configured fallback", {
-      phoneNumberIdPresent: Boolean(phoneNumberId),
-      matchedSource: matchedSecret.source,
-      perAccount: Boolean(perAccount),
-    });
-  }
-
   const messages = parseWhatsAppWebhook(payload);
-  if (messages.length === 0) {
-    res.status(200).json({ ok: true, processed: 0 });
-    return;
-  }
-
-  const channelAccountId = perAccount
-    ? perAccount.channelAccountId
-    : await ensureChannelAccount("whatsapp", "WhatsApp Business", phoneNumberId ?? config.phoneNumberId);
-  if (channelAccountId == null) {
-    res.status(200).json({ ok: true, ignored: "account unavailable" });
+  const accounts = await signedDirectAccounts("whatsapp", "WhatsApp Business",
+    messages.map(message => message.receivingPhoneNumberId), raw, sig);
+  if (!accounts) {
+    await logAudit(null, "webhook_auth_failed", "webhook:whatsapp", undefined, {
+      reason: "unverified_recipient_or_signature",
+    }, req.ip);
+    res.status(401).json({ error: "Invalid or missing signature" });
     return;
   }
 
@@ -385,16 +311,14 @@ router.post("/webhooks/whatsapp", webhookLimiter, rawJson, async (req: Request, 
   // dropped here AND again by the engine's idempotency claim.
   const botCandidates: Array<{ conversationId: number; inboundMessageId: number }> = [];
   for (const m of messages) {
+    const receiverId = m.receivingPhoneNumberId;
+    const channelAccountId = receiverId ? accounts.get(receiverId) : null;
+    if (channelAccountId == null) continue;
     try {
       const result = await processInboundMessage({
         channel: "whatsapp",
         channelAccountId,
-        // A fallback integration can accept an event for delivery, but only
-        // the receiving number's own signature can authorize a CRM link.
-        verifiedSender: phoneNumberId && m.receivingPhoneNumberId === phoneNumberId &&
-          (matchedSecret.source === "matched_account" ||
-            (matchedSecret.source === "legacy_integration" && !perAccount && legacyConfig?.phoneNumberId === phoneNumberId))
-          ? signedWhatsAppSender("direct", channelAccountId, phoneNumberId, m.fromPhone, m.fromPhone) : undefined,
+        verifiedSender: signedWhatsAppSender("direct", channelAccountId, receiverId!, m.fromPhone, m.fromPhone),
         contact: {
           externalId: m.fromPhone,
           displayName: m.displayName,
@@ -413,17 +337,18 @@ router.post("/webhooks/whatsapp", webhookLimiter, rawJson, async (req: Request, 
         botCandidates.push({ conversationId: result.conversationId, inboundMessageId: result.messageId });
       }
     } catch (err) {
-      console.error("[WEBHOOK] WA process error:", err);
+      logOperationalError("webhook.whatsapp_failed", err);
     }
   }
-  res.status(200).json({ ok: true, processed });
+  if (processed === messages.length) res.status(200).json({ ok: true, processed });
+  else res.status(503).json({ ok: false, processed });
 
   // Fire the intake bot AFTER acking the webhook so delivery latency never
-  // gates Meta's 200. maybeAutoReply is self-guarding: it no-ops when the
+  // gates the response. maybeAutoReply is self-guarding: it no-ops when the
   // per-conversation bot is off and is idempotent against duplicate triggers.
   for (const cand of botCandidates) {
     void maybeAutoReply(cand).catch((err) => {
-      console.error("[WEBHOOK] WA auto-reply error:", err);
+      logOperationalError("webhook.auto_reply_failed", err);
     });
   }
 });
@@ -447,9 +372,9 @@ router.get("/webhooks/meta", webhookLimiter, async (req: Request, res: Response)
     gatherVerifyTokens(CHANNEL_INSTAGRAM, instagramCfg?.webhookVerifyToken),
   ]);
   const expectedTokens = [...new Set([...msgrTokens, ...igTokens])];
-  const matches = typeof token === "string" && expectedTokens.some((t) => t === token);
-  if (mode === "subscribe" && matches && challenge) {
-    res.status(200).send(String(challenge));
+  const matches = typeof token === "string" && expectedTokens.some((t) => timingSafeEq(t, token));
+  if (mode === "subscribe" && matches && typeof challenge === "string" && challenge.length > 0 && challenge.length <= 512) {
+    res.status(200).type("text/plain").set("Cache-Control","no-store").send(challenge);
     return;
   }
   logAudit(null, "webhook_auth_failed", "webhook:meta:verify", undefined, {
@@ -488,70 +413,27 @@ router.post("/webhooks/meta", webhookLimiter, rawJson, async (req: Request, res:
     channel = CHANNEL_INSTAGRAM;
     displayName = "Instagram";
   } else {
-    res.status(200).json({ ok: true, ignored: `unknown object: ${String(object)}` });
+    res.status(200).json({ ok: true, ignored: "unknown object" });
     return;
   }
 
-  // Resolve the receiving account (per-account first, legacy fallback). The
-  // legacy config for the OTHER channel is irrelevant here since `object`
-  // already disambiguated Messenger vs Instagram.
-  const externalAccountId = extractMetaRecipientId(payload);
-  const perAccount = await resolveInboundAccount<MessengerConfig & InstagramConfig>(channel, externalAccountId);
-  const legacyCfg = perAccount
-    ? null
-    : channel === CHANNEL_MESSENGER
-      ? await getMessengerConfig()
-      : await getInstagramConfig();
-  const config = perAccount?.config ?? legacyCfg;
-  if (!config) {
-    res.status(200).json({ ok: true, ignored: `${channel} disabled` });
-    return;
-  }
-
-  // verifyMetaSignature returns false when the secret OR the header is missing,
-  // so unsigned payloads are always rejected.
-  if (!verifyMetaSignature(raw, sig, config.appSecret)) {
-    logAudit(null, "webhook_auth_failed", "webhook:meta", undefined, {
-      reason: "invalid_or_missing_signature",
-      hasSig: Boolean(sig),
-      hasSecret: Boolean(config.appSecret),
-      perAccount: Boolean(perAccount),
+  const messages = channel === CHANNEL_MESSENGER ? parseMessengerWebhook(payload) : parseInstagramWebhook(payload);
+  const accounts = await signedDirectAccounts(channel, displayName,
+    messages.map(message => message.receivingAccountId), raw, sig);
+  if (!accounts) {
+    await logAudit(null, "webhook_auth_failed", "webhook:meta", undefined, {
+      reason: "unverified_recipient_or_signature",
     }, req.ip);
-    console.warn("[WEBHOOK] Meta signature verification failed", {
-      hasSig: Boolean(sig),
-      hasSecret: Boolean(config.appSecret),
-    });
     res.status(401).json({ error: "Invalid or missing signature" });
-    return;
-  }
-
-  if (hasMetaChanges(payload)) {
-    console.log(`[WEBHOOK] Meta ${channel} change event (feed/comment/mention) — skipped (handled in comments phase)`);
-  }
-
-  const messages = channel === CHANNEL_MESSENGER
-    ? parseMessengerWebhook(payload)
-    : parseInstagramWebhook(payload);
-
-  if (messages.length === 0) {
-    res.status(200).json({ ok: true, processed: 0 });
-    return;
-  }
-
-  const fallbackExternalId = channel === CHANNEL_MESSENGER
-    ? (config as MessengerConfig).pageId
-    : (config as InstagramConfig).igBusinessAccountId || (config as InstagramConfig).pageId;
-  const channelAccountId = perAccount
-    ? perAccount.channelAccountId
-    : await ensureChannelAccount(channel, displayName, externalAccountId ?? fallbackExternalId);
-  if (channelAccountId == null) {
-    res.status(200).json({ ok: true, ignored: "account unavailable" });
     return;
   }
 
   let processed = 0;
   const botCandidates: Array<{ conversationId: number; inboundMessageId: number }> = [];
   for (const m of messages) {
+    const receiverId = m.receivingAccountId;
+    const channelAccountId = receiverId ? accounts.get(receiverId) : null;
+    if (channelAccountId == null) continue;
     try {
       const result = await processInboundMessage({
         channel,
@@ -578,16 +460,17 @@ router.post("/webhooks/meta", webhookLimiter, rawJson, async (req: Request, res:
         });
       }
     } catch (err) {
-      console.error("[WEBHOOK] Meta process error:", err);
+      logOperationalError("webhook.meta_failed", err);
     }
   }
-  res.status(200).json({ ok: true, processed });
+  if (processed === messages.length) res.status(200).json({ ok: true, processed });
+  else res.status(503).json({ ok: false, processed });
 
   // Acknowledge Meta before any AI/provider work. The engine is idempotent and
   // short-circuits when the global or per-conversation switch is off.
   for (const candidate of botCandidates) {
     void maybeAutoReply(candidate).catch((err) => {
-      console.error(`[WEBHOOK] Meta ${channel} auto-reply error:`, err);
+      logOperationalError("webhook.auto_reply_failed", err);
     });
   }
 });
@@ -652,8 +535,7 @@ async function handleWebFormPost(req: Request, res: Response): Promise<void> {
 
   // If a formId path param was supplied, verify it matches the configured formId.
   const formIdParam = req.params.formId;
-  if (formIdParam && cfg.formId && formIdParam !== cfg.formId) {
-    console.warn("[WEBHOOK] web_form formId mismatch", { provided: formIdParam });
+  if (formIdParam && formIdParam !== (cfg.formId || "default")) {
     res.status(404).json({ error: "Unknown form id" });
     return;
   }
@@ -669,7 +551,7 @@ async function handleWebFormPost(req: Request, res: Response): Promise<void> {
   // or `secret` fields): a body field that ships inside public website HTML is
   // visible to every visitor and provides no real authentication. All comparisons
   // are constant-time.
-  if (!cfg.secret || typeof cfg.secret !== "string" || cfg.secret.length < 16) {
+  if (!usableCredential(cfg.secret) || cfg.secret.length < 16) {
     console.error("[WEBHOOK] web_form is enabled without a strong secret");
     res.status(503).json({ error: "Webhook authentication is not configured" });
     return;
@@ -717,13 +599,18 @@ async function handleWebFormPost(req: Request, res: Response): Promise<void> {
     return;
   }
 
-  const channelAccountId = await ensureChannelAccount("web_form", "Web Form", cfg.formId || "default");
+  const formScope = cfg.formId || "default";
+  if (typeof formScope !== "string" || formScope.length > 200 || formScope.trim() !== formScope ||
+      (payload?.form_id != null && String(payload.form_id) !== formScope)) {
+    res.status(400).json({ error:"Invalid form identity" });
+    return;
+  }
+  const channelAccountId = await ensureChannelAccount("web_form", "Web Form", formScope, integ.config);
   if (channelAccountId == null) {
     res.status(200).json({ ok: true, ignored: "account unavailable" });
     return;
   }
 
-  const formScope = String(cfg.formId || formIdParam || "default").slice(0, 200);
   const claim = await db.execute(sql`
     INSERT INTO web_form_ingest_receipts
       (form_scope, request_id, payload_sha256, request_timestamp, status)
@@ -795,10 +682,15 @@ async function handleWebFormPost(req: Request, res: Response): Promise<void> {
     const ct = String(req.headers["content-type"] || "").toLowerCase();
     const isHtmlPost = ct.includes("application/x-www-form-urlencoded") && !accept.includes("application/json");
     if (isHtmlPost && cfg.redirectUrl) {
-      res.redirect(303, String(cfg.redirectUrl));
-      return;
+      try {
+        const target = new URL(String(cfg.redirectUrl));
+        if (target.protocol === "https:" && !target.username && !target.password) {
+          res.redirect(303, target.href);
+          return;
+        }
+      } catch { /* invalid redirect, acknowledge the stored receipt below */ }
     }
-    res.status(200).json({ ok: true, ...result });
+    res.status(200).json({ ok: true, conversationId: result.conversationId, duplicate: result.duplicate });
   } catch (err) {
     await db.execute(sql`
       UPDATE web_form_ingest_receipts
@@ -808,7 +700,7 @@ async function handleWebFormPost(req: Request, res: Response): Promise<void> {
         AND payload_sha256 = ${replayPayloadHash}
         AND status = 'PROCESSING'
     `).catch(() => undefined);
-    console.error("[WEBHOOK] web_form process error:", err);
+    logOperationalError("webhook.web_form_failed", err);
     res.status(500).json({ error: "Processing failed" });
   }
 }
@@ -849,12 +741,8 @@ router.post("/webhooks/zernio", webhookLimiter, rawJson, async (req, res): Promi
   }
 
   const cfg = decryptConfig(zernioRow.config as Record<string, any>) as { apiKey?: string; webhookSecret?: string };
-  // decryptConfig decrypts fields matching enc::v1:: but silently returns the
-  // raw ciphertext if decryption throws. Apply decryptString explicitly so the
-  // webhookSecret is always resolved to plaintext before HMAC — same pattern
-  // used by getZernioApiKey for apiKey. Never log the resolved secret.
-  const webhookSecret = decryptString(cfg.webhookSecret || "");
-  if (!verifyZernioSignature(raw, sig, webhookSecret)) {
+  if (!Buffer.isBuffer(raw) || !usableCredential(cfg.webhookSecret) ||
+      !verifyZernioSignature(raw, sig, cfg.webhookSecret)) {
     res.status(401).json({ error: "Invalid signature" });
     return;
   }
@@ -872,9 +760,15 @@ router.post("/webhooks/zernio", webhookLimiter, rawJson, async (req, res): Promi
     const acctPayload = body?.account;
 
     if (body?.event === "message.received" && m?.direction === "incoming") {
-      const zAccountId = String(acctPayload?.id ?? acctPayload?.accountId ?? "");
+      const zAccountId = acctPayload?.id ?? acctPayload?.accountId;
+      const senderId = m.sender?.id ?? m.sender?.contactId;
+      const messageId = m.platformMessageId ?? m.id;
+      const threadId = m.conversationId ?? body?.conversation?.id;
       const canonicalChannel = zernioWebhookChannel(m.platform ?? acctPayload?.platform);
-      if (!canonicalChannel || !/^[A-Za-z0-9_-]{1,160}$/.test(zAccountId)) {
+      if (!canonicalChannel || typeof zAccountId !== "string" || !/^[A-Za-z0-9_-]{1,160}$/.test(zAccountId) ||
+          (acctPayload?.platform != null && zernioWebhookChannel(acctPayload.platform) !== canonicalChannel) ||
+          (m.accountId != null && m.accountId !== zAccountId) ||
+          ![senderId, messageId, threadId].every(id => typeof id === "string" && id.trim() === id && id.length > 0 && id.length <= 512)) {
         res.status(200).json({ ok: true, skipped: "unsupported account identity" });
         return;
       }
@@ -887,7 +781,11 @@ router.post("/webhooks/zernio", webhookLimiter, rawJson, async (req, res): Promi
         await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('channel-account-management'), 0)`);
         const rows = await tx.select().from(channelAccountsTable)
           .where(and(eq(channelAccountsTable.provider, "zernio"), eq(channelAccountsTable.externalAccountId, zAccountId)))
-          .limit(2);
+          .limit(2).for("share");
+        const [active] = await tx.select({id:integrationsTable.id}).from(integrationsTable)
+          .where(and(eq(integrationsTable.id,zernioRow.id),eq(integrationsTable.key,"zernio"),
+            eq(integrationsTable.isEnabled,true),eq(integrationsTable.config,zernioRow.config))).for("share");
+        if (!active) return null;
         const identity = existingZernioWebhookAccount(rows, canonicalChannel);
         if (identity.kind === "blocked") return null;
         if (identity.kind === "existing") return identity.account;
@@ -908,20 +806,12 @@ router.post("/webhooks/zernio", webhookLimiter, rawJson, async (req, res): Promi
         return created;
       });
 
-      if (!acct || acct.isActive === false) {
+      if (!acct || acct.isActive === false || acct.status !== "active") {
         res.status(200).json({ ok: true, skipped: "inactive channel account" });
         return;
       }
       const platform = acct.channel;
 
-      // One-time diagnostic: log the exact field names Zernio sends on an
-      // attachment so we can see whether a real filename/size field exists.
-      if (Array.isArray(m.attachments) && m.attachments.length > 0 && !attachmentKeysLogged) {
-        attachmentKeysLogged = true;
-        try {
-          console.log("[ZERNIO] inbound attachment keys:", JSON.stringify(Object.keys(m.attachments[0] ?? {})));
-        } catch { /* diagnostic only */ }
-      }
       const attachments = Array.isArray(m.attachments) && m.attachments.length > 0
         ? {
             attachments: m.attachments
@@ -951,11 +841,6 @@ router.post("/webhooks/zernio", webhookLimiter, rawJson, async (req, res): Promi
           }
         : {};
 
-      const senderId = String(m.sender?.id ?? m.sender?.contactId ?? "");
-      if (!senderId.trim()) {
-        res.status(200).json({ ok: true, skipped: "missing sender identity" });
-        return;
-      }
       const result = await processInboundMessage({
         channel: platform as any,
         verifiedSender: platform === "whatsapp"
@@ -969,9 +854,9 @@ router.post("/webhooks/zernio", webhookLimiter, rawJson, async (req, res): Promi
             : undefined,
         },
         message: {
-          externalMessageId: String(m.platformMessageId ?? m.id),
+          externalMessageId: messageId,
           text: m.text ?? "",
-          externalThreadId: String(m.conversationId ?? body?.conversation?.id ?? ""),
+          externalThreadId: threadId,
           receivedAt: m.sentAt ? new Date(m.sentAt) : new Date(),
           metadata: { raw: safeZernioAttachmentMetadata(body), ...attachments },
         },
@@ -985,7 +870,7 @@ router.post("/webhooks/zernio", webhookLimiter, rawJson, async (req, res): Promi
               inboundMessageId: result.messageId!,
             });
           } catch (err) {
-            console.error("[ZERNIO] auto-reply error:", err);
+            logOperationalError("webhook.auto_reply_failed", err);
           }
         })();
       }
@@ -993,7 +878,7 @@ router.post("/webhooks/zernio", webhookLimiter, rawJson, async (req, res): Promi
 
     res.status(200).json({ ok: true });
   } catch (err) {
-    console.error("[ZERNIO] webhook processing error:", err);
+    logOperationalError("webhook.zernio_failed", err);
     res.status(500).json({ error: "Processing failed" });
   }
 });

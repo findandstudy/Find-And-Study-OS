@@ -557,10 +557,12 @@
     {
       "path": "artifacts/api-server/src/lib/legacyContractDeliveryStatus.ts",
       "ownership": "privileged_config",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Platform Engineering",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Read-only compatibility reader. The scanner observes a SHA-256 update on immutable PDF bytes. No persistent write or delivery. Only one matching non-revoked signed session, agency, recipient, attachment and provider receipt may establish sent status. test-legacy-contract-receipts and test-postgres-legacy-contract-receipts reject duplicate, revoked and mismatched evidence.",
+      "reviewSha256": "ea8bd3edc6cc1dec99bee6f94a836f3e31bf40a628a2594838b218a78abc0744"
     },
     {
       "path": "artifacts/api-server/src/lib/legacyNotificationOutbox.ts",
@@ -1253,11 +1255,12 @@
     {
       "path": "artifacts/api-server/src/lib/studentAgencyUnlink.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "receipt_guarded",
       "risk": "high",
       "owner": "Admissions Platform",
       "externalPilot": "quarantine",
-      "note": "Authorized student PATCH transaction only; removes current agency pointers on known open applications and writes an atomic audit receipt. Historical origin, finance and reports are preserved. No independent route or role grant."
+      "note": "Only called inside the authorized student transaction. Active branch and assignment-change permission checked even for repairing a partial detach. Student and all open candidates locked. Any absent or mismatched branch prevents the entire update. Previous agency, application IDs and branch are recorded transactionally. test-student-agency-unlink-postgres covers races, idempotency, cross-branch refusal and audit rollback.",
+      "reviewSha256": "48a595167bffa039f1355dc9a9d43d2fac7afa4dde3acc6f18fd879dcf217ab1"
     },
     {
       "path": "artifacts/api-server/src/lib/studentPhoto.ts",
@@ -2118,11 +2121,12 @@
     {
       "path": "artifacts/api-server/src/routes/visaPreparation.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Visa Preparation",
       "externalPilot": "quarantine",
-      "note": "Authenticated admin catalog/source/PDF/import/publication routes use scoped transactions and revisions. Existing role, independent approval and environment guards remain mandatory."
+      "note": "Staging-only catalogue management requires direct authenticated admin sessions and rechecks current CRM authority around tenant transactions. The pre-CRM workspace is independently pinned. Catalogue revision, bounded uploads, publisher and separate approval tests in staging visa suites and test-staging-agency-boundaries-postgres cover expiry, scope, tenant mismatch and stale publication. Does not grant live publishing or remove the remaining role migration.",
+      "reviewSha256": "b957c67994834d5404dadfb93931ae4109a09d76a13fe741dad3644045379833"
     },
     {
       "path": "artifacts/api-server/src/routes/visaWorkflow.ts",

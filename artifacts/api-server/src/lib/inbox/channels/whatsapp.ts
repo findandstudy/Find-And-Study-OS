@@ -237,8 +237,10 @@ export function parseWhatsAppWebhook(payload: unknown): WhatsAppInbound[] {
       const contacts: WAContact[] = Array.isArray(value.contacts) ? value.contacts as WAContact[] : [];
       const messages: WAMessage[] = Array.isArray(value.messages) ? value.messages as WAMessage[] : [];
       for (const msg of messages) {
-        const fromPhone = "+" + String(msg.from || "").replace(/^\+/, "");
-        const contact = contacts.find((c) => c.wa_id === msg.from) || contacts[0];
+        if (!msg || typeof msg.id !== "string" || !msg.id.trim() ||
+            typeof msg.from !== "string" || !msg.from.trim()) continue;
+        const fromPhone = "+" + msg.from.replace(/^\+/, "");
+        const contact = contacts.find((c) => c?.wa_id === msg.from);
         let text = "";
         if (msg.type === "text") text = msg.text?.body || "";
         else if (msg.type === "interactive") {
