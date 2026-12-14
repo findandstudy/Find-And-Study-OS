@@ -1,3 +1,4 @@
+import { discardAfterRollback } from "../rollbackConnection";
 import { pool } from "@workspace/db";
 import type { PoolClient } from "pg";
 import { renderApprovedEmailVersion } from "./emailTemplateLibrary";
@@ -21,12 +22,15 @@ async function currentBinding(client: Pick<PoolClient, "query">, intent: Dispatc
     a.university_name,a.program_name,ps.label,ps.automatic_email,
     v.status AS version_status,t.is_active AS template_active,t.channel AS template_channel,
     ca.is_active AS sender_active,ca.channel,ca.provider,ca.metadata
-    FROM applications a JOIN students s ON s.id=a.student_id
+    FROM applications a JOIN students s ON s.id=a.student_id AND s.branch_id=a.branch_id
+    JOIN branches b ON b.id=a.branch_id AND b.archived_at IS NULL
     LEFT JOIN users u ON u.id=s.user_id LEFT JOIN agents g ON g.id=s.agent_id
     LEFT JOIN users gu ON gu.id=g.user_id
     LEFT JOIN pipeline_stages ps ON ps.entity_type='application' AND ps.key=a.stage
     JOIN message_template_email_versions v ON v.id=$2 JOIN message_templates t ON t.id=v.template_id
-    JOIN channel_accounts ca ON ca.id=$3 WHERE a.id=$1`, [intent.application_id,intent.template_version_id,intent.sender_account_id]);
+    JOIN channel_accounts ca ON ca.id=$3 WHERE a.id=$1
+      AND (s.agent_id IS NULL OR (g.access_tier='full' AND EXISTS (
+        SELECT 1 FROM agent_branches ab WHERE ab.agent_id=g.id AND ab.branch_id=a.branch_id)))`, [intent.application_id,intent.template_version_id,intent.sender_account_id]);
   const row = rows[0];
   if (!row || row.deleted_at || row.student_deleted || row.student_id !== intent.student_id ||
     row.stage !== intent.stage_key || row.agent_id !== intent.agent_id ||
@@ -49,7 +53,7 @@ async function currentBinding(client: Pick<PoolClient, "query">, intent: Dispatc
     ? { studentEmail: row.email, userEmail: row.user_email, verified: row.email_verified,
         active: row.user_active && !row.user_deleted && row.user_role === "student" }
     : { studentEmail: row.agent_email, userEmail: row.agent_user_email, verified: row.agent_verified,
-        active: row.agent_user_active && !row.agent_user_deleted && ["agent", "sub_agent"].includes(row.agent_user_role) });
+        active: row.agent_user_active && !row.agent_user_deleted && row.agent_user_role === (row.parent_agent_id ? "sub_agent" : "agent") });
   if (!email) return { code: direct ? "STUDENT_EMAIL_MISSING_OR_UNVERIFIED" : "AGENT_EMAIL_MISSING_OR_UNVERIFIED" } as const;
   return { email, userId: (direct ? row.user_id : row.agent_user_id) as number, variables: {
     studentName: `${row.first_name || ""} ${row.last_name || ""}`.trim(), firstName: row.first_name || "", lastName: row.last_name || "",
@@ -63,6 +67,7 @@ export async function processStageEmailOutbox(): Promise<number> {
   if (!stageEmailRuntime().enabled) return 0;
   let count = 0;
   for (let i = 0; i < 20; i++) {
+    let discardConnection = false;
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
@@ -86,11 +91,11 @@ export async function processStageEmailOutbox(): Promise<number> {
       }
       await client.query("COMMIT");
     } catch {
-      await client.query("ROLLBACK").catch(() => {});
+      discardConnection = await discardAfterRollback(client);
       // Leave a transient DB/render failure retryable, without logging contact data.
       console.warn("[STAGE_EMAIL] Outbox processing deferred");
       break;
-    } finally { client.release(); }
+    } finally { client.release(discardConnection); }
   }
   return count;
 }

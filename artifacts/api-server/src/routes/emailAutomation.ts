@@ -1,3 +1,4 @@
+import { discardAfterRollback } from "../lib/rollbackConnection";
 import { writeAuditInTransaction } from "../lib/transactionAudit";
 import {NOTICE_VARIABLES} from "../lib/notifications/pipelineNoticeContext";
 import { Router, type IRouter, type Request, type Response } from "express";
@@ -291,8 +292,9 @@ router.get("/notification-email/history", handle(async (req, res) => {
   const safeCode = (value: string | null) => value && /^[A-Z0-9_:-]{1,80}$/i.test(value) ? value : value ? "EMAIL_ERROR_REDACTED" : null;
   if (source !== "pipeline" && source !== "stage" && source !== "system") throw new EmailLibraryError("EMAIL_HISTORY_SOURCE_INVALID");
   if(source==='pipeline'){
+    let discardConnection = false;
     const c=await pool.connect();try{await c.query('BEGIN');const {setNoticeScope}=await import('../lib/notifications/pipelineNoticeContext');await setNoticeScope(c);
-    const r=await c.query(`SELECT d.id::int,d.entity_kind AS "entityKind",d.entity_id AS "entityId",d.stage_key AS "stageKey",d.channel,d.status,d.error_code AS "errorCode",d.created_at AS "createdAt",q.status AS "queueStatus",q.delivery_error_code AS "deliveryErrorCode" FROM pipeline_notice_dispatches d LEFT JOIN email_queue q ON q.id=d.email_queue_id WHERE ($1::bigint IS NULL OR d.id<$1) ORDER BY d.id DESC LIMIT 101`,[cursor??null]);await c.query('COMMIT');res.json({items:r.rows.slice(0,100),nextCursor:r.rows.length>100?r.rows[99].id:null});}catch(e){await c.query('ROLLBACK');throw e;}finally{c.release();}return;
+    const r=await c.query(`SELECT d.id::int,d.entity_kind AS "entityKind",d.entity_id AS "entityId",d.stage_key AS "stageKey",d.channel,d.status,d.error_code AS "errorCode",d.created_at AS "createdAt",q.status AS "queueStatus",q.delivery_error_code AS "deliveryErrorCode" FROM pipeline_notice_dispatches d LEFT JOIN email_queue q ON q.id=d.email_queue_id WHERE ($1::bigint IS NULL OR d.id<$1) ORDER BY d.id DESC LIMIT 101`,[cursor??null]);await c.query('COMMIT');res.json({items:r.rows.slice(0,100),nextCursor:r.rows.length>100?r.rows[99].id:null});}catch(e){discardConnection = await discardAfterRollback(c);throw e;}finally{c.release(discardConnection);}return;
   }
   if (source === "system") {
     const rows = await db.select({ id: emailQueueTable.id, templateVersionId: emailQueueTable.templateVersionId,

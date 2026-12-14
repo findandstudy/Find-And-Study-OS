@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { db, agentsTable } from "@workspace/db";
 import { activeAgencyBranches } from "./branchAssignment";
 import { isAgentRole } from "./roles";
@@ -15,7 +15,8 @@ export async function currentApplicationAgencyAuthority(executor: Executor, acto
         return null;
     const projection = { id: agentsTable.id, parentAgentId: agentsTable.parentAgentId, accessTier: agentsTable.accessTier, status: agentsTable.status, deletedAt: agentsTable.deletedAt };
     const [ownAgency, duplicate] = await executor.select(projection).from(agentsTable)
-        .where(actor.role === "agent_staff" ? eq(agentsTable.id, actor.managingAgentId ?? -1) : eq(agentsTable.userId, actor.id)).limit(2).for("share");
+        .where(and(isNull(agentsTable.deletedAt), actor.role === "agent_staff"
+            ? eq(agentsTable.id, actor.managingAgentId ?? -1) : eq(agentsTable.userId, actor.id))).limit(2).for("share");
     if (!ownAgency || duplicate || ownAgency.deletedAt || ownAgency.status !== "active" || ownAgency.accessTier !== "full" ||
         (actor.role === "agent" && ownAgency.parentAgentId != null) || (actor.role === "sub_agent" && !ownAgency.parentAgentId))
         throw Object.assign(new Error("Current agency authority is unavailable"), { status: 403 });

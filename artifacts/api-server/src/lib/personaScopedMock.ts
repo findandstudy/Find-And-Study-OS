@@ -1,3 +1,4 @@
+import { discardAfterRollback } from "./rollbackConnection";
 import { createHash } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import {
@@ -213,6 +214,7 @@ export function createPersonaScopedMock(
     const context = config.adminSession
       ? config.adminSession.contextFor(identity, projectId)
       : resolveSignedContext(identity);
+    let discardConnection = false;
     const client = await pool.connect();
     try {
       const host = (
@@ -298,13 +300,13 @@ export function createPersonaScopedMock(
       await client.query("COMMIT");
       return result;
     } catch (error) {
-      await client.query("ROLLBACK").catch(() => undefined);
+      discardConnection = await discardAfterRollback(client);
       if (error instanceof Error && /^PERSONA_[A-Z_]+$/.test(error.message))
         throw error;
       // An uncertain commit must be reconciled, not automatically retried.
       throw new Error("PERSONA_TRANSACTION_UNKNOWN_RECONCILE");
     } finally {
-      client.release();
+      client.release(discardConnection);
     }
   }
 

@@ -1,3 +1,4 @@
+import { discardAfterRollback } from "../rollbackConnection";
 import { randomUUID } from "node:crypto";
 import { pool, db, usersTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
@@ -15,6 +16,7 @@ import { sendPipelineWhatsAppSnapshot, WhatsAppTemplateSendError } from "../inbo
 
 type Intent = Notice & { sender_revision: number | null };
 async function scoped<T>(fn: (c: any) => Promise<T>): Promise<T> {
+  let discardConnection = false;
   const c = await pool.connect();
   try {
     await c.query("BEGIN");
@@ -24,10 +26,10 @@ async function scoped<T>(fn: (c: any) => Promise<T>): Promise<T> {
     await c.query("COMMIT");
     return r;
   } catch (e) {
-    await c.query("ROLLBACK").catch(() => {});
+    discardConnection = await discardAfterRollback(c);
     throw e;
   } finally {
-    c.release();
+    c.release(discardConnection);
   }
 }
 export async function boundPipelineNotice(c: any, n: Intent) {

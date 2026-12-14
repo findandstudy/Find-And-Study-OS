@@ -1,3 +1,4 @@
+import { discardAfterRollback } from "./rollbackConnection";
 import type { Pool } from "pg";
 
 /** Default-unwired budget adapter using the EXISTING persona run ledger.
@@ -24,6 +25,7 @@ export async function reservePersonaBudget(
     request.upperBoundMicros > 9999999999
   )
     throw new Error("PERSONA_BUDGET_BOUND_REQUIRED");
+  let discardConnection = false;
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
@@ -98,7 +100,7 @@ export async function reservePersonaBudget(
     await client.query("COMMIT");
     return { runId: result.rows[0].id, replay: false };
   } catch (error) {
-    await client.query("ROLLBACK").catch(() => undefined);
+    discardConnection = await discardAfterRollback(client);
     // DB messages can contain SQL data. Only our fixed policy codes escape.
     if (
       error instanceof Error &&
@@ -107,6 +109,6 @@ export async function reservePersonaBudget(
       throw error;
     throw new Error("PERSONA_BUDGET_UNAVAILABLE_RECONCILE_BEFORE_RETRY");
   } finally {
-    client.release();
+    client.release(discardConnection);
   }
 }

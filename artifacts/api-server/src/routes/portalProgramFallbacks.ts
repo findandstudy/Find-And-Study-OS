@@ -23,7 +23,7 @@ import {
   programsTable,
   auditLogsTable,
 } from "@workspace/db";
-import { requireAuth, requireRole } from "../lib/auth";
+import { requireAuth, requirePermission, requireRole } from "../lib/auth";
 import { ADMIN_ROLES } from "../lib/roles";
 import { getValidated, validate } from "../middlewares/validate";
 
@@ -124,6 +124,7 @@ router.get(
   "/portal-program-fallbacks",
   requireAuth, ...portalSettingsRead,
   requireRole(...ADMIN_ROLES),
+  requirePermission("settings.view"),
   validate({ query: listQuerySchema }),
   async (req, res): Promise<void> => {
     const { universityKey } = getValidated<ListSchemas>(req).query;
@@ -167,6 +168,7 @@ router.post(
   "/portal-program-fallbacks",
   requireAuth, ...portalSettingsWrite,
   requireRole(...ADMIN_ROLES),
+  requirePermission("settings.view", "settings.edit"),
   validate({ body: createBodySchema }),
   async (req, res): Promise<void> => {
     const body = getValidated<CreateSchemas>(req).body;
@@ -261,6 +263,7 @@ router.patch(
   "/portal-program-fallbacks/:id",
   requireAuth, ...portalSettingsWrite,
   requireRole(...ADMIN_ROLES),
+  requirePermission("settings.view", "settings.edit"),
   validate({ params: idParamsSchema, body: updateBodySchema }),
   async (req, res): Promise<void> => {
     const { id } = getValidated<UpdateSchemas>(req).params;
@@ -320,6 +323,7 @@ router.delete(
   "/portal-program-fallbacks/:id",
   requireAuth, ...portalSettingsWrite,
   requireRole(...ADMIN_ROLES),
+  requirePermission("settings.view", "settings.edit"),
   validate({ params: idParamsSchema }),
   async (req, res): Promise<void> => {
     const { id } = getValidated<IdSchemas>(req).params;

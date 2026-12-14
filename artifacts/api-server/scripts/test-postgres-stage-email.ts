@@ -37,8 +37,9 @@ test("transactional transition intent, origin isolation, immutable approval and 
   const sender=(await pool.query("INSERT INTO channel_accounts(channel,provider,display_name,metadata,is_active) VALUES('email','smtp',$1,$2,true) RETURNING id",[key,meta])).rows[0];
   const config={enabled:true,templateVersionId:version.id,senderAccountId:sender.id,originTypes:["direct"]};
   await pool.query("INSERT INTO pipeline_stages(entity_type,key,label,automatic_email) VALUES('application',$1,'Synthetic stage',$2)",[key,config]);
-  const student=(await pool.query("INSERT INTO students(first_name,last_name,email,user_id) VALUES('Mail','Student',$1,$2) RETURNING id",[studentUser.email,studentUser.id])).rows[0];
-  const newApp=async (studentId=student.id,stage=key) => (await pool.query("INSERT INTO applications(student_id,stage,program_name,university_name) VALUES($1,$2,'Synthetic programme','Synthetic university') RETURNING id",[studentId,stage])).rows[0].id as number;
+  const branch=(await pool.query("INSERT INTO branches(name) VALUES ($1) RETURNING id",[key])).rows[0];
+  const student=(await pool.query("INSERT INTO students(first_name,last_name,email,user_id,branch_id) VALUES('Mail','Student',$1,$2,$3) RETURNING id",[studentUser.email,studentUser.id,branch.id])).rows[0];
+  const newApp=async (studentId=student.id,stage=key) => (await pool.query("INSERT INTO applications(student_id,stage,program_name,university_name,branch_id) VALUES($1,$2,'Synthetic programme','Synthetic university',$3) RETURNING id",[studentId,stage,branch.id])).rows[0].id as number;
   const appId=await newApp();
   await t.test("same stage update and leaving/re-entering produce one intent, no backfill on config save",async()=>{
     await pool.query("UPDATE applications SET stage=stage WHERE id=$1",[appId]);
@@ -51,7 +52,7 @@ test("transactional transition intent, origin isolation, immutable approval and 
   });
   await t.test("transition rollback also removes the dispatch intent",async()=>{
     const client=await pool.connect();
-    try{await client.query("BEGIN");const a=(await client.query("INSERT INTO applications(student_id,stage) VALUES($1,$2) RETURNING id",[student.id,key])).rows[0];
+    try{await client.query("BEGIN");const a=(await client.query("INSERT INTO applications(student_id,stage,branch_id) VALUES($1,$2,$3) RETURNING id",[student.id,key,branch.id])).rows[0];
       await client.query("ROLLBACK");assert.equal((await pool.query("SELECT count(*)::int n FROM pipeline_stage_email_dispatches WHERE application_id=$1",[a.id])).rows[0].n,0);
     }finally{client.release();}
   });
@@ -59,7 +60,8 @@ test("transactional transition intent, origin isolation, immutable approval and 
     const agent=(await pool.query("INSERT INTO agents(first_name,last_name,status) VALUES('Synthetic','Agency','active') RETURNING id")).rows[0];
     const sub=(await pool.query("INSERT INTO agents(first_name,last_name,status,parent_agent_id) VALUES('Synthetic','SubAgency','active',$1) RETURNING id",[agent.id])).rows[0];
     for(const g of [agent,sub]){
-      const s=(await pool.query("INSERT INTO students(first_name,last_name,agent_id) VALUES('Synthetic','Agent student',$1) RETURNING id",[g.id])).rows[0];
+      await pool.query("INSERT INTO agent_branches(agent_id,branch_id) VALUES ($1,$2)", [g.id,branch.id]);
+      const s=(await pool.query("INSERT INTO students(first_name,last_name,agent_id,branch_id) VALUES('Synthetic','Agent student',$1,$2) RETURNING id",[g.id,branch.id])).rows[0];
       const a=await newApp(s.id);
       assert.equal((await pool.query("SELECT count(*)::int n FROM pipeline_stage_email_dispatches WHERE application_id=$1",[a])).rows[0].n,0);
       await pool.query("UPDATE pipeline_stages SET automatic_email=$2 WHERE key=$1",[key,{...config,originTypes:["direct","agent","sub_agent"]}]);
@@ -91,7 +93,8 @@ test("transactional transition intent, origin isolation, immutable approval and 
     const parent=(await pool.query("INSERT INTO agents(first_name,last_name,status,user_id,email) VALUES('Synthetic','Agency','active',$1,$2) RETURNING id",[agencyUsers[0].id,agencyUsers[0].email])).rows[0];
     const child=(await pool.query("INSERT INTO agents(first_name,last_name,status,user_id,email,parent_agent_id) VALUES('Synthetic','Sub','active',$1,$2,$3) RETURNING id",[agencyUsers[1].id,agencyUsers[1].email,parent.id])).rows[0];
     for(const [i,g] of [parent,child].entries()){
-      const st=(await pool.query("INSERT INTO students(first_name,last_name,email,user_id,agent_id) VALUES('Synthetic','AgencyStudent',$1,$2,$3) RETURNING id",[studentUser.email,studentUser.id,g.id])).rows[0];
+      await pool.query("INSERT INTO agent_branches(agent_id,branch_id) VALUES ($1,$2)", [g.id,branch.id]);
+      const st=(await pool.query("INSERT INTO students(first_name,last_name,email,user_id,agent_id,branch_id) VALUES('Synthetic','AgencyStudent',$1,$2,$3,$4) RETURNING id",[studentUser.email,studentUser.id,g.id,branch.id])).rows[0];
       const a=await newApp(st.id);await processStageEmailOutbox();
       const q=(await pool.query("SELECT q.* FROM email_queue q JOIN pipeline_stage_email_dispatches d ON d.email_queue_id=q.id WHERE d.application_id=$1",[a])).rows[0];
       assert.equal(q.to_email,agencyUsers[i].email);

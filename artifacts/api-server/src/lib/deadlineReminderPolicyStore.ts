@@ -1,3 +1,4 @@
+import { discardAfterRollback } from "./rollbackConnection";
 import { pool } from "@workspace/db";
 import type { PoolClient } from "pg";
 import { normalizeReminderDays, policyVersion } from "./deadlineReminderPolicy";
@@ -19,6 +20,7 @@ export async function saveDeadlinePolicy(input:{universityId?:number;mode:unknow
   const global=universityId==null;
   if(!(global?input.mode==='SYSTEM':input.mode==='CUSTOM'||input.mode==='INHERIT'))throw new DeadlinePolicyError(400,'INVALID_REMINDER_MODE');
   const days=input.mode==='INHERIT'?[]:normalizeReminderDays(input.days);
+  let discardConnection = false;
   const client=await pool.connect();
   try{
     await client.query('BEGIN');
@@ -34,5 +36,5 @@ export async function saveDeadlinePolicy(input:{universityId?:number;mode:unknow
     const after=await readDeadlinePolicy(universityId,client);
     await client.query('INSERT INTO audit_logs(user_id,action,resource,resource_id,changes) VALUES($1,$2,$3,$4,$5)',[actorId,'update_deadline_reminder_policy',global?'system':'university',universityId??null,JSON.stringify({before:{mode:before.mode,days:before.days},after:{mode:after.mode,days:after.days},cancelled:cancelled.rowCount})]);
     await client.query('COMMIT'); return after;
-  }catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}
+  }catch(error){discardConnection = await discardAfterRollback(client);throw error;}finally{client.release(discardConnection);}
 }

@@ -94,6 +94,8 @@ test("all four kinds: durable intents, template rendering, mock WA, last-mile ch
     )
   ).rows;
   const [maker, checker, contact] = userRows;
+  const branch = (await pool.query("INSERT INTO branches(name) VALUES ($1) RETURNING id", [key])).rows[0];
+  await pool.query("UPDATE users SET branch_id=$1 WHERE id IN ($2,$3)", [branch.id,maker.id,checker.id]);
   const template = (
     await pool.query(
       "INSERT INTO message_templates(name,category,channel,language,content,created_by_id) VALUES($1,'general','email','en','Notice',$2) RETURNING id",
@@ -173,20 +175,20 @@ test("all four kinds: durable intents, template rendering, mock WA, last-mile ch
     );
   const lead = (
     await pool.query(
-      "INSERT INTO leads(first_name,last_name,email,phone_e164,status) VALUES('Notice','Contact',$1,'+905550000001',$2) RETURNING id",
-      [contact.email, key],
+      "INSERT INTO leads(first_name,last_name,email,phone_e164,status,branch_id) VALUES('Notice','Contact',$1,'+905550000001',$2,$3) RETURNING id",
+      [contact.email, key, branch.id],
     )
   ).rows[0];
   const student = (
     await pool.query(
-      "INSERT INTO students(first_name,last_name,email,phone_e164,user_id,status) VALUES('Notice','Contact',$1,'+905550000001',$2,$3) RETURNING id",
-      [contact.email, contact.id, key],
+      "INSERT INTO students(first_name,last_name,email,phone_e164,user_id,status,branch_id) VALUES('Notice','Contact',$1,'+905550000001',$2,$3,$4) RETURNING id",
+      [contact.email, contact.id, key, branch.id],
     )
   ).rows[0];
   const app = (
     await pool.query(
-      "INSERT INTO applications(student_id,stage,program_name,university_name) VALUES($1,$2,'Synthetic program','Synthetic school') RETURNING id",
-      [student.id, key],
+      "INSERT INTO applications(student_id,stage,program_name,university_name,branch_id) VALUES($1,$2,'Synthetic program','Synthetic school',$3) RETURNING id",
+      [student.id, key, branch.id],
     )
   ).rows[0];
   const tenant = process.env.WORK_PIPELINES_TENANT_ID,
@@ -345,6 +347,7 @@ test("all four kinds: durable intents, template rendering, mock WA, last-mile ch
           [user.email, user.id],
         )
       ).rows[0];
+      await pool.query("INSERT INTO agent_branches(agent_id,branch_id) VALUES ($1,$2)", [agent.id,branch.id]);
       const n = (await intents()).find(
         (n) => n.entity_kind === "application" && n.channel === "email",
       );

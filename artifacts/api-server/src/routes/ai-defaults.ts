@@ -1,8 +1,9 @@
+import { handleWriteAuthorityError, lockWriteActor } from "../lib/writeAuthority";
 import { Router, type IRouter } from "express";
 import { z } from "zod";
 import { db, aiDefaultConfigsTable, auditLogsTable } from "@workspace/db";
 import { eq, sql } from "drizzle-orm";
-import { requireAuth, requireRole } from "../lib/auth";
+import { requireAuth, requirePermission, requireRole } from "../lib/auth";
 import { ADMIN_ROLES } from "../lib/roles";
 import {
   HARDCODED_DEFAULTS,
@@ -16,6 +17,7 @@ router.get(
   "/ai-defaults",
   requireAuth,
   requireRole(...ADMIN_ROLES),
+  requirePermission("settings.view"),
   async (_req, res): Promise<void> => {
     const rows = await db.select().from(aiDefaultConfigsTable);
     const byKey = new Map(rows.map((r) => [r.key, r]));
@@ -37,6 +39,7 @@ router.get(
   "/ai-defaults/:key",
   requireAuth,
   requireRole(...ADMIN_ROLES),
+  requirePermission("settings.view"),
   async (req, res): Promise<void> => {
     const key = req.params.key as AiDefaultKey;
     if (!HARDCODED_DEFAULTS[key]) {
@@ -74,6 +77,7 @@ router.put(
   "/ai-defaults/:key",
   requireAuth,
   requireRole(...ADMIN_ROLES),
+  requirePermission("settings.view", "settings.edit"),
   async (req, res): Promise<void> => {
     const key = req.params.key as AiDefaultKey;
     if (!HARDCODED_DEFAULTS[key]) {
@@ -91,6 +95,7 @@ router.put(
       return;
     }
     const row = await db.transaction(async (tx) => {
+      await lockWriteActor(tx, req, ["settings.view", "settings.edit"]);
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('ai-default-config'), hashtext(${key}))`);
       const [current] = await tx.select().from(aiDefaultConfigsTable).where(eq(aiDefaultConfigsTable.key, key));
       if (!sameVersion(current?.updatedAt, parsed.data.expectedUpdatedAt)) return null;
@@ -127,6 +132,7 @@ router.delete(
   "/ai-defaults/:key",
   requireAuth,
   requireRole(...ADMIN_ROLES),
+  requirePermission("settings.view", "settings.edit"),
   async (req, res): Promise<void> => {
     const key = req.params.key as AiDefaultKey;
     if (!HARDCODED_DEFAULTS[key]) {
@@ -139,6 +145,7 @@ router.delete(
       return;
     }
     const reset = await db.transaction(async (tx) => {
+      await lockWriteActor(tx, req, ["settings.view", "settings.edit"]);
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('ai-default-config'), hashtext(${key}))`);
       const [current] = await tx.select().from(aiDefaultConfigsTable).where(eq(aiDefaultConfigsTable.key, key));
       if (!sameVersion(current?.updatedAt, parsed.data.expectedUpdatedAt)) return false;
@@ -160,4 +167,5 @@ router.delete(
   },
 );
 
+router.use(handleWriteAuthorityError);
 export default router;

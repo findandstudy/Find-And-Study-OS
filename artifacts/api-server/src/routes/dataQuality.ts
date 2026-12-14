@@ -1,3 +1,4 @@
+import { discardAfterRollback } from "../lib/rollbackConnection";
 import { Router, type IRouter } from "express";
 import { applicationsTable, auditLogsTable, db, leadsTable, studentsTable } from "@workspace/db";
 import { and, eq, isNull, sql } from "drizzle-orm";
@@ -14,6 +15,7 @@ const router: IRouter = Router();
 
 router.get("/admin/data-quality/catalog-confidence", requireAuth, requireRole(...ADMIN_ROLES), async (_req, res): Promise<void> => {
   res.setHeader("Cache-Control", "private, no-store");
+  let discardConnection = false;
   let client = null;
   try {
     client = await pool.connect();
@@ -23,13 +25,13 @@ router.get("/admin/data-quality/catalog-confidence", requireAuth, requireRole(..
     await client.query("COMMIT");
     res.json(result);
   } catch (error) {
-    await client?.query("ROLLBACK").catch(() => undefined);
+    discardConnection = await discardAfterRollback(client);
     console.error("[data-quality] catalog confidence read failed", {
       code: (error as { code?: string } | null)?.code,
     });
     res.status(503).json({ error: "Catalogue confidence is temporarily unavailable" });
   } finally {
-    client?.release();
+    client?.release(discardConnection);
   }
 });
 

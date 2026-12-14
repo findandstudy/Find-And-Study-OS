@@ -1,3 +1,4 @@
+import { discardAfterRollback } from "./rollbackConnection";
 import { and, asc, eq, sql } from "drizzle-orm";
 import {
   db,
@@ -102,6 +103,7 @@ export async function executeApprovedPortalLifecycleProposal(
   if (!Number.isSafeInteger(proposalId) || proposalId <= 0) {
     throw new Error("PORTAL_LIFECYCLE_PROPOSAL_ID_INVALID");
   }
+  let discardConnection = false;
   const client = await pool.connect();
   let result: PortalLifecycleExecutionResult;
   try {
@@ -286,10 +288,10 @@ export async function executeApprovedPortalLifecycleProposal(
     };
     await client.query("COMMIT");
   } catch (error) {
-    await client.query("ROLLBACK").catch(() => undefined);
+    discardConnection = await discardAfterRollback(client);
     throw error;
   } finally {
-    client.release();
+    client.release(discardConnection);
   }
 
   if (result.outcome === "executed") {

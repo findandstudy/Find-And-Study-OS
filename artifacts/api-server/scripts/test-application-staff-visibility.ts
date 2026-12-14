@@ -8,7 +8,7 @@ const routeSource = readFileSync(
   "utf8",
 );
 
-test("staff application list applies branch scope while admin roles stay global", () => {
+test("staff application list applies branch scope with only super admin global", () => {
   const listStart = routeSource.indexOf('router.get("/applications"');
   const detailStart = routeSource.indexOf('router.get("/applications/:id"');
   assert.ok(listStart >= 0 && detailStart > listStart);
@@ -25,18 +25,19 @@ test("staff application list applies branch scope while admin roles stay global"
   assert.match(listRoute, /if \(!isStaff && user\.role !== "student"\)/);
 });
 
-test("legacy and effective-assignee signals keep historical applications visible", () => {
+test("missing or conflicting branches cannot inherit an assignee's branch", () => {
   const source = readFileSync(new URL("../src/lib/recordReadScope.ts", import.meta.url), "utf8");
   const helperStart = source.indexOf("function applicationInStaffBranchScope");
   const helperEnd = source.indexOf("\n}", helperStart);
   assert.ok(helperStart >= 0 && helperEnd > helperStart);
   const helper = source.slice(helperStart, helperEnd);
 
-  assert.match(helper, /isNull\(applicationsTable\.branchId\)/);
-  assert.match(helper, /application_assignee\.branch_id/);
-  assert.match(helper, /student_assignee\.branch_id/);
-  assert.match(helper, /scoped_student\.branch_id/);
-  assert.match(helper, /NOT EXISTS[\s\S]*branch_staff/);
+  assert.match(source, /GLOBAL_APPLICATION_STAFF_ROLES: ReadonlySet<string> = new Set\(\["super_admin"\]\)/);
+  assert.match(helper, /if \(!visibleBranchIds\.length\) return sql`false`/);
+  assert.match(helper, /inArray\(applicationsTable\.branchId, visibleBranchIds\)/);
+  assert.match(helper, /scoped_student\.deleted_at IS NULL/);
+  assert.match(helper, /scoped_student\.branch_id = \$\{applicationsTable\.branchId\}/);
+  assert.doesNotMatch(helper, /isNull\(applicationsTable\.branchId\)|application_assignee|student_assignee|branch_staff/);
 });
 
 test("staff application detail uses the same branch visibility policy", () => {

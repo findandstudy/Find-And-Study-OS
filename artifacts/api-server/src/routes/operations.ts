@@ -1,3 +1,4 @@
+import { discardAfterRollback } from "../lib/rollbackConnection";
 import { Router, type IRouter } from "express";
 import { pool } from "@workspace/db";
 import type { PoolClient } from "pg";
@@ -53,6 +54,7 @@ router.get(
       return;
     }
 
+    let discardConnection = false;
     let client: PoolClient | null = null;
     try {
       client = await pool.connect();
@@ -74,7 +76,7 @@ router.get(
       await client.query("COMMIT");
       res.json(page);
     } catch (error) {
-      await client?.query("ROLLBACK").catch(() => undefined);
+      discardConnection = await discardAfterRollback(client);
       if (error instanceof OperationsWorkQueryError) {
         res.status(400).json({
           error: error.message,
@@ -99,7 +101,7 @@ router.get(
         code: "OPERATIONS_UNAVAILABLE",
       });
     } finally {
-      client?.release();
+      client?.release(discardConnection);
     }
   },
 );

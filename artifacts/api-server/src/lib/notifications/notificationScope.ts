@@ -85,9 +85,9 @@ export async function notificationScope(
     const permission = event.startsWith("document.") || event.startsWith("student.document_")
       ? "documents" : resource.kind === "application" ? "applications" : resource.kind === "student" ? "students" : "leads";
     return async (user) => {
+      if (resource.kind === "application" && (!record.branch_id || record.student_branch_id !== record.branch_id)) return false;
       if (user.role === "student")
         return resource.kind !== "lead" && record.user_id === user.id;
-      if (resource.kind === "application" && record.student_branch_id !== record.branch_id) return false;
       if (["agent", "sub_agent", "agent_staff"].includes(user.role)) {
         const currentAgentId = resource.kind === "application" ? record.current_agent_id : record.agent_id;
         if (!currentAgentId || !record.branch_id) return false;
@@ -222,10 +222,9 @@ export async function visibleNotifications<T extends NoticeScopeInput>(
   for (const row of rows) {
     const recipientRole=dataOf(row)._notificationRecipientRole;
     if(typeof recipientRole==="string"&&recipientRole!==user.role)continue;
-    const resource = notificationResource(row.actionUrl, dataOf(row));
-    const key = resource && !contractEvent(row.type ?? row.event ?? "")
-      ? `${resource.kind}:${resource.id}`
-      : JSON.stringify([row.type ?? row.event, row.actionUrl, dataOf(row)]);
+    // The same student can have a profile event and a separately protected
+    // document event. Include the entire binding, including secondary IDs.
+    const key = JSON.stringify([row.type ?? row.event, row.actionUrl, dataOf(row)]);
     if (!decisions.has(key))
       decisions.set(
         key,

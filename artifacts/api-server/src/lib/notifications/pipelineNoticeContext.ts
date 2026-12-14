@@ -1,4 +1,7 @@
 import type { PoolClient } from "pg";
+import { DEFAULT_ROLE_PERMISSIONS } from "@workspace/db";
+import { applyPermissionOverrides } from "../permissions";
+import { isAgentSourcedAndBlockedForStaff } from "../rbac/agentSourceScope";
 import { workPipelineTenant } from "../workPipelines";
 import {
   pipelineNoticePolicy,
@@ -112,7 +115,8 @@ export async function noticeContext(
       application: "applications",
     }[n.entity_kind];
     const { rows } = await c.query(
-      `SELECT * FROM ${table} WHERE id=$1 AND deleted_at IS NULL`,
+      `SELECT t.* FROM ${table} t JOIN branches b ON b.id=t.branch_id AND b.archived_at IS NULL
+       WHERE t.id=$1 AND t.deleted_at IS NULL`,
       [Number(n.entity_id)],
     );
     record = rows[0];
@@ -130,10 +134,8 @@ export async function noticeContext(
       );
       subject = r.rows[0];
       if (
-        !subject ||
-        (record.agent_id != null &&
-          subject.agent_id != null &&
-          record.agent_id !== subject.agent_id)
+        !subject || subject.branch_id !== record.branch_id ||
+        (record.agent_id != null && record.agent_id !== subject.agent_id)
       )
         return { code: "NOTICE_SCOPE_CHANGED" };
       const settings = await c.query(
@@ -181,8 +183,9 @@ export async function noticeContext(
   let agent: any = null;
   if (agentId) {
     const r = await c.query(
-      "SELECT * FROM agents WHERE id=$1 AND deleted_at IS NULL AND status='active'",
-      [agentId],
+      `SELECT a.* FROM agents a JOIN agent_branches ab ON ab.agent_id=a.id AND ab.branch_id=$2
+       WHERE a.id=$1 AND a.deleted_at IS NULL AND a.status='active' AND a.access_tier='full'`,
+      [agentId, record.branch_id],
     );
     agent = r.rows[0];
     if (!agent) return { code: "NOTICE_SCOPE_CHANGED" };
@@ -219,7 +222,8 @@ export async function noticeContext(
     )
       return { code: "NOTICE_RECIPIENT_MISSING" };
     const r = await c.query(
-      "SELECT * FROM users WHERE id=$1 AND is_active=true AND deleted_at IS NULL",
+      `SELECT u.*, r.permissions AS role_grants FROM users u LEFT JOIN roles r ON r.name=u.role
+       WHERE u.id=$1 AND u.is_active AND u.deleted_at IS NULL`,
       [userId],
     );
     user = r.rows[0];
@@ -230,6 +234,13 @@ export async function noticeContext(
       )
     )
       return { code: "NOTICE_RECIPIENT_MISSING" };
+    if (n.entity_kind !== "work" && user.role !== "super_admin") {
+      const defaults = DEFAULT_ROLE_PERMISSIONS as Record<string, string[]>;
+      const grants = applyPermissionOverrides(user.role_grants ?? defaults[user.role] ?? [], user.permission_overrides);
+      if (user.branch_id !== record.branch_id || !grants.has(n.entity_kind + "s.view") ||
+          isAgentSourcedAndBlockedForStaff(user, agentId))
+        return { code: "NOTICE_SCOPE_CHANGED" };
+    }
     email = user.email ?? "";
     phone = user.phone_e164 || user.phone || "";
     name = [user.first_name, user.last_name].filter(Boolean).join(" ");
@@ -242,6 +253,7 @@ export async function noticeContext(
     );
     user = r.rows[0];
     if (!user) return { code: "NOTICE_RECIPIENT_MISSING" };
+    if (user.role !== (agent.parent_agent_id ? "sub_agent" : "agent")) return { code: "NOTICE_SCOPE_CHANGED" };
     userId = user.id;
     email = agent.email ?? "";
     if (email.trim().toLowerCase() !== user.email?.trim().toLowerCase())

@@ -1,3 +1,4 @@
+import { discardAfterRollback } from "../rollbackConnection";
 import { createHash } from "node:crypto";
 import { pool } from "@workspace/db";
 import { z } from "zod";
@@ -35,6 +36,7 @@ export async function createCrmEmailCampaign(actor: { id: number; role: string }
   const audience = await loadCrmCampaignAudience(actor, entityType, entityIds);
   const key = `crm-email-manual:${actor.id}:${input.requestId}`;
   const requestHash = createHash("sha256").update(JSON.stringify({ ...input, entityIds })).digest("hex");
+  let discardConnection = false;
   const c = await pool.connect();
   try {
     await c.query("BEGIN");
@@ -115,10 +117,10 @@ export async function createCrmEmailCampaign(actor: { id: number; role: string }
     await c.query("COMMIT");
     return { data: campaign, summary, deliveryEnabled: workEmailDeliveryEnabled() };
   } catch (error) {
-    await c.query("ROLLBACK");
+    discardConnection = await discardAfterRollback(c);
     throw error;
   } finally {
-    c.release();
+    c.release(discardConnection);
   }
 }
 

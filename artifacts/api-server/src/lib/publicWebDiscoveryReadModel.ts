@@ -1,3 +1,4 @@
+import { discardAfterRollback } from "./rollbackConnection";
 import { pool } from "@workspace/db";
 import type { PoolClient } from "pg";
 import {
@@ -230,6 +231,7 @@ async function withPublicScope<T>(
   scope: PublicWebDiscoveryScope,
   run: (client: PoolClient) => Promise<T>,
 ): Promise<T> {
+  let discardConnection = false;
   const client = await pool.connect();
   let finished = false;
   try {
@@ -244,8 +246,8 @@ async function withPublicScope<T>(
     finished = true;
     return value;
   } finally {
-    if (!finished) await client.query("ROLLBACK").catch(() => undefined);
-    client.release();
+    if (!finished) discardConnection = await discardAfterRollback(client);
+    client.release(discardConnection);
   }
 }
 

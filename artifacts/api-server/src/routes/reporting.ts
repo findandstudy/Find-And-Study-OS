@@ -1,3 +1,4 @@
+import { discardAfterRollback } from "../lib/rollbackConnection";
 import { Router, type IRouter, type Request, type Response } from "express";
 import { pool } from "@workspace/db";
 import { commissionReportScope, feeReportScope } from "../lib/financeBranchScope";
@@ -68,6 +69,7 @@ function responseFilters(filters: ScopedReportingFilters): unknown[] {
 async function withReadOnlyReporting<T>(
   work: (client: PoolClient) => Promise<T>,
 ): Promise<T> {
+  let discardConnection = false;
   const client = await pool.connect();
   try {
     await client.query("BEGIN READ ONLY");
@@ -78,10 +80,10 @@ async function withReadOnlyReporting<T>(
     await client.query("COMMIT");
     return result;
   } catch (error) {
-    await client.query("ROLLBACK").catch(() => undefined);
+    discardConnection = await discardAfterRollback(client);
     throw error;
   } finally {
-    client.release();
+    client.release(discardConnection);
   }
 }
 

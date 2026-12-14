@@ -68,6 +68,140 @@ test("staging access boundaries with disposable organisations and sessions", asy
   const [note]=await db.insert(notesTable).values({
     resourceId:foreign.id,resourceType:"student",content:"branch-only",authorId:manager.id,isInternal:true
   }).returning();
+  await t.test("settings access is rechecked independently of the admin role", async () => {
+    const admin = await actor("admin");
+    const change = (view:boolean, edit:boolean) => db.update(usersTable).set({
+      permissionOverrides:{"settings.view":view,"settings.edit":edit},
+    }).where(eq(usersTable.id,admin.id));
+    await change(true,false);
+    for (const url of ["/ai-bots","/ai-defaults","/communication-pipelines"]) {
+      assert.equal((await request(admin,url)).status,200,url);
+    }
+    for (const url of ["/ai-bots","/communication-pipelines","/portal-program-fallbacks","/portal-automation/university-exclusions"]) {
+      assert.equal((await request(admin,url,"POST",{})).status,403,url);
+    }
+    assert.equal((await request(admin,"/ai-defaults/test","PUT",{})).status,403);
+    await change(false,true);
+    for (const url of ["/ai-bots","/ai-defaults","/communication-pipelines","/portal-program-fallbacks","/portal-automation/university-exclusions"]) {
+      assert.equal((await request(admin,url)).status,403,url);
+    }
+    assert.equal((await request(admin,"/ai-bots","POST",{})).status,403);
+    await change(true,true);
+    assert.equal((await request(admin,"/ai-bots","POST",{})).status,400);
+    assert.equal((await request(staff,"/ai-bots")).status,403);
+  });
+
+  await t.test("public read routers exclude hidden content and expose only GET handlers",async()=>{
+    for (const router of [(await import("../src/routes/public-web")).default,(await import("../src/routes/destinations")).default]) {
+      assert.ok(router.stack.length);
+      for (const layer of router.stack) {
+        const route = layer.route as unknown as { path:string, methods:Record<string,boolean> };
+        assert.match(route.path,/^\/public\//);
+        assert.deepEqual(Object.keys(route.methods),["get"]);
+      }
+    }
+    const slug = "inactive-"+randomUUID();
+    await pool.query("INSERT INTO destinations(name,slug,country,is_active) VALUES ($1,$1,$1,false)",[slug]);
+    const get = (url:string) => fetch(origin+"/api/public/"+url, {redirect:"error"});
+    const list = await get("destinations");
+    assert.equal(list.status,200);
+    assert.equal((await list.text()).includes(slug),false);
+    assert.equal((await get("destinations/"+slug)).status,404);
+    assert.equal((await get("web/content-links?path=invalid")).status,400);
+    assert.equal((await get("web/detail-layouts/undefined-layout")).status,404);
+    assert.equal((await get("web/theme")).status,200);
+  });
+
+  await t.test("audit receipts rollback with the business operation and are never written separately", async()=>{
+    const { writeAuditInTransaction, writeAuditObjectInTransaction } = await import("../src/lib/transactionAudit");
+    const action = "synthetic_" + randomUUID();
+    await assert.rejects(db.transaction(async tx => {
+      await writeAuditInTransaction(tx,staff.id,action,"student",mine.id);
+      await writeAuditObjectInTransaction(tx,{userId:staff.id, action,resource:"student",resourceId:mine.id});
+      throw new Error("force abort after receipt");
+    }),/force abort after receipt/);
+    assert.equal((await pool.query("SELECT 1 FROM audit_logs WHERE action=$1",[action])).rowCount,0);
+    await db.transaction(tx => writeAuditInTransaction(tx,staff.id,action,"student",mine.id));
+    assert.equal((await pool.query("SELECT 1 FROM audit_logs WHERE action=$1 AND user_id=$2",[action,staff.id])).rowCount,1);
+  });
+
+  await t.test("public price read model executes a bounded read without accepting invalid ids",async()=>{
+    const { readPublicCatalogPrices } = await import("../src/lib/publicCatalogPriceReadModel");
+    const now = new Date();
+    const { PgDialect } = await import("drizzle-orm/pg-core");
+    const dialect = new PgDialect();
+    let calls=0;
+    const read = { execute: async (query:Parameters<typeof dialect.sqlToQuery>[0])=>{
+      calls++;
+      const { sql,params } = dialect.sqlToQuery(query);
+      assert.doesNotMatch(sql,/\b(INSERT|UPDATE|DELETE|DROP|MERGE|TRUNCATE)\b/i);
+      assert.match(sql,/r\.status = 'VERIFIED'/);
+      assert.match(sql,/i\.program_id = p\.program_id/);
+      assert.match(sql,/p\.source_expires_at >=/);
+      assert.equal(params.filter(value=>typeof value === "number").length,64);
+      return {rows:Array.from({length:49},()=>({programId:1}))};
+    }} as unknown as Pick<typeof db,"execute">;
+    await readPublicCatalogPrices([0,-1,NaN],now,read);
+    assert.equal(calls,0);
+    const result = await readPublicCatalogPrices([1,1,...Array.from({length:90},(_,i)=>i+1)],now,read);
+    assert.equal(calls,1);
+    assert.equal(result.get(1)?.length,48);
+    assert.equal(result.get(1)?.truncated,true);
+  });
+
+  await t.test("rollback failure discards the client, successful rollback leaves it reusable", async()=>{
+    const { discardAfterRollback } = await import("../src/lib/rollbackConnection");
+    const client = await pool.connect();
+    let discard = true;
+    try {
+      await client.query("BEGIN");
+      await assert.rejects(client.query("SELECT 1/0"));
+      discard = await discardAfterRollback(client);
+      assert.equal(discard,false);
+      assert.equal((await client.query("SELECT 1 AS ok")).rows[0].ok,1);
+    } finally { client.release(discard); }
+    const broken = { query: async () => { throw new Error("disconnected"); } };
+    assert.equal(await discardAfterRollback(broken as unknown as typeof client),true);
+    assert.equal(await discardAfterRollback(null),false);
+  });
+
+  await t.test("dispatch rechecks active branch, matching student, assignment, recipient grant and agency link",async()=>{
+    const { noticeContext } = await import("../src/lib/notifications/pipelineNoticeContext");
+    const maker = await actor("admin"), recipient = await actor("staff");
+    const key = "test_"+randomUUID().slice(0,8);
+    const policy = {enabled:true,policyVersion:2,recipientType:"assignee",originTypes:["direct"],configuredById:maker.id,
+      templateVersionId:1,senderAccountId:1};
+    await pool.query("INSERT INTO pipeline_stages(entity_type,key,label) VALUES ('application',$1,'Synthetic')",[key]);
+    const [sample] = await db.insert(applicationsTable).values({
+      studentId:unassigned.id,branchId:local.id,assignedToId:recipient.id,stage:key
+    }).returning();
+    // Activate only for the resolver after the insert. Never enqueue or send.
+    const config = (value:object) => pool.query("UPDATE pipeline_stages SET automatic_email=$2 WHERE entity_type='application' AND key=$1",[key,value]);
+    await config(policy);
+    const c=await pool.connect();
+    const resolve = (p:object=policy) => noticeContext(c,{id:"1",entity_kind:"application",entity_id:String(sample.id),stage_key:key,
+      tenant_id:null,board_id:null,channel:"email",policy:p,created_at:new Date()});
+    try {
+      assert.equal("code" in await resolve(),false);
+      const reject = async () => assert.deepEqual(await resolve(),{code:"NOTICE_SCOPE_CHANGED"});
+      await db.update(usersTable).set({permissionOverrides:{"applications.view":false}}).where(eq(usersTable.id,recipient.id));
+      await reject();
+      await db.update(usersTable).set({permissionOverrides:{},branchId:away.id}).where(eq(usersTable.id,recipient.id));
+      await reject();
+      await db.update(usersTable).set({branchId:local.id}).where(eq(usersTable.id,recipient.id));
+      for (const branchId of [away.id,null]) {
+        await db.update(applicationsTable).set({branchId}).where(eq(applicationsTable.id,sample.id));
+        await reject();
+      }
+      await db.update(applicationsTable).set({branchId:local.id}).where(eq(applicationsTable.id,sample.id));
+      assert.equal("code" in await resolve(),false);
+      const agentPolicy = {...policy,recipientType:"agent",originTypes:["agent"]};
+      await config(agentPolicy);
+      await db.update(applicationsTable).set({studentId:foreign.id,agentId:first.id,branchId:away.id}).where(eq(applicationsTable.id,sample.id));
+      assert.deepEqual(await resolve(agentPolicy),{code:"NOTICE_SCOPE_CHANGED"});
+    } finally { c.release(); await config({enabled:false}); }
+  });
+
   await t.test("application notes need both matching records, branch, current session and active agency", async () => {
     const [own, other, otherBranch, moved, inconsistent] = await db.insert(applicationsTable).values([
       {studentId:mine.id, agentId:first.id, branchId:local.id},
@@ -111,6 +245,13 @@ test("staging access boundaries with disposable organisations and sessions", asy
     const notice = (studentId:number) => ({event:"student.updated",data:{studentId}});
     const incoming = [mine,sub,theirs,foreign].map(s=>notice(s.id));
     assert.deepEqual(await visibleNotifications(user.id,incoming),incoming.slice(0,2));
+    const mixed = [notice(mine.id), {event:"student.document_uploaded",data:{studentId:mine.id}}];
+    await db.update(usersTable).set({permissionOverrides:{documents:false}}).where(eq(usersTable.id,user.id));
+    for (const rows of [mixed,[...mixed].reverse()]) {
+      assert.deepEqual(await visibleNotifications(user.id,rows),[mixed[0]]);
+    }
+    await db.update(usersTable).set({permissionOverrides:null}).where(eq(usersTable.id,user.id));
+    assert.deepEqual(await visibleNotifications(user.id,mixed),mixed);
     const eligible = await scopedNotificationRecipients(notice(foreign.id), [first.owner.id,user.id]);
     assert.equal(eligible.length,0);
     await checkAi();

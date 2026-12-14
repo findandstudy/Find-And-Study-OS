@@ -1,3 +1,4 @@
+import { discardAfterRollback } from "../rollbackConnection";
 import { pool } from "@workspace/db";
 import type { PoolClient } from "pg";
 import {
@@ -54,6 +55,7 @@ export async function visaTransaction<T>(
 ): Promise<T> {
   const tenant = visaPreparationScope(process.env);
   if (!tenant) throw new VisaPreparationError(404, "not_available");
+  let discardConnection = false;
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
@@ -100,10 +102,10 @@ export async function visaTransaction<T>(
     await client.query("COMMIT");
     return result;
   } catch (error) {
-    await client.query("ROLLBACK");
+    discardConnection = await discardAfterRollback(client);
     throw error;
   } finally {
-    client.release();
+    client.release(discardConnection);
   }
 }
 

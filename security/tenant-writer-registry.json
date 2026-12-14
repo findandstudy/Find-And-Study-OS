@@ -23,10 +23,12 @@
     {
       "path": "artifacts/api-server/src/lib/agencyStaff.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Platform Engineering",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "reviewSha256": "63a27aff3b8f8b897c6fec51e866bfecdda33ee3fa594cee6862dfed4a368a97",
+      "note": "Assignment replacement locks the active agency, validates the primary and staff against its active branch links and writes both representations through one transaction. Staging agency boundary tests cover rollback, retained mismatches and read scope. No external pilot."
     },
     {
       "path": "artifacts/api-server/src/lib/agentAcademyAccess.ts",
@@ -622,10 +624,12 @@
     {
       "path": "artifacts/api-server/src/lib/notifications/notificationScope.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Platform Engineering",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "reviewSha256": "4885b93d41eb22c734d6b15cc19271d5d83be4d649e94b112821143c16a7d1f3",
+      "note": "Read-only recipient policy. Authoritative record, role, active agency and branch checks and event-specific decision reuse. Staging agency boundaries cover mixed document/profile grants in both orders and immediate revocation. No external pilot."
     },
     {
       "path": "artifacts/api-server/src/lib/notifications/pipelineNoticeConfiguration.ts",
@@ -801,7 +805,7 @@
     },
     {
       "path": "artifacts/api-server/src/lib/portalLifecycleExecution.ts",
-      "reviewSha256": "433515288a96fca82d0c5a0dc2b78d48cef80f71fc75bea634960e42cad3a07d",
+      "reviewSha256": "94c1730b61e2af2848709efba2e5882a1076e75400bef0502256dc1cf6fd27bb",
       "ownership": "external_integration",
       "enforcement": "receipt_guarded",
       "risk": "critical",
@@ -982,20 +986,22 @@
     {
       "path": "artifacts/api-server/src/lib/postgresPublicWebDraftIntakeStore.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "receipt_guarded",
       "risk": "critical",
       "owner": "Catalog & Content",
       "externalPilot": "quarantine",
-      "note": "Governed public-web draft intake store is receipt-bound and runtime-unwired; executor grant and external publication remain disabled."
+      "note": "Draft-only command with dedicated executor, tenant and organisation binding, current draft authority and verified intake receipt before commit. Failure cases in test-postgres-public-web-draft-intake-store. No external pilot.",
+      "reviewSha256": "32beb329d1df5af6320f27c00496a8a20fd25d239f1e6a7bc1681bac905b9a48"
     },
     {
       "path": "artifacts/api-server/src/lib/postgresPublicWebPublicationStore.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "receipt_guarded",
       "risk": "critical",
       "owner": "Catalog & Content",
       "externalPilot": "quarantine",
-      "note": "Governed public-web publication store is maker-checker and receipt-bound; publication/index activation remains disabled."
+      "note": "Dedicated executor, local tenant and organisation checks, authority evidence, bound publication and decision receipts, rollback and connection discard. Verified with test-postgres-public-web-publication-store and runtime-boundary tests. No external pilot.",
+      "reviewSha256": "e04f95c2efd1cb10b99f30d81f0053f99be780cc357e251862705c0b761ebade"
     },
     {
       "path": "artifacts/api-server/src/lib/postgresStudentDocumentRequestResponseStore.ts",
@@ -1037,11 +1043,12 @@
     {
       "path": "artifacts/api-server/src/lib/publicCatalogPriceReadModel.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Catalog & Content",
       "externalPilot": "quarantine",
-      "note": "Bounded read-only verified catalogue price SELECT uses executor.execute; no price writes, external delivery or publication activation."
+      "note": "Read-only bounded price projection. Only active, verified, time-valid prices and corresponding intakes. Caller owns programme visibility. Staging agency boundaries exercise invalid IDs, cap, SQL predicates and overflow. No external pilot.",
+      "reviewSha256": "54a3020a6807c2aca762b3414372eff600d47404608d79b699469075f90ab342"
     },
     {
       "path": "artifacts/api-server/src/lib/publicCatalogQueryPolicy.ts",
@@ -1247,11 +1254,12 @@
     {
       "path": "artifacts/api-server/src/lib/transactionAudit.ts",
       "ownership": "mixed_legacy",
-      "enforcement": "quarantine_required",
+      "enforcement": "receipt_guarded",
       "risk": "high",
       "owner": "Platform Engineering",
       "externalPilot": "quarantine",
-      "note": "Legacy transaction receipts/internal retry queue; not a tenant authorization grant or external rollout."
+      "note": "Only appends receipts on the caller transaction. Caller owns authorisation. Staging agency boundaries exercise both variants under forced abort and commit. No external pilot.",
+      "reviewSha256": "25b21ed9cb107e2648487b196c2382cf8e52229ef1b47317b1193268857ffa4a"
     },
     {
       "path": "artifacts/api-server/src/lib/universityContractChecker.ts",
@@ -1855,7 +1863,7 @@
       "owner": "Portal Automation",
       "externalPilot": "quarantine",
       "note": "Lock settings.view + settings.edit and direct active admin in the rule transaction, serialize rule changes and audit. test-portal-fallbacks, test-portal-fallback-atomicity and test-critical-writes-postgres cover validation, rollback and authority changes. No external pilot.",
-      "reviewSha256": "7fed2c5158b3963792815e92a2a82e8910340a32bfadca91a3b9ce5ac7fb495e"
+      "reviewSha256": "cd4968800a7edc8b3e4c7c894ccb8de74c2de4cb684c17aad7f66e896d387a5e"
     },
     {
       "path": "artifacts/api-server/src/routes/portalUniversityExclusions.ts",
@@ -1865,7 +1873,7 @@
       "owner": "Portal Automation",
       "externalPilot": "quarantine",
       "note": "Live admin settings grants, stable rule identity lock and audit. test-university-exclusions, test-portal-exclusion-atomicity and test-critical-writes-postgres cover conflicts, rollback and revoked authority. No external pilot.",
-      "reviewSha256": "2e9e6304ff404af16ec60b9aa3528d01219324c7071cf19c8e569647a97b021e"
+      "reviewSha256": "9578b3e35144f19e2e7f82f2c7dae9616ca6b9af47d310d18d299d996574561d"
     },
     {
       "path": "artifacts/api-server/src/routes/programDocumentRequirements.ts",
@@ -1913,7 +1921,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/reporting.ts",
-      "reviewSha256": "a8416f12816bf4bae729d7c8c675a492ddc63ad496937cb2a005a35a8d7cc455",
+      "reviewSha256": "51bec9f4df72e579f3e41309dcdc3e16126807b91ae11ffa11632f8da096c980",
       "ownership": "mixed_legacy",
       "enforcement": "runtime_scoped",
       "risk": "high",
@@ -2124,10 +2132,12 @@
     {
       "path": "artifacts/api-server/src/scripts/seedDocumentTypes.ts",
       "ownership": "mixed_legacy",
-      "enforcement": "quarantine_required",
+      "enforcement": "allowlisted_global",
       "risk": "critical",
       "owner": "Evidence & Storage",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "reviewSha256": "37104253ef860321770d9665acd449b6d64fae94702991b3f3bc33db56d00c85",
+      "note": "Platform document types only. Serialised non-destructive seeding preserves existing customisations and duplicate rows. Staging disposable seed replay covers off-category, disabled and duplicate data. No external pilot."
     },
     {
       "path": "artifacts/api-server/src/workers/portalLifecycleWorker.ts",
@@ -2436,6 +2446,16 @@
       "owner": "Admissions Platform",
       "externalPilot": "quarantine",
       "note": "Programme lookup can lock a row. The publishedProgrammeAdmissionKey match identifies a key helper. Review the consuming command."
+    },
+    {
+      "path": "artifacts/api-server/src/lib/rollbackConnection.ts",
+      "ownership": "platform_global",
+      "enforcement": "runtime_scoped",
+      "risk": "medium",
+      "owner": "Platform Security",
+      "externalPilot": "quarantine",
+      "note": "Transaction cleanup only. The only SQL command is ROLLBACK. A failed rollback signals release(true), covered by the disposable agency boundary tests.",
+      "reviewSha256": "87af39470018108b80a9792a6d295b10d1e785ef3d9d57366cf76802f0ad7d56"
     }
   ]
 }

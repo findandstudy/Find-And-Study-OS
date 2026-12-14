@@ -56,6 +56,7 @@ let currentUser: {
   id: number;
   role: string;
   isActive: boolean;
+  managingAgentId?: number;
   firstName?: string | null;
   lastName?: string | null;
   email?: string | null;
@@ -247,10 +248,17 @@ test("Document Access Control — Faz S2", async (t) => {
 
   // ── D2: agent_staff "documents" perm gate + row-level scope ────────────────
 
+  await t.test("D2 agency binding cannot drift or disappear during an authorized read", async () => {
+    for (const managingAgentId of [undefined, agentBId]) {
+      currentUser = {id:agentStaffWithPerm,role:"agent_staff",isActive:true,managingAgentId};
+      assert.equal((await apiReq("GET", `/api/documents/${docA1}`)).status,403);
+    }
+  });
+
   await t.test(
     "D2 agent_staff without 'documents' perm cannot GET /documents/:id → 403",
     async () => {
-      currentUser = { id: agentStaffNoPerm, role: "agent_staff", isActive: true };
+      currentUser = { id: agentStaffNoPerm, role: "agent_staff", isActive: true, managingAgentId: agentAId };
       const { status } = await apiReq("GET", `/api/documents/${docA1}`);
       assert.equal(status, 403, `expected 403, got ${status}`);
     },
@@ -259,7 +267,7 @@ test("Document Access Control — Faz S2", async (t) => {
   await t.test(
     "D2 agent_staff with 'documents' perm + in-scope doc → 200",
     async () => {
-      currentUser = { id: agentStaffWithPerm, role: "agent_staff", isActive: true };
+      currentUser = { id: agentStaffWithPerm, role: "agent_staff", isActive: true, managingAgentId: agentAId };
       const { status } = await apiReq("GET", `/api/documents/${docA1}`);
       assert.equal(status, 200, `expected 200, got ${status}`);
     },
@@ -268,7 +276,7 @@ test("Document Access Control — Faz S2", async (t) => {
   await t.test(
     "D2 agent_staff with 'documents' perm cannot access out-of-scope doc → 403",
     async () => {
-      currentUser = { id: agentStaffWithPerm, role: "agent_staff", isActive: true };
+      currentUser = { id: agentStaffWithPerm, role: "agent_staff", isActive: true, managingAgentId: agentAId };
       const { status } = await apiReq("GET", `/api/documents/${docB1}`);
       assert.equal(status, 403, `expected 403, got ${status}`);
     },
@@ -279,7 +287,7 @@ test("Document Access Control — Faz S2", async (t) => {
   await t.test(
     "D3 agent_staff without 'documents' perm cannot GET /documents/:id/download → 403",
     async () => {
-      currentUser = { id: agentStaffNoPerm, role: "agent_staff", isActive: true };
+      currentUser = { id: agentStaffNoPerm, role: "agent_staff", isActive: true, managingAgentId: agentAId };
       const { status } = await apiReq(
         "GET",
         `/api/documents/${docA1}/download`,

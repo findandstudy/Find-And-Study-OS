@@ -1,3 +1,4 @@
+import { handleWriteAuthorityError, lockWriteActor } from "../lib/writeAuthority";
 import { writeAuditInTransaction } from "../lib/transactionAudit";
 import { sparsePartial } from "../lib/zodPatch";
 import { Router, type IRouter } from "express";
@@ -12,7 +13,7 @@ import {
   knowledgeSourcesTable,
 } from "@workspace/db";
 import { and, asc, eq, ne } from "drizzle-orm";
-import { requireAuth, requireRole, logAudit } from "../lib/auth";
+import { requireAuth, requirePermission, requireRole } from "../lib/auth";
 import { ADMIN_ROLES } from "../lib/roles";
 import {
   aiAgentPatchRequiresSuperAdmin,
@@ -66,12 +67,12 @@ function botDto(row: typeof aiBotsTable.$inferSelect) {
   };
 }
 
-router.get("/ai-bots", requireAuth, requireRole(...ADMIN_ROLES), async (_req, res) => {
+router.get("/ai-bots", requireAuth, requireRole(...ADMIN_ROLES), requirePermission("settings.view"), async (_req, res) => {
   const rows = await db.select().from(aiBotsTable).orderBy(asc(aiBotsTable.name));
   res.json({ bots: rows.map(botDto) });
 });
 
-router.post("/ai-bots", requireAuth, requireRole(...ADMIN_ROLES), async (req, res): Promise<void> => {
+router.post("/ai-bots", requireAuth, requireRole(...ADMIN_ROLES), requirePermission("settings.view", "settings.edit"), async (req, res): Promise<void> => {
   const parsed = botCreateSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: "Invalid AI bot", details: parsed.error.flatten() });
@@ -98,6 +99,7 @@ router.post("/ai-bots", requireAuth, requireRole(...ADMIN_ROLES), async (req, re
     defaultOnForNew: false,
   };
   const [row] = await db.transaction(async (tx) => {
+    await lockWriteActor(tx, req, ["settings.view", "settings.edit"]);
     if (makeDefault) await tx.update(aiBotsTable).set({ isDefault: false });
     const [created] = await tx.insert(aiBotsTable).values({
       name: input.name,
@@ -148,7 +150,7 @@ router.post("/ai-bots", requireAuth, requireRole(...ADMIN_ROLES), async (req, re
   res.status(201).json({ bot: botDto(row), config: initialConfig });
 });
 
-router.patch("/ai-bots/:id", requireAuth, requireRole(...ADMIN_ROLES), async (req, res): Promise<void> => {
+router.patch("/ai-bots/:id", requireAuth, requireRole(...ADMIN_ROLES), requirePermission("settings.view", "settings.edit"), async (req, res): Promise<void> => {
   const id = Number(req.params.id);
   const parsed = botUpdateSchema.safeParse(req.body);
   if (!Number.isInteger(id) || !parsed.success) {
@@ -185,6 +187,7 @@ router.patch("/ai-bots/:id", requireAuth, requireRole(...ADMIN_ROLES), async (re
     }
   }
   const row = await db.transaction(async (tx) => {
+    await lockWriteActor(tx, req, ["settings.view", "settings.edit"]);
     if (input.isDefault === true) {
       await tx.update(aiBotsTable).set({ isDefault: false }).where(ne(aiBotsTable.id, id));
     }
@@ -204,7 +207,7 @@ router.patch("/ai-bots/:id", requireAuth, requireRole(...ADMIN_ROLES), async (re
   res.json({ bot: botDto(row) });
 });
 
-router.get("/ai-bots/:id/config", requireAuth, requireRole(...ADMIN_ROLES), async (req, res): Promise<void> => {
+router.get("/ai-bots/:id/config", requireAuth, requireRole(...ADMIN_ROLES), requirePermission("settings.view"), async (req, res): Promise<void> => {
   const id = Number(req.params.id);
   const [bot] = Number.isInteger(id)
     ? await db.select({ id: aiBotsTable.id }).from(aiBotsTable).where(eq(aiBotsTable.id, id))
@@ -216,7 +219,7 @@ router.get("/ai-bots/:id/config", requireAuth, requireRole(...ADMIN_ROLES), asyn
   res.json({ config: await getAiAgentConfig(id) });
 });
 
-router.put("/ai-bots/:id/config", requireAuth, requireRole(...ADMIN_ROLES), async (req, res): Promise<void> => {
+router.put("/ai-bots/:id/config", requireAuth, requireRole(...ADMIN_ROLES), requirePermission("settings.view", "settings.edit"), async (req, res): Promise<void> => {
   const id = Number(req.params.id);
   const parsed = aiAgentConfigPatchSchema.safeParse(req.body);
   if (!Number.isInteger(id) || !parsed.success) {
@@ -238,6 +241,7 @@ router.put("/ai-bots/:id/config", requireAuth, requireRole(...ADMIN_ROLES), asyn
       patch = stripAlreadyEnabledAiAgentControls(current, patch);
     }
     const config = await db.transaction(async tx => {
+      await lockWriteActor(tx, req, ["settings.view", "settings.edit"]);
     const config = await writeAiAgentConfig(patch, id, tx);
     await writeAuditInTransaction(tx, req.user!.id, "update_ai_bot_config", "ai_bot", id, {
       enabled: config.enabled,
@@ -257,7 +261,7 @@ router.put("/ai-bots/:id/config", requireAuth, requireRole(...ADMIN_ROLES), asyn
   }
 });
 
-router.get("/ai-bots/channel-accounts", requireAuth, requireRole(...ADMIN_ROLES), async (_req, res) => {
+router.get("/ai-bots/channel-accounts", requireAuth, requireRole(...ADMIN_ROLES), requirePermission("settings.view"), async (_req, res) => {
   const accounts = await db
     .select({
       id: channelAccountsTable.id,
@@ -274,7 +278,7 @@ router.get("/ai-bots/channel-accounts", requireAuth, requireRole(...ADMIN_ROLES)
   res.json({ accounts });
 });
 
-router.get("/communication-pipelines", requireAuth, requireRole(...ADMIN_ROLES), async (_req, res) => {
+router.get("/communication-pipelines", requireAuth, requireRole(...ADMIN_ROLES), requirePermission("settings.view"), async (_req, res) => {
   const rows = await db.select().from(communicationPipelinesTable).orderBy(asc(communicationPipelinesTable.name));
   const assignments = await db
     .select({
@@ -298,7 +302,7 @@ router.get("/communication-pipelines", requireAuth, requireRole(...ADMIN_ROLES),
   });
 });
 
-router.post("/communication-pipelines", requireAuth, requireRole(...ADMIN_ROLES), async (req, res): Promise<void> => {
+router.post("/communication-pipelines", requireAuth, requireRole(...ADMIN_ROLES), requirePermission("settings.view", "settings.edit"), async (req, res): Promise<void> => {
   const parsed = pipelineCreateSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: "Invalid communication pipeline", details: parsed.error.flatten() });
@@ -325,6 +329,7 @@ router.post("/communication-pipelines", requireAuth, requireRole(...ADMIN_ROLES)
     return;
   }
   const [row] = await db.transaction(async (tx) => {
+    await lockWriteActor(tx, req, ["settings.view", "settings.edit"]);
     if (makeDefault) await tx.update(communicationPipelinesTable).set({ isDefault: false });
     const auditResult = await (tx.insert(communicationPipelinesTable).values({
       name: input.name,
@@ -342,7 +347,7 @@ router.post("/communication-pipelines", requireAuth, requireRole(...ADMIN_ROLES)
   res.status(201).json({ pipeline: row });
 });
 
-router.patch("/communication-pipelines/:id", requireAuth, requireRole(...ADMIN_ROLES), async (req, res): Promise<void> => {
+router.patch("/communication-pipelines/:id", requireAuth, requireRole(...ADMIN_ROLES), requirePermission("settings.view", "settings.edit"), async (req, res): Promise<void> => {
   const id = Number(req.params.id);
   const parsed = pipelineUpdateSchema.safeParse(req.body);
   if (!Number.isInteger(id) || !parsed.success) {
@@ -378,6 +383,7 @@ router.patch("/communication-pipelines/:id", requireAuth, requireRole(...ADMIN_R
     return;
   }
   const row = await db.transaction(async (tx) => {
+    await lockWriteActor(tx, req, ["settings.view", "settings.edit"]);
     if (parsed.data.isDefault === true) {
       await tx.update(communicationPipelinesTable).set({ isDefault: false }).where(ne(communicationPipelinesTable.id, id));
     }
@@ -394,7 +400,7 @@ router.patch("/communication-pipelines/:id", requireAuth, requireRole(...ADMIN_R
   res.json({ pipeline: row });
 });
 
-router.put("/communication-pipelines/:id/accounts", requireAuth, requireRole(...ADMIN_ROLES), async (req, res): Promise<void> => {
+router.put("/communication-pipelines/:id/accounts", requireAuth, requireRole(...ADMIN_ROLES), requirePermission("settings.view", "settings.edit"), async (req, res): Promise<void> => {
   const id = Number(req.params.id);
   const parsed = assignmentSchema.safeParse(req.body);
   if (!Number.isInteger(id) || !parsed.success) {
@@ -448,6 +454,7 @@ router.put("/communication-pipelines/:id/accounts", requireAuth, requireRole(...
     }
   }
   await db.transaction(async (tx) => {
+    await lockWriteActor(tx, req, ["settings.view", "settings.edit"]);
     await tx.delete(communicationPipelineAccountsTable).where(eq(communicationPipelineAccountsTable.pipelineId, id));
     if (accounts.length > 0) {
       await tx.insert(communicationPipelineAccountsTable).values(accounts.map((assignment) => ({
@@ -465,4 +472,5 @@ router.put("/communication-pipelines/:id/accounts", requireAuth, requireRole(...
   res.json({ ok: true });
 });
 
+router.use(handleWriteAuthorityError);
 export default router;

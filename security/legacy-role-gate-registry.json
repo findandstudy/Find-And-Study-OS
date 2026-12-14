@@ -11,7 +11,7 @@
     "routeRegistrations": 1128,
     "requireAuth": 857,
     "requireRole": 550,
-    "requirePermission": 152,
+    "requirePermission": 175,
     "requireScope": 0,
     "directRoleChecks": 65,
     "authOnlyRouteCandidates": 144,
@@ -125,11 +125,11 @@
     },
     {
       "path": "artifacts/api-server/src/routes/ai-defaults.ts",
-      "sha256": "449a06f55fb4ac76302bfb6aff94c9f34fbb8b7f2f709efaa6d578be5796d90f",
+      "sha256": "f2e49f7a04bbffa7935ec800e99147c498a888a7f0c209a29b961b62d16630cc",
       "routeRegistrations": 4,
       "requireAuth": 5,
       "requireRole": 4,
-      "requirePermission": 0,
+      "requirePermission": 4,
       "requireScope": 0,
       "directRoleChecks": 0,
       "authOnlyRouteCandidates": 0,
@@ -185,11 +185,11 @@
     },
     {
       "path": "artifacts/api-server/src/routes/aiBots.ts",
-      "sha256": "58b5bf76ea09629172d7ec633e4225abb7cc2de6f547059147a8821734e03a2e",
+      "sha256": "b4a1e929a971d4f46a03745526996802bbbbb5723db9e1e552c2f8a32236974d",
       "routeRegistrations": 10,
       "requireAuth": 11,
       "requireRole": 10,
-      "requirePermission": 0,
+      "requirePermission": 10,
       "requireScope": 0,
       "directRoleChecks": 1,
       "authOnlyRouteCandidates": 0,
@@ -470,7 +470,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/dataQuality.ts",
-      "sha256": "f642c25aa9cfe0adafc2538890e1939d58c5d9a44e981b67862f3e698593b6ea",
+      "sha256": "ac9c39dc66d613e4c3b366311c33aa9d235c844bf450016aa01a6980b2202668",
       "routeRegistrations": 5,
       "requireAuth": 6,
       "requireRole": 5,
@@ -524,9 +524,9 @@
       "directRoleChecks": 0,
       "authOnlyRouteCandidates": 0,
       "publicRouteCandidates": 3,
-      "enforcement": "legacy_quarantine",
+      "enforcement": "public_reviewed",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration."
+      "note": "Three anonymous GET endpoints, no account actions. Public catalogue policy and active destinations only. Staging tests assert GET-only registrations and omission of an inactive destination from list and detail."
     },
     {
       "path": "artifacts/api-server/src/routes/documents.ts",
@@ -575,7 +575,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/emailAutomation.ts",
-      "sha256": "15c2b6d14eae620fa3645ab6d7741e1ecc19cf064f5f22d5f2b7706655ba9b0d",
+      "sha256": "ec17c7b4d6a87ee8a1d09c3ffbdb7d654979e21bc02ce145c0e8006fdcd5986f",
       "routeRegistrations": 20,
       "requireAuth": 0,
       "requireRole": 0,
@@ -815,7 +815,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/operations.ts",
-      "sha256": "f33695618de727b658c2abcecc4fab2477107518f8fee37e29996eaab72ab038",
+      "sha256": "b498706a73e45f3438078e4534c4e1dd222ea733c9f021bbea809b3d848a1248",
       "routeRegistrations": 1,
       "requireAuth": 2,
       "requireRole": 1,
@@ -965,11 +965,11 @@
     },
     {
       "path": "artifacts/api-server/src/routes/portalProgramFallbacks.ts",
-      "sha256": "7fed2c5158b3963792815e92a2a82e8910340a32bfadca91a3b9ce5ac7fb495e",
+      "sha256": "cd4968800a7edc8b3e4c7c894ccb8de74c2de4cb684c17aad7f66e896d387a5e",
       "routeRegistrations": 4,
       "requireAuth": 5,
       "requireRole": 5,
-      "requirePermission": 0,
+      "requirePermission": 4,
       "requireScope": 0,
       "directRoleChecks": 0,
       "authOnlyRouteCandidates": 0,
@@ -980,11 +980,11 @@
     },
     {
       "path": "artifacts/api-server/src/routes/portalUniversityExclusions.ts",
-      "sha256": "2e9e6304ff404af16ec60b9aa3528d01219324c7071cf19c8e569647a97b021e",
+      "sha256": "9578b3e35144f19e2e7f82f2c7dae9616ca6b9af47d310d18d299d996574561d",
       "routeRegistrations": 5,
       "requireAuth": 6,
       "requireRole": 6,
-      "requirePermission": 0,
+      "requirePermission": 5,
       "requireScope": 0,
       "directRoleChecks": 0,
       "authOnlyRouteCandidates": 0,
@@ -1049,9 +1049,9 @@
       "directRoleChecks": 0,
       "authOnlyRouteCandidates": 0,
       "publicRouteCandidates": 10,
-      "enforcement": "legacy_quarantine",
+      "enforcement": "public_reviewed",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration."
+      "note": "Ten anonymous GET projections for public web content. No authenticated actions. Staging route census plus rejected invalid links and layouts, bounded theme tokens and published content conditions."
     },
     {
       "path": "artifacts/api-server/src/routes/publicSigning.ts",
@@ -1100,7 +1100,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/reporting.ts",
-      "sha256": "a8416f12816bf4bae729d7c8c675a492ddc63ad496937cb2a005a35a8d7cc455",
+      "sha256": "51bec9f4df72e579f3e41309dcdc3e16126807b91ae11ffa11632f8da096c980",
       "routeRegistrations": 8,
       "requireAuth": 9,
       "requireRole": 1,
