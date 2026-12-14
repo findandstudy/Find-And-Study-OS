@@ -9,7 +9,7 @@ for (const [name, value] of Object.entries({
   STAGING_AUDIT_DISPOSABLE: "1", ALLOW_LIVE_INTEGRATIONS: "false", NODE_ENV: "test",
   EMAIL_DELIVERY_DISABLED: "true", BACKGROUND_JOBS_ENABLED: "false",
 })) assert.equal(process.env[name], value);
-const { db, pool, agentsTable, branchesTable, agentBranchesTable, usersTable, documentsTable,
+const { db, pool, agentsTable, branchesTable, agentBranchesTable, usersTable, applicationsTable, documentsTable,
   studentsTable, notesTable, commissionsTable, serviceFeesTable, contractTemplatesTable, signingSessionsTable, signedContractsTable } = await import("@workspace/db");
 assert.deepEqual((await pool.query("select current_database() db, current_user u, inet_server_port() p")).rows[0],
   { db: "fasos_apply_local", u: "fas_migrator", p: 5433 });
@@ -112,6 +112,31 @@ test("staging access boundaries with disposable organisations and sessions", asy
     assert.equal((await request(staff,file)).status,200);
     assert.equal((await request(staff,path(foreign.id)+"/documents")).status,404);
     await override({});
+  });
+  await t.test("an application file is checked against its own branch as well as the assigned student", async()=>{
+    const [remote,localApp]=await db.insert(applicationsTable).values([away,local].map(branch=>({
+      branchId:branch.id,studentId:mine.id,agentId:first.id,assignedToId:staff.id
+    }))).returning();
+    const [remoteDoc,localDoc]=await db.insert(documentsTable).values([remote,localApp].map(app=>({
+      studentId:mine.id,applicationId:app.id,name:"TEST branch",type:"other",fileData:"dGVzdA==",mimeType:"text/plain"
+    }))).returning();
+    const clerk=await actor("agent_staff",first.id,["documents"]);
+    for (const viewer of [staff,clerk]) {
+      const listed = await request(viewer,path(mine.id)+"/documents");
+      assert.equal(listed.status,200);
+      assert.ok(listed.data.some((row:{id:number})=>row.id===localDoc.id));
+      assert.ok(!listed.data.some((row:{id:number})=>row.id===remoteDoc.id));
+      assert.equal((await request(viewer,"/documents/"+localDoc.id+"/download")).status,200);
+      assert.equal((await request(viewer,"/documents/"+remoteDoc.id+"/download")).status,404);
+      assert.equal((await request(viewer,path(mine.id)+"/documents/"+remoteDoc.id+"/download")).status,404);
+      assert.equal((await request(viewer,"/applications/"+remote.id+"/stage-documents")).status,403);
+    }
+    const audit=await pool.query("SELECT resource_id,changes FROM audit_logs WHERE action='authorize_document_access' AND resource_id=ANY($1::int[])",[[localDoc.id,remoteDoc.id]]);
+    assert.equal(audit.rows.length,2);
+    for(const row of audit.rows) {
+      assert.equal(row.resource_id,localDoc.id);
+      assert.deepEqual(JSON.parse(row.changes),{branchId:local.id,mode:"file"});
+    }
   });
   await t.test("agency documents remain within both the organisation and the visible branches",async()=>{
     const clerk=await actor("agent_staff",first.id,["documents"]);

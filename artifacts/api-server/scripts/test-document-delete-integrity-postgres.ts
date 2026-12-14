@@ -110,6 +110,13 @@ test("document boundaries, delete races and atomic audit on real PostgreSQL", as
       assert.ok(metadata.validUntil); assert.ok(!("fileUrl" in metadata) && !("fileData" in metadata));
       const deletion = await fetch(ownEntry.url, { method: "DELETE", headers: { "x-test-admin": "1" } });
       assert.equal(deletion.status, 204);
+      const receipts = await pool.query("SELECT changes FROM audit_logs WHERE resource='application' AND resource_id=$1 AND action IN ('update_stage_document','delete_stage_document')", [ownEntry.application.id]);
+      assert.equal(receipts.rows.length,2);
+      for (const row of receipts.rows) {
+        const changes=JSON.parse(row.changes);
+        assert.equal(changes.branchId,branchA.id);
+        assert.equal(changes.applicationBranchId,branchA.id);
+      }
     });
     await t.test("stage edit cannot commit after the application's branch changes while waiting", async () => {
       const entry = await stageFile();
@@ -272,7 +279,7 @@ test("document boundaries, delete races and atomic audit on real PostgreSQL", as
       assert.equal((await send([])).status,200);
     });
     await t.test("agency document authority is rechecked after reassignment and staff permission removal", async () => {
-      const { agentsTable } = await import("@workspace/db");
+      const { agentsTable, agentBranchesTable } = await import("@workspace/db");
       const { getAgentVisibleIds } = await import("../src/lib/agentVisibility");
       const { lockDocumentActor, lockDocumentSubjects } = await import("../src/lib/documentWriteScope");
       const { WriteAuthorityChanged } = await import("../src/lib/writeAuthority");
@@ -287,10 +294,17 @@ test("document boundaries, delete races and atomic audit on real PostgreSQL", as
         await lockDocumentSubjects(tx,req,grants,[{...own,agentId}]);
       });
       try {
+        // No direct branch on this member. The parent needs a current branch link.
+        await assert.rejects(check(child.id),WriteAuthorityChanged);
+        await db.insert(agentBranchesTable).values({agentId:parent.id,branchId:branchA.id});
         assert.ok((await getAgentVisibleIds(member.id,member.role)).includes(child.id));
         await check(child.id);
         await pool.query("UPDATE agents SET parent_agent_id=NULL WHERE id=$1",[child.id]);
         await assert.rejects(check(child.id),WriteAuthorityChanged);
+        await check(parent.id);
+        await pool.query("DELETE FROM agent_branches WHERE agent_id=$1 AND branch_id=$2",[parent.id,branchA.id]);
+        await assert.rejects(check(parent.id),WriteAuthorityChanged);
+        await db.insert(agentBranchesTable).values({agentId:parent.id,branchId:branchA.id});
         await check(parent.id);
         await pool.query("UPDATE users SET agent_staff_permissions='[]' WHERE id=$1",[member.id]);
         await assert.rejects(check(parent.id),WriteAuthorityChanged);
@@ -367,6 +381,7 @@ test("document boundaries, delete races and atomic audit on real PostgreSQL", as
       assert.equal((await call("DELETE", `/api/documents/${d.id}`)).status, 204);
       assert.ok((await row(d.id)).deleted_at);
       assert.equal((await pool.query("SELECT count(*)::int n FROM audit_logs WHERE action='delete_document' AND resource_id=$1", [d.id])).rows[0].n, 1);
+      assert.equal((await pool.query("SELECT changes::jsonb->>'branchId' b FROM audit_logs WHERE action='delete_document' AND resource_id=$1",[d.id])).rows[0].b,String(branchA.id));
       const a = await doc(), b = await doc();
       const r = await call("POST", "/api/documents/bulk-delete", { ids: [a.id, b.id, a.id] });
       assert.equal(r.status, 200); assert.equal(r.body.deleted, 2);

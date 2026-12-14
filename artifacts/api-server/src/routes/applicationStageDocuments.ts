@@ -127,14 +127,15 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 async function lockStageWrite(tx: Tx, req: Request, id: number, required: string[]) {
   const grants = await lockDocumentActor(tx, req, required);
-  const [binding] = await tx.select({ studentId: applicationsTable.studentId, stage: applicationsTable.stage,
+  const [binding] = await tx.select({ studentId: applicationsTable.studentId, stage: applicationsTable.stage, applicationBranchId: applicationsTable.branchId,
     applicationAgent: applicationsTable.agentId, agentId: studentsTable.agentId, userId: studentsTable.userId,
     assignedToId: studentsTable.assignedToId, branchId: studentsTable.branchId }).from(applicationsTable)
     .innerJoin(studentsTable, eq(studentsTable.id, applicationsTable.studentId))
     .where(and(eq(applicationsTable.id, id), await stageScope(req, grants))).for("update");
   if (!binding) throw new WriteAuthorityChanged();
-  await lockDocumentSubjects(tx, req, grants, [binding], false, binding.applicationAgent);
-  return { ...binding, grants };
+  await lockDocumentSubjects(tx, req, grants, [binding], false, binding.applicationAgent,
+    binding.applicationBranchId === null ? [] : [binding.applicationBranchId]);
+  return { ...binding, grants, audit: { branchId: binding.branchId, applicationBranchId: binding.applicationBranchId } };
 }
 
 async function scopedStageDocuments(req: Request) {
@@ -396,7 +397,7 @@ router.post("/applications/:id/stage-documents", requireAuth, requireAgentStaffP
       action: "upload_stage_document",
       resource: "application",
       resourceId: applicationId,
-      changes: JSON.stringify({ stage, docId: inserted.id }),
+      changes: JSON.stringify({ ...appRow.audit, stage, docId: inserted.id }),
       ipAddress: req.ip || null,
     });
     await recordApplicationNotice(tx,{applicationId,actorId:user.id,event:"document.received",key:"stage-document:"+inserted.id,title:"Document uploaded",body:"A document is available for this application.",data:{documentId:inserted.id,stage}});
@@ -467,7 +468,7 @@ router.patch("/applications/:id/stage-documents/:docId", requireAuth, requireAge
   }
 
   const updated = await db.transaction(async (tx) => {
-    await lockStageWrite(tx, req, applicationId, editGrants);
+    const locked = await lockStageWrite(tx, req, applicationId, editGrants);
     const [saved] = await tx.update(applicationStageDocumentsTable)
       .set(updates)
       .where(and(eq(applicationStageDocumentsTable.id, docId),
@@ -481,7 +482,7 @@ router.patch("/applications/:id/stage-documents/:docId", requireAuth, requireAge
       action: "update_stage_document",
       resource: "application",
       resourceId: applicationId,
-      changes: JSON.stringify({ docId, fields: Object.keys(updates).sort() }),
+      changes: JSON.stringify({ ...locked.audit, docId, fields: Object.keys(updates).sort() }),
       ipAddress: req.ip || null,
     });
     return saved;
@@ -538,7 +539,7 @@ router.delete("/applications/:id/stage-documents/:docId", requireAuth, requireAg
       action: "delete_stage_document",
       resource: "application",
       resourceId: applicationId,
-      changes: JSON.stringify({ docId, stage: doc.stage }),
+      changes: JSON.stringify({ ...locked.audit, docId, stage: doc.stage }),
       ipAddress: req.ip || null,
     });
   });
@@ -773,7 +774,7 @@ router.post("/applications/:id/missing-doc-notes", requireAuth, (req, res, next)
       key: "requests:" + saved.map(row => row.id).sort((a, b) => a - b).join(":"), title: "Documents requested",
       body: "Review and upload the requested application documents.", data: { requestCount: saved.length, stage: stageKey } });
     await writeAuditInTransaction(tx, user.id, "update_missing_doc_notes", "application", applicationId,
-      { count: saved.length, replaced: prior.length, stage: stageKey }, req.ip);
+      { ...locked.audit, count: saved.length, replaced: prior.length, stage: stageKey }, req.ip);
     return saved;
   });
   if (result === null) { res.status(400).json({ error: "Invalid or inactive document type" }); return; }
@@ -816,7 +817,7 @@ router.patch("/applications/:id/missing-doc-notes/:noteId", requireAuth, require
   const fulfilled = req.body?.fulfilled;
   if (typeof fulfilled !== "boolean") { res.status(400).json({ error: "fulfilled must be boolean" }); return; }
   const [updated] = await db.transaction(async (tx) => {
-    await lockStageWrite(tx, req, applicationId, editGrants);
+    const locked = await lockStageWrite(tx, req, applicationId, editGrants);
     const [updated] = await tx.update(applicationStageDocumentsTable)
     .set({ fulfilledAt: fulfilled ? new Date() : null })
     .where(and(eq(applicationStageDocumentsTable.id, noteId),
@@ -824,7 +825,7 @@ router.patch("/applications/:id/missing-doc-notes/:noteId", requireAuth, require
       eq(applicationStageDocumentsTable.isMissingDocNote, true)))
     .returning(stageMetadata);
     if (!updated) throw new WriteAuthorityChanged();
-    await writeAuditInTransaction(tx, user.id, "update_missing_doc_note_fulfilled", "application", applicationId, { noteId, fulfilled }, req.ip);
+    await writeAuditInTransaction(tx, user.id, "update_missing_doc_note_fulfilled", "application", applicationId, { ...locked.audit, noteId, fulfilled }, req.ip);
     return [updated];
   });
   res.json(updated);
@@ -849,14 +850,14 @@ router.delete("/applications/:id/missing-doc-notes/:noteId", requireAuth, requir
   if (!row) { res.status(404).json({ error: "Request not found" }); return; }
 
   await db.transaction(async (tx) => {
-    await lockStageWrite(tx, req, applicationId, deleteGrants);
+    const locked = await lockStageWrite(tx, req, applicationId, deleteGrants);
     const [removed] = await tx.delete(applicationStageDocumentsTable)
       .where(and(eq(applicationStageDocumentsTable.id, noteId),
         eq(applicationStageDocumentsTable.applicationId, applicationId),
         eq(applicationStageDocumentsTable.isMissingDocNote, true)))
       .returning({ id: applicationStageDocumentsTable.id });
     if (!removed) throw new WriteAuthorityChanged();
-    await writeAuditInTransaction(tx, user.id, "delete_missing_doc_note", "application", applicationId, { noteId }, req.ip);
+    await writeAuditInTransaction(tx, user.id, "delete_missing_doc_note", "application", applicationId, { ...locked.audit, noteId }, req.ip);
 
   });
   res.sendStatus(204);
@@ -918,35 +919,26 @@ router.get("/applications/:id/stage-documents/:docId/download", requireAuth, req
   if (docId === null) { res.status(400).json({ error: "Invalid record ID" }); return; }
   const user = req.user!;
 
-  const hasAccess = await verifyApplicationAccess(req, applicationId);
-  if (!hasAccess) { res.status(403).json({ error: "Access denied" }); return; }
-
-  const [doc] = await db.select().from(applicationStageDocumentsTable)
+  const [entry] = await db.select({
+    doc: applicationStageDocumentsTable, branchId: studentsTable.branchId,
+    applicationBranchId: applicationsTable.branchId,
+    firstName: studentsTable.firstName, lastName: studentsTable.lastName,
+  }).from(applicationStageDocumentsTable)
+    .innerJoin(applicationsTable, eq(applicationsTable.id, applicationStageDocumentsTable.applicationId))
+    .innerJoin(studentsTable, eq(studentsTable.id, applicationsTable.studentId))
     .where(and(eq(applicationStageDocumentsTable.id, docId), eq(applicationStageDocumentsTable.applicationId, applicationId),
-      eq(applicationStageDocumentsTable.isMissingDocNote, false), await scopedStageDocuments(req)));
+      eq(applicationStageDocumentsTable.isMissingDocNote, false), await stageScope(req)));
 
-  if (!doc) { res.status(404).json({ error: "Document not found" }); return; }
-
-  // Rebuild descriptive name on the fly so old uploads also get
-  // "FIRSTNAME LASTNAME - StageLabel.ext" at download time.
-  let downloadName = doc.fileName;
-  try {
-    const [appStudent] = await db
-      .select({ firstName: studentsTable.firstName, lastName: studentsTable.lastName })
-      .from(applicationsTable)
-      .innerJoin(studentsTable, eq(studentsTable.id, applicationsTable.studentId))
-      .where(eq(applicationsTable.id, applicationId));
-    if (appStudent) {
-      downloadName = buildDocNameFromParts(
-        appStudent.firstName,
-        appStudent.lastName,
-        doc.stage,
-        doc.mimeType,
-      );
-    }
-  } catch {
-    console.error("[STAGE-DOC] failed to rebuild descriptive name on download");
+  if (!entry) {
+    if (!await verifyApplicationAccess(req, applicationId)) { res.status(403).json({ error: "Access denied" }); return; }
+    res.status(404).json({ error: "Document not found" }); return;
   }
+  const { doc, branchId, applicationBranchId } = entry;
+  await db.insert(auditLogsTable).values({
+    userId: user.id, action: "authorize_stage_document_access", resource: "application", resourceId: applicationId,
+    changes: JSON.stringify({ docId, branchId, applicationBranchId }), ipAddress: req.ip,
+  });
+  const downloadName = buildDocNameFromParts(entry.firstName, entry.lastName, doc.stage, doc.mimeType);
 
   if (doc.fileData) {
     const buffer = Buffer.from(doc.fileData, "base64");

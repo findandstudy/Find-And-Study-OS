@@ -1,8 +1,7 @@
 import type { Request, Response } from "express";
 import { db, documentsTable } from "@workspace/db";
 import { and, eq, isNull, sql } from "drizzle-orm";
-import { ADMIN_ROLES } from "./roles";
-import { assertCanAccessStudent } from "./studentAccess";
+import { assertCanAccessStudent, documentApplicationScope } from "./studentAccess";
 import { loadDocumentBytes } from "./documentBytes";
 import { DocumentByteLimitError } from "./documentByteLimits";
 import { DOCUMENT_OPERATION_LIMITS as L, DocumentOperationError, createDocumentOperationAdmission, throwIfDocumentOperationAborted } from "./documentOperationBudget";
@@ -30,19 +29,24 @@ function binding(source: DocumentExportSource) {
 }
 
 async function validateCurrentAccess(req: Request, sources: DocumentExportSource[], signal: AbortSignal) {
-  const checked = new Set<number>();
+  const branches = new Map<number | null, number | null>();
+  const scope = await documentApplicationScope(req);
   for (const source of sources) {
     throwIfDocumentOperationAborted(signal);
-    if (!ADMIN_ROLES.includes(req.user!.role as any)) {
-      if (!source.studentId) throw new DocumentOperationError("binding_changed");
-      if (!checked.has(source.studentId)) {
-        if (!(await assertCanAccessStudent(req, source.studentId)).ok) throw new DocumentOperationError("binding_changed");
-        checked.add(source.studentId);
+    if (!branches.has(source.studentId)) {
+      if (source.studentId === null) {
+        if (req.user!.role !== "super_admin") throw new DocumentOperationError("binding_changed");
+        branches.set(null, null);
+      } else {
+        const access = await assertCanAccessStudent(req, source.studentId, "document");
+        if (!access.ok) throw new DocumentOperationError("binding_changed");
+        branches.set(source.studentId, access.student.branchId);
       }
     }
-    const [current] = await db.select({ id: documentsTable.id }).from(documentsTable).where(binding(source));
+    const [current] = await db.select({ id: documentsTable.id }).from(documentsTable).where(and(binding(source), scope));
     if (!current) throw new DocumentOperationError("binding_changed");
   }
+  return Object.fromEntries(sources.map(source => [source.id, branches.get(source.studentId) ?? null]));
 }
 
 async function readSources(sources: DocumentExportSource[], maxTotal: number, signal: AbortSignal) {
@@ -84,7 +88,8 @@ function sendBuffer(res: Response, bytes: Buffer, signal: AbortSignal): Promise<
   });
 }
 
-export async function sendDocumentExport(req: Request, res: Response, mode: "zip" | "pdf", sources: DocumentExportSource[], filename: string): Promise<void> {
+export async function sendDocumentExport(req: Request, res: Response, mode: "zip" | "pdf", sources: DocumentExportSource[],
+  filename: string, audit: (branches: Record<string, number | null>) => Promise<void>): Promise<void> {
   const controller = new AbortController();
   const disconnect = () => { if (!res.writableFinished) controller.abort(new DocumentOperationError("aborted")); };
   res.once("close", disconnect);
@@ -98,7 +103,9 @@ export async function sendDocumentExport(req: Request, res: Response, mode: "zip
       await validateCurrentAccess(req, sources, controller.signal);
       const files = await readSources(sources, limits.maxInputBytes, controller.signal);
       const bytes = await runDocumentOperationWorker(mode, files, controller.signal);
-      await validateCurrentAccess(req, sources, controller.signal);
+      const branches = await validateCurrentAccess(req, sources, controller.signal);
+      throwIfDocumentOperationAborted(controller.signal);
+      await audit(branches);
       throwIfDocumentOperationAborted(controller.signal);
       res.setHeader("Cache-Control", "private, no-store");
       res.setHeader("Content-Type", mode === "zip" ? "application/zip" : "application/pdf");

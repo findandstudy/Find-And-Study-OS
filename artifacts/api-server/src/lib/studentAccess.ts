@@ -1,10 +1,10 @@
 import type { Request } from "express";
-import { db, studentsTable } from "@workspace/db";
-import { and, eq, isNull } from "drizzle-orm";
+import { db, studentsTable, applicationsTable, documentsTable } from "@workspace/db";
+import { and, eq, inArray, isNull, or, exists } from "drizzle-orm";
 import { STAFF_ROLES, ADMIN_ROLES, isAgentRole } from "./roles";
 import { getAgentVisibleIds } from "./agentVisibility";
 import { getAgencyMemberAgentIds } from "./agencyStaff";
-import { isInBranchScope } from "./branchScope";
+import { getVisibleBranchIds, isInBranchScope, visibleRecordBranches } from "./branchScope";
 import { canAccessAssignedRecord, getEffectivePermissionSet } from "./permissions";
 
 export type StudentAccessResult =
@@ -63,4 +63,25 @@ export async function assertCanAccessStudent(
   }
 
   return { ok: true, student };
+}
+
+/** Apply alongside the student check. A file linked to an application must
+ * belong to the same student and be inside the application's own scope too. */
+export async function documentApplicationScope(req: Request) {
+  const user = req.user!;
+  const agent = isAgentRole(user.role);
+  const staff = (STAFF_ROLES as readonly string[]).includes(user.role);
+  const grants = staff ? await getEffectivePermissionSet(user) : undefined;
+  const branches = staff || agent ? await getVisibleBranchIds(user.id, user.role, user) : null;
+  const assignedOnly = staff && !(ADMIN_ROLES as readonly string[]).includes(user.role) && !grants?.has("records.view_others");
+  return or(isNull(documentsTable.applicationId), exists(
+    db.select({ id: applicationsTable.id }).from(applicationsTable).where(and(
+      eq(applicationsTable.id, documentsTable.applicationId),
+      eq(applicationsTable.studentId, documentsTable.studentId),
+      isNull(applicationsTable.deletedAt),
+      visibleRecordBranches(applicationsTable.branchId, branches),
+      agent ? inArray(applicationsTable.agentId, await getAgentVisibleIds(user.id, user.role)) : undefined,
+      assignedOnly ? or(isNull(applicationsTable.assignedToId), eq(applicationsTable.assignedToId, user.id)) : undefined,
+    )),
+  ));
 }

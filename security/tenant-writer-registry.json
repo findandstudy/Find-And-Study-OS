@@ -1677,8 +1677,8 @@
       "risk": "critical",
       "owner": "Evidence & Storage",
       "externalPilot": "quarantine",
-      "note": "Local row writes verify current session or precise upload token, live permissions, student and application bindings and locked agency assignments. test-document-delete-integrity-postgres and test-document-hardening-postgres cover transfer races, revoked membership, scope failures, mixed batches and audit rollback. Downstream workers remain separately quarantined. No external pilot.",
-      "reviewSha256": "85460460ea205ac8bc91850d90f6e1d41c143dc64a31ac881f3553cf34f5ab79"
+      "note": "Student and application branches are checked for file access, with branch-specific access and write receipts (test-staging-agency-boundaries-postgres and test-document-delete-integrity-postgres). Local row writes verify current session or precise upload token, live permissions, student and application bindings and locked agency assignments. test-document-delete-integrity-postgres and test-document-hardening-postgres cover transfer races, revoked membership, scope failures, mixed batches and audit rollback. Downstream workers remain separately quarantined. No external pilot.",
+      "reviewSha256": "6b25742b542a65ba49dc468fdf26274f5cba3efe9f0c4e77744919e5458ce93c"
     },
     {
       "path": "artifacts/api-server/src/routes/education-records.ts",

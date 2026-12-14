@@ -245,7 +245,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/applicationStageDocuments.ts",
-      "sha256": "41a3809d88c3fe0820eb63df8e05dd34ff78a703cd6a1e84f0f0f3ff9f5b52c2",
+      "sha256": "67a90ca0e88217ad0e6061ceae3409cef28827735136239e19ca2f5d97923282",
       "routeRegistrations": 10,
       "requireAuth": 11,
       "requireRole": 0,
@@ -530,7 +530,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/documents.ts",
-      "sha256": "6b98bb9d8b7518d39119930af0a871c614b1ea9e34c946ea5c79d6f292f785cd",
+      "sha256": "6b25742b542a65ba49dc468fdf26274f5cba3efe9f0c4e77744919e5458ce93c",
       "routeRegistrations": 14,
       "requireAuth": 14,
       "requireRole": 6,

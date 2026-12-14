@@ -1,6 +1,7 @@
 import type { Request } from "express";
-import { agencyAssignedStaffTable, agentsTable, apiTokensTable, usersTable, type db } from "@workspace/db";
-import { and, asc, eq, inArray, isNull } from "drizzle-orm";
+import { agencyAssignedStaffTable, agentBranchesTable, agentsTable, apiTokensTable, usersTable, type db } from "@workspace/db";
+import { and, asc, eq, inArray, isNull, or } from "drizzle-orm";
+import { applyPermissionOverrides, canAccessAssignedRecord } from "./permissions";
 import { hashToken, isScopeList } from "./apiToken";
 import { extractBearerToken } from "./apiTokenAuth";
 import { resolveAgentFeatures } from "./agentFeatures";
@@ -29,7 +30,7 @@ export async function lockDocumentActor(tx: Tx, req: Request, required: string[]
 // Caller holds the actor and student rows. Never rely on cached agency membership
 // or a pre-upload record visibility decision to authorize a commit.
 export async function lockDocumentSubjects(tx: Tx, req: Request, grants: ReadonlySet<string>,
-  subjects: Subject[], upload = false, applicationAgent?: number | null) {
+  subjects: Subject[], upload = false, applicationAgent?: number | null, applicationBranches: number[] = []) {
   const user = req.user!;
   if (user.role === "super_admin") return;
   if (!subjects.length) throw new WriteAuthorityChanged();
@@ -38,11 +39,12 @@ export async function lockDocumentSubjects(tx: Tx, req: Request, grants: Readonl
     return;
   }
   if (isStaffRole(user.role)) {
+    if (applicationBranches.some(id => id !== user.branchId)) throw new WriteAuthorityChanged();
+    const effective = new Set(grants);
     const needed = new Set<number>();
     for (const s of subjects) {
       if (s.branchId != null && s.branchId !== user.branchId) throw new WriteAuthorityChanged();
-      if (isAdminRole(user.role) || grants.has("records.view_others") || s.assignedToId === user.id ||
-          (s.assignedToId === null && grants.has("records.view_unassigned"))) continue;
+      if (isAdminRole(user.role) || canAccessAssignedRecord(effective, s.assignedToId, user.id)) continue;
       if (!s.agentId) throw new WriteAuthorityChanged();
       needed.add(s.agentId);
     }
@@ -59,24 +61,48 @@ export async function lockDocumentSubjects(tx: Tx, req: Request, grants: Readonl
     const [staff] = await tx.select({ permissions: usersTable.agentStaffPermissions, overrides: usersTable.permissionOverrides })
       .from(usersTable).where(eq(usersTable.id, user.id)).for("share");
     if (!user.managingAgentId || !Array.isArray(staff?.permissions) || !staff.permissions.includes("documents") ||
-        (staff.overrides as Record<string, boolean> | null)?.documents === false) throw new WriteAuthorityChanged();
+        !applyPermissionOverrides(staff.permissions as string[], staff.overrides as Record<string, boolean> | null).has("documents")) throw new WriteAuthorityChanged();
   }
   const agencies = await tx.select({ id: agentsTable.id, parent: agentsTable.parentAgentId,
     plan: agentsTable.planTier, flags: agentsTable.featureOverrides }).from(agentsTable)
     .where(and(user.role === "agent_staff" ? eq(agentsTable.id, user.managingAgentId!) : eq(agentsTable.userId, user.id),
-      eq(agentsTable.status, "active"), isNull(agentsTable.deletedAt))).limit(2).for("share");
+      eq(agentsTable.status, "active"), eq(agentsTable.accessTier, "full"), isNull(agentsTable.deletedAt))).limit(2).for("share");
   if (agencies.length !== 1) throw new WriteAuthorityChanged();
   const [agency] = agencies;
+  if ((user.role === "agent" && agency.parent !== null) || (user.role === "sub_agent" && agency.parent === null)) {
+    throw new WriteAuthorityChanged();
+  }
+  if (agency.parent !== null) {
+    const [parent] = await tx.select({ id: agentsTable.id }).from(agentsTable).where(and(
+      eq(agentsTable.id, agency.parent), isNull(agentsTable.parentAgentId), eq(agentsTable.status, "active"),
+      eq(agentsTable.accessTier, "full"), isNull(agentsTable.deletedAt))).for("share");
+    if (!parent) throw new WriteAuthorityChanged();
+  }
   if (upload && !resolveAgentFeatures(agency.plan, agency.flags).lead_document_upload) throw new WriteAuthorityChanged();
   const children = new Set<number>();
   for (const id of [...subjects.map(s => s.agentId), ...(applicationAgent === undefined ? [] : [applicationAgent])]) {
     if (!id) throw new WriteAuthorityChanged();
     if (id !== agency.id) children.add(id);
   }
-  if (!children.size) return;
-  if (agency.parent != null || user.role === "sub_agent") throw new WriteAuthorityChanged();
-  const rows = await tx.select({ id: agentsTable.id }).from(agentsTable)
-    .where(and(inArray(agentsTable.id, [...children]), eq(agentsTable.parentAgentId, agency.id),
-      isNull(agentsTable.deletedAt), eq(agentsTable.status, "active"))).orderBy(asc(agentsTable.id)).for("share");
-  if (rows.length !== children.size) throw new WriteAuthorityChanged();
+  if (children.size) {
+    if (agency.parent != null || user.role === "sub_agent") throw new WriteAuthorityChanged();
+    const rows = await tx.select({ id: agentsTable.id }).from(agentsTable)
+      .where(and(inArray(agentsTable.id, [...children]), eq(agentsTable.parentAgentId, agency.id),
+        isNull(agentsTable.deletedAt), eq(agentsTable.status, "active"), eq(agentsTable.accessTier, "full")))
+      .orderBy(asc(agentsTable.id)).for("share");
+    if (rows.length !== children.size) throw new WriteAuthorityChanged();
+  }
+
+  // Mirror getVisibleBranchIds while holding both the agency and the links.
+  // A direct branch on the actor was already locked by lockDocumentActor.
+  const required = new Set([...subjects.map(s => s.branchId), ...applicationBranches]
+    .filter((id): id is number => id != null && id !== user.branchId));
+  if (!required.size) return;
+  const links = await tx.select({ branchId: agentBranchesTable.branchId }).from(agentBranchesTable)
+    .innerJoin(agentsTable, eq(agentsTable.id, agentBranchesTable.agentId))
+    .where(and(inArray(agentBranchesTable.branchId, [...required]), isNull(agentsTable.deletedAt),
+      eq(agentsTable.status, "active"), eq(agentsTable.accessTier, "full"),
+      or(eq(agentsTable.id, agency.id), user.role === "agent" ? eq(agentsTable.parentAgentId, agency.id) : undefined)))
+    .orderBy(asc(agentBranchesTable.agentId), asc(agentBranchesTable.branchId)).for("share");
+  if (new Set(links.map(link => link.branchId)).size !== required.size) throw new WriteAuthorityChanged();
 }

@@ -10,7 +10,7 @@ import { recordId } from "../lib/recordId";
 import { getEffectivePermissionSet } from "../lib/permissions";
 import { logOperationalError } from "../lib/operationalLog";
 import { STAFF_ROLES, AGENT_ROLES, ADMIN_ROLES, isAgentRole } from "../lib/roles";
-import { assertCanAccessStudent } from "../lib/studentAccess";
+import { assertCanAccessStudent, documentApplicationScope } from "../lib/studentAccess";
 import { getVisibleBranchIds, visibleRecordBranches } from "../lib/branchScope";
 import { getAgentRecord, getAgentVisibleIds } from "../lib/agentVisibility";
 import { resolveAgentFeatures } from "../lib/agentFeatures";
@@ -56,9 +56,28 @@ const deleteDocument = staffDocumentAccess("documents.view", "documents.delete")
 async function documentOwnerAccess(req: Request, studentId: number | null) {
   if (studentId === null) {
     return req.user?.role === "super_admin"
-      ? { ok: true } as const : { ok: false, status: 403, error: "Access denied" } as const;
+      ? { ok: true, branchId: null } as const : { ok: false, status: 403, error: "Access denied" } as const;
   }
-  return assertCanAccessStudent(req, studentId, "document");
+  const access = await assertCanAccessStudent(req, studentId, "document");
+  return access.ok ? { ok: true, branchId: access.student.branchId } as const : access;
+}
+
+// Record the authorization before streaming. This is not proof of delivery.
+// Never put file contents, storage references or names into the audit log.
+async function auditDocumentAccess(req: Request, id: number, branchId: number | null, mode: "file" | "detail") {
+  await db.insert(auditLogsTable).values({
+    userId: req.user!.id, action: "authorize_document_access", resource: "document", resourceId: id,
+    changes: JSON.stringify({ branchId, mode }), ipAddress: req.ip,
+  });
+}
+
+function exportAudit(req: Request, format: "zip" | "pdf") {
+  return async (branchByDocument: Record<string, number | null>) => {
+    await db.insert(auditLogsTable).values({
+      userId: req.user!.id, action: "authorize_document_export", resource: "document",
+      changes: JSON.stringify({ format, branchByDocument }), ipAddress: req.ip,
+    });
+  };
 }
 
 // A list/detail response must not provide a second path to the file or its
@@ -120,7 +139,18 @@ async function lockDocumentStudentBindings(tx: Pick<typeof db, "select">, expect
 type DocTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 async function lockDocumentTargets(tx: DocTx, req: Request, grants: ReadonlySet<string>,
   students: Map<number, StudentBinding>, targets: Pick<DocumentBinding, "applicationId" | "studentId">[], upload = false) {
+  // Super admins can delete across branches. Resolve and lock those owners
+  // as well so the audit always refers to the record's branch, not the actor's.
+  const missing = [...new Set(targets.flatMap(d => d.studentId != null && !students.has(d.studentId) ? [d.studentId] : []))];
+  if (missing.length) {
+    const rows = await tx.select({ id: studentsTable.id, branchId: studentsTable.branchId,
+      assignedToId: studentsTable.assignedToId, agentId: studentsTable.agentId, userId: studentsTable.userId,
+      deletedAt: studentsTable.deletedAt }).from(studentsTable).where(inArray(studentsTable.id, missing));
+    if (rows.length !== missing.length) throw new DocumentBindingChanged();
+    for (const row of rows) students.set(row.id, row);
+  }
   await lockDocumentStudentBindings(tx, students);
+  const applicationBranches: number[] = [];
   const ids = [...new Set(targets.flatMap(d => d.applicationId == null ? [] : [d.applicationId]))];
   let applicationAgent: number | null | undefined;
   if (ids.length) {
@@ -133,6 +163,7 @@ async function lockDocumentTargets(tx: DocTx, req: Request, grants: ReadonlySet<
         byId.get(d.applicationId)?.studentId !== d.studentId)) throw new DocumentBindingChanged();
     const user = req.user!;
     for (const app of apps) {
+      if (app.branchId !== null) applicationBranches.push(app.branchId);
       if (isAgentRole(user.role)) applicationAgent = app.agentId;
       if (STAFF_ROLES.includes(user.role) && user.role !== "super_admin" &&
           ((app.branchId != null && app.branchId !== user.branchId) ||
@@ -140,7 +171,7 @@ async function lockDocumentTargets(tx: DocTx, req: Request, grants: ReadonlySet<
         throw new WriteAuthorityChanged();
     }
   }
-  await lockDocumentSubjects(tx, req, grants, [...students.values()], upload, applicationAgent);
+  await lockDocumentSubjects(tx, req, grants, [...students.values()], upload, applicationAgent, applicationBranches);
 }
 
 const DOC_PATCH_FIELDS = ["name", "type", "status", "studentId", "applicationId", "notes"];
@@ -270,7 +301,7 @@ router.get("/documents", requireAuth, requireAgentStaffPermission("documents"), 
     ? Math.min(rawLimit, MAX_DOC_LIMIT)
     : DEFAULT_DOC_LIMIT;
 
-  const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
+  const whereClause = and(...conditions, await documentApplicationScope(req));
   const docs = await db.select(await readableFields(req)).from(documentsTable).where(whereClause)
     .orderBy(desc(documentsTable.createdAt), desc(documentsTable.id))
     .limit(limit);
@@ -560,7 +591,7 @@ router.post("/documents", requireAuth, requireAgentStaffPermission("documents"),
       });
     }
     await tx.insert(auditLogsTable).values({ userId: user.id, action: "create_document", resource: "document", resourceId: inserted.id,
-      changes: JSON.stringify({ studentId: inserted.studentId, applicationId: inserted.applicationId }), ipAddress: req.ip });
+      changes: JSON.stringify({ branchId: binding.student?.branchId ?? null, studentId: inserted.studentId, applicationId: inserted.applicationId }), ipAddress: req.ip });
     if (inserted.studentId) {
       if (type === "photo" || type === "photograph") await recomputeStudentPhoto(inserted.studentId,tx,true);
       const [studentRec] = await tx.select({assignedToId:studentsTable.assignedToId}).from(studentsTable).where(eq(studentsTable.id,inserted.studentId));
@@ -607,12 +638,12 @@ router.post("/documents", requireAuth, requireAgentStaffPermission("documents"),
 router.get("/documents/:id/download", requireAuth, requireAgentStaffPermission("documents"), downloadDocument, async (req, res): Promise<void> => {
   const id = recordId(req.params.id) ?? NaN;
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
-  const [doc] = await db.select().from(documentsTable).where(and(eq(documentsTable.id, id), isNull(documentsTable.deletedAt)));
+  const [doc] = await db.select().from(documentsTable).where(and(eq(documentsTable.id, id), isNull(documentsTable.deletedAt), await documentApplicationScope(req)));
   if (!doc) { res.status(404).json({ error: "Document not found" }); return; }
 
   const access = await documentOwnerAccess(req, doc.studentId);
   if (!access.ok) { res.status(access.status).json({ error: access.error }); return; }
-
+  await auditDocumentAccess(req, doc.id, access.branchId, "file");
   const wantsAttachment = req.query.disposition !== "inline";
   const downloadName = (req.query.filename as string | undefined) || doc.name;
   res.setHeader("Cache-Control", "private, no-store");
@@ -732,7 +763,7 @@ router.get("/students/:id/documents", requireAuth, requireAgentStaffPermission("
     .from(documentsTable)
     .where(and(
       eq(documentsTable.studentId, studentId),
-      isNull(documentsTable.deletedAt),
+      isNull(documentsTable.deletedAt), await documentApplicationScope(req),
       or(
         isNotNull(documentsTable.fileKey),
         isNotNull(documentsTable.fileUrl),
@@ -769,10 +800,10 @@ router.get("/students/:id/documents/:docId/download", requireAuth, requireAgentS
     .where(and(
       eq(documentsTable.id, docId),
       eq(documentsTable.studentId, studentId),
-      isNull(documentsTable.deletedAt),
+      isNull(documentsTable.deletedAt), await documentApplicationScope(req),
     ));
   if (!doc) { res.status(404).json({ error: "Document not found" }); return; }
-
+  await auditDocumentAccess(req, doc.id, access.student.branchId, "file");
   const wantsAttachment = req.query.disposition !== "inline";
   const downloadName = (req.query.filename as string | undefined) || doc.name;
   res.setHeader("Cache-Control", "private, no-store");
@@ -795,12 +826,12 @@ router.get("/students/:id/documents/:docId/download", requireAuth, requireAgentS
 router.get("/documents/:id", requireAuth, requireAgentStaffPermission("documents"), readDocument, async (req, res): Promise<void> => {
   const id = recordId(req.params.id) ?? NaN;
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
-  const [doc] = await db.select(await readableFields(req)).from(documentsTable).where(and(eq(documentsTable.id, id), isNull(documentsTable.deletedAt)));
+  const [doc] = await db.select(await readableFields(req)).from(documentsTable).where(and(eq(documentsTable.id, id), isNull(documentsTable.deletedAt), await documentApplicationScope(req)));
   if (!doc) { res.status(404).json({ error: "Document not found" }); return; }
 
   const access = await documentOwnerAccess(req, doc.studentId);
   if (!access.ok) { res.status(access.status).json({ error: access.error }); return; }
-
+  await auditDocumentAccess(req, doc.id, access.branchId, "detail");
   res.json(doc);
 });
 
@@ -809,7 +840,7 @@ router.get("/documents/:id/versions", requireAuth, requireAgentStaffPermission("
   if (!Number.isFinite(id) || id <= 0) { res.status(400).json({ error: "Invalid id" }); return; }
 
   const [current] = await db.select().from(documentsTable).where(
-    and(eq(documentsTable.id, id), isNull(documentsTable.deletedAt)),
+    and(eq(documentsTable.id, id), isNull(documentsTable.deletedAt), await documentApplicationScope(req)),
   );
   if (!current) { res.status(404).json({ error: "Document not found" }); return; }
   if (!current.studentId) { res.status(400).json({ error: "Document has no versionable owner" }); return; }
@@ -910,7 +941,9 @@ router.patch("/documents/:id", requireAuth, requireRole(...STAFF_ROLES), readDoc
     const [changed] = await tx.update(documentsTable).set(updates).where(authorizedDocumentBinding(existingDoc)).returning(documentFields(permissions));
     if (!changed) throw new DocumentBindingChanged();
     await tx.insert(auditLogsTable).values({ userId: req.user!.id, action: "update_document", resource: "document", resourceId: id,
-      changes: JSON.stringify({ changedFields: Object.keys(updates).sort(), studentId: changed.studentId, applicationId: changed.applicationId }), ipAddress: req.ip });
+      changes: JSON.stringify({ changedFields: Object.keys(updates).sort(), studentId: changed.studentId,
+        applicationId: changed.applicationId, branchId: binding.student?.branchId ?? null,
+        previousBranchId: existingDoc.studentId ? studentBindings.get(existingDoc.studentId)?.branchId ?? null : null }), ipAddress: req.ip });
   if (updates.status && existingDoc && updates.status !== existingDoc.status) {
     const recipientIds: number[] = [];
     if (changed.studentId) {
@@ -985,7 +1018,9 @@ router.post("/documents/bulk-delete", requireAuth, requireRole(...STAFF_ROLES), 
       const expected = new Map(docs.map(d => [d.id, d]));
       if (locked.length !== docs.length || locked.some(d => d.deletedAt !== null || d.studentId !== expected.get(d.id)?.studentId || d.applicationId !== expected.get(d.id)?.applicationId)) throw new DocumentBindingChanged();
       await tx.update(documentsTable).set({ deletedAt: new Date() }).where(inArray(documentsTable.id, ids));
-      await tx.insert(auditLogsTable).values({ userId: req.user!.id, action: "bulk_delete_documents", resource: "document", changes: JSON.stringify({ count: docs.length, ids: docs.map(d => d.id) }), ipAddress: req.ip });
+      await tx.insert(auditLogsTable).values({ userId: req.user!.id, action: "bulk_delete_documents", resource: "document",
+        changes: JSON.stringify({ count: docs.length, ids, branchByDocument: Object.fromEntries(docs.map(d =>
+          [d.id, d.studentId ? studentBindings.get(d.studentId)?.branchId ?? null : null])) }), ipAddress: req.ip });
       for (const sid of new Set(docs.filter(d=>d.studentId && (d.type==="photo" || d.type==="photograph")).map(d=>d.studentId!))) await recomputeStudentPhoto(sid,tx,true);
     });
   } catch (error) {
@@ -1020,7 +1055,7 @@ router.delete("/documents/:id", requireAuth, requireRole(...STAFF_ROLES, ...AGEN
       const changed = await tx.update(documentsTable).set({ deletedAt: new Date() })
         .where(authorizedDocumentBinding(doc)).returning({ id: documentsTable.id });
       if (changed.length !== 1) throw new DocumentBindingChanged();
-      await tx.insert(auditLogsTable).values({ userId: user.id, action: "delete_document", resource: "document", resourceId: id, changes: JSON.stringify({ studentId: doc.studentId, applicationId: doc.applicationId }), ipAddress: req.ip });
+      await tx.insert(auditLogsTable).values({ userId: user.id, action: "delete_document", resource: "document", resourceId: id, changes: JSON.stringify({ branchId: doc.studentId ? studentBindings.get(doc.studentId)?.branchId ?? null : null, studentId: doc.studentId, applicationId: doc.applicationId }), ipAddress: req.ip });
       if (doc.studentId && (doc.type==="photo" || doc.type==="photograph")) await recomputeStudentPhoto(doc.studentId,tx,true);
     });
   } catch (error) {
@@ -1057,7 +1092,7 @@ router.get("/documents/download-zip/:studentId", requireAuth, requireRole(...STA
   const docs = await db.select(DOCUMENT_EXPORT_COLUMNS).from(documentsTable).where(
     and(
       eq(documentsTable.studentId, studentId),
-      isNull(documentsTable.deletedAt),
+      isNull(documentsTable.deletedAt), await documentApplicationScope(req),
       or(sql`NULLIF(${documentsTable.fileKey}, '') IS NOT NULL`, sql`NULLIF(${documentsTable.fileData}, '') IS NOT NULL`),
       ...(profileOnly ? [isNull(documentsTable.applicationId)] : []),
       ...(applicationId !== null ? [eq(documentsTable.applicationId, applicationId)] : []),
@@ -1071,7 +1106,7 @@ router.get("/documents/download-zip/:studentId", requireAuth, requireRole(...STA
 
   const studentName = sanitizeFileName(`${student.firstName}_${student.lastName}`).slice(0, 180);
   const seenNames = new Set<string>();
-  await sendDocumentExport(req, res, "zip", docs.map(doc => ({ ...doc, exportName: exportDocumentName(student.firstName, student.lastName, doc.type, doc.mimeType, doc.id, seenNames) })), `${studentName}_documents.zip`);
+  await sendDocumentExport(req, res, "zip", docs.map(doc => ({ ...doc, exportName: exportDocumentName(student.firstName, student.lastName, doc.type, doc.mimeType, doc.id, seenNames) })), `${studentName}_documents.zip`, exportAudit(req, "zip"));
 });
 
 router.post("/documents/merge-pdf", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("documents"), downloadDocument, async (req, res): Promise<void> => {
@@ -1089,7 +1124,7 @@ router.post("/documents/merge-pdf", requireAuth, requireRole(...STAFF_ROLES, ...
   if (ids.some(id => id === null)) { res.status(400).json({ error: "Invalid id" }); return; }
   const numericIds = [...new Set(ids as number[])];
   const docs = await db.select(DOCUMENT_EXPORT_COLUMNS).from(documentsTable).where(
-    and(inArray(documentsTable.id, numericIds), isNull(documentsTable.deletedAt))
+    and(inArray(documentsTable.id, numericIds), isNull(documentsTable.deletedAt), await documentApplicationScope(req))
   );
 
   const pdfDocs = docs.filter(d => (d.hasInline || d.fileKey) && d.mimeType === "application/pdf");
@@ -1098,7 +1133,6 @@ router.post("/documents/merge-pdf", requireAuth, requireRole(...STAFF_ROLES, ...
     return;
   }
 
-  // Check each distinct owner, even if the request supplied a student filter.
   for (const studentId of new Set(docs.map(doc => doc.studentId))) {
     const access = await documentOwnerAccess(req, studentId);
     if (!access.ok) { res.status(access.status).json({ error: access.error }); return; }
@@ -1107,7 +1141,7 @@ router.post("/documents/merge-pdf", requireAuth, requireRole(...STAFF_ROLES, ...
   if (docs.length !== numericIds.length) { res.status(404).json({ error: "Document not found" }); return; }
   const byId = new Map(pdfDocs.map(doc => [doc.id, doc]));
   const ordered = numericIds.flatMap(id => byId.has(id) ? [{ ...byId.get(id)!, exportName: `document-${id}.pdf` }] : []);
-  await sendDocumentExport(req, res, "pdf", ordered, "merged_documents.pdf");
+  await sendDocumentExport(req, res, "pdf", ordered, "merged_documents.pdf", exportAudit(req, "pdf"));
 });
 
 router.post("/documents/:id/extract", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("documents"), downloadDocument, async (req, res): Promise<void> => {
