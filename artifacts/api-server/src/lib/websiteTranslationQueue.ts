@@ -1,6 +1,10 @@
 import crypto from "node:crypto";
+import type { Request } from "express";
+import { WriteAuthorityChanged } from "./writeAuthority";
+import { lockTranslationLease, lockWebsiteAdmin, currentTranslationLease, type TranslationLease } from "./websiteTranslationAuthority";
+import { writeAuditInTransaction } from "./transactionAudit";
 import { observeQueueCycle } from "./queueObservations";
-import { auditLogsTable, db, integrationsTable, pool, settingsTable, usersTable, websiteTranslationJobsTable } from "@workspace/db";
+import { auditLogsTable, db, integrationsTable, pool, settingsTable, websiteTranslationJobsTable } from "@workspace/db";
 import { and, eq, gte, inArray, sql } from "drizzle-orm";
 import { decryptConfig, isEncrypted } from "./encryption";
 import { AiContentService } from "./aiService";
@@ -10,7 +14,7 @@ import { publishDetailContentDraft, readDetailContentDraft } from "./websiteDeta
 import { invalidatePublicCatalogRenderCache } from "./publicCatalogRenderReadModel";
 
 type QueueKind = "destination" | "city" | "university" | "program";
-type Claimed = { id: number; kind: QueueKind; entityId: number; locale: string; attempts: number; createdBy: number; provider: string | null; model: string | null; phase: "translate" | "publish"; reviewedBy: number | null; generatedPageId: number | null; generatedDigest: string | null };
+type Claimed = TranslationLease & { id: number; kind: QueueKind; entityId: number; locale: string; attempts: number; createdBy: number; provider: string | null; model: string | null; phase: "translate" | "publish"; reviewedBy: number | null; generatedPageId: number | null; generatedDigest: string | null };
 
 async function settingsAndProvider(job?: Claimed, forceFallback = false) {
   const [row] = await db.select({ featureFlags: settingsTable.featureFlags }).from(settingsTable).limit(1);
@@ -48,10 +52,11 @@ export async function readWebsiteTranslationProviderStatus(): Promise<{
   };
 }
 
-export async function enqueueWebsiteTranslations(input: { kind: QueueKind; entityIds: number[]; locales: string[]; actorId: number }) {
+export async function enqueueWebsiteTranslations(input: { request?: Request; kind: QueueKind; entityIds: number[]; locales: string[]; actorId: number }) {
   return db.transaction(async tx => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('website-translation-enqueue-budget'))`);
-    const [row] = await tx.select({ featureFlags: settingsTable.featureFlags }).from(settingsTable).limit(1);
+    await lockWebsiteAdmin(tx, input.actorId, input.request);
+    const [row] = await tx.select({ featureFlags: settingsTable.featureFlags }).from(settingsTable).limit(1).for("share");
     const settings = readWebsiteAiSettings(row?.featureFlags);
     const publicKind = input.kind === "destination" ? "country" : input.kind;
     if (!settings.enabled || !settings.allowedKinds.includes(publicKind) || input.locales.some(locale => !settings.allowedLocales.includes(locale) || locale === "en")) throw new Error("POLICY_DENIED");
@@ -83,7 +88,7 @@ export async function enqueueWebsiteTranslations(input: { kind: QueueKind; entit
  * source without unexpectedly creating every supported language or spending
  * model budget on locales that are not in use.
  */
-export async function enqueuePublishedLocaleRefreshes(input: { kind: QueueKind; entityId: number; locales: string[]; actorId: number }) {
+export async function enqueuePublishedLocaleRefreshes(input: { request: Request; kind: QueueKind; entityId: number; locales: string[]; actorId: number }) {
   const [row] = await db.select({ featureFlags: settingsTable.featureFlags }).from(settingsTable).limit(1);
   const settings = readWebsiteAiSettings(row?.featureFlags);
   const publicKind = input.kind === "destination" ? "country" : input.kind;
@@ -91,7 +96,7 @@ export async function enqueuePublishedLocaleRefreshes(input: { kind: QueueKind; 
   const eligible = [...new Set(input.locales)]
     .filter(locale => locale !== "en" && settings.allowedLocales.includes(locale));
   if (!eligible.length) return { batchId: null, queued: 0 };
-  return enqueueWebsiteTranslations({ kind: input.kind, entityIds: [input.entityId], locales: eligible, actorId: input.actorId });
+  return enqueueWebsiteTranslations({ request: input.request, kind: input.kind, entityIds: [input.entityId], locales: eligible, actorId: input.actorId });
 }
 
 export async function claimWebsiteTranslation(workerId: string): Promise<Claimed | null> {
@@ -107,58 +112,104 @@ export async function claimWebsiteTranslation(workerId: string): Promise<Claimed
     UPDATE website_translation_jobs job SET status='failed',error_code='WORKER_LEASE_EXPIRED',leased_at=NULL,lease_expires_at=NULL,worker_id=NULL,updated_at=now()
     FROM expired WHERE job.id=expired.id RETURNING job.id
   ) UPDATE website_translation_jobs job SET status=CASE WHEN candidate.original_status IN ('publish_queued','publishing') THEN 'publishing' ELSE 'processing' END, attempts=CASE WHEN candidate.original_status IN ('publish_queued','publishing') THEN job.attempts ELSE job.attempts+1 END, leased_at=now(), lease_expires_at=now()+interval '3 minutes', worker_id=$1, error_code=NULL, updated_at=now()
-    FROM candidate WHERE job.id=candidate.id RETURNING job.id, job.kind, job.entity_id, job.locale, job.attempts, job.created_by, job.provider, job.model, CASE WHEN candidate.original_status IN ('publish_queued','publishing') THEN 'publish' ELSE 'translate' END AS phase, job.reviewed_by, job.generated_page_id, job.generated_digest`, [workerId]);
+    FROM candidate WHERE job.id=candidate.id RETURNING extract(epoch from job.leased_at)::text AS generation, job.id, job.kind, job.entity_id, job.locale, job.attempts, job.created_by, job.provider, job.model, CASE WHEN candidate.original_status IN ('publish_queued','publishing') THEN 'publish' ELSE 'translate' END AS phase, job.reviewed_by, job.generated_page_id, job.generated_digest`, [workerId]);
   const row = result.rows[0];
-  return row ? { id: row.id, kind: row.kind, entityId: row.entity_id, locale: row.locale, attempts: row.attempts, createdBy: row.created_by, provider: row.provider, model: row.model, phase: row.phase, reviewedBy: row.reviewed_by, generatedPageId: row.generated_page_id, generatedDigest: row.generated_digest } : null;
+  return row ? { workerId, generation: row.generation, id: row.id, kind: row.kind, entityId: row.entity_id, locale: row.locale, attempts: row.attempts, createdBy: row.created_by, provider: row.provider, model: row.model, phase: row.phase, reviewedBy: row.reviewed_by, generatedPageId: row.generated_page_id, generatedDigest: row.generated_digest } : null;
 }
 
 async function markFailure(job: Claimed, workerId: string, code: string, retryable: boolean, maxAttempts: number, providerCalls: number) {
   const delay = [30, 120, 600, 1800, 7200, 21600, 43200][Math.min(job.attempts - 1, 6)];
   const status = retryable && job.attempts < maxAttempts ? "retrying" : "failed";
-  await pool.query(`UPDATE website_translation_jobs SET status=$3,error_code=$4,next_attempt_at=CASE WHEN $3='retrying' THEN now()+make_interval(secs=>$5) ELSE next_attempt_at END,leased_at=NULL,lease_expires_at=NULL,worker_id=NULL,updated_at=now() WHERE id=$1 AND worker_id=$2 AND status='processing'`, [job.id, workerId, status, code, delay]);
-  await db.insert(auditLogsTable).values({ userId: job.createdBy, action: "website_ai_content_execute", resource: "website_translation_job", resourceId: job.id, changes: JSON.stringify({ operation: "queued_translation", kind: job.kind, locales: [job.locale], requests: providerCalls, estimatedTokens: providerCalls * 4_000, succeeded: 0, failed: 1, provider: job.provider, model: job.model, errorCode: code, retrying: status === "retrying", publication: "draft_only" }) });
+  if (workerId !== job.workerId) return;
+  await db.transaction(async tx => {
+    const [updated] = await tx.update(websiteTranslationJobsTable).set({
+      status, errorCode: code, updatedAt: new Date(), leasedAt: null, leaseExpiresAt: null, workerId: null,
+      ...(status === "retrying" ? { nextAttemptAt: sql`now() + make_interval(secs=>${delay})` } : {}),
+    }).where(currentTranslationLease(job)).returning({ id: websiteTranslationJobsTable.id });
+    if (updated) await writeAuditInTransaction(tx, job.createdBy, "website_ai_content_execute", "website_translation_job", job.id, {
+      operation: "queued_translation", kind: job.kind, locales: [job.locale], requests: providerCalls,
+      estimatedTokens: providerCalls * 4_000, succeeded: 0, failed: 1, provider: job.provider, model: job.model,
+      errorCode: code, retrying: status === "retrying", publication: "draft_only",
+    });
+  });
+}
+
+async function bindProvider(job: Claimed, provider: string | null, model: string | null) {
+  await db.transaction(async tx => {
+    await lockTranslationLease(tx, job);
+    const [saved] = await tx.update(websiteTranslationJobsTable).set({ provider, model, updatedAt: new Date() })
+      .where(currentTranslationLease(job)).returning({ id: websiteTranslationJobsTable.id });
+    if (!saved) throw new Error("TRANSLATION_LEASE_LOST");
+  });
 }
 
 export async function processWebsiteTranslation(job: Claimed, workerId: string) {
+  if (job.workerId !== workerId) throw new Error("TRANSLATION_LEASE_LOST");
   if (job.phase === "publish") {
     try {
       if (!job.reviewedBy || !job.generatedPageId || !job.generatedDigest) throw new Error("APPROVAL_MISSING");
-      const [reviewer] = await db.select({ role: usersTable.role }).from(usersTable).where(eq(usersTable.id, job.reviewedBy)).limit(1);
-      await publishDetailContentDraft(job.generatedPageId, job.generatedDigest, job.reviewedBy, reviewer?.role === "super_admin");
-      await pool.query(`UPDATE website_translation_jobs SET status='published',error_code=NULL,leased_at=NULL,lease_expires_at=NULL,worker_id=NULL,updated_at=now() WHERE id=$1 AND worker_id=$2 AND status='publishing'`, [job.id, workerId]);
-      invalidatePublicCatalogRenderCache({ detailTemplate: job.kind });
+      await publishDetailContentDraft(job.generatedPageId, job.generatedDigest, job.reviewedBy, { lease: job });
     } catch (error) {
-      await pool.query(`UPDATE website_translation_jobs SET status='approved',error_code=$3,leased_at=NULL,lease_expires_at=NULL,worker_id=NULL,updated_at=now() WHERE id=$1 AND worker_id=$2 AND status='publishing'`, [job.id, workerId, error instanceof Error ? error.message.slice(0, 120) : "PUBLISH_FAILED"]);
+      const code = error instanceof Error && ["APPROVAL_MISSING", "CONFLICT", "REVIEWER_REQUIRED"].includes(error.message)
+        ? error.message : "PUBLISH_REVIEW_REQUIRED";
+      await db.transaction(async tx => {
+        const [updated] = await tx.update(websiteTranslationJobsTable).set({
+          status: "review_required", errorCode: code, reviewedAt: null, reviewedBy: null,
+          leasedAt: null, leaseExpiresAt: null, workerId: null, updatedAt: new Date(),
+        }).where(currentTranslationLease(job)).returning({ id: websiteTranslationJobsTable.id });
+        if (updated) await writeAuditInTransaction(tx, null, "website_translation_publish_held", "website_translation_job", job.id, { code });
+      });
+      return;
     }
+    invalidatePublicCatalogRenderCache({ detailTemplate: job.kind });
+    return;
+  }
+  try {
+    await db.transaction(tx => lockTranslationLease(tx, job));
+  } catch {
+    await markFailure(job, workerId, "POLICY_DENIED", false, 0, 0);
     return;
   }
   let resolved = await settingsAndProvider(job);
   if (!resolved.settings.enabled || !resolved.service) { await markFailure(job, workerId, "PROVIDER_UNAVAILABLE", true, resolved.settings.maxAttempts, 0); return; }
   let providerCalls = 0;
   try {
-    await pool.query(`UPDATE website_translation_jobs SET provider=coalesce(provider,$3),model=coalesce(model,$4),updated_at=now() WHERE id=$1 AND worker_id=$2 AND status='processing'`, [job.id, workerId, resolved.provider, resolved.model]);
+    await bindProvider(job, resolved.provider, resolved.model);
     providerCalls += 1;
-    let result = await regenerateDetailContentDraft({ kind: job.kind, entityId: job.entityId, locale: job.locale, actorId: job.createdBy, ai: resolved.service, mode: "regenerate" });
+    let result = await regenerateDetailContentDraft({ authority: { lease: job }, kind: job.kind, entityId: job.entityId, locale: job.locale, actorId: job.createdBy, ai: resolved.service, mode: "regenerate" });
     if (result.status === "preserved" || result.error === "SOURCE_NOT_FOUND") providerCalls = 0;
     const fallbackEligible = result.status === "failed" && ["UNAVAILABLE", "INVALID_GENERATED_CONTENT"].includes(result.error || "");
     if (fallbackEligible && resolved.settings.fallbackModel && resolved.model !== resolved.settings.fallbackModel) {
       resolved = await settingsAndProvider(job, true);
       if (!resolved.service) throw new Error(result.error || "GENERATION_FAILED");
-      await pool.query(`UPDATE website_translation_jobs SET model=$3,updated_at=now() WHERE id=$1 AND worker_id=$2 AND status='processing'`, [job.id, workerId, resolved.model]);
+      await bindProvider(job, resolved.provider, resolved.model);
       providerCalls += 1;
-      result = await regenerateDetailContentDraft({ kind: job.kind, entityId: job.entityId, locale: job.locale, actorId: job.createdBy, ai: resolved.service, mode: "regenerate" });
+      result = await regenerateDetailContentDraft({ authority: { lease: job }, kind: job.kind, entityId: job.entityId, locale: job.locale, actorId: job.createdBy, ai: resolved.service, mode: "regenerate" });
     }
     if (result.status === "failed" || !result.pageId) throw new Error(result.error || "GENERATION_FAILED");
     const draft = await readDetailContentDraft(job.kind, job.entityId, job.locale);
     if (!draft.pageId || !draft.digest) throw new Error("DRAFT_MISSING");
-    await pool.query(`UPDATE website_translation_jobs SET status='review_required',provider=$3,model=$4,generated_page_id=$5,generated_digest=$6,error_code=NULL,leased_at=NULL,lease_expires_at=NULL,worker_id=NULL,updated_at=now() WHERE id=$1 AND worker_id=$2 AND status='processing'`, [job.id, workerId, resolved.provider, resolved.model, draft.pageId, draft.digest]);
-    await db.insert(auditLogsTable).values({ userId: job.createdBy, action: "website_ai_content_execute", resource: "website_translation_job", resourceId: job.id, changes: JSON.stringify({ operation: "queued_translation", kind: job.kind, locales: [job.locale], requests: providerCalls, estimatedTokens: providerCalls * 4_000, succeeded: 1, failed: 0, provider: resolved.provider, model: resolved.model, publication: "draft_only" }) });
+    await db.transaction(async tx => {
+      await lockTranslationLease(tx, job);
+      const [updated] = await tx.update(websiteTranslationJobsTable).set({
+        status: "review_required", provider: resolved.provider, model: resolved.model, generatedPageId: draft.pageId,
+        generatedDigest: draft.digest, errorCode: null, leasedAt: null, leaseExpiresAt: null, workerId: null, updatedAt: new Date(),
+      }).where(currentTranslationLease(job)).returning({ id: websiteTranslationJobsTable.id });
+      if (!updated) throw new Error("TRANSLATION_LEASE_LOST");
+      await writeAuditInTransaction(tx, job.createdBy, "website_ai_content_execute", "website_translation_job", job.id, {
+        operation: "queued_translation", kind: job.kind, locales: [job.locale], requests: providerCalls,
+        estimatedTokens: providerCalls * 4_000, succeeded: 1, failed: 0, provider: resolved.provider,
+        model: resolved.model, publication: "draft_only",
+      });
+    });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "UNEXPECTED";
+    const message = error instanceof WriteAuthorityChanged ? "POLICY_DENIED" :
+      error instanceof Error && /^(?:SOURCE_NOT_FOUND|ENGLISH_SOURCE_NOT_PUBLISHED|INVALID_CONTENT|INVALID_GENERATED_CONTENT|POLICY_DENIED|QUALITY_BLOCKED|CONFLICT|DRAFT_MISSING|UNAVAILABLE|TRANSLATION_LEASE_LOST)$/.test(error.message)
+        ? error.message : "GENERATION_FAILED";
     // A quality gate decision is deterministic for the generated draft and is
     // not a transient provider failure. Retrying it automatically burns model
     // budget and can repeat the same rejected output without human action.
-    const retryable = !["SOURCE_NOT_FOUND", "ENGLISH_SOURCE_NOT_PUBLISHED", "INVALID_CONTENT", "INVALID_GENERATED_CONTENT", "POLICY_DENIED", "QUALITY_BLOCKED"].includes(message);
+    const retryable = !["SOURCE_NOT_FOUND", "ENGLISH_SOURCE_NOT_PUBLISHED", "INVALID_CONTENT", "INVALID_GENERATED_CONTENT", "POLICY_DENIED", "QUALITY_BLOCKED", "TRANSLATION_LEASE_LOST", "CONFLICT"].includes(message);
     await markFailure(job, workerId, message.slice(0, 120), retryable, resolved.settings.maxAttempts, providerCalls);
   }
 }
@@ -195,6 +246,6 @@ export function startWebsiteTranslationQueueWorker() {
       claiming = false;
     }
   };
-  timer = setInterval(() => void tick().catch(error => console.warn("[website-translation] queue tick failed", error)), 1_000); timer.unref?.(); void tick().catch(error => console.warn("[website-translation] initial queue tick failed", error));
+  timer = setInterval(() => void tick().catch(() => console.warn("[website-translation] queue tick failed")), 1_000); timer.unref?.(); void tick().catch(() => console.warn("[website-translation] queue tick failed"));
   return () => { if (timer) clearInterval(timer); timer = null; };
 }

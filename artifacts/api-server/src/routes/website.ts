@@ -289,7 +289,7 @@ router.post("/website/catalog-pages/reapply", ...adminOnly, async (req, res) => 
     const layoutKind = (kind === "country" ? "destination" : kind) as "destination" | "city" | "university" | "program";
     const results = [];
     for (const sourceId of sourceIds) for (const locale of locales) {
-      results.push(await regenerateDetailContentDraft({ kind: layoutKind, entityId: sourceId, locale, actorId: req.user!.id, ai, mode }));
+      results.push(await regenerateDetailContentDraft({ authority: { request: req }, kind: layoutKind, entityId: sourceId, locale, actorId: req.user!.id, ai, mode }));
     }
     invalidatePublishedDetailLayout(layoutKind);
     const evicted = invalidatePublicCatalogRenderCache({ detailTemplate: layoutKind });

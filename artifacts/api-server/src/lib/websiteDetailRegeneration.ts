@@ -43,7 +43,7 @@ export type DetailRegenerationResult = {
   generatedImages?: number;
   imageFailures?: number;
   quality?: DetailContentQualityReport;
-  error?: "AI_NOT_CONFIGURED" | "SOURCE_NOT_FOUND" | "ENGLISH_SOURCE_NOT_PUBLISHED" | "INVALID_GENERATED_CONTENT" | "QUALITY_BLOCKED" | "CONFLICT" | "UNAVAILABLE";
+  error?: "AI_NOT_CONFIGURED" | "SOURCE_NOT_FOUND" | "ENGLISH_SOURCE_NOT_PUBLISHED" | "INVALID_GENERATED_CONTENT" | "QUALITY_BLOCKED" | "CONFLICT" | "UNAVAILABLE" | "TRANSLATION_LEASE_LOST" | "POLICY_DENIED";
 };
 
 const generatedImageStorage = new ObjectStorageService();
@@ -458,6 +458,7 @@ async function buildAiEnglishSource(kind: DetailContentKind, entityId: number, p
 }
 
 export async function regenerateDetailContentDraft(params: {
+  authority: import("./websiteTranslationAuthority").WebsiteAuthority;
   kind: DetailContentKind;
   entityId: number;
   locale: string;
@@ -559,14 +560,11 @@ export async function regenerateDetailContentDraft(params: {
       return { entityId, locale, status: "failed", pageId: target.pageId, quality, error: "QUALITY_BLOCKED" };
     }
     if (mode !== "regenerate" && !addedSections && target.pageId && manualSeo) return { entityId, locale, status: "preserved", pageId: target.pageId, addedSections: 0 };
-    const saved = await saveGeneratedDetailContentDraft(valid, actorId, target.updatedAt);
+    const saved = await saveGeneratedDetailContentDraft(valid, actorId, target.updatedAt, params.authority);
     return { entityId, locale, status: target.pageId ? "completed" : "created", pageId: saved.pageId, addedSections, generatedSections: aiEnglish.generatedSections, generatedImages: aiEnglish.generatedImages, imageFailures: aiEnglish.imageFailures, ...(quality ? { quality } : {}) };
   } catch (error) {
     const reason = error instanceof Error ? error.message : "";
-    const diagnostic = reason
-      .replace(/sk-[A-Za-z0-9_-]+/g, "[redacted]")
-      .replace(/Bearer\s+[^\s\"]+/gi, "Bearer [redacted]")
-      .slice(0, 600);
+    const diagnostic = reason === "CONFLICT" || reason === "TRANSLATION_LEASE_LOST" || reason === "POLICY_DENIED" ? reason : "UNAVAILABLE";
     console.warn("[website-detail-regeneration] generation failed", {
       kind,
       entityId,
@@ -574,7 +572,7 @@ export async function regenerateDetailContentDraft(params: {
       mode,
       reason: diagnostic || "unknown_error",
     });
-    return { entityId, locale, status: "failed", error: reason === "CONFLICT" ? "CONFLICT" : "UNAVAILABLE" };
+    return { entityId, locale, status: "failed", error: diagnostic };
   }
 }
 

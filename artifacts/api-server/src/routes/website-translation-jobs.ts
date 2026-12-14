@@ -1,6 +1,8 @@
 import { Router } from "express";
+import { lockWebsiteAdmin } from "../lib/websiteTranslationAuthority";
+import { WriteAuthorityChanged } from "../lib/writeAuthority";
+import { writeAuditInTransaction } from "../lib/transactionAudit";
 import {
-  auditLogsTable,
   citiesTable,
   countriesTable,
   db,
@@ -131,8 +133,11 @@ router.post("/", async (req, res) => {
       });
       return;
     }
-    res.status(202).json(await enqueueWebsiteTranslations({ kind, entityIds: [...new Set(entityIds)], locales: [...new Set(locales)], actorId: req.user!.id }));
-  } catch (error) { const code = error instanceof Error ? error.message : "UNAVAILABLE"; res.status(code === "POLICY_DENIED" ? 403 : code === "BATCH_TOO_LARGE" ? 413 : code === "BUDGET_EXCEEDED" ? 429 : 503).json({ error: code }); }
+    res.status(202).json(await enqueueWebsiteTranslations({ request: req, kind, entityIds: [...new Set(entityIds)], locales: [...new Set(locales)], actorId: req.user!.id }));
+  } catch (error) {
+    const code = error instanceof WriteAuthorityChanged ? "POLICY_DENIED" :
+      error instanceof Error && ["POLICY_DENIED", "BATCH_TOO_LARGE", "BUDGET_EXCEEDED"].includes(error.message) ? error.message : "UNAVAILABLE";
+    res.status(code === "POLICY_DENIED" ? 403 : code === "BATCH_TOO_LARGE" ? 413 : code === "BUDGET_EXCEEDED" ? 429 : 503).json({ error: code }); }
 });
 
 router.get("/", async (req, res) => {
@@ -146,7 +151,10 @@ router.get("/", async (req, res) => {
     db.select().from(websiteTranslationJobsTable).where(where).orderBy(desc(websiteTranslationJobsTable.createdAt), desc(websiteTranslationJobsTable.id)).limit(pageSize).offset((page - 1) * pageSize),
     db.select({ status: websiteTranslationJobsTable.status, count: sql<number>`count(*)::int` }).from(websiteTranslationJobsTable).groupBy(websiteTranslationJobsTable.status),
   ]);
-  const items = await attachCanonicalEntityLabels(jobRows);
+  const items = (await attachCanonicalEntityLabels(jobRows)).map(({ workerId: _worker, leasedAt: _lease, leaseExpiresAt: _expiry, ...row }) => ({
+    ...row,
+    errorCode: !row.errorCode || /^[A-Z][A-Z0-9_]{1,63}$/.test(row.errorCode) ? row.errorCode : "UNAVAILABLE",
+  }));
   res.json({ items, summary: Object.fromEntries(totals.map(item => [item.status, Number(item.count)])), pagination: { page, pageSize, hasMore: items.length === pageSize } });
 });
 
@@ -164,18 +172,25 @@ router.post("/bulk-action", async (req, res) => {
     for (const job of jobs) {
       try {
         const updateJob = async (values: Partial<typeof websiteTranslationJobsTable.$inferInsert>) => {
-          const [updated] = await db.update(websiteTranslationJobsTable).set({ ...values, updatedAt: new Date() }).where(and(
-            eq(websiteTranslationJobsTable.id, job.id),
-            eq(websiteTranslationJobsTable.status, job.status),
-            sql`${websiteTranslationJobsTable.updatedAt}::text = ${job.writeVersion}`,
-          )).returning({ id: websiteTranslationJobsTable.id, status: websiteTranslationJobsTable.status });
-          if (!updated) throw new Error("JOB_CHANGED");
+          const updated = await db.transaction(async tx => {
+            await lockWebsiteAdmin(tx, req.user!.id, req);
+            const [saved] = await tx.update(websiteTranslationJobsTable).set({ ...values, updatedAt: new Date() }).where(and(
+              eq(websiteTranslationJobsTable.id, job.id),
+              eq(websiteTranslationJobsTable.status, job.status),
+              sql`${websiteTranslationJobsTable.updatedAt}::text = ${job.writeVersion}`,
+            )).returning({ id: websiteTranslationJobsTable.id, status: websiteTranslationJobsTable.status });
+            if (!saved) throw new Error("JOB_CHANGED");
+            await writeAuditInTransaction(tx, req.user!.id, `website_translation_bulk_${action}`, "website_translation_job",
+              job.id, { from: job.status, to: saved.status, digest: values.generatedDigest ?? job.generatedDigest }, req.ip);
+            return saved;
+          });
           results.push(updated);
         };
         if (action === "approve") {
           if (job.status !== "review_required" || (req.user!.role !== "super_admin" && job.createdBy === req.user!.id)) throw new Error("REVIEWER_REQUIRED");
           const current = await readDetailContentDraft(job.kind as any, job.entityId, job.locale);
           if (!current.pageId || !current.digest) throw new Error("DRAFT_MISSING");
+          if (current.pageId !== job.generatedPageId || current.digest !== job.generatedDigest) throw new Error("JOB_CHANGED");
           await updateJob({ status: "approved", reviewedBy: req.user!.id, reviewedAt: new Date(), generatedPageId: current.pageId, generatedDigest: current.digest, errorCode: null });
         } else if (action === "reject") {
           if (job.status !== "review_required") throw new Error("INVALID_STATE");
@@ -187,15 +202,19 @@ router.post("/bulk-action", async (req, res) => {
           if (!["queued", "retrying"].includes(job.status)) throw new Error("INVALID_STATE");
           await updateJob({ status: "cancelled" });
         } else {
-          if (job.status !== "approved" || !job.generatedPageId || !job.generatedDigest) throw new Error("INVALID_STATE");
+          if (job.status !== "approved" || !job.reviewedBy || !job.reviewedAt || !job.generatedPageId || !job.generatedDigest) throw new Error("INVALID_STATE");
           await updateJob({ status: "publish_queued", errorCode: null, nextAttemptAt: new Date() });
         }
-      } catch (error) { results.push({ id: job.id, status: job.status, error: error instanceof Error ? error.message : "UNAVAILABLE" }); }
+      } catch (error) {
+        const code = error instanceof WriteAuthorityChanged ? "POLICY_DENIED" :
+          error instanceof Error && ["JOB_CHANGED", "INVALID_STATE", "REVIEWER_REQUIRED", "DRAFT_MISSING", "CONFLICT"].includes(error.message)
+            ? error.message : "UNAVAILABLE";
+        results.push({ id: job.id, status: job.status, error: code });
+      }
     }
     for (const id of ids) {
       if (!jobs.some(job => job.id === id)) results.push({ id: Number(id), status: "unavailable", error: "JOB_UNAVAILABLE" });
     }
-    await db.insert(auditLogsTable).values({ userId: req.user!.id, action: `website_translation_bulk_${action}`, resource: "website_translation_batch", changes: JSON.stringify({ requested: ids.length, results }) });
     res.json({ requested: ids.length, completed: results.filter(item => !item.error).length, failed: results.filter(item => item.error).length, results });
   } catch { res.status(503).json({ error: "Bulk action unavailable" }); }
 });

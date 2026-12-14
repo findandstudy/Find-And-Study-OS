@@ -1,4 +1,6 @@
-import { db, websitePagesTable as pages, websitePageBlocksTable as blocks, websitePageVersionsTable as versions, programsTable, universitiesTable, countriesTable, citiesTable, cityExternalFactsTable, destinationsTable } from "@workspace/db";
+import { lockWebsiteAdmin, lockTranslationLease, currentTranslationLease, type WebsiteAuthority } from "./websiteTranslationAuthority";
+import { writeAuditInTransaction } from "./transactionAudit";
+import { db, websiteTranslationJobsTable as jobs, websitePagesTable as pages, websitePageBlocksTable as blocks, websitePageVersionsTable as versions, programsTable, universitiesTable, countriesTable, citiesTable, cityExternalFactsTable, destinationsTable } from "@workspace/db";
 import { and, asc, eq, desc, inArray, isNotNull, lte, sql } from "drizzle-orm";
 import { createHash } from "node:crypto";
 import { ensureDetailSeo, inheritEnglishDetailStructure, parseDetailContent, type DetailContent, type DetailContentKind, type DetailSeoFacts } from "./websiteDetailContentContract";
@@ -474,6 +476,7 @@ export async function saveGeneratedDetailContentDraft(
   content: DetailContent,
   actorId: number,
   expectedUpdatedAt: string | null,
+  authority: WebsiteAuthority,
 ) {
   const parsedInput = parseDetailContent(content);
   if (!parsedInput) throw new Error("INVALID_CONTENT");
@@ -481,6 +484,14 @@ export async function saveGeneratedDetailContentDraft(
   await db.transaction(async tx => {
     await tx.execute(sql`SET LOCAL lock_timeout = '2s'`);
     await tx.execute(sql`SET LOCAL statement_timeout = '10s'`);
+    if ("lease" in authority) {
+      const { lease } = authority;
+      if (lease.phase !== "translate" || lease.createdBy !== actorId || lease.entityId !== parsed.entityId ||
+          lease.kind !== parsed.kind || lease.locale !== parsed.locale) throw new Error("TRANSLATION_LEASE_LOST");
+      await lockTranslationLease(tx, lease);
+    } else {
+      await lockWebsiteAdmin(tx, actorId, authority.request);
+    }
     if (!(await detailContentEntityExists(parsed.kind, parsed.entityId, tx))) throw new Error("CONFLICT");
     const slug = detailContentSlug(parsed.kind, parsed.entityId, parsed.locale);
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${slug}))`);
@@ -501,25 +512,46 @@ export async function saveGeneratedDetailContentDraft(
       : await tx.insert(pages).values({ ...values, slug, createdBy: actorId }).returning();
     await tx.delete(blocks).where(eq(blocks.pageId, page.id));
     await tx.insert(blocks).values({ pageId: page.id, blockType: "detail_content", content: parsed, sortOrder: 0 });
+    await writeAuditInTransaction(tx, actorId, "website_detail_draft_generated", "website_page", page.id, {
+      kind: parsed.kind, entityId: parsed.entityId, locale: parsed.locale,
+      jobId: "lease" in authority ? authority.lease.id : null,
+    });
+    if ("lease" in authority) await lockTranslationLease(tx, authority.lease);
   });
   return readDetailContentDraft(parsed.kind, parsed.entityId, parsed.locale);
 }
 
 /** Publishes one exact reviewed draft. Shared by the editor and bulk review queue. */
-export async function publishDetailContentDraft(pageId: number, digest: string, reviewerId: number, reviewerIsSuperAdmin: boolean) {
+export async function publishDetailContentDraft(pageId: number, digest: string, reviewerId: number, authority: WebsiteAuthority) {
   const content = await db.transaction(async tx => {
     await tx.execute(sql`SET LOCAL lock_timeout = '2s'`);
     await tx.execute(sql`SET LOCAL statement_timeout = '10s'`);
+    const lease = "lease" in authority ? authority.lease : null;
+    if (lease && (lease.phase !== "publish" || lease.generatedPageId !== pageId ||
+        lease.generatedDigest !== digest || lease.reviewedBy !== reviewerId)) throw new Error("CONFLICT");
+    const role = "request" in authority
+      ? await lockWebsiteAdmin(tx, reviewerId, authority.request)
+      : await lockTranslationLease(tx, authority.lease);
     const [page] = await tx.select().from(pages).where(eq(pages.id, pageId)).for("update");
-    const rows = await tx.select().from(blocks).where(eq(blocks.pageId, pageId));
+    const rows = await tx.select().from(blocks).where(eq(blocks.pageId, pageId)).for("share");
     const value = rows.length === 1 && rows[0].blockType === "detail_content" ? parseDetailContent(rows[0].content) : null;
     if (!page || !value || page.status !== "draft" || page.template !== `detail-content:${value.kind}` || page.slug !== detailContentSlug(value.kind, value.entityId, value.locale)) throw new Error("CONFLICT");
-    if (!page.updatedBy || (!reviewerIsSuperAdmin && (page.updatedBy === reviewerId || page.createdBy === reviewerId))) throw new Error("REVIEWER_REQUIRED");
+    if (lease && (value.kind !== lease.kind || value.entityId !== lease.entityId || value.locale !== lease.locale)) throw new Error("CONFLICT");
+    if (!page.updatedBy || (role !== "super_admin" && (page.updatedBy === reviewerId || page.createdBy === reviewerId))) throw new Error("REVIEWER_REQUIRED");
     if (!(await detailContentEntityExists(value.kind, value.entityId, tx)) || detailContentDigest(page.id, page.updatedAt.toISOString(), value) !== digest) throw new Error("CONFLICT");
     const [last] = await tx.select().from(versions).where(eq(versions.pageId, page.id)).orderBy(desc(versions.versionNumber)).limit(1);
     const now = new Date();
     await tx.insert(versions).values({ pageId: page.id, versionNumber: (last?.versionNumber ?? 0) + 1, blocksSnapshot: rows, metaSnapshot: { title: page.title, template: page.template, approval: { digest, authorId: page.updatedBy, reviewerId, externalFactVerification: false } }, publishedAt: now, createdBy: reviewerId });
     await tx.update(pages).set({ status: "published", robotsIndex: false, publishedAt: now }).where(eq(pages.id, page.id));
+    await writeAuditInTransaction(tx, reviewerId, "website_detail_published", "website_page", pageId, {
+      kind: value.kind, entityId: value.entityId, locale: value.locale, digest, jobId: lease?.id ?? null,
+    });
+    if (lease) {
+      const [saved] = await tx.update(jobs).set({
+        status: "published", errorCode: null, workerId: null, leasedAt: null, leaseExpiresAt: null, updatedAt: now,
+      }).where(currentTranslationLease(lease)).returning({ id: jobs.id });
+      if (!saved) throw new Error("TRANSLATION_LEASE_LOST");
+    }
     return value;
   });
   return content;

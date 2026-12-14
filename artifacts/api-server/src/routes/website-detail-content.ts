@@ -6,6 +6,9 @@ import {
   websitePageVersionsTable as versions,
 } from "@workspace/db";
 import { eq, desc, sql } from "drizzle-orm";
+import { lockWebsiteAdmin } from "../lib/websiteTranslationAuthority";
+import { WriteAuthorityChanged } from "../lib/writeAuthority";
+import { writeAuditInTransaction } from "../lib/transactionAudit";
 import { requireAuth, requireRole } from "../lib/auth";
 import { getSession, getSessionId } from "../lib/replitAuth";
 import { DETAIL_CONTENT_LOCALES, ensureDetailSeo, parseDetailContent } from "../lib/websiteDetailContentContract";
@@ -34,6 +37,10 @@ router.use(
 const object = (value: unknown): value is Record<string, any> =>
   !!value && typeof value === "object" && !Array.isArray(value);
 function fail(res: any, error: unknown) {
+  if (error instanceof WriteAuthorityChanged) {
+    res.status(403).json({ code: "WRITE_AUTHORITY_CHANGED", error: "Permission denied" });
+    return;
+  }
   const reason = error instanceof Error ? error.message : "";
   const code = ["CONFLICT", "REVIEWER_REQUIRED"].includes(reason)
     ? reason
@@ -137,6 +144,7 @@ router.post("/draft", async (req, res) => {
     const editorContext = await readDetailContentEditorContext(parsedContent.kind, parsedContent.entityId, parsedContent.locale);
     const content = ensureDetailSeo(parsedContent, detailSeoFacts(parsedContent.kind, editorContext));
     await db.transaction(async (tx) => {
+      await lockWebsiteAdmin(tx, req.user!.id, req);
       await tx.execute(sql`SET LOCAL lock_timeout = '2s'`);
       await tx.execute(sql`SET LOCAL statement_timeout = '10s'`);
       if (
@@ -188,6 +196,8 @@ router.post("/draft", async (req, res) => {
           content,
           sortOrder: 0,
         });
+      await writeAuditInTransaction(tx, req.user!.id, "website_detail_draft_saved", "website_page", page.id,
+        { kind: content.kind, entityId: content.entityId, locale: content.locale }, req.ip);
     });
     res.json(
       await readDetailContentDraft(
@@ -227,7 +237,7 @@ router.post("/publish", async (req, res) => {
         });
       return;
     }
-    const content = await publishDetailContentDraft(req.body.pageId, req.body.digest, req.user!.id, req.user!.role === "super_admin");
+    const content = await publishDetailContentDraft(req.body.pageId, req.body.digest, req.user!.id, { request: req });
     invalidatePublicCatalogRenderCache({ detailTemplate: content.kind });
     if (content.locale === "en") {
       try {
@@ -240,7 +250,7 @@ router.post("/publish", async (req, res) => {
           kind: content.kind,
           entityId: content.entityId,
           locales: [...publishedLocales],
-          actorId: req.user!.id,
+          actorId: req.user!.id, request: req,
         });
       } catch (error) {
         // Publishing English must remain reliable even when translation budget
@@ -248,7 +258,7 @@ router.post("/publish", async (req, res) => {
         console.warn("[website-detail-content] translation refresh enqueue failed", {
           kind: content.kind,
           entityId: content.entityId,
-          error: error instanceof Error ? error.message : "UNEXPECTED",
+          error: "REFRESH_NOT_QUEUED",
         });
       }
     }

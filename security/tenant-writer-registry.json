@@ -1576,10 +1576,12 @@
     {
       "path": "artifacts/api-server/src/routes/applicationStageDocuments.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Evidence & Storage",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "reviewSha256": "159d0e8031475751395626e1b1aa0d18f75dadad006546ab6468d2805b7c0151",
+      "note": "Stage commands bind the same application, student, assignees, stage, agency and branch before and under lock with current document grants, request ceiling, live direct session and transactional audit. Staging test-document-delete-integrity-postgres covers concurrent branch and visible owner moves on upload, download, metadata, replacements, fulfillment and deletion. Legacy route migration and external pilot remain pending."
     },
     {
       "path": "artifacts/api-server/src/routes/applications.ts",
@@ -2217,11 +2219,12 @@
     {
       "path": "artifacts/api-server/src/workers/socialPublicationWorker.ts",
       "ownership": "external_integration",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Growth & Social",
       "externalPilot": "quarantine",
-      "note": "Publication and performance loops are kill-switched and provider access is disabled until an approved pilot."
+      "note": "Worker gate, release heartbeat and publication lease require the current scoped executor. Fresh tenant and organization, maker/checker, approved payload, verified account, attempt and media checks run after storage work. Calls are outside transaction retries and results require the same lease. Isolated test-postgres-social-publication-orchestration and test-social-publisher-adapter cover revocations and exclude internal fields. External pilot stays closed.",
+      "reviewSha256": "4404629ff6bf267c0c1ad0871afa21b4b221a25ca86851f2b9b00f7bfa35fde9"
     },
     {
       "path": "artifacts/portal-automation-worker/src/credResolver.ts",

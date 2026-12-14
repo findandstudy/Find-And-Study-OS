@@ -5,9 +5,7 @@ import {
   type DetailContent,
 } from "../src/lib/websiteDetailContentContract";
 import {
-  publishDetailContentDraft,
   readDetailContentDraft,
-  saveGeneratedDetailContentDraft,
 } from "../src/lib/websiteDetailContent";
 
 async function readStdin(): Promise<string> {
@@ -18,8 +16,6 @@ async function readStdin(): Promise<string> {
 
 async function main() {
   if (process.env.ALLOW_DETAIL_DESIGN_REPAIR !== "1") throw new Error("DETAIL_DESIGN_REPAIR_DISABLED");
-  const actorId = Number(process.env.DETAIL_DESIGN_REPAIR_ACTOR_ID);
-  if (!Number.isSafeInteger(actorId) || actorId <= 0) throw new Error("INVALID_ACTOR_ID");
 
   const reference = parseDetailContent(JSON.parse(await readStdin()));
   if (!reference) throw new Error("INVALID_REFERENCE_CONTENT");
@@ -34,12 +30,12 @@ async function main() {
   const valid = parseDetailContent(merged);
   if (!valid) throw new Error("INVALID_MERGED_CONTENT");
 
-  const saved = await saveGeneratedDetailContentDraft(valid, actorId, current.updatedAt);
-  if (!saved.pageId || !saved.digest) throw new Error("DRAFT_SAVE_FAILED");
-  await publishDetailContentDraft(saved.pageId, saved.digest, actorId, true);
+  // A numeric actor ID cannot stand in for a signed review. Produce a
+  // proposal that can be submitted through the authenticated draft editor.
   process.stdout.write(JSON.stringify({
-    status: "published",
-    pageId: saved.pageId,
+    status: "review_required",
+    pageId: current.pageId,
+    draft: { content: valid, expectedUpdatedAt: current.updatedAt },
     kind: reference.kind,
     entityId: reference.entityId,
     locale: reference.locale,
