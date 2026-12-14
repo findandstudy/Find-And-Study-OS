@@ -18,12 +18,15 @@ function fixture(t, name) {
   for (const dir of [routes, "artifacts/portal-automation-worker/src", "lib/portal-runner/src/admission", "security", "scripts"]) {
     mkdirSync(join(root, dir), { recursive: true });
   }
+  const implementation = (file, code) => writeFileSync(join(root, "lib/portal-runner/src", file), code);
+  for (const file of ["profile.ts", "runner.ts"]) implementation(file, "");
   const script = join(root, "scripts", "audit-" + name + ".mjs");
   copyFileSync(new URL("./audit-" + name + ".mjs", import.meta.url), script);
   const registry = join(root, "security", name.slice(0, -1) + "-registry.json");
   const path = routes + "/sample.ts";
   return {
     path,
+    implementation,
     source: code => writeFileSync(join(root, path), code),
     load: () => JSON.parse(readFileSync(registry, "utf8")),
     save: data => writeFileSync(registry, JSON.stringify(data)),
@@ -65,6 +68,17 @@ test("inventory regeneration cannot carry a review over changed code", t => {
     f.source('router.get("/sample", newHandler);\n');
     assert.match(f.run(1, "--write").errors.join(), /review required/);
     assert.deepEqual(f.load(), r);
+  }
+});
+
+test("both shared portal implementations must be classified even with an empty worker directory", t => {
+  const f = fixture(t, "tenant-writers");
+  f.save({ schemaVersion: 1, files: [] });
+  f.implementation("profile.ts", "await fs.writeFile(dest, bytes);");
+  f.implementation("runner.ts", "await fs.rm(dir);");
+  const { errors } = f.run(1);
+  for (const file of ["profile.ts", "runner.ts"]) {
+    assert.ok(errors.includes("unclassified writer file: lib/portal-runner/src/" + file));
   }
 });
 
