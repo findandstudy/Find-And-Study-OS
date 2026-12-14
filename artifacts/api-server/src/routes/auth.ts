@@ -982,7 +982,9 @@ router.post("/auth/resend-verification-email", async (req: Request, res: Respons
   const input = req.body?.email;
   const emailParam = typeof input === "string" && input.length <= 320 ? input.trim().toLowerCase() : undefined;
 
-  if (!req.user && !emailParam) {
+  const accountFilter = req.user ? eq(usersTable.id, req.user.id)
+    : emailParam ? eq(usersTable.email, emailParam) : null;
+  if (!accountFilter) {
     res.status(401).json({ error: "Authentication required" });
     return;
   }
@@ -997,9 +999,7 @@ router.post("/auth/resend-verification-email", async (req: Request, res: Respons
     return;
   }
 
-  const [user] = req.user
-    ? await db.select().from(usersTable).where(eq(usersTable.id, req.user.id))
-    : await db.select().from(usersTable).where(eq(usersTable.email, emailParam));
+  const [user] = await db.select().from(usersTable).where(accountFilter);
   if (!user || user.emailVerified || user.deletedAt || (!user.isActive && !user.activationPending)) {
     res.json({ message: "If the email is registered and unverified, a verification link has been sent." });
     return;
