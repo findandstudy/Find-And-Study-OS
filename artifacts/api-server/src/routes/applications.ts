@@ -1,3 +1,4 @@
+import { waitingForDocumentApproval } from "../lib/missingDocsFulfillment";
 import { applicationCommissionScope } from "../lib/financeBranchScope";
 import { lockIntakeActor, lockWriteActor, WriteAuthorityChanged, handleWriteAuthorityError } from "../lib/writeAuthority";
 import { activeAgencyBranches, requireActiveBranch, requireBranchLinks } from "../lib/branchAssignment";
@@ -1946,6 +1947,7 @@ router.patch("/applications/:id", requireAuth, privateSession, requireRole(...ST
         },
       }
     : updates;
+  let reviewRequired = false;
   const app = await db.transaction(async (tx) => {
         const locked = isStaff ? await lockStaffCommands(tx,req,[id],required) : null;
         const current = locked ? locked.rows[0] : await lockNoteApplication(tx,req,id,required);
@@ -1953,6 +1955,10 @@ router.patch("/applications/:id", requireAuth, privateSession, requireRole(...ST
             current.agentId !== available.agentId) throw new WriteAuthorityChanged();
         if (isStaff && isAgentSourcedAndBlockedForStaff(user,current.agentId) &&
             !locked?.grants.has("records.view_others")) throw new WriteAuthorityChanged();
+        if (updates.stage !== undefined && await waitingForDocumentApproval(tx,id,String(updates.stage))) {
+          reviewRequired = true;
+          return null;
+        }
         if (appAssignmentChanged) {
           if (!isAdmin && current.assignedToId !== user.id &&
               !(current.assignedToId == null && updates.assignedToId === user.id) &&
@@ -2119,6 +2125,10 @@ router.patch("/applications/:id", requireAuth, privateSession, requireRole(...ST
         return updatedApp;
       });
   if (!app) {
+    if (reviewRequired) {
+      res.status(422).json({ error: "A submitted document is awaiting review", code: "DOCUMENT_REVIEW_REQUIRED" });
+      return;
+    }
     if (expectedUpdatedAt) {
       const [current] = await db.select({ updatedAt: applicationsTable.updatedAt })
         .from(applicationsTable)
@@ -2314,9 +2324,14 @@ router.post("/applications/bulk-action", requireAuth, privateSession, requireRol
     const lifecycleTargets = lostCascadeTargets ?? await resolveConfiguredLostCascadeTargets();
     const mappedStudentStage = lostCascadeTargets ? null : targetMappedStudentStage;
     for (const app of apps) {
+      let reviewRequired = false;
       const moved = await db.transaction(async (tx) => {
         const {rows} = await lockStaffCommands(tx,req,[app.id],required);
         if (!rows.length) return false;
+        if (await waitingForDocumentApproval(tx,app.id,String(stage))) {
+          reviewRequired = true;
+          return false;
+        }
         const [saved] = await tx.update(applicationsTable).set({ stage, updatedAt: new Date() })
           .where(and(selectionScope, eq(applicationsTable.id, app.id), sql`${applicationsTable.updatedAt} = ${app.writeVersion}::timestamp`))
           .returning({ id: applicationsTable.id });
@@ -2356,7 +2371,7 @@ router.post("/applications/bulk-action", requireAuth, privateSession, requireRol
         await syncApplicationFinance(app.id, tx);
         return true;
       });
-      if (!moved) { bulkSkipped.push({ id: app.id, reason: "APPLICATION_CHANGED" }); continue; }
+      if (!moved) { bulkSkipped.push({ id: app.id, reason: reviewRequired ? "DOCUMENT_REVIEW_REQUIRED" : "APPLICATION_CHANGED" }); continue; }
       if (stagePolicy(stage).cancelSiblings) {
         await autoCancelSiblingApplications(app.id, app.studentId, stagePolicy);
       }

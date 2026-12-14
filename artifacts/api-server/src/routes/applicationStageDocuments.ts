@@ -408,7 +408,12 @@ router.post("/applications/:id/stage-documents", requireAuth, requireAgentStaffP
 
   // A receipt alone cannot trigger downstream application processing.
   if (doc.approved) await maybeReconcileVisaApplication(applicationId, user.id);
-  res.status(201).json(doc.result);
+  res.status(201).json({
+    ...doc.result,
+    reviewStatus: doc.approved ? "approved" : "pending",
+    // A note's configured completion target is decided by the server.
+    allowUploadTransition: doc.approved && parsedRespondingToNoteId === undefined,
+  });
 });
 
 router.patch("/applications/:id/stage-documents/:docId", requireAuth, requireAgentStaffPermission("documents"), staffStageGrant(...editGrants), async (req, res): Promise<void> => {

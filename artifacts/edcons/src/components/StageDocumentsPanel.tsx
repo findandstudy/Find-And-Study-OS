@@ -204,13 +204,13 @@ function StageSection({
       if (documentNameOverride) body.documentNameOverride = documentNameOverride;
       if (respondingToNoteId) body.respondingToNoteId = respondingToNoteId;
       if (supportsValidUntil && pendingValidUntil) body.validUntil = pendingValidUntil;
-      return customFetch(`${BASE_URL}/api/applications/${applicationId}/stage-documents`, {
+      return customFetch<{reviewStatus: string; allowUploadTransition: boolean}>(`${BASE_URL}/api/applications/${applicationId}/stage-documents`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
     },
-    onSuccess: async () => {
+    onSuccess: async (receipt) => {
       qc.invalidateQueries({ queryKey: [`app-stage-docs-${applicationId}`] });
       qc.invalidateQueries({ queryKey: [`app-missing-notes-${applicationId}`] });
       qc.invalidateQueries({
@@ -221,7 +221,11 @@ function StageSection({
       // stage ahead of the application's current stage auto-advances the
       // application to that stage. Forward-only (advanceOnUpload is only true
       // for future stages, which only staff can upload into).
-      if (advanceOnUpload) {
+      if (receipt?.reviewStatus !== "approved") {
+        toast({ title: t("stageDocs.badgeUploadedAwaiting") });
+        return;
+      }
+      if (advanceOnUpload && receipt.allowUploadTransition === true) {
         try {
           await customFetch(`${BASE_URL}/api/applications/${applicationId}`, {
             method: "PATCH",
@@ -648,7 +652,7 @@ function MissingDocsSection({
                         : ""}
                     </p>
                   )}
-                  {!fulfilled && canUpload && (
+                  {!fulfilled && !responded && canUpload && (
                     <MissingDocumentUploadActions note={note} onUpload={onUpload} />
                   )}
                 </div>
@@ -656,7 +660,8 @@ function MissingDocsSection({
                   <div className="flex gap-0.5 shrink-0">
                     <Button
                       variant="ghost" size="icon" className="h-6 w-6"
-                      title={fulfilled ? t("stageDocs.actionReopen") : t("stageDocs.actionMarkFulfilled")}
+                      disabled={!fulfilled && responded}
+                      title={!fulfilled && responded ? t("stageDocs.badgeUploadedAwaiting") : fulfilled ? t("stageDocs.actionReopen") : t("stageDocs.actionMarkFulfilled")}
                       onClick={() => toggleFulfilled(note.id, !fulfilled)}
                     >
                       <Save className={`w-3 h-3 ${fulfilled ? "text-emerald-600" : ""}`} />

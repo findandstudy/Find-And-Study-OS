@@ -306,6 +306,7 @@ test("document mutations authorize source AND target owner and preserve rejected
       { studentId: otherOwn.id, applicationId: otherOwnApp.id },
     );
     assert.equal(move.status, 200, JSON.stringify(move.body));
+    assert.equal(move.body.status, "pending", "approval does not transfer to a different student");
     const moved = await pool.query(
       "SELECT student_id, application_id FROM documents WHERE id=$1",
       [source.id],
@@ -322,6 +323,7 @@ test("document mutations authorize source AND target owner and preserve rejected
       { studentId: own.id, applicationId: ownApp.id },
     );
     assert.equal(adminMove.status, 200, JSON.stringify(adminMove.body));
+    assert.equal(adminMove.body.status, "pending", "administrative rebind requires a fresh review");
     const adminPersisted = await pool.query(
       "SELECT student_id, application_id FROM documents WHERE id=$1",
       [victim.id],

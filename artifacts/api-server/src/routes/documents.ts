@@ -927,12 +927,6 @@ router.patch("/documents/:id", requireAuth, requireRole(...STAFF_ROLES), readDoc
   }
   const targetStudentId = updates.studentId !== undefined ? updates.studentId : existingDoc.studentId;
   const targetApplicationId = updates.applicationId !== undefined ? updates.applicationId : existingDoc.applicationId;
-  // Never combine approval with changing the evidence it is based on.
-  const changesOwner = targetStudentId !== existingDoc.studentId || targetApplicationId !== existingDoc.applicationId;
-  const changesEvidence = changesOwner || updates.fileUrl !== undefined || (updates.type !== undefined && updates.type !== existingDoc.type);
-  if (changesEvidence && (existingDoc.sourceStageDocumentId != null || updates.status === "approved" || existingDoc.status === "approved")) {
-    res.status(409).json({ error: "Submit replacement evidence for a separate review", code: "DOCUMENT_REVIEW_CONFLICT" }); return;
-  }
   // An ownerless document is a different visibility scope. Non-admin staff may
   // not detach a private student document into that shared legacy scope.
   if (!isAdmin && existingDoc.studentId && targetStudentId === null) {
@@ -942,6 +936,19 @@ router.patch("/documents/:id", requireAuth, requireRole(...STAFF_ROLES), readDoc
   const binding = await checkDocumentMutationBinding(req, targetStudentId, targetApplicationId);
   if (!binding.ok) {
     res.status(binding.status).json({ error: binding.error, ...(binding.code ? { code: binding.code } : {}) });
+    return;
+  }
+  // Never combine approval with changing the evidence it is based on.
+  const changesOwner = binding.studentId !== existingDoc.studentId || binding.applicationId !== existingDoc.applicationId;
+  const changesEvidence = changesOwner || updates.fileUrl !== undefined || (updates.type !== undefined && updates.type !== existingDoc.type);
+  if (changesEvidence && (existingDoc.sourceStageDocumentId != null || updates.status === "approved")) {
+    res.status(409).json({ error: "Submit replacement evidence for a separate review", code: "DOCUMENT_REVIEW_CONFLICT" }); return;
+  }
+  const expected = req.body.reviewTarget;
+  if (expected !== undefined && (!expected || existingDoc.status !== "pending" ||
+      expected.studentId !== existingDoc.studentId || expected.applicationId !== existingDoc.applicationId ||
+      expected.type !== existingDoc.type || expected.updatedAt !== existingDoc.updatedAt.toISOString())) {
+    res.status(409).json({ error: "This document changed. Review the current version.", code: "DOCUMENT_REVIEW_CONFLICT" });
     return;
   }
   if (updates.studentId !== undefined) updates.studentId = binding.studentId;
@@ -956,7 +963,11 @@ router.patch("/documents/:id", requireAuth, requireRole(...STAFF_ROLES), readDoc
     const permissions = await lockWriteActor(tx, req, required);
     if (binding.student && !studentBindings.has(binding.student.id)) studentBindings.set(binding.student.id, binding.student);
     await lockDocumentTargets(tx, req, permissions, studentBindings, [existingDoc, binding], false, updates.status === "approved");
-    const review = updates.status !== undefined && updates.status !== existingDoc.status ? { reviewedBy: updates.status === "pending" ? null : req.user!.id } : {};
+    // A permitted rebind or replacement never carries a previous approval.
+    const review = changesEvidence && existingDoc.status === "approved" && updates.status === undefined
+      ? { status: "pending", reviewedBy: null }
+      : updates.status !== undefined && updates.status !== existingDoc.status
+        ? { reviewedBy: updates.status === "pending" ? null : req.user!.id } : {};
     const [changed] = await tx.update(documentsTable).set({ ...updates, ...review })
       .where(and(authorizedDocumentBinding(existingDoc), sql`xmin::text = ${existingDoc.rev}`)).returning(documentFields(permissions));
     if (!changed) throw new DocumentBindingChanged();
@@ -970,7 +981,7 @@ router.patch("/documents/:id", requireAuth, requireRole(...STAFF_ROLES), readDoc
       await enqueueLegacyDocumentReconcile(tx, changed.id, changed.studentId, changed.applicationId, changed.type, req.user!.id, null);
     }
     await tx.insert(auditLogsTable).values({ userId: req.user!.id, action: "update_document", resource: "document", resourceId: id,
-      changes: JSON.stringify({ changedFields: Object.keys(updates).sort(), studentId: changed.studentId,
+      changes: JSON.stringify({ changedFields: Object.keys({ ...updates, ...review }).sort(), studentId: changed.studentId,
         applicationId: changed.applicationId, branchId: binding.student?.branchId ?? null,
         previousBranchId: existingDoc.studentId ? studentBindings.get(existingDoc.studentId)?.branchId ?? null : null }), ipAddress: req.ip });
   if (updates.status && existingDoc && updates.status !== existingDoc.status) {

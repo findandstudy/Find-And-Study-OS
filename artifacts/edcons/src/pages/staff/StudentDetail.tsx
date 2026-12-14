@@ -1493,6 +1493,7 @@ export default function StudentDetail({ id, basePath = "/staff" }: Props) {
               basePath={basePath}
               openUpload={openUpload}
               canUpload={canUploadStudentDocuments}
+              canReview={!!isStaffUser && hasPermission("documents.view") && hasPermission("documents.verify")}
               qc={qc}
             />
             <ApplicationStageDocumentsSection studentId={id} basePath={basePath} />
@@ -2172,7 +2173,7 @@ const DETAIL_DOC_TYPE_LABELS: Record<string, string> = {
   diploma_recognition: "Diploma Recognition",
 };
 
-function StudentDocumentsSection({ studentId, student, documents, applications, basePath, openUpload, canUpload, qc }: {
+function StudentDocumentsSection({ studentId, student, documents, applications, basePath, openUpload, canUpload, canReview, qc }: {
   studentId: number;
   student: any;
   documents: any[];
@@ -2180,6 +2181,7 @@ function StudentDocumentsSection({ studentId, student, documents, applications, 
   basePath: string;
   openUpload: () => void;
   canUpload: boolean;
+  canReview: boolean;
   qc: any;
 }) {
   const { confirmAction } = useAppDialogs();
@@ -2187,6 +2189,60 @@ function StudentDocumentsSection({ studentId, student, documents, applications, 
   const { toast } = useToast();
   const { t } = useI18n();
   const [, setLocation] = useLocation();
+  const [reviewingId, setReviewingId] = useState<number | null>(null);
+
+  type ReviewRow = {
+    id: number; name: string; type: string; status: string; studentId: number;
+    applicationId?: number | null; updatedAt: string;
+  };
+  const reviewDocument = async (doc: ReviewRow, status: "approved" | "rejected") => {
+    if (!canReview || reviewingId !== null || doc.studentId !== studentId || doc.status !== "pending") return;
+    const actionLabel = translateUi(uiLanguage, status === "approved" ? "Approve" : "Reject");
+    const scope = doc.applicationId ? t("common.applicationNumber", { id: doc.applicationId }) : student?.firstName + " " + student?.lastName;
+    if (!await confirmAction(`${actionLabel} · ${doc.name}\n${scope}`, { actionLabel, destructive: status === "rejected" })) return;
+    setReviewingId(doc.id);
+    try {
+      const result = await apiFetch(`${BASE_URL}/api/documents/${doc.id}`, {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status, reviewTarget: {
+          studentId, applicationId: doc.applicationId ?? null, type: doc.type, updatedAt: doc.updatedAt,
+        } }),
+      });
+      if (!result.ok) throw new Error("DOCUMENT_REVIEW_FAILED");
+      toast({ title: status === "approved" ? t("common.approved") : t("common.rejected"), description: doc.name });
+    } catch {
+      toast({ title: t("catalogPage.updateFailed"), description: t("catalogPage.tryAgain"), variant: "destructive" });
+    } finally {
+      await qc.invalidateQueries({ predicate: (q: {queryKey: readonly unknown[]}) => q.queryKey.some(k =>
+        typeof k === "string" && /document|application|app-missing-notes|app-stage-docs|student/i.test(k)) });
+      setReviewingId(null);
+    }
+  };
+
+  const reviewControls = (doc: ReviewRow) => (
+    <div className="flex flex-wrap items-center gap-1.5">
+      <Badge variant="secondary" className={doc.status === "approved" ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" :
+        doc.status === "rejected" ? "bg-destructive/10 text-destructive" : "bg-amber-500/10 text-amber-800 dark:text-amber-200"}>
+        {doc.status === "approved" ? t("common.approved") : doc.status === "rejected" ? t("common.rejected") :
+          doc.status === "pending" ? t("common.pending") : doc.status}
+      </Badge>
+      {canReview && doc.studentId === studentId && doc.status === "pending" && doc.updatedAt && (
+        <div className="flex items-center gap-1">
+          <Button type="button" size="sm" variant="outline" className="h-8 gap-1 px-2 text-xs"
+            data-testid={`approve-document-${doc.id}`} aria-label={`${translateUi(uiLanguage, "Approve")} · ${doc.name}`}
+            disabled={reviewingId !== null} onClick={() => reviewDocument(doc,"approved")}>
+            {reviewingId === doc.id ? <Loader2 className="size-3.5 animate-spin" /> : <Check className="size-3.5 text-emerald-600" />}
+            {translateUi(uiLanguage, "Approve")}
+          </Button>
+          <Button type="button" size="sm" variant="ghost" className="h-8 gap-1 px-2 text-xs text-destructive"
+            data-testid={`reject-document-${doc.id}`} aria-label={`${translateUi(uiLanguage, "Reject")} · ${doc.name}`}
+            disabled={reviewingId !== null} onClick={() => reviewDocument(doc,"rejected")}>
+            <X className="size-3.5" />{translateUi(uiLanguage, "Reject")}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
   const [appZipDownloading, setAppZipDownloading] = useState<number | null>(null);
   const [downloadingZip, setDownloadingZip] = useState(false);
   const [mergingPdf, setMergingPdf] = useState(false);
@@ -2407,9 +2463,7 @@ function StudentDocumentsSection({ studentId, student, documents, applications, 
                     <p className="text-xs text-muted-foreground capitalize">{DETAIL_DOC_TYPE_LABELS[doc.type] || doc.type}</p>
                   </td>
                   <td className="px-4 py-3">
-                    <Badge className="capitalize text-xs px-2 py-0.5 border-0 rounded-full bg-secondary text-secondary-foreground">
-                      {doc.status}
-                    </Badge>
+                    {reviewControls(doc)}
                   </td>
                   <td className="px-4 py-3 text-muted-foreground">
                     {new Date(doc.createdAt).toLocaleDateString()}
@@ -2525,6 +2579,7 @@ function StudentDocumentsSection({ studentId, student, documents, applications, 
                           </span>
                           {new Date(doc.createdAt).toLocaleDateString()}
                         </p>
+                        <div className="mt-1.5">{reviewControls(doc)}</div>
                       </div>
                       {(doc.fileKey || doc.fileData || doc.fileUrl) && getPreviewKind(doc.mimeType) !== "other" && (
                         <Button asChild variant="ghost" size="icon" className="h-8 w-8" title={t("studentDetailPage.preview")}>

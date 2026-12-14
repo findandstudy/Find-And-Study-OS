@@ -95,6 +95,8 @@ export function StageDocUploadDialog({ open, onClose, applicationId, targetStage
     }
     setUploading(true);
     try {
+      let awaitingReview = false;
+      let allowTransition = files.length > 0;
       for (let idx = 0; idx < files.length; idx++) {
         const file = files[idx];
         const reader = new FileReader();
@@ -133,9 +135,14 @@ export function StageDocUploadDialog({ open, onClose, applicationId, targetStage
           const err = await res.json().catch(() => ({ error: t("stageDocUpload.errUploadFailed") }));
           throw new Error(err.error || t("stageDocUpload.errUploadFailed"));
         }
+        const receipt = await res.json();
+        if (receipt?.reviewStatus !== "approved") awaitingReview = true;
+        if (receipt?.allowUploadTransition !== true) allowTransition = false;
       }
 
-      if (moveAfterUpload) {
+      if (awaitingReview) {
+        toast({ title: t("stageDocs.badgeUploadedAwaiting") });
+      } else if (moveAfterUpload && allowTransition) {
         const stageRes = await fetch(`${BASE_URL}/api/applications/${applicationId}`, {
           method: "PATCH",
           headers: {

@@ -163,6 +163,7 @@ test("document boundaries, delete races and atomic audit on real PostgreSQL", as
       const { pipelineStagesTable } = await import("@workspace/db");
       const { reEvaluateMandatoryDocs } = await import("../src/lib/mandatoryDocs");
       const entry = await stageFile();
+      const { waitingForDocumentApproval } = await import("../src/lib/missingDocsFulfillment");
       const appId = entry.application.id;
       const stage = "review-" + run.slice(0,8);
       const [target] = await db.insert(pipelineStagesTable).values({
@@ -187,6 +188,8 @@ test("document boundaries, delete races and atomic audit on real PostgreSQL", as
             documentNameOverride:ticket.fileName,respondingToNoteId:ticket.id})});
         assert.equal(response.status,201,await response.clone().text());
         const uploaded = await response.json();
+        assert.equal(uploaded.reviewStatus,"pending");
+        assert.equal(uploaded.allowUploadTransition,false);
         const result = (await pool.query("SELECT id,status,reviewed_by FROM documents WHERE application_id=$1 AND source_stage_document_id=$2",[appId,uploaded.id])).rows[0];
         assert.equal(result.status,"pending");assert.equal(result.reviewed_by,null);
         const request = await note(ticket.id);
@@ -208,6 +211,7 @@ test("document boundaries, delete races and atomic audit on real PostgreSQL", as
         assert.deepEqual(await note(catalog.id),{fulfilled_at:null,responded_at:null,responded_document_id:null});
         const first = await upload(catalog);
         const second = await upload(custom);
+        assert.equal(await db.transaction(tx=>waitingForDocumentApproval(tx,appId,target.key)),true);
         assert.equal(await state(),"missing_docs");
         assert.equal((await review(first)).status,200);
         assert.ok((await note(catalog.id)).fulfilled_at);
@@ -227,6 +231,7 @@ test("document boundaries, delete races and atomic audit on real PostgreSQL", as
         assert.ok(reviews.some(r=>r.status===200));assert.ok(reviews.every(r=>[200,409].includes(r.status)));
         assert.ok((await note(custom.id)).fulfilled_at);
         assert.equal(await state(),target.key);
+        assert.equal(await db.transaction(tx=>waitingForDocumentApproval(tx,appId,stage)),false);
         const audit = (await pool.query("SELECT user_id,changes FROM audit_logs WHERE action='auto_stage_advance_missing_docs_fulfilled' AND resource_id=$1",[appId])).rows;
         assert.equal(audit.length,1);assert.equal(audit[0].user_id,admin.id);
         assert.equal(JSON.parse(audit[0].changes).documentId,second);
@@ -257,7 +262,10 @@ test("document boundaries, delete races and atomic audit on real PostgreSQL", as
       assert.equal(await reEvaluateMandatoryDocs(appId,admin.id),false);
       const url = "/api/documents/"+pending.id;
       assert.equal((await call("PATCH",url,{fileUrl:"https://example.invalid/new",status:"approved"},true)).status,409);
-      assert.equal((await call("PATCH",url,{status:"approved"},true)).status,200);
+      const reviewTarget={ studentId:student.id,applicationId:appId,type:pending.type,updatedAt:pending.updatedAt.toISOString() };
+      assert.equal((await call("PATCH",url,{status:"approved",reviewTarget:{...reviewTarget,studentId:own.id}},true)).status,409);
+      assert.equal((await call("PATCH",url,{status:"approved",reviewTarget},true)).status,200);
+      assert.equal((await call("PATCH",url,{status:"rejected",reviewTarget},true)).status,409);
       assert.equal(await reEvaluateMandatoryDocs(appId,admin.id),true);
       assert.equal(await reEvaluateMandatoryDocs(appId,admin.id),false);
       const approval = (await pool.query("SELECT reviewed_by,status FROM documents WHERE id=$1",[pending.id])).rows[0];

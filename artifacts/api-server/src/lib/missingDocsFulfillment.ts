@@ -18,6 +18,26 @@ export async function releaseOpenDocumentResponses(tx: Tx, applicationId: number
       inArray(applicationStageDocumentsTable.respondedDocumentId, documentIds)));
 }
 
+// Both single and bulk transitions recheck the locked application's current
+// source and its configured waiting stage. A generic stage upload can also
+// target a future stage directly, without an explicit request.
+export async function waitingForDocumentApproval(tx: Tx, applicationId: number, targetStage: string) {
+  const check = await tx.execute(sql`
+    SELECT 1 FROM applications a
+    WHERE a.id=${applicationId} AND a.deleted_at IS NULL AND a.stage<>${targetStage}
+      AND (
+        EXISTS (SELECT 1 FROM application_stage_documents n
+          WHERE n.application_id=a.id AND n.is_missing_doc_note AND n.fulfilled_at IS NULL
+            AND n.responded_at IS NOT NULL
+            AND (n.stage=a.stage OR n.action_target_stage_key=a.stage OR n.stage=${targetStage}))
+        OR EXISTS (SELECT 1 FROM application_stage_documents f
+          JOIN documents d ON d.source_stage_document_id=f.id AND d.application_id=a.id AND d.student_id=a.student_id
+          WHERE f.application_id=a.id AND f.stage=${targetStage} AND NOT f.is_missing_doc_note
+            AND d.deleted_at IS NULL AND d.status='pending')
+      ) LIMIT 1`);
+  return check.rows.length > 0;
+}
+
 // Called only in the same transaction as the verified insert or review.
 // The caller holds the current documents.verify grant and the subject locks.
 // Do not accept a queued upload or a caller-provided type as approval.

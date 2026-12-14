@@ -221,20 +221,24 @@ function CategorySection({
         sizeBytes: file.size,
       };
       if (supportsValidUntil && pendingValidUntil) body.validUntil = pendingValidUntil;
-      return customFetch(`${BASE_URL}/api/applications/${applicationId}/stage-documents`, {
+      return customFetch<{reviewStatus: string; allowUploadTransition: boolean}>(`${BASE_URL}/api/applications/${applicationId}/stage-documents`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
     },
-    onSuccess: async () => {
+    onSuccess: async (receipt) => {
       qc.invalidateQueries({ queryKey: [`app-stage-docs-${applicationId}`] });
       setPendingValidUntil("");
       // Mirror the kanban "Document Required" flow: uploading a document for a
       // stage that is ahead of the application's current stage auto-advances
       // the application to that stage. Forward-only (advanceOnUpload is only
       // true for future categories, which only staff can upload into).
-      if (advanceOnUpload) {
+      if (receipt?.reviewStatus !== "approved") {
+        toast({ title: t("stageDocs.badgeUploadedAwaiting") });
+        return;
+      }
+      if (advanceOnUpload && receipt.allowUploadTransition === true) {
         try {
           await customFetch(`${BASE_URL}/api/applications/${applicationId}`, {
             method: "PATCH",

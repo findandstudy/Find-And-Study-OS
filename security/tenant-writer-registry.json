@@ -1718,7 +1718,7 @@
       "owner": "Evidence & Storage",
       "externalPilot": "quarantine",
       "note": "Student and application branches are checked for file access, with branch-specific access and write receipts (test-staging-agency-boundaries-postgres and test-document-delete-integrity-postgres). Local row writes verify current session or precise upload token, live permissions, student and application bindings and locked agency assignments. test-document-delete-integrity-postgres and test-document-hardening-postgres cover transfer races, revoked membership, scope failures, mixed batches and audit rollback. Document approval locks the matching application and current reviewer, compares the document revision, and records the exact response with its stage audit. Intake-only tokens cannot approve. Downstream workers remain separately quarantined. No external pilot.",
-      "reviewSha256": "72cad2187fbd365365d070a354fe45846a76fdd8e01446bcd20346152c4f4a21"
+      "reviewSha256": "01aa0883b7ba902fdc432b63e6bc71b54d2b952d97270de7ff117f8310a7cc1e"
     },
     {
       "path": "artifacts/api-server/src/routes/education-records.ts",
