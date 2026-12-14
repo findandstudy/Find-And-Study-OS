@@ -1,5 +1,5 @@
 import { applicationCommissionScope } from "../lib/financeBranchScope";
-import { lockIntakeActor, handleWriteAuthorityError } from "../lib/writeAuthority";
+import { lockIntakeActor, lockWriteActor, WriteAuthorityChanged, handleWriteAuthorityError } from "../lib/writeAuthority";
 import { requireActiveBranch, requireBranchLinks } from "../lib/branchAssignment";
 import { normalizeCatalogCurrency } from "@workspace/api-zod/currencies";
 import { currentApplicationAgencyAuthority } from "../lib/applicationAgencyAuthority";
@@ -16,14 +16,14 @@ import { Router, type IRouter, type Request, type Response } from "express";
 import { exactApplicationVersion } from "../lib/applicationVersion";
 import { db, applicationsTable, notesTable, usersTable, studentsTable, leadsTable, agentsTable, commissionsTable, programsTable, universitiesTable, pipelineStagesTable, applicationStageDocumentsTable, documentsTable, settingsTable, lifecycleCascadeStateTable, auditLogsTable, softDelete } from "@workspace/db";
 import { eq, sql, and, inArray, asc, desc, ilike, isNull, isNotNull, ne, lt, gte, getTableColumns } from "drizzle-orm";
-import { requireAuth, requireRole, requireAgentStaffPermission, logAudit } from "../lib/auth";
+import { requireAuth, requirePermission, requireRole, requireAgentStaffPermission, logAudit } from "../lib/auth";
 import type { SessionUser } from "../lib/replitAuth";
 import { STAFF_ROLES, ADMIN_ROLES, AGENT_ROLES, isAgentRole } from "../lib/roles";
 import { assertCanAccessStudent } from "../lib/studentAccess";
 import { exportApplications } from "../lib/crmExcelExport";
 import { getAgentVisibleIds, getAgentRecord, getAgentNotificationRecipientIds } from "../lib/agentVisibility";
 import { isAgentSourcedAndBlockedForStaff } from "../lib/rbac/agentSourceScope";
-import { getEffectivePermissionSet, canAccessAssignedRecord, userHasPermission } from "../lib/permissions";
+import { agencyMemberSwitches, getEffectivePermissionSet, canAccessAssignedRecord, userHasPermission } from "../lib/permissions";
 import { cascadeApplicationAssignment } from "../lib/leadAssignment";
 import { getVisibleBranchIds, isInBranchScope } from "../lib/branchScope";
 import { applicationAssignedTo, applicationInStaffBranchScope, GLOBAL_APPLICATION_STAFF_ROLES } from "../lib/recordReadScope";
@@ -494,9 +494,15 @@ async function restoreApplicationLostCascade(opts: {
   if (lead) await restoreEntity("lead", lead.id, lead.status, targets.leadStage);
 }
 
+async function canReadApplications(user: SessionUser) {
+  return user.role === "student" || (((STAFF_ROLES as readonly string[]).includes(user.role) || isAgentRole(user.role))
+    && await userHasPermission(user, "applications.view"));
+}
+
 router.get("/applications", requireAuth, requireAgentStaffPermission("applications"), (req, res) => listApplications(req, res));
 
 export async function listApplications(req: Request, res: Response, exportIds?: number[]): Promise<void> {
+  if (!await canReadApplications(req.user!)) { res.status(403).json({ error: "Access denied" }); return; }
   const query = req.query as Record<string, string>;
   const multi = readRecordListFilters(query.filterValues, ["stage", "country", "universityId", "level", "intake", "assignment"]);
   if (!multi) { res.status(400).json({ error: "Invalid filter values" }); return; }
@@ -1321,10 +1327,9 @@ router.post("/applications", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_R
     if (user.role !== "super_admin" && !isAgentRole(user.role) && currentActor.branchId !== inheritedBranchId) {
       throw Object.assign(new Error("Branch changed"), {status:403});
     }
-    const currentAgencyId = await currentApplicationAgencyAuthority(tx,{id:user.id,role:currentActor.role,managingAgentId:currentActor.managingAgentId},currentStudent.agentId);
+    const currentAgencyId = await currentApplicationAgencyAuthority(tx,{id:user.id,role:currentActor.role,managingAgentId:currentActor.managingAgentId},currentStudent.agentId,inheritedBranchId);
     if (isAgentRole(user.role) && currentAgencyId !== resolvedAgentId) throw Object.assign(new Error("Agency context changed; refresh before applying"),{status:409});
-    if (currentAgencyId) await requireBranchLinks(tx, [inheritedBranchId], currentAgencyId);
-    if (currentStudent.agentId && currentStudent.agentId !== currentAgencyId)
+    if (currentStudent.agentId && !currentAgencyId)
       await requireBranchLinks(tx, [inheritedBranchId], currentStudent.agentId);
     if (resolvedAgentId && resolvedAgentId !== currentAgencyId && resolvedAgentId !== currentStudent.agentId)
       await requireBranchLinks(tx, [inheritedBranchId], resolvedAgentId);
@@ -1436,6 +1441,7 @@ router.post("/applications", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_R
 });
 
 router.get("/applications/:id", requireAuth, requireAgentStaffPermission("applications"), async (req, res): Promise<void> => {
+  if (!await canReadApplications(req.user!)) { res.status(403).json({ error: "Access denied" }); return; }
   const id = parseInt(String(req.params.id), 10);
   const [row] = await db
     .select({
@@ -1992,7 +1998,7 @@ router.patch("/applications/:id", requireAuth, requireRole(...STAFF_ROLES, ...AG
     // agency/sub-agent staff chain. This keeps status changes visible to the
     // responsible agency without leaking them to sibling tenants.
     if (updatedApp.agentId) {
-      const agentRecipients = await getAgentNotificationRecipientIds(updatedApp.agentId);
+      const agentRecipients = await getAgentNotificationRecipientIds(updatedApp.agentId, { branchId: updatedApp.branchId, permission: "applications" });
       for (const recipientId of agentRecipients) {
         if (!recipientIds.includes(recipientId)) recipientIds.push(recipientId);
       }
@@ -2329,7 +2335,7 @@ router.post("/applications/bulk-action", requireAuth, requireRole(...STAFF_ROLES
   res.json({ success: true, updated, skipped: numericIds.length - updated });
 });
 
-router.delete("/applications/:id", requireAuth, requireRole(...STAFF_ROLES), requireAgentStaffPermission("applications"), async (req, res): Promise<void> => {
+router.delete("/applications/:id", requireAuth, requirePermission("applications.delete"), requireRole(...STAFF_ROLES), requireAgentStaffPermission("applications"), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   const [existing] = await db
     .select({ id: applicationsTable.id, studentId: applicationsTable.studentId, agentId: applicationsTable.agentId })
@@ -2393,6 +2399,41 @@ router.post("/applications/:id/purge", requireAuth, requireRole("super_admin"), 
   res.json({ success: true });
 });
 
+// Lock both sides of the dossier before returning or appending any notes.
+// A current branch never substitutes for a current agency relationship.
+async function lockNoteApplication(tx: DbTx, req: Request, id: number) {
+  const user = req.user!;
+  await lockWriteActor(tx, req, ["applications.view"]);
+  if (user.role === "agent_staff") {
+    const [member] = await tx.select({ switches: usersTable.agentStaffPermissions, overrides: usersTable.permissionOverrides })
+      .from(usersTable).where(eq(usersTable.id, user.id));
+    if (!agencyMemberSwitches(member?.switches, member?.overrides).has("applications")) throw new WriteAuthorityChanged();
+  }
+  const [app] = await tx.select({
+    id: applicationsTable.id, assignedToId: applicationsTable.assignedToId, branchId: applicationsTable.branchId,
+    agentId: applicationsTable.agentId, studentId: applicationsTable.studentId, studentAgentId: studentsTable.agentId,
+  }).from(applicationsTable).innerJoin(studentsTable, eq(studentsTable.id, applicationsTable.studentId))
+    .where(and(eq(applicationsTable.id, id), isNull(applicationsTable.deletedAt), isNull(studentsTable.deletedAt),
+      GLOBAL_APPLICATION_STAFF_ROLES.has(user.role) ? undefined : eq(studentsTable.branchId, applicationsTable.branchId)))
+    .for("share");
+  if (!app || user.role === "super_admin") return app;
+  if (!app.branchId) return;
+  if (isAgentRole(user.role)) {
+    const member = { id: user.id, role: user.role, managingAgentId: user.managingAgentId ?? null };
+    try {
+      await currentApplicationAgencyAuthority(tx, member, app.agentId, app.branchId);
+      if (app.studentAgentId !== app.agentId) await currentApplicationAgencyAuthority(tx, member, app.studentAgentId, app.branchId);
+    } catch (err) {
+      if ((err as {status?:number}).status === 403) return;
+      throw err;
+    }
+  } else {
+    if (user.branchId !== app.branchId) return;
+    await requireActiveBranch(tx, app.branchId);
+  }
+  return app;
+}
+
 router.get("/applications/:id/notes", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("applications"), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   const { page = "1", limit = "50", internal } = req.query as Record<string, string>;
@@ -2400,82 +2441,73 @@ router.get("/applications/:id/notes", requireAuth, requireRole(...STAFF_ROLES, .
   const limitNum = Math.min(200, Math.max(1, parseInt(limit, 10)));
   const offset = (pageNum - 1) * limitNum;
 
-  // Notes follow the same read visibility as the application detail: staff
-  // can read notes for every application, while agent permissions are still
-  // enforced by the route's role/permission middleware.
-  const [noteApp] = await db.select({ id: applicationsTable.id }).from(applicationsTable).where(and(eq(applicationsTable.id, id), isNull(applicationsTable.deletedAt)));
-  if (!noteApp) { res.status(404).json({ error: "Application not found" }); return; }
-  if (STAFF_ROLES.includes(req.user!.role as any) && !GLOBAL_APPLICATION_STAFF_ROLES.has(req.user!.role)) {
-    const visibleBranchIds = await getVisibleBranchIds(req.user!.id, req.user!.role, req.user!);
-    const [visibleRow] = await db
-      .select({ id: applicationsTable.id })
-      .from(applicationsTable)
-      .leftJoin(studentsTable, eq(applicationsTable.studentId, studentsTable.id))
-      .where(and(
-        eq(applicationsTable.id, id),
-        isNull(applicationsTable.deletedAt),
-        applicationInStaffBranchScope(visibleBranchIds ?? []),
-      ));
-    if (!visibleRow) { res.status(404).json({ error: "Application not found" }); return; }
+  if (!Number.isSafeInteger(id) || id <= 0 || id > 2147483647 || String(id) !== req.params.id) {
+    res.status(400).json({error:"Invalid application"}); return;
   }
+  const notes = await db.transaction(async tx => {
+    if (!await lockNoteApplication(tx, req, id)) return;
+    const isStaff = ["super_admin", "admin", "manager", "staff"].includes(req.user!.role);
+    const conditions = [eq(notesTable.resourceId, id), eq(notesTable.resourceType, "application")];
 
-  const isStaff = ["super_admin", "admin", "manager", "staff"].includes(req.user!.role);
-  const conditions = [eq(notesTable.resourceId, id), eq(notesTable.resourceType, "application")];
+    if (!isStaff || internal !== "true") {
+      conditions.push(eq(notesTable.isInternal, false));
+    } else {
+      conditions.push(eq(notesTable.isInternal, true));
+    }
 
-  if (!isStaff || internal !== "true") {
-    conditions.push(eq(notesTable.isInternal, false));
-  } else {
-    conditions.push(eq(notesTable.isInternal, true));
-  }
-
-  const notes = await db
-    .select({
-      id: notesTable.id,
-      content: notesTable.content,
-      authorId: notesTable.authorId,
-      authorName: sql<string | null>`concat(${usersTable.firstName}, ' ', ${usersTable.lastName})`,
-      isInternal: notesTable.isInternal,
-      createdAt: notesTable.createdAt,
-    })
-    .from(notesTable)
-    .leftJoin(usersTable, eq(notesTable.authorId, usersTable.id))
-    .where(and(...conditions))
-    .orderBy(notesTable.createdAt)
-    .limit(limitNum)
-    .offset(offset);
+    return tx
+      .select({
+        id: notesTable.id,
+        content: notesTable.content,
+        authorId: notesTable.authorId,
+        authorName: sql<string | null>`concat(${usersTable.firstName}, ' ', ${usersTable.lastName})`,
+        isInternal: notesTable.isInternal,
+        createdAt: notesTable.createdAt,
+      })
+      .from(notesTable)
+      .leftJoin(usersTable, eq(notesTable.authorId, usersTable.id))
+      .where(and(...conditions))
+      .orderBy(notesTable.createdAt)
+      .limit(limitNum)
+      .offset(offset);
+  });
+  if (!notes) { res.status(404).json({ error: "Application not found" }); return; }
+  res.setHeader("Cache-Control","private, no-store");
   res.json(notes);
 });
 
 router.post("/applications/:id/notes", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("applications"), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
-  const { content, isInternal } = req.body;
-  if (!content?.trim()) { res.status(400).json({ error: "content is required" }); return; }
-
+  const { content, isInternal } = req.body ?? {};
+  if (!Number.isSafeInteger(id) || id <= 0 || id > 2147483647 || String(id) !== req.params.id) {
+    res.status(400).json({error:"Invalid application"}); return;
+  }
+  if (typeof content !== "string" || !content.trim()) { res.status(400).json({ error: "content is required" }); return; }
   const isStaff = ["super_admin", "admin", "manager", "staff"].includes(req.user!.role);
-
-  const [note] = await db.insert(notesTable).values({
-    content: String(content).slice(0, 5000),
-    authorId: req.user!.id,
-    resourceType: "application",
-    resourceId: id,
-    isInternal: isStaff && isInternal === true,
-  }).returning();
-
-  const [app] = await db.select({
-    assignedToId: applicationsTable.assignedToId,
-    agentId: applicationsTable.agentId,
-    studentId: applicationsTable.studentId,
-  }).from(applicationsTable).where(eq(applicationsTable.id, id));
+  if (!isStaff && isInternal === true) { res.status(403).json({error:"Access denied"}); return; }
+  const result = await db.transaction(async tx => {
+    const app = await lockNoteApplication(tx, req, id);
+    if (!app) return;
+    const [note] = await tx.insert(notesTable).values({
+      content: content.slice(0, 5000), authorId: req.user!.id, resourceType: "application",
+      resourceId: id, isInternal: isInternal === true,
+    }).returning();
+    await writeAuditInTransaction(tx, req.user!.id, "application.note.create", "application", id,
+      { noteId: note.id, branchId: app.branchId, isInternal: note.isInternal }, req.ip);
+    return { note, app };
+  });
+  if (!result) { res.status(404).json({error:"Application not found"}); return; }
+  const { note, app } = result;
 
   if (app) {
     const recipientIds: number[] = [];
-    if (app.assignedToId && app.assignedToId !== req.user!.id) {
+    if (app.assignedToId && app.assignedToId !== req.user!.id && !note.isInternal) {
       recipientIds.push(app.assignedToId);
     }
     // Private notes are restricted to the main account. They must never
     // notify an agent, sub-agent, or agent staff member.
     if (app.agentId && !(isStaff && isInternal === true)) {
-      const agentRecipients = await getAgentNotificationRecipientIds(app.agentId);
+      const agentRecipients = await getAgentNotificationRecipientIds(app.agentId, { branchId: app.branchId, permission: "applications" });
       for (const recipientId of agentRecipients) {
         if (recipientId !== req.user!.id && !recipientIds.includes(recipientId)) {
           recipientIds.push(recipientId);

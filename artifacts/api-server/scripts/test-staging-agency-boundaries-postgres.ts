@@ -68,6 +68,100 @@ test("staging access boundaries with disposable organisations and sessions", asy
   const [note]=await db.insert(notesTable).values({
     resourceId:foreign.id,resourceType:"student",content:"branch-only",authorId:manager.id,isInternal:true
   }).returning();
+  await t.test("application notes need both matching records, branch, current session and active agency", async () => {
+    const [own, other, otherBranch, moved, inconsistent] = await db.insert(applicationsTable).values([
+      {studentId:mine.id, agentId:first.id, branchId:local.id},
+      {studentId:theirs.id, agentId:second.id, branchId:local.id},
+      {studentId:foreign.id, agentId:first.id, branchId:away.id},
+      {studentId:theirs.id, agentId:first.id, branchId:local.id},
+      {studentId:mine.id, agentId:first.id, branchId:away.id},
+    ]).returning();
+    const url = (id:number) => "/applications/"+id+"/notes";
+    const member = await actor("agent_staff", first.id, ["applications"]);
+    const create = (id:number, isInternal=false) => request(member, url(id), "POST", {content:"synthetic note",isInternal});
+    assert.equal((await create(own.id)).status,201);
+    assert.equal((await create(own.id,true)).status,403);
+    const ok = await request(member,url(own.id));
+    assert.equal(ok.status,200);
+    assert.match(ok.cache ?? "",/no-store/);
+    assert.equal(ok.data.length,1);
+    for (const target of [other,otherBranch,moved,inconsistent]) {
+      assert.equal((await request(member,url(target.id))).status,404);
+      assert.equal((await create(target.id)).status,404);
+    }
+    assert.equal((await request(staff,url(otherBranch.id),"POST",{content:"denied"})).status,404);
+    assert.equal((await request(staff,url(own.id),"POST",{content:"private",isInternal:true})).status,201);
+    const visible = await request(member,url(own.id)+"?internal=true");
+    assert.deepEqual(visible.data.map((n:{content:string})=>n.content),["synthetic note"]);
+    await db.update(usersTable).set({permissionOverrides:{"applications.view":false}}).where(eq(usersTable.id,member.id));
+    for (const target of [url(own.id), "/applications", "/applications/"+own.id]) {
+      assert.equal((await request(member,target)).status,403);
+    }
+    assert.equal((await create(own.id)).status,403);
+    const count = await pool.query("SELECT count(*)::int n FROM notes WHERE resource_type='application' AND resource_id=ANY($1::int[])",[[own.id,other.id,otherBranch.id,moved.id,inconsistent.id]]);
+    assert.equal(count.rows[0].n,2);
+  });
+  await t.test("notification audience, staff switches and document AI follow revocation and branch changes",async()=>{
+    const { visibleNotifications, scopedNotificationRecipients } = await import("../src/lib/notifications/notificationScope");
+    const { currentMemberSwitches, agencyMemberSwitches } = await import("../src/lib/permissions");
+    const { assertDocumentAiActorCurrent } = await import("../src/lib/documentAiRuntime");
+    const user = await actor("agent_staff",first.id,["students","documents","course_finder","view_service_fee"]);
+    const binding = {...user,managingAgentId:first.id,branchId:local.id,isActive:true};
+    const checkAi = () => assertDocumentAiActorCurrent({user:binding} as any);
+    const notice = (studentId:number) => ({event:"student.updated",data:{studentId}});
+    const incoming = [mine,sub,theirs,foreign].map(s=>notice(s.id));
+    assert.deepEqual(await visibleNotifications(user.id,incoming),incoming.slice(0,2));
+    const eligible = await scopedNotificationRecipients(notice(foreign.id), [first.owner.id,user.id]);
+    assert.equal(eligible.length,0);
+    await checkAi();
+    assert.ok((await currentMemberSwitches(binding)).has("view_service_fee"));
+    assert.equal((await request(user,"/course-finder/students")).status,200);
+    await db.update(usersTable).set({permissionOverrides:{students:false,documents:false,view_service_fee:false,view_commission_amount:true}}).where(eq(usersTable.id,user.id));
+    assert.equal((await request(user,"/course-finder/students")).status,403);
+    assert.deepEqual(await visibleNotifications(user.id,incoming),[]);
+    await assert.rejects(checkAi);
+    assert.deepEqual([...(await currentMemberSwitches(binding))],["course_finder"]);
+    assert.equal(agencyMemberSwitches(["students"],{students:"false"}).size,0);
+    assert.equal(agencyMemberSwitches("students",{}).size,0);
+    await db.update(usersTable).set({permissionOverrides:null,managingAgentId:second.id}).where(eq(usersTable.id,user.id));
+    assert.equal((await currentMemberSwitches(binding)).size,0);
+    await assert.rejects(checkAi);
+  });
+  await t.test("intake rechecks the specific grant and the non-admin cookie at commit", async()=>{
+    const {lockIntakeActor,WriteAuthorityChanged} = await import("../src/lib/writeAuthority");
+    const {deleteSession} = await import("../src/lib/replitAuth");
+    const clerk = await actor("staff");
+    const req = {user:{...clerk,branchId:local.id,managingAgentId:null,isActive:true},cookies:{sid:clerk.sid},headers:{}} as any;
+    const commit = (action:"applications"|"leads"|"course_finder") => db.transaction(tx=>lockIntakeActor(tx,req,action));
+    assert.equal((await commit("applications")).id, clerk.id);
+    await db.update(usersTable).set({permissionOverrides:{"applications.create":false}}).where(eq(usersTable.id,clerk.id));
+    await assert.rejects(commit("applications"), WriteAuthorityChanged);
+    await assert.rejects(commit("course_finder"), WriteAuthorityChanged);
+    assert.equal((await commit("leads")).id, clerk.id);
+    await deleteSession(clerk.sid);
+    await assert.rejects(commit("leads"), WriteAuthorityChanged);
+  });
+  await t.test("catalog seed is idempotent and leaves duplicates, disabled entries, labels and other categories intact",async()=>{
+    const {seedDocumentTypes} = await import("../src/scripts/seedDocumentTypes");
+    const client = await pool.connect();
+    try {
+      await client.query("CREATE TEMP TABLE catalog_options (category text, value text, sort_order int, is_active boolean, metadata jsonb)");
+      await client.query(`INSERT INTO catalog_options VALUES
+        ('other','one',1,true,null),('other','one',2,false,null),('documents','Diploma Certificate',3,false,null),
+        ('documents','diploma_transcript',4,false,'{"label":"custom"}'),('documents','high_school_diploma_translation',5,false,null)`);
+      const scopedPool = {connect: async()=>({query:client.query.bind(client),release:()=>{}})} as unknown as typeof pool;
+      await seedDocumentTypes(scopedPool);
+      const snapshot = async ()=>(await client.query("SELECT * FROM catalog_options ORDER BY category, value, sort_order")).rows;
+      const before = await snapshot();
+      assert.equal(before.filter(r=>r.category==="other").length,2);
+      assert.equal(before.filter(r=>r.value==="diploma_certificate").length,0);
+      assert.equal(before.find(r=>r.value==="Diploma Certificate").is_active,false);
+      assert.equal(before.find(r=>r.value==="diploma_transcript").metadata.label,"custom");
+      assert.equal(before.find(r=>r.value==="high_school_diploma_translation").metadata.label,"HS Diploma (Translation)");
+      await seedDocumentTypes(scopedPool);
+      assert.deepEqual(await snapshot(),before);
+    } finally { client.release(true); }
+  });
   await t.test("an agency cannot be saved without a branch or move away from linked records", async()=>{
     const root = await actor("super_admin");
     const url = "/agents/"+first.id;

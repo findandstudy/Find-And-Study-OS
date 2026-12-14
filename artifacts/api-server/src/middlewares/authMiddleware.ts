@@ -13,7 +13,7 @@ import {
 } from "../lib/replitAuth";
 import { getSessionCookieOptions } from "../lib/cookieOptions";
 import { extractBearerToken, lookupApiToken } from "../lib/apiTokenAuth";
-import { applyPermissionOverrides } from "../lib/permissions";
+import { agencyMemberSwitches, applyPermissionOverrides } from "../lib/permissions";
 import { verifyStudentPhotoSignature } from "@workspace/portal-adapters";
 import { studentPhotoSignatureInput } from "../lib/studentPhoto";
 import { getRemainingSessionCookieTtl, resolveSessionIssuedAt } from "../lib/sessionLifetime";
@@ -105,10 +105,13 @@ async function enrichWithEffectivePerms(
     // Use the override-aware projection for every role. Agent staff also have
     // their portal-specific switches in the legacy column until that surface
     // is migrated to the versioned package model.
-    const own = user.role === "agent_staff" && Array.isArray(dbUser.agentStaffPermissions)
-      ? dbUser.agentStaffPermissions : [];
-    const switches = applyPermissionOverrides(own, dbUser.permissionOverrides as Record<string, boolean> | null);
-    user.agentStaffPermissions = Array.from(new Set([...effective, ...own.filter(p => switches.has(p))]));
+    if (user.role === "agent_staff") {
+      const switches = agencyMemberSwitches(dbUser.agentStaffPermissions, dbUser.permissionOverrides);
+      // Dotted package keys and non-dotted member switches have distinct owners.
+      user.agentStaffPermissions = [...Array.from(effective).filter(key => key.includes(".")), ...switches];
+    } else {
+      user.agentStaffPermissions = Array.from(effective);
+    }
   } catch {
     // Drop all previously projected grants if the authority cannot be resolved.
     user.agentStaffPermissions = [];
@@ -153,13 +156,6 @@ function buildSessionUser(dbUser: typeof usersTable.$inferSelect): SessionUser {
     emailVerified: dbUser.emailVerified,
     phone: dbUser.phone,
   };
-  if (dbUser.role === "agent_staff") {
-    // Always emit the field for agent_staff (even when the DB column is null)
-    // so the frontend never sees `undefined` and mis-renders Access Denied.
-    result.agentStaffPermissions = Array.isArray(dbUser.agentStaffPermissions)
-      ? (dbUser.agentStaffPermissions as string[])
-      : [];
-  }
   return result;
 }
 

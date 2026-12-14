@@ -11,7 +11,7 @@ import crypto from "crypto";
 import { z } from "zod";
 import { toLatinUpper, normalizePhoneField } from "../lib/textNormalize";
 import { db, usersTable, emailVerificationCodesTable, studentsTable, leadsTable, studentRegistrationProfilesTable, countriesTable, programsTable, universitiesTable, auditLogsTable, sessionsTable } from "@workspace/db";
-import { getEffectivePermissionSet } from "../lib/permissions";
+import { agencyMemberSwitches, getEffectivePermissionSet } from "../lib/permissions";
 import { eq, and, desc, gt, sql, isNotNull, isNull, or } from "drizzle-orm";
 import { sendEmail } from "../lib/email";
 import { directOrigin } from "../lib/originHelper";
@@ -172,9 +172,9 @@ function buildSessionUser(user: Record<string, unknown>): SessionUser {
   // Emit effective permissions for ALL roles (staff, consultant, agent_staff, ...) so the
   // frontend sidebar can gate menus. authMiddleware populates user.agentStaffPermissions
   // from the role's effective permission set. Admins rely on isAdmin instead.
-  result.agentStaffPermissions = Array.isArray(user.agentStaffPermissions)
-    ? (user.agentStaffPermissions as string[])
-    : [];
+  result.agentStaffPermissions = user.role === "agent_staff"
+    ? Array.from(agencyMemberSwitches(user.agentStaffPermissions, user.permissionOverrides))
+    : Array.isArray(user.agentStaffPermissions) ? (user.agentStaffPermissions as string[]) : [];
   return result;
 }
 

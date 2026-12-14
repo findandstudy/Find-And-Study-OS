@@ -51,12 +51,15 @@ test("staff application detail uses the same branch visibility policy", () => {
 });
 
 test("staff application notes use the same branch read visibility", () => {
-  const notesStart = routeSource.indexOf('router.get("/applications/:id/notes"');
+  const notesStart = routeSource.indexOf('async function lockNoteApplication(');
   const notesEnd = routeSource.indexOf('router.post("/applications/:id/notes"');
   assert.ok(notesStart >= 0 && notesEnd > notesStart);
   const notesRoute = routeSource.slice(notesStart, notesEnd);
 
   assert.doesNotMatch(notesRoute, /isAgentSourcedAndBlockedForStaff|records\.view_others/);
-  assert.match(notesRoute, /applicationInStaffBranchScope/);
+  assert.match(notesRoute, /eq\(studentsTable\.branchId, applicationsTable\.branchId\)/);
+  assert.match(notesRoute, /user\.branchId !== app\.branchId/);
+  assert.match(notesRoute, /currentApplicationAgencyAuthority/);
+  assert.match(notesRoute, /lockNoteApplication\(tx, req, id\)/);
   assert.match(notesRoute, /Application not found/);
 });

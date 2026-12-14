@@ -8,6 +8,7 @@ import { resolveWebsiteAiIntegration } from "./websiteAiIntegration";
 import { documentAiPlan, documentAiTargetSchema, connectionMatchesProvider, DocumentAiFailure, type DocumentAiTarget } from "./documentAiPolicy";
 import { runApprovedDocumentAi } from "./documentAiTransport";
 import { isLiveIntegrationsEnabled } from "./inbox/liveMode";
+import { agencyMemberSwitches } from "./permissions";
 import { getSession, SESSION_COOKIE } from "./replitAuth";
 import { isStagingOnboardingDocumentAiEnabled } from "./universityOnboarding";
 
@@ -35,9 +36,16 @@ export function documentAiRequestSignal(req:Request,res:Response):AbortSignal{
 
 export async function assertDocumentAiActorCurrent(req:Request,normalAdmin=false):Promise<void>{
   if(!req.user?.isActive)throw new DocumentAiFailure("POLICY");
-  const [current]=await db.select({id:usersTable.id,role:usersTable.role,isActive:usersTable.isActive,deletedAt:usersTable.deletedAt,permissions:usersTable.agentStaffPermissions})
-    .from(usersTable).where(eq(usersTable.id,req.user.id));
-  if(!current?.isActive||current.deletedAt||current.role!==req.user.role||current.role==="agent_staff"&&!(current.permissions as string[]|null)?.includes("documents"))throw new DocumentAiFailure("POLICY");
+  const [current] = await db.select({
+    id:usersTable.id, role:usersTable.role, isActive:usersTable.isActive, deletedAt:usersTable.deletedAt,
+    branchId:usersTable.branchId, managingAgentId:usersTable.managingAgentId,
+    permissions:usersTable.agentStaffPermissions, overrides:usersTable.permissionOverrides,
+  }).from(usersTable).where(eq(usersTable.id,req.user.id));
+  if (!current?.isActive || current.deletedAt || current.role !== req.user.role ||
+      current.branchId !== (req.user.branchId ?? null) || current.managingAgentId !== (req.user.managingAgentId ?? null) ||
+      (current.role === "agent_staff" && !agencyMemberSwitches(current.permissions,current.overrides).has("documents"))) {
+    throw new DocumentAiFailure("POLICY");
+  }
   if(normalAdmin){
     const sid=req.cookies?.[SESSION_COOKIE];
     if(!["admin","super_admin"].includes(current.role)||req.apiTokenAuth||req.headers.authorization!==undefined||typeof sid!=="string"||!/^[a-f0-9]{64}$/.test(sid))throw new DocumentAiFailure("POLICY");

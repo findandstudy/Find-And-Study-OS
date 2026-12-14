@@ -1,12 +1,10 @@
 import type { Request } from "express";
-import { agencyAssignedStaffTable, agentBranchesTable, branchesTable, agentsTable, apiTokensTable, usersTable, type db } from "@workspace/db";
+import { agencyAssignedStaffTable, agentBranchesTable, branchesTable, agentsTable, usersTable, type db } from "@workspace/db";
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { applyPermissionOverrides, canAccessAssignedRecord } from "./permissions";
-import { hashToken, isScopeList } from "./apiToken";
-import { extractBearerToken } from "./apiTokenAuth";
 import { resolveAgentFeatures } from "./agentFeatures";
 import { isAdminRole, isAgentRole, isStaffRole } from "./roles";
-import { lockActorGrants, lockWriteActor, WriteAuthorityChanged } from "./writeAuthority";
+import { lockTokenGrant, lockActorGrants, lockWriteActor, WriteAuthorityChanged } from "./writeAuthority";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type Subject = { userId: number | null; agentId: number | null; branchId: number | null; assignedToId: number | null };
@@ -16,14 +14,9 @@ type Subject = { userId: number | null; agentId: number | null; branchId: number
 export async function lockDocumentActor(tx: Tx, req: Request, required: string[], upload = false) {
   const grants = isStaffRole(req.user!.role) ? required : [];
   if (!req.apiTokenAuth) return lockWriteActor(tx, req, grants);
-  const token = extractBearerToken(req.headers.authorization);
-  if (!upload || !token || !req.tokenScopes?.includes("documents:write")) throw new WriteAuthorityChanged();
+  if (!upload) throw new WriteAuthorityChanged();
   const { permissions } = await lockActorGrants(tx, req, grants);
-  const [live] = await tx.select({ scopes: apiTokensTable.scopes, expiresAt: apiTokensTable.expiresAt })
-    .from(apiTokensTable).where(and(eq(apiTokensTable.userId, req.user!.id),
-      eq(apiTokensTable.tokenHash, hashToken(token)), isNull(apiTokensTable.revokedAt))).for("share");
-  if (!live || (live.expiresAt && live.expiresAt.getTime() <= Date.now()) ||
-      !isScopeList(live.scopes) || !live.scopes.includes("documents:write")) throw new WriteAuthorityChanged();
+  await lockTokenGrant(tx, req, "documents:write");
   return permissions;
 }
 

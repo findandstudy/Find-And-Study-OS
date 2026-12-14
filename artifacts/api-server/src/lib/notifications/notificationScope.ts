@@ -2,6 +2,7 @@ import { isAgentSourcedAndBlockedForStaff } from "../rbac/agentSourceScope";
 import { db, pool, usersTable } from "@workspace/db";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { notificationResource } from "@workspace/api-zod";
+import { getAgentNotificationRecipientIds } from "../agentVisibility";
 import { isInBranchScope } from "../branchScope";
 import { getEffectivePermissionSet } from "../permissions";
 import { canReceiveAgencyExpiry, canReceiveContractNotice } from "../sensitiveRecordAccess";
@@ -73,43 +74,33 @@ export async function notificationScope(
   if (resource) {
     const query =
       resource.kind === "application"
-        ? `SELECT a.branch_id,a.assigned_to_id,COALESCE(a.agent_id,s.agent_id) AS agent_id,CASE WHEN s.agent_id IS NOT NULL AND (a.agent_id IS NULL OR a.agent_id=s.agent_id) THEN s.agent_id ELSE NULL END AS current_agent_id,s.user_id FROM applications a JOIN students s ON s.id=a.student_id AND s.deleted_at IS NULL WHERE a.id=$1 AND a.deleted_at IS NULL`
+        ? `SELECT a.branch_id,s.branch_id AS student_branch_id,s.id AS student_id,a.assigned_to_id,COALESCE(a.agent_id,s.agent_id) AS agent_id,CASE WHEN s.agent_id IS NOT NULL AND (a.agent_id IS NULL OR a.agent_id=s.agent_id) THEN s.agent_id ELSE NULL END AS current_agent_id,s.user_id FROM applications a JOIN students s ON s.id=a.student_id AND s.deleted_at IS NULL WHERE a.id=$1 AND a.deleted_at IS NULL`
         : resource.kind === "student"
           ? `SELECT branch_id,assigned_to_id,agent_id,user_id FROM students WHERE id=$1 AND deleted_at IS NULL`
           : `SELECT branch_id,assigned_to_id,agent_id,NULL::integer AS user_id FROM leads WHERE id=$1 AND deleted_at IS NULL`;
     const {
       rows: [record],
     } = await pool.query(query, [resource.id]);
-    if (!record) return async () => false;
+    if (!record || (resource.kind === "application" && data.studentId != null && data.studentId !== record.student_id)) return async () => false;
+    const permission = event.startsWith("document.") || event.startsWith("student.document_")
+      ? "documents" : resource.kind === "application" ? "applications" : resource.kind === "student" ? "students" : "leads";
     return async (user) => {
       if (user.role === "student")
         return resource.kind !== "lead" && record.user_id === user.id;
+      if (resource.kind === "application" && record.student_branch_id !== record.branch_id) return false;
       if (["agent", "sub_agent", "agent_staff"].includes(user.role)) {
-        const currentAgentId = resource.kind === "application"
-          ? record.current_agent_id : record.agent_id;
-        if (!currentAgentId) return false;
-        // Recheck ancestry without the portal's visibility cache: revoked agency
-        // relationships must not leave old notification text visible.
-        const { rows } = await pool.query(
-          `WITH RECURSIVE owners AS (
-          SELECT id,parent_agent_id,user_id,1 AS depth,ARRAY[id] AS path FROM agents WHERE id=$1 AND status='active' AND deleted_at IS NULL
-          UNION ALL SELECT a.id,a.parent_agent_id,a.user_id,o.depth+1,o.path||a.id FROM agents a JOIN owners o ON a.id=o.parent_agent_id
-          WHERE a.status='active' AND a.deleted_at IS NULL AND o.depth<32 AND NOT a.id=ANY(o.path)
-        ) SELECT 1 FROM owners WHERE user_id=$2 OR ($3::integer IS NOT NULL AND id=$3) LIMIT 1`,
-          [
-            currentAgentId,
-            user.id,
-            user.role === "agent_staff" ? user.managingAgentId : null,
-          ],
-        );
-        return rows.length > 0;
+        const currentAgentId = resource.kind === "application" ? record.current_agent_id : record.agent_id;
+        if (!currentAgentId || !record.branch_id) return false;
+        const eligible = await getAgentNotificationRecipientIds(currentAgentId, { branchId: record.branch_id, permission });
+        return eligible.includes(user.id);
       }
       if (!STAFF_ROLES.includes(user.role)) return false;
       if (!(await isInBranchScope(user.id, user.role, record.branch_id, user)))
         return false;
+      const permissions = await getEffectivePermissionSet(user);
+      if (!permissions.has(permission + ".view")) return false;
       if (["super_admin", "admin", "manager"].includes(user.role)) return true;
       if (isAgentSourcedAndBlockedForStaff(user, record.agent_id)) return false;
-      const permissions = await getEffectivePermissionSet(user);
       return (
         record.assigned_to_id === user.id ||
         (record.assigned_to_id == null

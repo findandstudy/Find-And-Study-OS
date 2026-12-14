@@ -1,4 +1,4 @@
-// Pool type from pg — resolved via actual usage (pool.query)
+import type { Pool } from "pg";
 
 /**
  * Seed the master list of document types into `catalog_options` under
@@ -6,9 +6,8 @@
  *   - value: canonical snake_case key (used as documentType FK across DB)
  *   - metadata: { label, icon, accept } for human-readable display + upload filter
  *
- * Also wipes any legacy rows from the v1 seeder (value = label, metadata
- * is NULL) so the catalog ends up clean. User-created rows (any value
- * not in our canonical key list) are preserved.
+ * Existing label-based entries and duplicates require an operator's review.
+ * A startup seed must never remove them or alter another category.
  */
 type DocSeed = { key: string; label: string; icon: string; accept: string };
 
@@ -122,54 +121,35 @@ const DOCUMENT_TYPES: DocSeed[] = [
   { key: "fraud_declaration", label: "Fraud Declaration", icon: "📝", accept: PDF_IMG },
 ];
 
-export async function seedDocumentTypes(pool: { query: (...args: any[]) => Promise<any> }): Promise<void> {
+export async function seedDocumentTypes(pool: Pick<Pool, "connect">): Promise<void> {
+  const client = await pool.connect();
+  let discard = false;
   try {
-    // Race-safe uniqueness: ensure (category, value) is unique BEFORE any
-    // INSERT runs. Drops any pre-existing duplicates first (keeps lowest id).
-    // Then the per-row upsert below uses ON CONFLICT, so concurrent workers
-    // cannot create duplicates.
-    await pool.query(`
-      DELETE FROM catalog_options a USING catalog_options b
-      WHERE a.id > b.id AND a.category = b.category AND a.value = b.value
-    `);
-    await pool.query(`
-      CREATE UNIQUE INDEX IF NOT EXISTS catalog_options_category_value_uq
-      ON catalog_options (category, value)
-    `);
-
-    const canonicalLabels = DOCUMENT_TYPES.map(d => d.label);
-    // Clean up v1 legacy rows: value=label, metadata IS NULL. User-added
-    // rows (any other shape) are preserved.
-    const cleanup = await pool.query(
-      `DELETE FROM catalog_options
-       WHERE category = 'documents'
-         AND metadata IS NULL
-         AND value = ANY($1::text[])`,
-      [canonicalLabels],
-    );
-    if (cleanup.rowCount && cleanup.rowCount > 0) {
-      console.log(`[seed] Document types: cleaned up ${cleanup.rowCount} legacy v1 rows`);
-    }
-
-    let touched = 0;
-    for (let i = 0; i < DOCUMENT_TYPES.length; i++) {
-      const { key, label, icon, accept } = DOCUMENT_TYPES[i];
-      const metadata = { label, icon, accept };
-      // Atomic upsert. If a row exists with NULL metadata (e.g. seeded by
-      // an older version), backfill it. Otherwise leave admin edits alone.
-      const res = await pool.query(
-        `INSERT INTO catalog_options (category, value, sort_order, is_active, metadata)
-         VALUES ('documents', $1, $2, true, $3::jsonb)
-         ON CONFLICT (category, value) DO UPDATE
-           SET metadata = COALESCE(catalog_options.metadata, EXCLUDED.metadata)`,
-        [key, i, JSON.stringify(metadata)],
-      );
-      if (res.rowCount && res.rowCount > 0) touched++;
-    }
-    if (touched > 0) {
-      console.log(`[seed] Document types: ${touched} rows upserted (insert or metadata-backfill)`);
-    }
-  } catch (err) {
-    console.error("[seed] seedDocumentTypes error:", err);
+    await client.query("BEGIN");
+    await client.query("SET LOCAL lock_timeout = '3s'");
+    // Old databases may lack a unique index. Serialize the one bounded batch
+    // with catalog edits, without building indexes or deduplicating at startup.
+    await client.query("LOCK TABLE catalog_options IN SHARE ROW EXCLUSIVE MODE");
+    const rows = DOCUMENT_TYPES.map(({ key, ...metadata }, position) => ({ key, metadata, position }));
+    await client.query(`
+      WITH seed AS (
+        SELECT * FROM jsonb_to_recordset($1::jsonb)
+          AS incoming(key text, metadata jsonb, position int)
+      ), backfilled AS (
+        UPDATE catalog_options AS opt SET metadata = s.metadata
+        FROM seed s WHERE opt.category = 'documents' AND opt.value = s.key AND opt.metadata IS NULL
+      )
+      INSERT INTO catalog_options(category, value, sort_order, is_active, metadata)
+      SELECT 'documents', s.key, s.position, true, s.metadata FROM seed s
+      WHERE NOT EXISTS (
+        SELECT 1 FROM catalog_options opt WHERE opt.category = 'documents'
+          AND (opt.value = s.key OR (opt.value = s.metadata->>'label' AND opt.metadata IS NULL))
+      )`, [JSON.stringify(rows)]);
+    await client.query("COMMIT");
+  } catch (error) {
+    try { await client.query("ROLLBACK"); } catch { discard = true; }
+    throw error;
+  } finally {
+    client.release(discard);
   }
 }

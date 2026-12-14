@@ -1,7 +1,7 @@
-import { db, agentsTable, usersTable } from "@workspace/db";
+import { db, agentsTable, usersTable, rolesTable, DEFAULT_ROLE_PERMISSIONS } from "@workspace/db";
 import { and, eq, getTableColumns, isNull, isNotNull, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { applyPermissionOverrides } from "./permissions";
+import { agencyMemberSwitches, applyPermissionOverrides } from "./permissions";
 import { isAgentRole } from "./roles";
 
 const owner = alias(agentsTable, "agency_owner");
@@ -50,13 +50,17 @@ export async function getManagingAgentId(userId: number, userRole: string): Prom
   return (await getAgentRecord(userId, userRole))?.id ?? null;
 }
 
-// Application notices only go to the current agency and its direct parent.
+// CRM notices only go to the current agency and its direct parent.
 // Do not reuse a previous event's audience after a move or permission change.
-export async function getAgentNotificationRecipientIds(agentId: number): Promise<number[]> {
-  if (!Number.isSafeInteger(agentId) || agentId <= 0) return [];
+export async function getAgentNotificationRecipientIds(
+  agentId: number, resource?: { branchId: number | null; permission: "applications" | "students" | "leads" | "documents" },
+): Promise<number[]> {
+  if (!Number.isSafeInteger(agentId) || agentId <= 0 || (resource && !resource.branchId)) return [];
+  const permission = resource?.permission ?? "applications";
   const rows = await db.select({
     id: usersTable.id, role: usersTable.role,
     switches: usersTable.agentStaffPermissions, overrides: usersTable.permissionOverrides,
+    packageName: rolesTable.name, packageGrants: rolesTable.permissions,
   }).from(owner)
     .leftJoin(parent, eq(parent.id, owner.parentAgentId))
     .innerJoin(agentsTable, or(eq(agentsTable.id, owner.id), eq(agentsTable.id, parent.id)))
@@ -67,14 +71,19 @@ export async function getAgentNotificationRecipientIds(agentId: number): Promise
         and(isNotNull(agentsTable.parentAgentId), eq(usersTable.role, "sub_agent")),
       )),
     ))
+    .leftJoin(rolesTable, eq(rolesTable.name, usersTable.role))
     .where(and(
+      resource && sql`exists (select 1 from agent_branches origin_link join agent_branches target_link
+        on target_link.branch_id=origin_link.branch_id join branches b on b.id=origin_link.branch_id
+        where origin_link.agent_id=${owner.id} and target_link.agent_id=${agentsTable.id}
+          and b.id=${resource.branchId} and b.archived_at is null)`,
       eq(owner.id, agentId), active(owner), eq(usersTable.isActive, true), isNull(usersTable.deletedAt),
       or(isNull(owner.parentAgentId), and(isNotNull(parent.id), active(parent), isNull(parent.parentAgentId))),
     ));
   return [...new Set(rows.filter(row => {
     const overrides = row.overrides as Record<string, boolean> | null;
-    if (!applyPermissionOverrides(["applications.view"], overrides).has("applications.view")) return false;
-    return row.role !== "agent_staff" || (Array.isArray(row.switches) && row.switches.includes("applications")
-      && applyPermissionOverrides(row.switches, overrides).has("applications"));
+    const grants = row.packageName == null ? DEFAULT_ROLE_PERMISSIONS[row.role] : row.packageGrants;
+    if (!Array.isArray(grants) || !applyPermissionOverrides(grants, overrides).has(permission + ".view")) return false;
+    return row.role !== "agent_staff" || agencyMemberSwitches(row.switches, overrides).has(permission);
   }).map(row => row.id))];
 }

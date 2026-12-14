@@ -11,7 +11,7 @@ import { eq, ilike, or, sql, and, lt, lte, gte, desc, asc, inArray, isNotNull, i
 import { requireAuth, requireRole, requireAgentStaffPermission, logAudit } from "../lib/auth";
 import { STAFF_ROLES, ADMIN_ROLES, AGENT_ROLES, isAgentRole } from "../lib/roles";
 import { getAgentVisibleIds, getAgentRecord } from "../lib/agentVisibility";
-import { applyPermissionOverrides, getAssignmentVisibility, getEffectivePermissionSet, canAccessAssignedRecord, userHasPermission, type AssignmentVisibility } from "../lib/permissions";
+import { currentMemberSwitches, applyPermissionOverrides, getAssignmentVisibility, getEffectivePermissionSet, canAccessAssignedRecord, userHasPermission, type AssignmentVisibility } from "../lib/permissions";
 import { cascadeStudentAssignment } from "../lib/leadAssignment";
 import { detachOpenStudentApplications } from "../lib/studentAgencyUnlink";
 import { resolveAgentCommission } from "../lib/agentCommission";
@@ -1014,12 +1014,6 @@ router.post("/students", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES
     const permissionSet = !actorIsAgent && !actorIsAdmin
       ? await getEffectivePermissionSet(user)
       : new Set<string>();
-    const [agentStaffUser] = user.role === "agent_staff"
-      ? await db
-          .select({ agentStaffPermissions: usersTable.agentStaffPermissions })
-          .from(usersTable)
-          .where(eq(usersTable.id, user.id))
-      : [null];
     const access = authorizeStudentCreationSourceLead({
       actorUserId: user.id,
       actorIsAdmin,
@@ -1027,7 +1021,7 @@ router.post("/students", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES
       actorIsAgentStaff: user.role === "agent_staff",
       agentStaffCanAccessLeads:
         user.role !== "agent_staff" ||
-        ((agentStaffUser?.agentStaffPermissions as string[] | null) ?? []).includes("leads"),
+        (await currentMemberSwitches(user)).has("leads"),
       visibleAgentIds,
       canViewOthers: permissionSet.has("records.view_others"),
       sourceLeadAgentId: sourceLead.agentId,

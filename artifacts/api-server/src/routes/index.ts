@@ -173,9 +173,8 @@ router.use(async (req, res, next) => {
   // Contract gate (primary onboarding only).
   try {
     const agent = await ONBOARDING_HELPERS.loadAgentForUser(req.user.id, req.user.role);
-    if (!agent || (agent.accessTier === "full" &&
-        (agent.status !== "active" || (agent.parentAgentId != null &&
-          (await getAgentRecord(req.user.id, req.user.role))?.id !== agent.id)))) {
+    if (!agent || (req.user.role === "agent_staff" && agent.id !== req.user.managingAgentId) ||
+        (agent.accessTier === "full" && (await getAgentRecord(req.user.id, req.user.role))?.id !== agent.id)) {
       res.status(403).json({ error: "Agency access unavailable", code: "AGENT_ACCESS_UNAVAILABLE" });
       return;
     }

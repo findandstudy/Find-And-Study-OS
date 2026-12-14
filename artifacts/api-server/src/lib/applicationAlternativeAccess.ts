@@ -2,7 +2,7 @@ import type { Request } from "express";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { db, applicationsTable, studentsTable, usersTable, rolesTable, DEFAULT_ROLE_PERMISSIONS, getAllPermissions } from "@workspace/db";
 import { STAFF_ROLES, AGENT_ROLES, isAgentRole } from "./roles";
-import { applyPermissionOverrides, canAccessAssignedRecord } from "./permissions";
+import { agencyMemberSwitches, applyPermissionOverrides, canAccessAssignedRecord } from "./permissions";
 import { assertCanAccessStudent } from "./studentAccess";
 import { currentApplicationAgencyAuthority } from "./applicationAgencyAuthority";
 import { ApplicationEligibilityError } from "./applicationEligibilityErrors";
@@ -25,8 +25,12 @@ export async function lockApplicationAlternativeAccess(req: Request, application
   const isStudent = actor.role === "student";
   if (!(isStudent || [...STAFF_ROLES, ...AGENT_ROLES].includes(actor.role))) return denied();
   if ((mode === "prepare" && isStudent) || (mode === "student_decision" && !isStudent)) return denied();
-  if (actor.role === "agent_staff" && (!Array.isArray(actor.agentStaffPermissions)
-    || !actor.agentStaffPermissions.includes("applications") || !actor.agentStaffPermissions.includes("students"))) return denied();
+  if (!isStudent && (actor.branchId !== (req.user.branchId ?? null) ||
+      actor.managingAgentId !== (req.user.managingAgentId ?? null))) return denied();
+  if (actor.role === "agent_staff") {
+    const switches = agencyMemberSwitches(actor.agentStaffPermissions, actor.permissionOverrides);
+    if (!switches.has("applications") || !switches.has("students")) return denied();
+  }
   const [role] = await executor.select({ permissions: boundedPolicy(rolesTable.permissions) }).from(rolesTable).where(eq(rolesTable.name, actor.role)).for("share");
   const base = actor.role === "super_admin" ? getAllPermissions()
     : role ? (role.permissions as string[] | null) ?? [] : (DEFAULT_ROLE_PERMISSIONS as Record<string, string[]>)[actor.role] ?? [];
@@ -47,6 +51,7 @@ export async function lockApplicationAlternativeAccess(req: Request, application
   if (isStudent) {
     if (student.userId !== actor.id) return unavailable();
   } else {
+    if (actor.role !== "super_admin" && (!student.branchId || student.branchId !== application.branchId)) return unavailable();
     const scopedRequest: Request = Object.create(req);
     scopedRequest.user = { ...req.user, id: actor.id, role: actor.role, branchId: actor.branchId,
       managingAgentId: actor.managingAgentId, isActive: actor.isActive, effectivePermissions: [...permissions] };
@@ -54,12 +59,12 @@ export async function lockApplicationAlternativeAccess(req: Request, application
     if (!access.ok) return unavailable();
     if (isAgentRole(actor.role)) {
       try {
-        await currentApplicationAgencyAuthority(executor, actor, student.agentId);
-        await currentApplicationAgencyAuthority(executor, actor, application.agentId);
+        await currentApplicationAgencyAuthority(executor, actor, student.agentId, student.branchId);
+        await currentApplicationAgencyAuthority(executor, actor, application.agentId, application.branchId);
       } catch { return unavailable(); }
     } else if (actor.role !== "super_admin") {
       // No legacy alternate-branch/orphan fallback is an offer write grant.
-      if ([application.branchId, student.branchId].some(branch => branch !== null && branch !== actor.branchId)) return unavailable();
+      if (student.branchId !== actor.branchId) return unavailable();
       if (!canAccessAssignedRecord(permissions, application.assignedToId ?? student.assignedToId, actor.id)) return unavailable();
     }
   }

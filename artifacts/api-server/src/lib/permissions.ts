@@ -36,6 +36,29 @@ export function applyPermissionOverrides(
   return set;
 }
 
+// An agency switch is a ceiling on the member's access. A role grant or
+// individual true override cannot switch on a feature the agency disabled.
+export function agencyMemberSwitches(raw: unknown, overrides: unknown): Set<string> {
+  if (!Array.isArray(raw)) return new Set();
+  const enabled = applyPermissionOverrides(raw, overrides as Record<string, boolean> | null);
+  return new Set(raw.filter(key => enabled.has(key)));
+}
+
+type MemberBinding = { id: number; role: string; branchId?: number | null; managingAgentId?: number | null };
+
+export async function currentMemberSwitches(member: MemberBinding): Promise<Set<string>> {
+  const agency = member.managingAgentId;
+  if (member.role !== "agent_staff" || !agency || !Number.isSafeInteger(agency) || agency < 1) return new Set();
+  const [current] = await db.select({
+    switches: usersTable.agentStaffPermissions, overrides: usersTable.permissionOverrides,
+  }).from(usersTable).where(and(
+    eq(usersTable.id, member.id), eq(usersTable.role, "agent_staff"),
+    eq(usersTable.managingAgentId, agency), eq(usersTable.isActive, true), isNull(usersTable.deletedAt),
+    member.branchId == null ? isNull(usersTable.branchId) : eq(usersTable.branchId, member.branchId),
+  ));
+  return agencyMemberSwitches(current?.switches, current?.overrides);
+}
+
 /**
  * Resolve the effective permission set for a user.
  *

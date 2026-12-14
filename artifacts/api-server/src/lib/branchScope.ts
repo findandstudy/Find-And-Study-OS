@@ -37,7 +37,8 @@ export async function getVisibleBranchIds(
 
   if (isAgentRole(role)) {
     const agency = await getAgentRecord(userId, role);
-    if (!agency) return [];
+    if (!agency || (role === "agent_staff" && context && "managingAgentId" in context &&
+        agency.id !== context.managingAgentId)) return [];
     const rows = await db.select({ id: branchesTable.id }).from(agentBranchesTable)
       .innerJoin(branchesTable, eq(agentBranchesTable.branchId, branchesTable.id))
       .where(and(eq(agentBranchesTable.agentId, agency.id), isNull(branchesTable.archivedAt)));

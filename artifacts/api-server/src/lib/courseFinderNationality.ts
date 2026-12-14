@@ -1,13 +1,13 @@
 import type { Request } from "express";
 import { createHash } from "node:crypto";
 import { and, eq, isNull, notInArray, sql } from "drizzle-orm";
-import { db, countriesTable, leadsTable, studentsTable, universitiesTable, usersTable } from "@workspace/db";
+import { db, countriesTable, leadsTable, studentsTable, universitiesTable } from "@workspace/db";
 import { nationalityCodeFromCatalog } from "@workspace/api-zod/nationalities";
 import { evaluateProgramEligibility } from "@workspace/portal-runner/admission/programEligibility";
 import { assertCanAccessStudent } from "./studentAccess";
 import { currentApplicationAgencyAuthority } from "./applicationAgencyAuthority";
 import { STAFF_ROLES, AGENT_ROLES, ADMIN_ROLES, isAgentRole } from "./roles";
-import { canAccessAssignedRecord, getEffectivePermissionSet } from "./permissions";
+import { currentMemberSwitches, canAccessAssignedRecord, getEffectivePermissionSet } from "./permissions";
 import { isInBranchScope } from "./branchScope";
 
 export class NationalitySearchError extends Error {
@@ -43,13 +43,15 @@ export async function applicantNationalityContext(req: Request): Promise<Applica
     const [lead] = await db.select({ nationality: sql<string | null>`left(${leadsTable.nationality},161)`, agentId: leadsTable.agentId, branchId: leadsTable.branchId, assignedToId: leadsTable.assignedToId })
       .from(leadsTable).where(and(eq(leadsTable.id, Number(requestedLead)), isNull(leadsTable.deletedAt)));
     if (!lead) return problem(404, "APPLICANT_CONTEXT_UNAVAILABLE");
+    if (!await isInBranchScope(user.id, user.role, lead.branchId, user)) problem(404, "APPLICANT_CONTEXT_UNAVAILABLE");
     if (isAgentRole(user.role)) {
-      const [actor] = await db.select({ managingAgentId: usersTable.managingAgentId, permissions: usersTable.agentStaffPermissions }).from(usersTable).where(eq(usersTable.id, user.id));
-      if (user.role === "agent_staff" && (!Array.isArray(actor?.permissions) || !actor.permissions.includes("leads") || !actor.permissions.includes("course_finder"))) problem(403, "APPLICANT_CONTEXT_UNAVAILABLE");
-      try { await currentApplicationAgencyAuthority(db, { ...user, managingAgentId: actor?.managingAgentId ?? null }, lead.agentId); }
+      if (user.role === "agent_staff") {
+        const switches = await currentMemberSwitches(user);
+        if (!switches.has("leads") || !switches.has("course_finder")) problem(403, "APPLICANT_CONTEXT_UNAVAILABLE");
+      }
+      try { await currentApplicationAgencyAuthority(db, { ...user, managingAgentId: user.managingAgentId ?? null }, lead.agentId, lead.branchId); }
       catch { return problem(404, "APPLICANT_CONTEXT_UNAVAILABLE"); }
     } else if (!(ADMIN_ROLES as readonly string[]).includes(user.role)) {
-      if (!await isInBranchScope(user.id, user.role, lead.branchId, user)) problem(404, "APPLICANT_CONTEXT_UNAVAILABLE");
       const permissions = await getEffectivePermissionSet(user);
       if ((lead.agentId !== null && !permissions.has("records.view_others")) || !canAccessAssignedRecord(permissions, lead.assignedToId, user.id)) problem(404, "APPLICANT_CONTEXT_UNAVAILABLE");
     }
@@ -59,15 +61,14 @@ export async function applicantNationalityContext(req: Request): Promise<Applica
     if (![...STAFF_ROLES, ...AGENT_ROLES, "student"].includes(req.user!.role as never)) problem(403, "APPLICANT_CONTEXT_UNAVAILABLE");
     if (!/^[1-9]\d{0,9}$/.test(requestedStudent)) problem(400, "INVALID_NATIONALITY_CONTEXT");
     if (req.user!.role === "agent_staff") {
-      const [actor] = await db.select({ permissions: usersTable.agentStaffPermissions }).from(usersTable).where(eq(usersTable.id, req.user!.id));
-      if (!Array.isArray(actor?.permissions) || !actor.permissions.includes("students") || !actor.permissions.includes("course_finder")) problem(403, "APPLICANT_CONTEXT_UNAVAILABLE");
+      const switches = await currentMemberSwitches(req.user!);
+      if (!switches.has("students") || !switches.has("course_finder")) problem(403, "APPLICANT_CONTEXT_UNAVAILABLE");
     }
     const access = await assertCanAccessStudent(req, Number(requestedStudent));
     if (!access.ok) problem(404, "APPLICANT_CONTEXT_UNAVAILABLE");
     if (access.ok) {
       if (isAgentRole(req.user!.role)) {
-        const [actor] = await db.select({ managingAgentId: usersTable.managingAgentId }).from(usersTable).where(eq(usersTable.id, req.user!.id));
-        try { await currentApplicationAgencyAuthority(db, { ...req.user!, managingAgentId: actor?.managingAgentId ?? null }, access.student.agentId); }
+        try { await currentApplicationAgencyAuthority(db, { ...req.user!, managingAgentId: req.user!.managingAgentId ?? null }, access.student.agentId, access.student.branchId); }
         catch { problem(404, "APPLICANT_CONTEXT_UNAVAILABLE"); }
       }
       stored = access.student.nationality; hasStudent = true;

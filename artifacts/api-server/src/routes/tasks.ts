@@ -64,7 +64,7 @@ router.get("/tasks", requireAuth, requireRole(...STAFF_ROLES, "agent_staff"), re
 
   const conditions = [];
   conditions.push(archived ? isNotNull(tasksTable.archivedAt) : isNull(tasksTable.archivedAt));
-  if (assignedToMe) {
+  if (assignedToMe || me.role === "agent_staff") {
     // Explicitly request only tasks assigned to the current user (any role).
     conditions.push(eq(tasksTable.assignedTo, me.id));
   } else if (!isAdmin(me.role)) {
@@ -365,7 +365,7 @@ router.post("/tasks/:id/notes", requireAuth, requireRole(...STAFF_ROLES, "agent_
   if (!task) { res.status(404).json({ error: "Task not found" }); return; }
 
   if (!isAdmin(me.role)) {
-    const allowed = task.assignedTo === me.id || task.assignedTo === null;
+    const allowed = task.assignedTo === me.id || (me.role !== "agent_staff" && task.assignedTo === null);
     if (!allowed) { res.status(403).json({ error: "You cannot comment on this task" }); return; }
   }
 
@@ -407,8 +407,10 @@ router.post("/tasks/:id/notes", requireAuth, requireRole(...STAFF_ROLES, "agent_
       taskNotes: sql`COALESCE(${tasksTable.taskNotes}, '[]'::jsonb) || ${noteJson}::jsonb`,
       updatedAt: new Date(),
     })
-    .where(eq(tasksTable.id, id))
+    .where(and(eq(tasksTable.id, id), isNull(tasksTable.archivedAt),
+      task.assignedTo == null ? isNull(tasksTable.assignedTo) : eq(tasksTable.assignedTo, task.assignedTo)))
     .returning();
+  if (!updated) { res.status(409).json({error:"Task assignment changed"}); return; }
 
   if (validMentions.length > 0) {
     const snippet = text.length > 140 ? `${text.slice(0, 140)}…` : text;

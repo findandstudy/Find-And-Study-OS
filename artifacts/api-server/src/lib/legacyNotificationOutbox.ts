@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { db, pool, usersTable } from "@workspace/db";
 import { sql, eq, and, isNull } from "drizzle-orm";
+import { agencyMemberSwitches } from "./permissions";
 import { assertCanAccessStudent } from "./studentAccess";
 import type { DispatchContext, DurableNotificationDelivery } from "./notificationDispatcher";
 import { writeAuditInTransaction, type AuditTransaction } from "./transactionAudit";
@@ -41,7 +42,7 @@ async function actorCanContinue(job: Job): Promise<boolean> {
   if (actor.role === "agent_staff") {
     const permission = job.kind === "document_reconcile" || job.payload.event.startsWith("student.document_") ? "documents"
       : job.kind === "application_reconcile" || job.payload.event.startsWith("application.") ? "applications" : "students";
-    if (!Array.isArray(actor.agentStaffPermissions) || !actor.agentStaffPermissions.includes(permission)) return false;
+    if (!agencyMemberSwitches(actor.agentStaffPermissions, actor.permissionOverrides).has(permission)) return false;
   }
   let studentId = job.payload.data?.studentId;
   const path = job.payload.actionUrl?.match(/^\/(?:staff|admin)\/(students|applications)\/(\d+)(?:\/|$)/);

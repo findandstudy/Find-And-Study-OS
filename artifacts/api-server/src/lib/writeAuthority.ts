@@ -1,9 +1,12 @@
 import type { ErrorRequestHandler, Request } from "express";
 import {
-  db, usersTable, rolesTable, sessionsTable, DEFAULT_ROLE_PERMISSIONS, getAllPermissions,
+  db, usersTable, apiTokensTable, rolesTable, sessionsTable, DEFAULT_ROLE_PERMISSIONS, getAllPermissions,
 } from "@workspace/db";
-import { eq } from "drizzle-orm";
-import { applyPermissionOverrides } from "./permissions";
+import { and, eq, isNull } from "drizzle-orm";
+import { hashToken, isScopeList, SCOPE_PERMISSIONS } from "./apiToken";
+import { extractBearerToken } from "./apiTokenAuth";
+import { isAdminRole } from "./roles";
+import { agencyMemberSwitches, applyPermissionOverrides } from "./permissions";
 import { SESSION_COOKIE, sameSessionAuthority, type SessionData } from "./replitAuth";
 import { isAbsoluteSessionExpired } from "./sessionLifetime";
 import { adminMfaSessionAllowed } from "./adminMfa";
@@ -41,27 +44,45 @@ export async function lockActorGrants(tx: Tx, req: Request, required: readonly s
   }
   if (!required.every(permission => permissions.has(permission))) throw new WriteAuthorityChanged();
 
-  if (adminMfaRequired(actor)) await lockDirectSession(tx, req, actor);
+  if (!req.apiTokenAuth || adminMfaRequired(actor)) await lockDirectSession(tx, req, actor);
   return { actor, permissions };
 }
 
 // A role, branch, agency or member switch can change while preflight is running.
 // Keep the same actor and their current agency grant locked until the insert or replay ends.
 export async function lockIntakeActor(tx: Tx, req: Request, action: "applications" | "course_finder" | "leads") {
-  const { actor } = await lockActorGrants(tx, req, []);
+  const grants = action === "leads" ? ["leads.create"] : SCOPE_PERMISSIONS["applications:write"];
+  const selfApply = action === "course_finder" && req.user?.role === "student";
+  const { actor } = await lockActorGrants(tx, req, selfApply ? [] : grants);
+  if (req.apiTokenAuth) {
+    if (action !== "applications") throw new WriteAuthorityChanged();
+    await lockTokenGrant(tx, req, "applications:write");
+  }
   if (actor.role === "agent_staff") {
-    const switches = Array.isArray(actor.agentStaffPermissions) ? actor.agentStaffPermissions : [];
-    const allowed = applyPermissionOverrides(switches, actor.permissionOverrides as Record<string, boolean> | null);
-    if (!switches.includes(action) || !allowed.has(action)) throw new WriteAuthorityChanged();
+    const enabled = agencyMemberSwitches(actor.agentStaffPermissions, actor.permissionOverrides);
+    if (!enabled.has(action) || (action === "course_finder" &&
+        (!enabled.has("students") || !enabled.has("applications")))) throw new WriteAuthorityChanged();
   }
   return actor;
 }
 
 export async function lockWriteActor(tx: Tx, req: Request, required: readonly string[]) {
   if (req.apiTokenAuth) throw new WriteAuthorityChanged();
-  const { actor, permissions } = await lockActorGrants(tx, req, required);
-  if (!adminMfaRequired(actor)) await lockDirectSession(tx, req, actor);
+  const { permissions } = await lockActorGrants(tx, req, required);
   return permissions;
+}
+
+// Only the two intake endpoints exposed by tokenScopeGuard accept machine writes.
+// Both the owner grants and the exact credential must still be current at commit.
+export async function lockTokenGrant(tx: Tx, req: Request, scope: "documents:write" | "applications:write") {
+  const token = extractBearerToken(req.headers.authorization);
+  if (!req.apiTokenAuth || !req.user || !isAdminRole(req.user.role) || !token ||
+      !req.tokenScopes?.includes(scope)) throw new WriteAuthorityChanged();
+  const [live] = await tx.select({ scopes: apiTokensTable.scopes, expiresAt: apiTokensTable.expiresAt })
+    .from(apiTokensTable).where(and(eq(apiTokensTable.userId, req.user.id),
+      eq(apiTokensTable.tokenHash, hashToken(token)), isNull(apiTokensTable.revokedAt))).for("share");
+  if (!live || (live.expiresAt && !(live.expiresAt.getTime() > Date.now())) ||
+      !isScopeList(live.scopes) || !live.scopes.includes(scope)) throw new WriteAuthorityChanged();
 }
 
 async function lockDirectSession(tx: Tx, req: Request, actor: typeof usersTable.$inferSelect) {
@@ -72,7 +93,7 @@ async function lockDirectSession(tx: Tx, req: Request, actor: typeof usersTable.
   const data = row?.sess as unknown as SessionData | undefined;
   const now = Date.now();
   if (!row || row.userId !== actor.id || !data || data.originalSid !== undefined ||
-      data.user?.id !== actor.id || data.user.role !== actor.role || (data.authority !== undefined && !sameSessionAuthority(data, actor)) ||
+      data.user?.id !== actor.id || data.user.role !== actor.role || !sameSessionAuthority(data, actor) ||
       !(row.expire.getTime() > now) || typeof data.issued_at !== "number" ||
       !Number.isSafeInteger(data.issued_at) || data.issued_at <= 0 || data.issued_at > now ||
       isAbsoluteSessionExpired(data.issued_at, now) || !await adminMfaSessionAllowed(actor, data, tx)) {

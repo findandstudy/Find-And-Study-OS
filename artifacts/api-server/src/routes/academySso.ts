@@ -1,38 +1,13 @@
 import { Router, type Request, type Response } from "express";
 import crypto from "crypto";
 import { requireAuth, requireRole } from "../lib/auth";
-import { userHasPermission } from "../lib/permissions";
-import { db, agentsTable, usersTable } from "@workspace/db";
-import { eq } from "drizzle-orm";
+import { getAgentRecord } from "../lib/agentVisibility";
+import { currentMemberSwitches, userHasPermission } from "../lib/permissions";
 import { resolveAgentFeatures } from "../lib/agentFeatures";
 import { isLiveIntegrationsEnabled } from "../lib/inbox/liveMode";
 import { canUseProductionAcademyReceiver } from "../lib/academySsoPolicy";
 
 const router = Router();
-
-async function resolveCompanyName(userId: number, role: string): Promise<string | null> {
-  try {
-    if (role === "agent_staff") {
-      const [staffUser] = await db
-        .select({ managingAgentId: usersTable.managingAgentId })
-        .from(usersTable)
-        .where(eq(usersTable.id, userId));
-      if (!staffUser?.managingAgentId) return null;
-      const [agent] = await db
-        .select({ companyName: agentsTable.companyName })
-        .from(agentsTable)
-        .where(eq(agentsTable.id, staffUser.managingAgentId));
-      return agent?.companyName ?? null;
-    }
-    const [agent] = await db
-      .select({ companyName: agentsTable.companyName })
-      .from(agentsTable)
-      .where(eq(agentsTable.userId, userId));
-    return agent?.companyName ?? null;
-  } catch {
-    return null;
-  }
-}
 
 function signHs256(payload: Record<string, unknown>, secret: string): string {
   const b64 = (o: unknown) =>
@@ -68,29 +43,17 @@ router.get("/academy-sso", requireAuth, requireRole("super_admin", "admin", "man
     return;
   }
 
-  // Access gate: fetch fresh user row (session may not carry new columns).
-  const [freshUser] = await db
-    .select({
-      agentStaffPermissions: usersTable.agentStaffPermissions,
-      managingAgentId: usersTable.managingAgentId,
-    })
-    .from(usersTable)
-    .where(eq(usersTable.id, u.id));
-
   let tenantAcademyEnabled = true;
+  let company: string | null = null;
   if (["agent", "sub_agent", "agent_staff"].includes(u.role)) {
-    const [tenantAgent] = u.role === "agent_staff"
-      ? freshUser?.managingAgentId
-        ? await db.select({ planTier: agentsTable.planTier, featureOverrides: agentsTable.featureOverrides })
-          .from(agentsTable).where(eq(agentsTable.id, freshUser.managingAgentId))
-        : []
-      : await db.select({ planTier: agentsTable.planTier, featureOverrides: agentsTable.featureOverrides })
-        .from(agentsTable).where(eq(agentsTable.userId, u.id));
-    tenantAcademyEnabled = !!tenantAgent && resolveAgentFeatures(tenantAgent.planTier, tenantAgent.featureOverrides).academy;
+    const tenantAgent = await getAgentRecord(u.id, u.role);
+    company = tenantAgent?.companyName ?? null;
+    tenantAcademyEnabled = !!tenantAgent && (u.role !== "agent_staff" || u.managingAgentId === tenantAgent.id)
+      && resolveAgentFeatures(tenantAgent.planTier, tenantAgent.featureOverrides).academy;
   }
 
   const rolePermission = u.role === "agent_staff"
-    ? Array.isArray(freshUser?.agentStaffPermissions) && (freshUser.agentStaffPermissions as string[]).includes("academy")
+    ? (await currentMemberSwitches(u)).has("academy")
     : await userHasPermission(u, "academy.access");
   const allowed = tenantAcademyEnabled && rolePermission;
 
@@ -99,7 +62,6 @@ router.get("/academy-sso", requireAuth, requireRole("super_admin", "admin", "man
     return;
   }
 
-  const company = await resolveCompanyName(u.id, u.role);
   const token = signHs256(
     {
       email: u.email,

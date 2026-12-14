@@ -29,6 +29,7 @@ import {
   buildPortalDraftPreflightError,
   prepareRoutedPortalDraftPreflight,
 } from "../lib/portalDraftPreflight.js";
+import { currentMemberSwitches, getEffectivePermissionSet } from "../lib/permissions";
 import { getAgentVisibleIds } from "../lib/agentVisibility";
 import { getVisibleBranchIds } from "../lib/branchScope";
 import { getDocLabel } from "../lib/docNaming";
@@ -294,18 +295,15 @@ router.get("/course-finder", async (req, res): Promise<void> => {
       ? [sql`${effectiveFee} DESC NULLS LAST`, universitiesTable.name, programsTable.name]
       : [universitiesTable.name, localizedProgramName];
 
-  const user = (req as any).user;
-  const canSeeContacts = !publicDetailRequest && user && ([...STAFF_ROLES, ...AGENT_ROLES] as string[]).includes(user.role);
+  const user = req.user;
+  const member = user?.role === "agent_staff" ? await currentMemberSwitches(user) : null;
+  const canSeeContacts = !publicDetailRequest && user && ([...STAFF_ROLES, ...AGENT_ROLES] as string[]).includes(user.role)
+    && (!member || member.has("course_finder"));
   let canSeeInternalFees = !!user && ["super_admin", "agent", "sub_agent"].includes(user.role);
   let canSeeServiceFee = canSeeInternalFees;
-  if (user?.role === "agent_staff") {
-    const [staffUser] = await db
-      .select({ agentStaffPermissions: usersTable.agentStaffPermissions })
-      .from(usersTable)
-      .where(eq(usersTable.id, user.id));
-    const permissions = (staffUser?.agentStaffPermissions as string[] | null) || [];
-    canSeeInternalFees = permissions.includes("view_commission_amount");
-    canSeeServiceFee = permissions.includes("view_service_fee");
+  if (member?.has("course_finder")) {
+    canSeeInternalFees = member.has("view_commission_amount");
+    canSeeServiceFee = member.has("view_service_fee");
   }
 
   if (publicDetailRequest) { canSeeInternalFees = false; canSeeServiceFee = false; }
@@ -817,7 +815,7 @@ router.patch(
   },
 );
 
-router.get("/course-finder/students", requireAuth, requireAgentStaffPermission("course_finder"), async (req, res): Promise<void> => {
+router.get("/course-finder/students", requireAuth, requireAgentStaffPermission("course_finder", "students"), async (req, res): Promise<void> => {
   const user = req.user!;
   const { search, limit = "10" } = req.query as Record<string, string>;
   const limitNum = Math.min(20, Math.max(1, parseInt(limit, 10)));
@@ -825,22 +823,20 @@ router.get("/course-finder/students", requireAuth, requireAgentStaffPermission("
   // Always exclude soft-deleted students.
   const conditions: any[] = [isNull(studentsTable.deletedAt)];
 
-  // Ownership scoping — mirrors GET /api/students so agents only see their
-  // own students (and their sub-agents'/agent_staff's), and non-admin staff
-  // see assigned-or-unassigned students. Admins see everything.
-  if (isAgentRole(user.role)) {
-    const visibleIds = await getAgentVisibleIds(user.id, user.role);
-    if (visibleIds.length === 0) { res.json([]); return; }
-    conditions.push(inArray(studentsTable.agentId, visibleIds));
-  } else if (user.role === "student") {
+  if (user.role === "student") {
     conditions.push(eq(studentsTable.userId, user.id));
-  } else if (!(ADMIN_ROLES as readonly string[]).includes(user.role)) {
-    conditions.push(
-      or(
-        eq(studentsTable.assignedToId, user.id),
-        isNull(studentsTable.assignedToId),
-      )
-    );
+  } else {
+    const permissions = await getEffectivePermissionSet(user);
+    if (!permissions.has("students.view")) { res.status(403).json({error:"Permission denied"}); return; }
+    if (isAgentRole(user.role)) {
+      const visibleIds = await getAgentVisibleIds(user.id, user.role);
+      if (!visibleIds.length) { res.json([]); return; }
+      conditions.push(inArray(studentsTable.agentId, visibleIds));
+    } else if (!(ADMIN_ROLES as readonly string[]).includes(user.role)) {
+      // Preserve the picker's narrow assignment scope and respect unassigned-record revocation.
+      const own = eq(studentsTable.assignedToId, user.id);
+      conditions.push(permissions.has("records.view_unassigned") ? or(own, isNull(studentsTable.assignedToId)) : own);
+    }
   }
 
   // Branch scoping for staff and agents (super_admin → null = all).
@@ -1003,14 +999,13 @@ router.post("/course-finder/apply", requireAuth, requireRole(...STAFF_ROLES, ...
       throw Object.assign(new Error("Student assignment changed; refresh before applying"), { status: 409 });
     }
     const branch = await requireActiveBranch(tx, currentStudent.branchId);
-    const agency = await currentApplicationAgencyAuthority(tx,{id:req.user!.id,role:actor.role,managingAgentId:actor.managingAgentId},currentStudent.agentId);
+    const agency = await currentApplicationAgencyAuthority(tx,{id:req.user!.id,role:actor.role,managingAgentId:actor.managingAgentId},currentStudent.agentId,branch);
     if (isAgentRole(actor.role)) {
       if (!agency || !currentStudent.agentId) throw Object.assign(new Error("Agency required"),{status:403});
-      await requireBranchLinks(tx, [branch], agency);
     } else if (actor.role !== "student" && actor.role !== "super_admin" && actor.branchId !== branch) {
       throw Object.assign(new Error("Branch changed"), { status: 403 });
     }
-    if (currentStudent.agentId && currentStudent.agentId !== agency) {
+    if (currentStudent.agentId && !agency) {
       await requireBranchLinks(tx, [branch], currentStudent.agentId);
     }
     return currentStudent;

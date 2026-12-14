@@ -1,8 +1,7 @@
 import { Request, Response, NextFunction } from "express";
-import { db, auditLogsTable, usersTable } from "@workspace/db";
-import { and, eq, isNull } from "drizzle-orm";
+import { db, auditLogsTable } from "@workspace/db";
 import { isScopeList } from "./apiToken";
-import { applyPermissionOverrides, getEffectivePermissionSet } from "./permissions";
+import { currentMemberSwitches, getEffectivePermissionSet } from "./permissions";
 import { logOperationalError } from "./operationalLog";
 
 export type AuthUser = {
@@ -58,15 +57,8 @@ export function requireAgentStaffPermission(...requiredPerms: string[]) {
       return;
     }
     try {
-      const [staffUser] = await db.select({ agentStaffPermissions: usersTable.agentStaffPermissions, overrides: usersTable.permissionOverrides })
-        .from(usersTable)
-        .where(and(eq(usersTable.id, req.user.id), eq(usersTable.role, "agent_staff"),
-          eq(usersTable.isActive, true), isNull(usersTable.deletedAt)));
-      const perms = staffUser?.agentStaffPermissions;
-      const allowed = applyPermissionOverrides(Array.isArray(perms) ? perms : [],
-        staffUser?.overrides as Record<string, boolean> | null);
-      if (!Array.isArray(perms) || !requiredPerms.length
-        || !requiredPerms.every(p => p.length > 0 && perms.includes(p) && allowed.has(p))) {
+      const allowed = await currentMemberSwitches(req.user);
+      if (!requiredPerms.length || !requiredPerms.every(p => p.length > 0 && allowed.has(p))) {
         res.status(403).json({ error: "You do not have permission to access this resource" });
         return;
       }
