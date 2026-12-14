@@ -2328,7 +2328,8 @@ export function ApplyDialog({ program: p, onClose, currentUser, agentShareRate, 
   }
 
   async function handleCreateAndContinue() {
-    if (isStudentUser || !intakeBranch.valid) return;
+    if (isStudentUser) return;
+    if (!intakeBranch.valid) return;
     if (!newStudentForm.firstName.trim() || !newStudentForm.lastName.trim()) return;
     setCreatingStudent(true);
     try {
