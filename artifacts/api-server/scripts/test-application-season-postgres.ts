@@ -71,8 +71,14 @@ test("application season follows explicit selection, then source, then Istanbul 
     const first = await post("course-finder/apply", chosen, 201, key);
     assert.equal(first.application.season, "2027");
     assert.equal(first.application.branchId, branch.id);
-    assert.equal(first.commission.season, "2027");
-    assert.equal(first.serviceFee.season, "2027");
+    assert.equal("commission" in first, false);
+    assert.equal("serviceFee" in first, false);
+    const finance = await pool.query(
+      `SELECT c.season AS commission, sf.season AS fee
+       FROM commissions c JOIN service_fees sf ON sf.application_id = c.application_id
+       WHERE c.application_id = $1`, [first.application.id],
+    );
+    assert.deepEqual(finance.rows, [{ commission: "2027", fee: "2027" }]);
     assert.deepEqual(await post("course-finder/apply", chosen, 200, key), first);
     await post("course-finder/apply", { ...body, season: "2025" }, 409, key);
     await post("course-finder/apply", { ...body, season: ["2025"] }, 400);

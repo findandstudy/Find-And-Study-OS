@@ -882,8 +882,29 @@ router.get("/course-finder/students", requireAuth, requireAgentStaffPermission("
   res.json(rows);
 });
 
+type CourseCreationReceipt = {
+  application: Pick<typeof applicationsTable.$inferSelect,
+    "id" | "studentId" | "branchId" | "programId" | "universityId" | "programName" | "universityName" | "season" | "stage">;
+  eligibilityReceipt?: Awaited<ReturnType<typeof recordApplicationEligibility>> | null;
+};
+
+// The immutable internal receipt can contain ledger rows and staff-only prices.
+// Project at the HTTP boundary, including for receipts written by earlier versions.
+// Financial details are read separately through the current branch and payee checks.
+function creationConfirmation({ application, eligibilityReceipt }: CourseCreationReceipt) {
+  const { id, studentId, branchId, programId, universityId, programName, universityName, season, stage } = application;
+  return {
+    application: { id, studentId, branchId, programId, universityId, programName, universityName, season, stage },
+    status: stage,
+    eligibilityReceipt: eligibilityReceipt && {
+      id: eligibilityReceipt.id, contentHash: eligibilityReceipt.contentHash, decision: eligibilityReceipt.decision,
+    },
+  };
+}
+
 router.post("/course-finder/apply", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES, "student"), requireAgentStaffPermission("course_finder"), async (req, res): Promise<void> => {
   try {
+  res.setHeader("Cache-Control", "private, no-store");
   const { studentId, programId: requestedProgramId, notes, uploadedDocumentIds: requestedDocumentIds } = req.body;
   const commandKey = parseApplicationIdempotencyKey(req.headers["idempotency-key"]);
   const programId = positiveApplicationCommandId(requestedProgramId);
@@ -995,7 +1016,7 @@ router.post("/course-finder/apply", requireAuth, requireRole(...STAFF_ROLES, ...
     return currentStudent;
   }
 
-  async function readApplicationReplay(tx: any) {
+  async function readApplicationReplay(tx: Parameters<typeof assertCurrentApplicationAuthority>[0]) {
     // Actor-bound command lock also serializes first use before a receipt exists.
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`application-create:${command.keyHash}`}, 0))`);
     const [receipt] = await tx.select().from(applicationCreationRequestsTable)
@@ -1011,13 +1032,18 @@ router.post("/course-finder/apply", requireAuth, requireRole(...STAFF_ROLES, ...
         currentApplication.branchId !== student.branchId || currentApplication.agentId !== student.agentId) {
       throw Object.assign(new Error("The original application is no longer available"), { status: 409 });
     }
-    return receipt.response as Record<string, any>;
+    const snapshot = receipt.response as CourseCreationReceipt;
+    if (snapshot.application?.id !== currentApplication.id || snapshot.application.studentId !== currentApplication.studentId ||
+        snapshot.application.branchId !== currentApplication.branchId) {
+      throw Object.assign(new Error("Application receipt no longer matches the current record"), { status: 409 });
+    }
+    return snapshot;
   }
 
   // A historical retry returns its frozen result after CURRENT authorization,
   // without reapplying today's catalogue prices/readiness or external triggers.
   const replay = await db.transaction(readApplicationReplay);
-  if (replay) { res.status(200).json(replay); return; }
+  if (replay) { res.status(200).json(creationConfirmation(replay)); return; }
 
   // Only profile documents belonging to the resolved student may be bound to
   // this application. This prevents guessed cross-student document ids.
@@ -1136,12 +1162,9 @@ router.post("/course-finder/apply", requireAuth, requireRole(...STAFF_ROLES, ...
 
   // Business state and its receipts commit together. In particular, no portal
   // trigger can observe a half-created application after a late finance error.
-  const { application, commission, serviceFee, wonStage, replayed, eligibilityReceipt, frozenResponse } = await db.transaction(async (tx) => {
+  const outcome = await db.transaction(async (tx) => {
     const concurrentReplay = await readApplicationReplay(tx);
-    if (concurrentReplay) return { application: concurrentReplay.application as typeof applicationsTable.$inferSelect,
-      commission: concurrentReplay.commission as typeof commissionsTable.$inferSelect | null,
-      serviceFee: concurrentReplay.serviceFee as typeof serviceFeesTable.$inferSelect | null,
-      wonStage: null, replayed: true, eligibilityReceipt: concurrentReplay.eligibilityReceipt, frozenResponse: concurrentReplay };
+    if (concurrentReplay) return { replayed: true as const, receipt: concurrentReplay };
     const currentStudent = await assertCurrentApplicationAuthority(tx);
     if (!isStudentRole && !requestedSeason && currentStudent.season !== student.season) {
       throw Object.assign(new Error("Student season changed; refresh before applying"), { status: 409 });
@@ -1300,9 +1323,12 @@ router.post("/course-finder/apply", requireAuth, requireRole(...STAFF_ROLES, ...
     await tx.insert(applicationCreationRequestsTable).values({ actorUserId: req.user!.id,
       keyHash: command.keyHash, requestHash: command.requestHash, studentId: student.id,
       applicationId: application.id, response });
-    return { application, commission, serviceFee, wonStage, replayed: false, eligibilityReceipt, frozenResponse: null };
+    return { replayed: false as const, receipt: { application, eligibilityReceipt }, wonStage };
   });
-  if (replayed) { res.status(200).json(frozenResponse); return; }
+  const confirmation = creationConfirmation(outcome.receipt);
+  if (outcome.replayed) { res.status(200).json(confirmation); return; }
+  const { application } = outcome.receipt;
+  const { wonStage } = outcome;
 
   // Portal automation auto-trigger (fire-and-forget — never blocks response).
   if (application.stage !== "eligibility_review") maybeEnqueuePortalSubmission({
@@ -1318,13 +1344,7 @@ router.post("/course-finder/apply", requireAuth, requireRole(...STAFF_ROLES, ...
 
   if (wonStage) void enqueueOnStageChange({ applicationId: application.id, studentId: student.id, newStage: wonStage, universityName: application.universityName ?? null, universityId: application.universityId ?? null, actorUserId: req.user!.id }).catch((err) => console.error("[portal-auto] Committed stage trigger failed", application.id, err));
 
-  res.status(201).json({
-    application,
-    commission,
-    serviceFee,
-    status: application.stage,
-    eligibilityReceipt,
-  });
+  res.status(201).json(confirmation);
   } catch (error) {
     if (respondApplicationEligibilityProblem(res, error)) return;
     throw error;

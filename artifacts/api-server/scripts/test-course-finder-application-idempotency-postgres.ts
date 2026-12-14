@@ -38,7 +38,17 @@ test("Course Finder command receipts survive retries and revalidate current auth
   async function request(who=owner,key:string|undefined=randomUUID(),body:Record<string,unknown>={programId:program.id}) {
    const csrf=who.cookie.split("csrf_token=")[1];
    const r=await fetch(origin+"/api/course-finder/apply",{method:"POST",headers:{cookie:who.cookie,"x-csrf-token":csrf,"content-type":"application/json",...(key===undefined?{}:{"Idempotency-Key":key})},body:JSON.stringify(body)});
-   return {status:r.status,body:await r.json() as any};
+   const response=await r.json() as any;
+   if (r.ok) {
+    assert.equal(r.headers.get("cache-control"),"private, no-store");
+    assert.deepEqual(Object.keys(response).sort(),["application","eligibilityReceipt","status"]);
+    assert.deepEqual(Object.keys(response.application).sort(),[
+      "branchId","id","programId","programName","season","stage","studentId","universityId","universityName",
+    ]);
+    assert.deepEqual(Object.keys(response.eligibilityReceipt).sort(),["contentHash","decision","id"]);
+    assert.equal(response.status,response.application.stage);
+   }
+   return {status:r.status,body:response};
   }
   async function counts(studentId=student.id,actorId=owner.user.id) {
    return (await pool.query("SELECT (SELECT count(*)::int FROM applications WHERE student_id=$1) apps,(SELECT count(*)::int FROM commissions WHERE student_id=$1) commissions,(SELECT count(*)::int FROM service_fees WHERE student_id=$1) fees,(SELECT count(*)::int FROM application_creation_requests WHERE actor_user_id=$2) receipts,(SELECT count(*)::int FROM audit_logs WHERE user_id=$2 AND action='create_application') audits",[studentId,actorId])).rows[0];
@@ -67,6 +77,9 @@ test("Course Finder command receipts survive retries and revalidate current auth
   assert.equal(first.body.application.branchId,branch.id);
   await pool.query("UPDATE applications SET branch_id=$1 WHERE id=$2",[otherBranch.id,first.body.application.id]);
   assert.equal((await request(owner,key)).status,409);
+  await pool.query("UPDATE students SET branch_id=$1 WHERE id=$2",[otherBranch.id,student.id]);
+  assert.equal((await request(owner,key)).status,409);
+  await pool.query("UPDATE students SET branch_id=$1 WHERE id=$2",[branch.id,student.id]);
   await pool.query("UPDATE applications SET branch_id=$1 WHERE id=$2",[branch.id,first.body.application.id]);
   assert.equal((await request(owner,key)).status,200);
   checks.push("command-and-replay-require-the-same-student-branch");
@@ -91,8 +104,12 @@ test("Course Finder command receipts survive retries and revalidate current auth
   await pool.query("UPDATE programs SET currency='',service_fee_amount=999 WHERE id=$1",[program.id]);
   const historical=await request(owner,key);
   assert.equal(historical.status,200);assert.deepEqual(historical.body,first.body);
-  assert.equal(Number(historical.body.commission.universityCommissionAmount),130.13);
-  assert.equal(Number(historical.body.serviceFee.totalAmount),3.33);
+  // Keep the original amounts in the internal, immutable receipt. Never send that
+  // entire snapshot back to the student, even on a retry after a price change.
+  const frozen=await pool.query("SELECT response FROM application_creation_requests WHERE application_id=$1",[first.body.application.id]);
+  assert.equal(Number(frozen.rows[0].response.commission.universityCommissionAmount),130.13);
+  assert.equal(Number(frozen.rows[0].response.serviceFee.totalAmount),3.33);
+  checks.push("financial-snapshot-is-internal-on-first-concurrent-and-historical-responses");
   await pool.query("UPDATE programs SET currency='EUR',service_fee_amount=3.33 WHERE id=$1",[program.id]);
   checks.push("historical-retry-does-not-reapply-current-catalogue-validation-or-prices");
   await pool.query("UPDATE students SET nationality=null WHERE id=$1",[student.id]);
@@ -141,7 +158,9 @@ test("Course Finder command receipts survive retries and revalidate current auth
   await pool.query("UPDATE agents SET status='inactive' WHERE id=$1",[agency.id]);
   assert.equal((await request(agentUser,agencyKey,agencyBody)).status,403);
   await pool.query("UPDATE agents SET status='active' WHERE id=$1",[agency.id]);
-  assert.equal((await request(agentUser,agencyKey,agencyBody)).status,200);
+  const agencyRetry=await request(agentUser,agencyKey,agencyBody);
+  assert.equal(agencyRetry.status,200);
+  assert.deepEqual(agencyRetry.body,agencyFirst.body);
   await pool.query("UPDATE students SET agent_id=null WHERE id=$1",[student.id]);
   assert.equal((await request(agentUser,agencyKey,agencyBody)).status,403);
   assert.equal((await counts()).apps,4);

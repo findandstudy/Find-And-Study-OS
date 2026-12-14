@@ -229,13 +229,26 @@ test("owned student document-to-application flow preserves documents and no-agen
     assert.equal(x.r.status, 201, x.raw);
     assert.equal(x.b.application.studentId, owner.s.id);
     assert.equal(x.b.application.branchId, branch.id);
-    assert.equal(x.b.commission.agentId, null);
-    assert.equal(Number(x.b.commission.agentCommissionAmount), 0);
-    assert.equal(Number(x.b.commission.universityCommissionAmount), 130.13);
-    assert.equal(Number(x.b.serviceFee.totalAmount), 3.33);
-    assert.equal(Number(x.b.serviceFee.firstInstallmentAmount), 1.67);
-    assert.equal(Number(x.b.serviceFee.secondInstallmentAmount), 1.66);
+    assert.equal("commission" in x.b, false);
+    assert.equal("serviceFee" in x.b, false);
+    assert.equal("commissionRate" in x.b.application, false);
+    assert.equal("serviceFeeAmount" in x.b.application, false);
     const first = x.b.application.id;
+    const financials = await pool.query(
+      `SELECT c.agent_id, c.agent_commission_amount, c.university_commission_amount,
+              sf.total_amount, sf.first_installment_amount, sf.second_installment_amount
+       FROM commissions c JOIN service_fees sf ON sf.application_id=c.application_id
+       WHERE c.application_id=$1 AND c.student_id=$2 AND sf.student_id=$2`,
+      [first, owner.s.id],
+    );
+    assert.equal(financials.rows.length, 1);
+    const [ledger] = financials.rows;
+    assert.equal(ledger.agent_id, null);
+    assert.equal(Number(ledger.agent_commission_amount), 0);
+    assert.equal(Number(ledger.university_commission_amount), 130.13);
+    assert.equal(Number(ledger.total_amount), 3.33);
+    assert.equal(Number(ledger.first_installment_amount), 1.67);
+    assert.equal(Number(ledger.second_installment_amount), 1.66);
     rows.push({
       check: "actual-application-and-no-agent-commission",
       pass: true,
