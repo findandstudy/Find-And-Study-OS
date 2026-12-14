@@ -65,13 +65,13 @@
     },
     {
       "path": "artifacts/api-server/src/lib/apiTokenAuth.ts",
-      "reviewSha256": "da4aa934ecabe8688bac8b24616ad08a0f7ff054913e8edd188158e48e9251fa",
+      "reviewSha256": "46f2527cc11626a0b03480686629b8fbb0512fbaa3f7bd6e0e5777a80394a62b",
       "ownership": "privileged_config",
       "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Platform Security",
       "externalPilot": "quarantine",
-      "note": "Only last_used_at telemetry. The update rechecks token id, hash, current owner id, active non-deleted owner, expiry and revocation. test-queue-authority-postgres.ts covers rejected scopes, a second owner and concurrent transfer, rotation, expiry and revocation. This does not approve token issuance or any resource grant."
+      "note": "Only last_used_at telemetry. The update rechecks token id, hash, current owner id, active non-deleted owner, expiry and revocation. test-queue-authority-postgres.ts covers rejected scopes, a second owner and concurrent transfer, rotation, expiry and revocation. This does not approve token issuance or any resource grant. Two-step staging administrators are declined before token usage telemetry."
     },
     {
       "path": "artifacts/api-server/src/lib/assignmentConsistencyChecker.ts",
@@ -1085,8 +1085,8 @@
       "risk": "critical",
       "owner": "Platform Security",
       "externalPilot": "quarantine",
-      "note": "Branch and managing agency binding at issuance and lookup (test-staging-agency-boundaries-postgres). Direct session ownership, quota serialization, immutable issue/role binding and expiry-conditional refresh or revocation. test-critical-writes-postgres covers concurrent issuance, subject mismatch, stale roles, revocation and expired refresh. Parent authority remains checked in authMiddleware. test-privileged-writes-postgres verifies password recovery, pending challenge and token revocation. No external pilot.",
-      "reviewSha256": "7a38a420da12c14b93b788267817d56f553b6b0496a9aac121bfe90efa4da3f0"
+      "note": "Branch and managing agency binding at issuance and lookup (test-staging-agency-boundaries-postgres). Direct session ownership, quota serialization, immutable issue/role binding and expiry-conditional refresh or revocation. test-critical-writes-postgres covers concurrent issuance, subject mismatch, stale roles, revocation and expired refresh. Parent authority remains checked in authMiddleware. test-privileged-writes-postgres verifies password recovery, pending challenge and token revocation. No external pilot. The staging administrator session is bound to the confirmed factor version, checked at issue and lookup including stream lookups. See test-admin-mfa-postgres.",
+      "reviewSha256": "93fb6ae1dc962b24925d24f65beffa8407b38c83bd691e72eaa256e8459c9d66"
     },
     {
       "path": "artifacts/api-server/src/lib/requestPerformance.ts",
@@ -1521,8 +1521,8 @@
       "risk": "critical",
       "owner": "Platform Security",
       "externalPilot": "quarantine",
-      "reviewSha256": "294df2f1a8a083c1015bf28277df4d9fc51f8e1bac817b97f72b95c51e9e8e26",
-      "note": "Credential writes only. Owner id, active identity and current grants are rechecked in a locked first-party session. Expiry and revocation checks precede single-winner rotation and audit in one transaction. test-privileged-writes-postgres.ts and test-api-token-route-atomicity.ts cover denied sessions, foreign ids, stale grants, concurrent renewal and rollback. No token or external pilot is authorized by this review."
+      "reviewSha256": "5edf46a0cb02937fe67032a30bfb9ab756e38fa0b18ad66388fb52f159244837",
+      "note": "Credential writes only. Owner id, active identity and current grants are rechecked in a locked first-party session. Expiry and revocation checks precede single-winner rotation and audit in one transaction. test-privileged-writes-postgres.ts and test-api-token-route-atomicity.ts cover denied sessions, foreign ids, stale grants, concurrent renewal and rollback. No token or external pilot is authorized by this review. Staging administrators requiring two steps cannot issue or rotate personal keys. Existing revocations remain possible."
     },
     {
       "path": "artifacts/api-server/src/routes/applicationStageDocuments.ts",
@@ -2049,8 +2049,8 @@
       "risk": "critical",
       "owner": "Platform Security",
       "externalPilot": "quarantine",
-      "note": "All local account mutations hold a direct session, current actor, branch or self scope, target and audit. Prior credentials are retired at effective identity, permission or password changes. test-privileged-writes-postgres and test-legacy-mutation-audit-postgres cover revocation, account tier, stale sessions and audit rollback. No external pilot.",
-      "reviewSha256": "c9c6e6cc9784a86dbf3aa6dd36e21d78602df390b9701ee1a0d08bc883b31160"
+      "note": "All local account mutations hold a direct session, current actor, branch or self scope, target and audit. Prior credentials are retired at effective identity, permission or password changes. test-privileged-writes-postgres and test-legacy-mutation-audit-postgres cover revocation, account tier, stale sessions and audit rollback. No external pilot. No delegated entry into an account requiring a direct second factor, checked before and under lock.",
+      "reviewSha256": "c84b4fc3ede2b6340eafa43d85b99ded25406c5a8ef8172a39bcfbaac8e00725"
     },
     {
       "path": "artifacts/api-server/src/routes/visaPreparation.ts",

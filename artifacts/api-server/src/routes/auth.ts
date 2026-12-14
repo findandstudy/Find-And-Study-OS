@@ -30,7 +30,7 @@ import {
 import { getSessionCookieOptions } from "../lib/cookieOptions";
 import { beginAdminMfa, verifyAdminMfa } from "../lib/adminMfa";
 import {
-  ADMIN_MFA_CHALLENGE_COOKIE, ADMIN_MFA_CHALLENGE_MS, ADMIN_MFA_ORIGIN, isAdminMfaPilot,
+  ADMIN_MFA_CHALLENGE_COOKIE, ADMIN_MFA_CHALLENGE_MS, ADMIN_MFA_ORIGIN, adminMfaRequired,
 } from "../lib/adminMfaPolicy";
 import { PasswordSchema } from "../lib/passwordPolicy";
 import { logAudit } from "../lib/auth";
@@ -264,7 +264,7 @@ async function finishPasswordLogin(
 
 router.post("/auth/mfa/verify", async (req, res) => {
   res.setHeader("Cache-Control", "private, no-store");
-  if (req.get("origin") !== ADMIN_MFA_ORIGIN || req.apiTokenAuth) {
+  if (req.get("origin") !== ADMIN_MFA_ORIGIN || req.apiTokenAuth || req.headers.authorization !== undefined) {
     res.status(403).json({ error: "MFA_ORIGIN_REQUIRED" });
     return;
   }
@@ -343,15 +343,15 @@ router.post("/auth/login", validate({ body: loginBodySchema }), async (req: Requ
       }
     }
 
-    if (isAdminMfaPilot(user)) {
+    if (adminMfaRequired(user)) {
       res.setHeader("Cache-Control", "private, no-store");
-      if (req.get("origin") !== ADMIN_MFA_ORIGIN || req.apiTokenAuth) {
+      if (req.get("origin") !== ADMIN_MFA_ORIGIN || req.apiTokenAuth || req.headers.authorization !== undefined) {
         res.status(403).json({ error: "MFA_ORIGIN_REQUIRED" });
         return;
       }
       const mfa = await beginAdminMfa(user);
       if (!mfa) {
-        res.status(403).json({ error: "MFA_PILOT_UNAVAILABLE" });
+        res.status(403).json({ error: "MFA_UNAVAILABLE" });
         return;
       }
       res.cookie(ADMIN_MFA_CHALLENGE_COOKIE, mfa.token, {
@@ -368,7 +368,7 @@ router.post("/auth/login", validate({ body: loginBodySchema }), async (req: Requ
       if (!current || current.deletedAt || current.role !== user.role || current.email !== normalizedEmail ||
           current.passwordHash !== user.passwordHash || current.isActive !== user.isActive ||
           current.activationPending !== user.activationPending || current.emailVerified !== user.emailVerified ||
-          current.createdFromSource !== user.createdFromSource || isAdminMfaPilot(current)) return null;
+          current.createdFromSource !== user.createdFromSource || adminMfaRequired(current)) return null;
       const sid = await createSession({
         user: buildSessionUser(current),
         access_token: `local-${crypto.randomBytes(16).toString("hex")}`,
@@ -995,6 +995,7 @@ router.post("/auth/resend-verification-email", async (req: Request, res: Respons
 });
 
 async function handleLogout(req: Request, res: Response) {
+  res.clearCookie(ADMIN_MFA_CHALLENGE_COOKIE, { path: "/", httpOnly: true, secure: true, sameSite: "strict" });
   const sid = getSessionId(req);
   if (req.user) {
     await logAudit(req.user.id, "auth.logout", "user", req.user.id, {}, req.ip);

@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import { type Request, type Response } from "express";
-import { db, sessionsTable, usersTable, apiTokensTable, adminMfaChallengesTable } from "@workspace/db";
+import { db, sessionsTable, usersTable, apiTokensTable, adminMfaChallengesTable, adminMfaCredentialsTable } from "@workspace/db";
+import { adminMfaRequired, adminMfaStagingAvailable } from "./adminMfaPolicy";
 import { eq, asc, and, sql, isNull } from "drizzle-orm";
 import { getClearCookieOptions } from "./cookieOptions";
 import {
@@ -100,9 +101,18 @@ export async function createSession(
   // require fresh authentication even when the user's role stays the same.
   const [owner] = await executor.select({
     role: usersTable.role, deletedAt: usersTable.deletedAt,
+    email: usersTable.email, replitId: usersTable.replitId,
+    active: usersTable.isActive, verified: usersTable.emailVerified,
     branchId: usersTable.branchId, managingAgentId: usersTable.managingAgentId,
   }).from(usersTable).where(eq(usersTable.id, data.user.id)).for(userId === undefined ? "share" : "update");
   if (!owner || owner.deletedAt || owner.role !== data.user.role) throw new Error("Session subject changed");
+  if (adminMfaRequired(owner)) {
+    if (!userId || !owner.active || !owner.verified || !data.adminMfaVersion ||
+        owner.email !== data.user.email || !adminMfaStagingAvailable()) throw new Error("Administrator proof required");
+    const [proof] = await executor.select({ version: adminMfaCredentialsTable.version })
+      .from(adminMfaCredentialsTable).where(eq(adminMfaCredentialsTable.userId, userId)).for("share");
+    if (proof?.version !== data.adminMfaVersion) throw new Error("Administrator proof expired");
+  } else if (data.adminMfaVersion !== undefined) throw new Error("Unexpected administrator proof");
   if (userId !== undefined) {
     const existing = await executor
       .select({ sid: sessionsTable.sid })
@@ -150,7 +160,14 @@ export function sameSessionAuthority(session: SessionData, actor: {
 export async function getSession(sid: string): Promise<SessionData | null> {
   if (typeof sid !== "string" || !sid || sid.length > 256) return null;
   // Also covers long-lived streams which recheck a sid outside authMiddleware.
-  const [result] = await db.select({ row: sessionsTable, actor: {
+  const [result] = await db.select({ row: sessionsTable,
+    verifiedFactor: sql<boolean>`CASE WHEN ${sessionsTable.sess}->>'adminMfaVersion' IS NOT NULL THEN
+      ${usersTable.isActive} AND ${usersTable.emailVerified} AND ${usersTable.deletedAt} IS NULL AND EXISTS (
+        SELECT 1 FROM ${adminMfaCredentialsTable}
+        WHERE ${adminMfaCredentialsTable.userId} = ${sessionsTable.userId}
+        AND ${adminMfaCredentialsTable.version}::text = ${sessionsTable.sess}->>'adminMfaVersion'
+      ) ELSE FALSE END`,
+    actor: {
     role: usersTable.role, branchId: usersTable.branchId, managingAgentId: usersTable.managingAgentId,
   } }).from(sessionsTable).leftJoin(usersTable, eq(usersTable.id, sessionsTable.userId))
     .where(eq(sessionsTable.sid, sid));
@@ -162,7 +179,12 @@ export async function getSession(sid: string): Promise<SessionData | null> {
       typeof data.user.role !== "string" || !data.user.role) return null;
   if (data.originalSid === undefined) {
     if (row.userId !== data.user.id || !result.actor || !sameSessionAuthority(data, result.actor)) return null;
+    // Streams and delegated parents also read sessions outside authMiddleware.
+    if (adminMfaRequired(data.user)) {
+      if (!data.adminMfaVersion || !adminMfaStagingAvailable() || result.verifiedFactor !== true) return null;
+    } else if (data.adminMfaVersion !== undefined) return null;
   } else if (row.userId !== null || typeof data.originalSid !== "string" ||
+      adminMfaRequired(data.user) || data.adminMfaVersion !== undefined ||
       !/^[a-f0-9]{64}$/.test(data.originalSid) || data.originalSid === sid) return null;
 
   // Never renew a missing, malformed or future issue time at first observation.

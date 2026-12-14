@@ -19,7 +19,7 @@ import { studentPhotoSignatureInput } from "../lib/studentPhoto";
 import { getRemainingSessionCookieTtl, resolveSessionIssuedAt } from "../lib/sessionLifetime";
 import { isAuthoritativeImpersonationParent } from "../lib/impersonationPolicy";
 import { adminMfaSessionAllowed } from "../lib/adminMfa";
-import { isAdminMfaPilot } from "../lib/adminMfaPolicy";
+import { adminMfaRequired } from "../lib/adminMfaPolicy";
 
 declare global {
   namespace Express {
@@ -183,7 +183,7 @@ export async function authMiddleware(
       res.status(401).json({ error: "Invalid or expired API token" });
       return;
     }
-    if (isAdminMfaPilot(result.dbUser)) {
+    if (adminMfaRequired(result.dbUser)) {
       res.status(401).json({ error: "Authentication required" });
       return;
     }

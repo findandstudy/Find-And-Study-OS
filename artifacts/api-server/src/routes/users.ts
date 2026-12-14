@@ -1,5 +1,6 @@
 import { handleWriteAuthorityError, lockWriteActor, WriteAuthorityChanged } from "../lib/writeAuthority";
 import { writeAuditInTransaction } from "../lib/transactionAudit";
+import { adminMfaRequired } from "../lib/adminMfaPolicy";
 import { Router, type IRouter, type Request } from "express";
 import { db, usersTable, rolesTable, studentsTable, getAllPermissions, agentsTable, branchesTable, auditLogsTable } from "@workspace/db";
 import { eq, ilike, or, sql, and, isNull, desc, inArray, notInArray } from "drizzle-orm";
@@ -919,6 +920,10 @@ router.post("/users/:id/impersonate", requireAuth, requirePermission("users.edit
   const [targetUser] = await db.select().from(usersTable).where(eq(usersTable.id, id));
   if (!targetUser) { res.status(404).json({ error: "User not found" }); return; }
 
+  if (adminMfaRequired(targetUser)) {
+    res.status(403).json({ error: "This account requires direct two-step sign-in" });
+    return;
+  }
   const currentSid = req.cookies[SESSION_COOKIE];
   if (!currentSid) { res.status(400).json({ error: "Session cookie required for impersonation" }); return; }
   const currentSession = await getSession(currentSid);
@@ -977,7 +982,7 @@ router.post("/users/:id/impersonate", requireAuth, requirePermission("users.edit
 
   const sid = await db.transaction(async tx => {
     const current = await lockUserChange(tx, req, targetUser, ["users.edit"], "impersonate");
-    if (current.updatedAt.getTime() !== targetUser.updatedAt.getTime()) throw new WriteAuthorityChanged();
+    if (adminMfaRequired(current) || current.updatedAt.getTime() !== targetUser.updatedAt.getTime()) throw new WriteAuthorityChanged();
     const childSid = await createSession(sessionData, undefined, tx);
       await writeAuditInTransaction(tx, req.user!.id, "auth.impersonate.start", "user", id, {
       targetRole: targetUser.role, targetBranchIds, policyReason: decision.reason,

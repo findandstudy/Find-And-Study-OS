@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  adminMfaPilotAvailable, authenticatorUri, createAuthenticatorKey, createRecoveryCodes,
+  adminMfaPilotAvailable, adminMfaRequired, adminMfaStagingAvailable, authenticatorUri, createAuthenticatorKey, createRecoveryCodes,
   isAdminMfaPilot, matchAuthenticatorCode, recoveryCodeHash,
 } from "../src/lib/adminMfaPolicy";
 
@@ -20,6 +20,26 @@ test("only the isolated staging target can enable the named pilot", () => {
   assert.equal(isAdminMfaPilot({ email: "audit-superadmin@audit.test", replitId: "audit-superadmin" }), false);
   assert.equal(isAdminMfaPilot({ email: "mfa-pilot@example.invalid", replitId: null }), true);
   assert.equal(isAdminMfaPilot({ email: "renamed@example.invalid", replitId: "staging-admin-mfa-pilot-v1" }), true);
+});
+
+test("staging always requires both administrator roles, independently of pilot or setup readiness", () => {
+  const guarded = { ...staging, RELEASE_ID: staging.RELEASE_ID + "-guard", ADMIN_MFA_STAGING_PILOT: "false" };
+  assert.equal(adminMfaStagingAvailable(guarded), true);
+  assert.equal(adminMfaPilotAvailable(guarded), false);
+  const account = { email: "admin@example.invalid", replitId: null };
+  for (const role of ["admin", "super_admin"]) {
+    assert.equal(adminMfaRequired({ ...account, role }, guarded), true);
+    assert.equal(adminMfaRequired({ ...account, role }, { NODE_ENV: "production" }), false);
+    for (const key of Object.keys(guarded).filter(key => key !== "ADMIN_MFA_STAGING_PILOT")) {
+      const broken = { ...guarded, [key]: undefined };
+      assert.equal(adminMfaRequired({ ...account, role }, broken), true);
+      assert.equal(adminMfaStagingAvailable(broken), false);
+    }
+  }
+  for (const role of ["staff", "manager", "agent", "agent_staff", "sub_agent", "student", "institution_user"]) {
+    assert.equal(adminMfaRequired({ ...account, role }, guarded), false);
+  }
+  assert.equal(adminMfaStagingAvailable({ ...guarded, RELEASE_ID: guarded.RELEASE_ID + "-extra" }), false);
 });
 
 test("six-digit Authenticator codes match RFC 6238 SHA-1 vectors and respect drift and replay", () => {

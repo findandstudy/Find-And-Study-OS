@@ -34,7 +34,7 @@ export function AuthenticatorStep({ prompt, busy, error, onVerify, onBack }: {
 
   return <div className="space-y-5">
     <h2 className="text-2xl font-display font-bold">
-      {setup ? (tr ? "Authenticator’ı bağla" : "Connect your authenticator")
+      {setup ? (tr ? "Google Authenticator’ı bağla" : "Set up Google Authenticator")
         : (tr ? "İki adımlı doğrulama" : "Two-step verification")}
     </h2>
     {prompt.step === "setup" ? <>
@@ -42,8 +42,12 @@ export function AuthenticatorStep({ prompt, busy, error, onVerify, onBack }: {
         {tr ? "QR kodu Google Authenticator ile okut. Ardından uygulamadaki kodu gir."
           : "Scan the QR code with Google Authenticator, then enter the code shown in the app."}
       </p>
+      <p className="text-sm text-muted-foreground">
+        {tr ? "Bu telefonda giriş yapıyorsan aşağıdaki kurulum anahtarını uygulamaya elle ekleyebilirsin. QR kodunu ve anahtarı kimseyle paylaşma."
+          : "On this phone? Enter the setup key below in the app. Keep the QR code and key private."}
+      </p>
       <div className="mx-auto w-fit rounded-xl bg-white p-3">
-        <QRCodeSVG value={prompt.uri} size={164} level="M" marginSize={2}
+        <QRCodeSVG value={prompt.uri} size={192} level="M" marginSize={4}
           title={tr ? "Authenticator kurulum QR kodu" : "Authenticator setup QR code"} />
       </div>
       <details className="rounded-lg border px-3 py-2 text-sm">
@@ -57,7 +61,7 @@ export function AuthenticatorStep({ prompt, busy, error, onVerify, onBack }: {
     <form onSubmit={submit} className="space-y-4">
       <div className="space-y-1.5">
         <Label htmlFor="authenticator-code">{codeLabel}</Label>
-        <Input id="authenticator-code" dir="ltr" autoFocus autoComplete={isRecovery ? "off" : "one-time-code"}
+        <Input id="authenticator-code" dir="ltr" autoFocus={!setup} autoComplete={isRecovery ? "off" : "one-time-code"}
           inputMode={isRecovery ? "text" : "numeric"} spellCheck={false}
           type={isRecovery ? "password" : "text"} maxLength={isRecovery ? 32 : 6} value={code}
           onChange={event => setCode(isRecovery ? event.target.value : event.target.value.replace(/\D/g, ""))}

@@ -1,6 +1,7 @@
 import { db, apiTokensTable, usersTable } from "@workspace/db";
 import { and, eq, exists, gt, isNull, lt, or, sql } from "drizzle-orm";
 import { hashToken, isScopeList } from "./apiToken";
+import { adminMfaRequired } from "./adminMfaPolicy";
 
 // Pull the plain API token out of an "Authorization: Bearer <token>" header.
 // Only our own token format ("fas_live_…") is intercepted; any other Bearer
@@ -31,7 +32,7 @@ export async function lookupApiToken(plain: string): Promise<ApiTokenLookup | nu
     isNull(usersTable.deletedAt), eq(usersTable.isActive, true));
   const [match] = await db.select({ token: apiTokensTable, dbUser: usersTable })
     .from(apiTokensTable).innerJoin(usersTable, activeOwner).where(validToken).limit(1);
-  if (!match || !isScopeList(match.token.scopes)) return null;
+  if (!match || !isScopeList(match.token.scopes) || adminMfaRequired(match.dbUser)) return null;
   const { token, dbUser } = match;
 
   // Telemetry is approximate to one minute. An old callback must never touch a

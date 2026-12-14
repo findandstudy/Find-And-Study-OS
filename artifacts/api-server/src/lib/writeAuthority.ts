@@ -7,6 +7,7 @@ import { applyPermissionOverrides } from "./permissions";
 import { SESSION_COOKIE, sameSessionAuthority, type SessionData } from "./replitAuth";
 import { isAbsoluteSessionExpired } from "./sessionLifetime";
 import { adminMfaSessionAllowed } from "./adminMfa";
+import { adminMfaRequired } from "./adminMfaPolicy";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -40,6 +41,7 @@ export async function lockActorGrants(tx: Tx, req: Request, required: readonly s
   }
   if (!required.every(permission => permissions.has(permission))) throw new WriteAuthorityChanged();
 
+  if (adminMfaRequired(actor)) await lockDirectSession(tx, req, actor);
   return { actor, permissions };
 }
 
@@ -58,9 +60,14 @@ export async function lockIntakeActor(tx: Tx, req: Request, action: "application
 export async function lockWriteActor(tx: Tx, req: Request, required: readonly string[]) {
   if (req.apiTokenAuth) throw new WriteAuthorityChanged();
   const { actor, permissions } = await lockActorGrants(tx, req, required);
+  if (!adminMfaRequired(actor)) await lockDirectSession(tx, req, actor);
+  return permissions;
+}
+
+async function lockDirectSession(tx: Tx, req: Request, actor: typeof usersTable.$inferSelect) {
   // Privileged writes require a fresh, first-party interactive session.
   const sid = req.cookies?.[SESSION_COOKIE];
-  if (typeof sid !== "string" || !sid || req.headers.authorization) throw new WriteAuthorityChanged();
+  if (req.apiTokenAuth || typeof sid !== "string" || !sid || req.headers.authorization !== undefined) throw new WriteAuthorityChanged();
   const [row] = await tx.select().from(sessionsTable).where(eq(sessionsTable.sid, sid)).for("share");
   const data = row?.sess as unknown as SessionData | undefined;
   const now = Date.now();
@@ -71,5 +78,4 @@ export async function lockWriteActor(tx: Tx, req: Request, required: readonly st
       isAbsoluteSessionExpired(data.issued_at, now) || !await adminMfaSessionAllowed(actor, data, tx)) {
     throw new WriteAuthorityChanged();
   }
-  return permissions;
 }

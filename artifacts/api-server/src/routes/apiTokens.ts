@@ -5,6 +5,7 @@ import { requireAuth, requireRole } from "../lib/auth";
 import { ADMIN_ROLES } from "../lib/roles";
 import { lockWriteActor, handleWriteAuthorityError, WriteAuthorityChanged } from "../lib/writeAuthority";
 import { SESSION_COOKIE } from "../lib/replitAuth";
+import { adminMfaRequired } from "../lib/adminMfaPolicy";
 import { generateToken, validateScopes, isScopeList, SCOPE_PERMISSIONS, AVAILABLE_SCOPES } from "../lib/apiToken";
 import { getClientIp } from "../lib/clientIp";
 
@@ -75,6 +76,10 @@ router.get("/api-tokens", requireAuth, requireRole(...ADMIN_ROLES), blockTokenAu
 // Create a token. The plain value is returned exactly once in this response and
 // can never be retrieved again.
 router.post("/api-tokens", requireAuth, requireRole(...ADMIN_ROLES), blockTokenAuth, async (req, res): Promise<void> => {
+  if (adminMfaRequired(req.user!)) {
+    res.status(403).json({ error: "API keys are disabled for accounts requiring two-step sign-in" });
+    return;
+  }
   const name = typeof req.body?.name === "string" ? req.body.name.trim() : "";
   if (!name) {
     res.status(400).json({ error: "name is required" });
@@ -183,6 +188,10 @@ router.post("/api-tokens/:id/revoke", requireAuth, requireRole(...ADMIN_ROLES), 
 // transaction that creates its replacement, so rotation cannot leave two
 // indefinitely active credentials. The new plain token is returned once.
 router.post("/api-tokens/:id/rotate", requireAuth, requireRole(...ADMIN_ROLES), blockTokenAuth, async (req, res): Promise<void> => {
+  if (adminMfaRequired(req.user!)) {
+    res.status(403).json({ error: "API keys are disabled for accounts requiring two-step sign-in" });
+    return;
+  }
   const id = Number(req.params.id);
   if (!/^[1-9]\d*$/.test(String(req.params.id)) || !Number.isSafeInteger(id) || id > 2147483647) {
     res.status(400).json({ error: "Invalid id" });

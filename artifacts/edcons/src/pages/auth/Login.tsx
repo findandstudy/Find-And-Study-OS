@@ -211,9 +211,14 @@ export default function Login() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: loginForm.email, password: loginForm.password }),
         credentials: "include",
-      });
+      }, 0);
       const data = await safeJson(res);
       if (!res.ok) {
+        if (data.error === "MFA_UNAVAILABLE" || data.error === "MFA_ORIGIN_REQUIRED") {
+          setError(lang === "tr" ? "İki adımlı doğrulama başlatılamadı. Giriş sayfasını yenileyip tekrar dene."
+            : "Two-step sign-in is unavailable. Refresh the sign-in page and try again.");
+          return;
+        }
         setError(describeAuthError(res.status, data, t));
         return;
       }
@@ -238,15 +243,16 @@ export default function Login() {
         method: "POST", credentials: "include",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ method, code }),
-      });
+      }, 0);
       const data = await safeJson(res);
       if (!res.ok) {
         if (data.error === "MFA_CHALLENGE_EXPIRED") {
           setAuthenticator(null);
           setError(lang === "tr" ? "Doğrulama süresi doldu. Tekrar giriş yap." : "Verification expired. Sign in again.");
         } else if (res.status === 429) {
-          setError(lang === "tr" ? "Çok fazla deneme. Birkaç dakika bekleyip tekrar giriş yap."
-            : "Too many attempts. Wait a few minutes and sign in again.");
+          setAuthenticator(null);
+          setError(lang === "tr" ? "Çok fazla deneme. Beş dakika bekleyip tekrar giriş yap."
+            : "Too many attempts. Wait five minutes and sign in again.");
         } else {
           setError(lang === "tr" ? "Kod geçersiz ya da daha önce kullanılmış." : "The code is invalid or has already been used.");
         }
@@ -567,7 +573,7 @@ export default function Login() {
             </div>
           )}
 
-          {tab !== "verify" && tab !== "set-password" && tab !== "forgot-password" && (
+          {!authenticator && !enrollment && tab !== "verify" && tab !== "set-password" && tab !== "forgot-password" && (
             <div className="flex rounded-xl bg-secondary/50 p-1 mb-8">
               <button
                 aria-label={translateUi(uiLanguage, "Login tab")}

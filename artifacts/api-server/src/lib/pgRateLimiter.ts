@@ -45,7 +45,7 @@ export async function checkAndIncrementRateLimit(
   );
 
   const row = result.rows[0];
-  return row ? row.count <= max : true;
+  return !!row && Number.isSafeInteger(row.count) && row.count > 0 && row.count <= max;
 }
 
 /**

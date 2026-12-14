@@ -12,10 +12,19 @@ export function isAdminMfaPilot(user: PilotIdentity): boolean {
   return user.replitId === ADMIN_MFA_PILOT_IDENTITY || user.email === ADMIN_MFA_PILOT_EMAIL;
 }
 
-export function adminMfaPilotAvailable(env: NodeJS.ProcessEnv = process.env): boolean {
-  if (env.ADMIN_MFA_STAGING_PILOT !== "true" || env.NODE_ENV !== "production"
+// Requiring a factor and being able to issue it are intentionally independent.
+// Losing a staging configuration value must never enable password-only login.
+export function adminMfaRequired(user: PilotIdentity & { role: string }, env: NodeJS.ProcessEnv = process.env): boolean {
+  if (isAdminMfaPilot(user)) return true;
+  if (user.role !== "admin" && user.role !== "super_admin") return false;
+  return env.APP_BASE_URL === ADMIN_MFA_ORIGIN || env.BASE_URL === ADMIN_MFA_ORIGIN
+    || env.RELEASE_ID?.startsWith("staging-") === true;
+}
+
+export function adminMfaStagingAvailable(env: NodeJS.ProcessEnv = process.env): boolean {
+  if (env.NODE_ENV !== "production"
     || env.APP_BASE_URL !== ADMIN_MFA_ORIGIN || env.BASE_URL !== ADMIN_MFA_ORIGIN
-    || !/^staging-\d{8}T\d{6}Z-[a-f0-9]{12}$/.test(env.RELEASE_ID ?? "")
+    || !/^staging-\d{8}T\d{6}Z-[a-f0-9]{12}(?:-guard)?$/.test(env.RELEASE_ID ?? "")
     || env.ALLOW_LIVE_INTEGRATIONS !== "false" || env.EMAIL_DELIVERY_DISABLED !== "true"
     || env.BACKGROUND_JOBS_ENABLED !== "false") return false;
   try {
@@ -26,6 +35,10 @@ export function adminMfaPilotAvailable(env: NodeJS.ProcessEnv = process.env): bo
   } catch {
     return false;
   }
+}
+
+export function adminMfaPilotAvailable(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.ADMIN_MFA_STAGING_PILOT === "true" && adminMfaStagingAvailable(env);
 }
 
 const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
