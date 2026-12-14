@@ -1,0 +1,19 @@
+#!/usr/bin/env node
+import fs from "node:fs";
+if (process.argv.includes("--version")) process.exit(0);
+if (!process.argv.includes("-dSAFER")) process.exit(9);
+if (process.env.STAGING_CANARY || process.env.GS_OPTIONS || process.env.DATABASE_URL) process.exit(7);
+const input = process.argv.at(-1);
+const out = process.argv.find(arg => arg.startsWith("-sOutputFile=")).split("=")[1];
+if (process.env.HOME !== process.cwd() || process.env.TMPDIR !== process.cwd() ||
+    (fs.statSync(input).mode & 0o077) || (fs.statSync(process.cwd()).mode & 0o077)) process.exit(8);
+const value = fs.readFileSync(input, "utf8").split("\n")[1];
+const pdf = "%PDF-1.4\n" + value + "\n%%EOF\n";
+if (value === "link") {
+  fs.writeFileSync("other", pdf);
+  fs.symlinkSync("other", out);
+} else if (value === "large") {
+  fs.writeFileSync(out, "%PDF-1.4\n" + "X".repeat(800) + "\n%%EOF");
+} else if (value === "stale") {
+  if (out.endsWith("ebook.pdf")) { fs.writeFileSync(out, pdf); process.exit(1); }
+} else fs.writeFileSync(out, value === "bad" ? "%PDF-1.4 truncated" : pdf);
