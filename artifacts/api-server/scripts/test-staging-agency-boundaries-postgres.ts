@@ -67,6 +67,45 @@ test("staging access boundaries with disposable organisations and sessions", asy
   const [note]=await db.insert(notesTable).values({
     resourceId:foreign.id,resourceType:"student",content:"branch-only",authorId:manager.id,isInternal:true
   }).returning();
+  await t.test("an agency cannot be saved without a branch or move away from linked records", async()=>{
+    const root = await actor("super_admin");
+    const url = "/agents/"+first.id;
+    const readLinks = async () => (await db.select().from(agentBranchesTable)
+      .where(eq(agentBranchesTable.agentId,first.id))).map(b=>b.branchId);
+    assert.equal((await request(root,url,"PATCH",{branchIds:[]})).status,422);
+    assert.equal((await request(root,url,"PATCH",{branchIds:[away.id]})).status,409);
+    assert.deepEqual(await readLinks(),[local.id]);
+    assert.equal((await request(root,"/branches/"+local.id+"/archive","POST",{})).status,409);
+    assert.equal((await request(root,url,"PATCH",{branchIds:[local.id]})).status,200);
+  });
+  await t.test("no agency borrowing via a direct user branch when the last link is removed", async()=>{
+    const isolated = await agency("agent");
+    assert.deepEqual(await getAgentVisibleIds(isolated.member.id,"agent_staff"),[isolated.id]);
+    await db.delete(agentBranchesTable).where(eq(agentBranchesTable.agentId,isolated.id));
+    assert.deepEqual(await getAgentVisibleIds(isolated.member.id,"agent_staff"),[]);
+    const { getVisibleBranchIds, resolveCreateBranchId } = await import("../src/lib/branchScope");
+    assert.deepEqual(await getVisibleBranchIds(isolated.member.id,"agent_staff",{branchId:local.id,managingAgentId:isolated.id}),[]);
+    assert.equal(await resolveCreateBranchId(isolated.owner.id,"agent",local.id),null);
+    assert.equal(await resolveCreateBranchId(staff.id,"staff",away.id),null);
+  });
+  await t.test("public intake needs explicit active routing and cannot fall back to the first branch",async()=>{
+    const { intakeBranch } = await import("../src/lib/branchAssignment");
+    const prior=process.env.PUBLIC_INTAKE_BRANCH_ID;
+    try {
+      delete process.env.PUBLIC_INTAKE_BRANCH_ID;
+      await assert.rejects(intakeBranch(db),{code:"BRANCH_REQUIRED"});
+      process.env.PUBLIC_INTAKE_BRANCH_ID=String(away.id);
+      assert.equal(await intakeBranch(db),away.id);
+      assert.equal(await intakeBranch(db,first.id),local.id);
+      await assert.rejects(intakeBranch(db,first.id,away.id),{code:"BRANCH_REQUIRED"});
+      const [archived]=await db.insert(branchesTable).values({name:"TEST CLOSED "+randomUUID(),archivedAt:new Date()}).returning();
+      process.env.PUBLIC_INTAKE_BRANCH_ID=String(archived.id);
+      await assert.rejects(intakeBranch(db),{code:"BRANCH_REQUIRED"});
+    } finally {
+      if (prior===undefined) delete process.env.PUBLIC_INTAKE_BRANCH_ID;
+      else process.env.PUBLIC_INTAKE_BRANCH_ID=prior;
+    }
+  });
   await t.test("student detail and notes require both the correct organisation and branch",async()=>{
     for(const who of [first.owner,first.member]){
       assert.equal((await request(who,path(mine.id))).status,200);

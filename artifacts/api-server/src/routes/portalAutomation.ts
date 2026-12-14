@@ -1,3 +1,4 @@
+import { requireActiveBranch } from "../lib/branchAssignment";
 import { writeAuditInTransaction } from "../lib/transactionAudit";
 import { Router, type IRouter, raw } from "express";
 import { createHash, randomUUID } from "node:crypto";
@@ -1861,7 +1862,7 @@ async function fanOutApplicationToUniversities(
                 originDisplayName:   srcApp.originDisplayName,
                 originLocked:        srcApp.originLocked,
                 originStudentId:     srcApp.originStudentId,
-                branchId:            srcApp.branchId,
+                branchId:            await requireActiveBranch(tx, srcApp.branchId),
                 // Portal-automation fan-out (apply-to-all / apply-to-all-bulk).
                 createdSource:       "automation",
                 // Root/main application of the fallback chain: the student's

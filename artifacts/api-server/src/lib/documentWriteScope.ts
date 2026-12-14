@@ -1,6 +1,6 @@
 import type { Request } from "express";
-import { agencyAssignedStaffTable, agentBranchesTable, agentsTable, apiTokensTable, usersTable, type db } from "@workspace/db";
-import { and, asc, eq, inArray, isNull, or } from "drizzle-orm";
+import { agencyAssignedStaffTable, agentBranchesTable, branchesTable, agentsTable, apiTokensTable, usersTable, type db } from "@workspace/db";
+import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { applyPermissionOverrides, canAccessAssignedRecord } from "./permissions";
 import { hashToken, isScopeList } from "./apiToken";
 import { extractBearerToken } from "./apiTokenAuth";
@@ -32,6 +32,14 @@ export async function lockDocumentActor(tx: Tx, req: Request, required: string[]
 export async function lockDocumentSubjects(tx: Tx, req: Request, grants: ReadonlySet<string>,
   subjects: Subject[], upload = false, applicationAgent?: number | null, applicationBranches: number[] = []) {
   const user = req.user!;
+  if (subjects.some(s => !s.branchId)) throw new WriteAuthorityChanged();
+  const required = new Set([...subjects.map(s => s.branchId!), ...applicationBranches]);
+  if (required.size) {
+    const active = await tx.select({ id: branchesTable.id }).from(branchesTable)
+      .where(and(inArray(branchesTable.id, [...required]), isNull(branchesTable.archivedAt)))
+      .orderBy(asc(branchesTable.id)).for("share");
+    if (active.length !== required.size) throw new WriteAuthorityChanged();
+  }
   if (user.role === "super_admin") return;
   if (!subjects.length) throw new WriteAuthorityChanged();
   if (user.role === "student") {
@@ -43,7 +51,7 @@ export async function lockDocumentSubjects(tx: Tx, req: Request, grants: Readonl
     const effective = new Set(grants);
     const needed = new Set<number>();
     for (const s of subjects) {
-      if (s.branchId != null && s.branchId !== user.branchId) throw new WriteAuthorityChanged();
+      if (s.branchId !== user.branchId) throw new WriteAuthorityChanged();
       if (isAdminRole(user.role) || canAccessAssignedRecord(effective, s.assignedToId, user.id)) continue;
       if (!s.agentId) throw new WriteAuthorityChanged();
       needed.add(s.agentId);
@@ -93,16 +101,15 @@ export async function lockDocumentSubjects(tx: Tx, req: Request, grants: Readonl
     if (rows.length !== children.size) throw new WriteAuthorityChanged();
   }
 
-  // Mirror getVisibleBranchIds while holding both the agency and the links.
-  // A direct branch on the actor was already locked by lockDocumentActor.
-  const required = new Set([...subjects.map(s => s.branchId), ...applicationBranches]
-    .filter((id): id is number => id != null && id !== user.branchId));
-  if (!required.size) return;
-  const links = await tx.select({ branchId: agentBranchesTable.branchId }).from(agentBranchesTable)
-    .innerJoin(agentsTable, eq(agentsTable.id, agentBranchesTable.agentId))
-    .where(and(inArray(agentBranchesTable.branchId, [...required]), isNull(agentsTable.deletedAt),
-      eq(agentsTable.status, "active"), eq(agentsTable.accessTier, "full"),
-      or(eq(agentsTable.id, agency.id), user.role === "agent" ? eq(agentsTable.parentAgentId, agency.id) : undefined)))
+  // A direct user branch cannot substitute for a revoked agency link.
+  const links = await tx.select({ id: agentBranchesTable.agentId, branch: agentBranchesTable.branchId })
+    .from(agentBranchesTable).where(and(inArray(agentBranchesTable.agentId, [agency.id, ...children]),
+      inArray(agentBranchesTable.branchId, [...required])))
     .orderBy(asc(agentBranchesTable.agentId), asc(agentBranchesTable.branchId)).for("share");
-  if (new Set(links.map(link => link.branchId)).size !== required.size) throw new WriteAuthorityChanged();
+  const linked = (id: number, branch: number) => links.some(l => l.id === id && l.branch === branch);
+  if ([...required].some(branch => !linked(agency.id, branch)) ||
+      subjects.some(s => !linked(s.agentId!, s.branchId!)) ||
+      (applicationAgent != null && applicationBranches.some(branch => !linked(applicationAgent, branch)))) {
+    throw new WriteAuthorityChanged();
+  }
 }

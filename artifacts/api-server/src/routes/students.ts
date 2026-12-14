@@ -1,3 +1,4 @@
+import { intakeBranch, requireActiveBranch, requireBranchLinks } from "../lib/branchAssignment";
 import { lockWriteActor, handleWriteAuthorityError, WriteAuthorityChanged } from "../lib/writeAuthority";
 import { enqueueLegacyNotification, enqueueLegacyStudentReconcile } from "../lib/legacyNotificationOutbox";
 import { writeAuditInTransaction } from "../lib/transactionAudit";
@@ -334,6 +335,7 @@ router.put("/students/me", requireAuth, async (req, res): Promise<void> => {
       return { status: 409, body: { error: "Student profile requires support review", code: "PROFILE_STATE_CONFLICT" } };
     }
     const existing = existingRows[0];
+    if (existing) await requireActiveBranch(tx, existing.branchId);
     if ((existing?.profileVersion ?? null) !== expected) {
       return { status: 409, body: { error: "The profile changed in another session. Reload the latest profile before saving; your edits have not been saved.", code: "PROFILE_VERSION_CONFLICT" } };
     }
@@ -352,7 +354,7 @@ router.put("/students/me", requireAuth, async (req, res): Promise<void> => {
           updatedAt: sql`greatest(clock_timestamp(), ${studentsTable.updatedAt} + interval '1 microsecond')`,
         }).where(and(eq(studentsTable.id, existing.id), eq(studentsTable.userId, userId), isNull(studentsTable.deletedAt))).returning(returning)
       : await tx.insert(studentsTable).values({
-          season: await getCurrentSeason(tx),
+          branchId: await intakeBranch(tx), season: await getCurrentSeason(tx),
           userId, firstName: (data.firstName as string) || user.firstName || "",
           lastName: (data.lastName as string) || user.lastName || "", email: user.email || "", ...data,
         }).returning(returning);
@@ -554,8 +556,6 @@ export async function listStudents(req: Request, res: Response, exportIds?: numb
     }
   }
   // Branch scoping (super_admin: null = all). Applies to staff AND agents.
-  // Null-branch students (created via public apply popup, embed widgets) are
-  // visible to any branch-scoped user so they can be claimed and assigned.
   if (user.role !== "student") {
     visibleBranchIds = await getVisibleBranchIds(user.id, user.role, user);
     const branchFilter = visibleRecordBranches(studentsTable.branchId, visibleBranchIds);
@@ -756,7 +756,7 @@ async function lockStudentWrite(tx: CreationTx, req: Request, expected: typeof s
   if (!row || row.agentId !== expected.agentId || row.branchId !== expected.branchId ||
       row.assignedToId !== expected.assignedToId || row.agencyAssignedToId !== expected.agencyAssignedToId ||
       row.userId !== expected.userId) throw new WriteAuthorityChanged();
-
+  await requireActiveBranch(tx, row.branchId);
   if (user.role === "student") {
     if (row.userId !== user.id) throw new WriteAuthorityChanged();
   } else if (isAgentRole(user.role)) {
@@ -780,12 +780,8 @@ async function lockStudentWrite(tx: CreationTx, req: Request, expected: typeof s
     const owner = [agency, parent].find(a => a && (member ? a.id === user.managingAgentId :
       a.userId === user.id && (user.role === "sub_agent") === (a.parentAgentId != null)));
     if (!owner) throw new WriteAuthorityChanged();
-    if (row.branchId != null && row.branchId !== user.branchId) {
-      const branchAgencies = member ? [owner.id] : [owner.id, agency.id];
-      const [link] = await tx.select().from(agentBranchesTable).where(and(
-        inArray(agentBranchesTable.agentId, branchAgencies), eq(agentBranchesTable.branchId, row.branchId))).for("share");
-      if (!link) throw new WriteAuthorityChanged();
-    }
+    await requireBranchLinks(tx, [row.branchId!], agency.id);
+    if (owner.id !== agency.id) await requireBranchLinks(tx, [row.branchId!], owner.id);
   } else {
     if (!STAFF_ROLES.includes(user.role) || (user.role !== "super_admin" &&
         row.branchId != null && row.branchId !== user.branchId)) throw new WriteAuthorityChanged();
@@ -826,11 +822,8 @@ async function lockCreationScope(tx: CreationTx, req: Request, agencyId: number 
       throw new WriteAuthorityChanged();
     }
   }
-  if (branchId != null) {
-    const [branch] = await tx.select({ id: branchesTable.id }).from(branchesTable)
-      .where(and(eq(branchesTable.id, branchId), isNull(branchesTable.archivedAt))).for("share");
-    if (!branch || (!agencyActor && actor.role !== "super_admin" && actor.branchId !== branchId)) throw new WriteAuthorityChanged();
-  }
+  if (!branchId || (!agencyActor && actor.role !== "super_admin" && actor.branchId !== branchId)) throw new WriteAuthorityChanged();
+  await requireActiveBranch(tx, branchId);
   if (!agencyId) {
     if (agencyActor) throw new WriteAuthorityChanged();
     return grants;
@@ -852,13 +845,8 @@ async function lockCreationScope(tx: CreationTx, req: Request, agencyId: number 
       throw new WriteAuthorityChanged();
     }
   }
-  const links = await tx.select().from(agentBranchesTable)
-    .where(inArray(agentBranchesTable.agentId, parent ? [parent.id, agency.id] : [agency.id])).for("share");
-  const direct = links.filter(link => link.agentId === agency.id);
-  const permitted = direct.length ? direct : links;
-  const linked = permitted.some(link => link.branchId === branchId);
-  const unlinkedAllowed = agencyActor ? (actor.branchId ?? null) === branchId : actor.role === "super_admin";
-  if (permitted.length ? !linked : !unlinkedAllowed) throw new WriteAuthorityChanged();
+  await requireBranchLinks(tx, [branchId], agency.id);
+  if (parent) await requireBranchLinks(tx, [branchId], parent.id);
   return grants;
 }
 
@@ -1107,11 +1095,15 @@ router.post("/students", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES
     : resolvedAgentId
       ? await inferOriginFromAgentId(resolvedAgentId)
       : await inferOriginFromUser(user);
+  if (user.role === "super_admin" && !sourceLead && req.body.branchId == null) {
+    res.status(422).json({ error: "Select an active branch.", code: "BRANCH_REQUIRED" });
+    return;
+  }
   const inheritedBranchId = sourceLead
     ? sourceLead.branchId
     : await resolveCreateBranchId(user.id, user.role, req.body.branchId ?? null, user);
   if (req.body.branchId != null && req.body.branchId !== inheritedBranchId) throw new WriteAuthorityChanged();
-  if (inheritedBranchId == null && !sourceLead && user.role !== "super_admin" && user.role !== "student" && !isAgentRole(user.role)) {
+  if (inheritedBranchId == null) {
     res.status(403).json({ error: "No accessible branch — cannot create student" });
     return;
   }
@@ -1221,8 +1213,8 @@ router.post("/students/bulk", requireAuth, requireRole(...STAFF_ROLES, "agent" a
   const bulkUser = req.user!;
   const bulkAgency = isAgentRole(bulkUser.role) ? await getAgentRecord(bulkUser.id, bulkUser.role) : null;
   if (isAgentRole(bulkUser.role) && !bulkAgency) throw new WriteAuthorityChanged();
-  const bulkBranch = await resolveCreateBranchId(bulkUser.id, bulkUser.role, null, bulkUser);
-  if (!bulkAgency && bulkBranch == null && bulkUser.role !== "super_admin") throw new WriteAuthorityChanged();
+  const bulkBranch = await resolveCreateBranchId(bulkUser.id, bulkUser.role, req.body.branchId ?? null, bulkUser);
+  if (bulkBranch == null) throw new WriteAuthorityChanged();
   const bulkAssignee = bulkAgency ? await resolveAgencyPlatformAssignee(bulkAgency.id) : null;
   const importSeason = await getCurrentSeason();
   const bulkOrigin = await inferOriginFromUser({ role: bulkUser.role, id: bulkUser.id, managingAgentId: (bulkUser as any).managingAgentId });
@@ -1904,7 +1896,7 @@ router.post("/students/:id/transfer-to-sub-agent", requireAuth, requireRole("age
     if (!lockedTarget) throw new WriteAuthorityChanged();
     if (existing.branchId != null) {
       const links = await tx.select().from(agentBranchesTable).where(eq(agentBranchesTable.agentId, subAgentId)).for("share");
-      if (links.length && !links.some(link => link.branchId === existing.branchId)) throw new WriteAuthorityChanged();
+      if (!links.some(link => link.branchId === existing.branchId)) throw new WriteAuthorityChanged();
     }
     // 1. Student ownership → sub-agent (full origin reflects the sub-agent tier).
     await tx.update(studentsTable).set({

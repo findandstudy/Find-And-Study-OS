@@ -1,3 +1,4 @@
+import { activeAgencyBranches, branchRequired, intakeBranch, requireBranchLinks } from "../lib/branchAssignment";
 import { lockWriteActor, handleWriteAuthorityError, WriteAuthorityChanged } from "../lib/writeAuthority";
 import { recordId, recordIds } from "../lib/recordId";
 import { buildPasswordResetEmail, generateSecureToken } from "../lib/email";
@@ -457,23 +458,24 @@ router.post(
     const rawItems = parsed.sheets.get("Agents")?.rows ?? [];
     const summary = emptySummary(rawItems.length);
 
-    // Caller's visible branches (null = super_admin, sees all). Used to (a)
-    // restrict which existing agents an import may match/overwrite, and (b)
-    // assign a default branch link so created agents appear in scoped lists —
-    // mirroring POST /agents.
+    // Scope existing matches independently. Never add an import branch on overwrite.
     const visible = await getVisibleBranchIds(req.user!.id, req.user!.role, req.user!);
-    const defaultBranchIds: number[] = visible && visible.length > 0 ? [visible[0]] : [];
+    if (visible !== null && visible.length !== 1) { res.status(403).json({ error: "Branch required" }); return; }
     const scopeSql = visible !== null
       ? (visible.length === 0
           ? sql`false`
           : sql`${agentsTable.id} IN (SELECT agent_id FROM agent_branches WHERE branch_id = ANY(${visible}))`)
       : null;
 
-    async function linkDefaultBranches(agentId: number): Promise<void> {
-      if (defaultBranchIds.length === 0) return;
-      await db.insert(agentBranchesTable)
-        .values(defaultBranchIds.map(bid => ({ agentId, branchId: bid })))
-        .onConflictDoNothing();
+    async function importAgency(values: typeof agentsTable.$inferInsert) {
+      return db.transaction(async tx => {
+        await lockWriteActor(tx, req, ["agents.create"]);
+        const branchId = await intakeBranch(tx, null, visible?.[0]);
+        const [created] = await tx.insert(agentsTable).values(values).returning({ id: agentsTable.id });
+        await tx.insert(agentBranchesTable).values({ agentId: created.id, branchId });
+        await tx.insert(auditLogsTable).values({ userId: req.user!.id, action: "import_agent", resource: "agent",
+          resourceId: created.id, changes: JSON.stringify({ branchId }), ipAddress: req.ip ?? null });
+      });
     }
 
     for (let i = 0; i < rawItems.length; i++) {
@@ -533,20 +535,17 @@ router.post(
           if (conflict === "overwrite") {
             const { embedToken, ...updateValues } = insertValues;
             await db.update(agentsTable).set(updateValues).where(eq(agentsTable.id, existing.id));
-            await linkDefaultBranches(existing.id);
             tallyResult(summary, { index: i, slug: label, status: "updated" });
             continue;
           }
           // "rename" → import as a new record (duplicate email allowed; the
           // schema does not enforce email uniqueness).
-          const [created] = await db.insert(agentsTable).values(insertValues).returning({ id: agentsTable.id });
-          await linkDefaultBranches(created.id);
+          await importAgency(insertValues);
           tallyResult(summary, { index: i, slug: label, status: "renamed" });
           continue;
         }
 
-        const [created] = await db.insert(agentsTable).values(insertValues).returning({ id: agentsTable.id });
-        await linkDefaultBranches(created.id);
+        await importAgency(insertValues);
         tallyResult(summary, { index: i, slug: label, status: "created" });
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
@@ -1021,6 +1020,8 @@ router.post("/agents/me/sub-agents", requireAuth, requireRole("agent"), async (r
   try {
     subAgent = await db.transaction(async (tx) => {
       await lockOwnAgency(tx, req, parentAgent.id, "children");
+      const parentBranches = await activeAgencyBranches(tx, parentAgent.id);
+      if (!parentBranches.length) throw new WriteAuthorityChanged();
       if (preparedLogo && !await consumeFinalizedUploadGrantInDrizzle(tx, {
         objectPath: preparedLogo.objectPath,
         uploadedBy: userId,
@@ -1048,9 +1049,10 @@ router.post("/agents/me/sub-agents", requireAuth, requireRole("agent"), async (r
         hideServiceFees: hideServiceFees === true,
         embedToken: crypto.randomUUID(),
       }).returning();
+      await tx.insert(agentBranchesTable).values(parentBranches.map(branchId => ({agentId: created.id, branchId})));
       await tx.insert(auditLogsTable).values({
         userId, action: "agent.sub_agent.create", resource: "agent", resourceId: created.id,
-        changes: JSON.stringify({ parentAgentId: parentAgent.id, logoUploaded: Boolean(preparedLogo) }),
+        changes: JSON.stringify({ parentAgentId: parentAgent.id, branchIds: parentBranches, logoUploaded: Boolean(preparedLogo) }),
         ipAddress: req.ip ?? null,
       });
       await syncAgentAcademyPermission(tx,created);
@@ -1918,10 +1920,11 @@ router.post("/agents", requireAuth, requireRole(...MANAGER_ROLES), async (req, r
   const setupToken = generateSecureToken();
   const setupDigest = crypto.createHash("sha256").update(setupToken).digest("hex");
   const parentId = recordId(parentAgentId);
-  // Optional for a manager's own branch, and for unassigned agencies created by a super admin.
-  const branches = branchIds == null || (Array.isArray(branchIds) && branchIds.length === 0)
-    ? []
-    : recordIds(branchIds);
+  const branches = branchIds === undefined && req.user!.role !== "super_admin" && req.user!.branchId
+    ? [req.user!.branchId] : recordIds(branchIds);
+  if (!branches?.length) {
+    res.status(422).json({ error: "Select at least one active branch.", code: "BRANCH_REQUIRED" }); return;
+  }
   const assigned = req.body.assignedStaff;
   if (!branches || (parentAgentId != null && parentAgentId !== "" && !parentId) ||
       (assignedStaffId != null && assignedStaffId !== "" && !recordId(assignedStaffId)) ||
@@ -1947,26 +1950,17 @@ router.post("/agents", requireAuth, requireRole(...MANAGER_ROLES), async (req, r
       const admin = req.user!.role === "super_admin";
       const branchId = req.user!.branchId;
       if (!admin && (!branchId || branches.some(id => id !== branchId))) throw new WriteAuthorityChanged();
-      const links = !admin && branchId && !branches.length ? [branchId] : branches;
-      if (links.length) {
-        const valid = await tx.select({id:branchesTable.id}).from(branchesTable)
-          .where(and(inArray(branchesTable.id,links),isNull(branchesTable.archivedAt))).for("share");
-        if (valid.length !== links.length) throw new WriteAuthorityChanged();
-      }
+      const links = branches;
+      await requireBranchLinks(tx, links, parentId);
       if (parentId) {
         const [parent] = await tx.select().from(agentsTable).where(and(eq(agentsTable.id,parentId),
           isNull(agentsTable.deletedAt),isNull(agentsTable.parentAgentId),eq(agentsTable.status,"active"))).for("share");
         if (!parent) throw new WriteAuthorityChanged();
-        if (!admin) {
-          const [visible] = await tx.select().from(agentBranchesTable).where(and(eq(agentBranchesTable.agentId,parentId),
-            eq(agentBranchesTable.branchId,branchId!))).for("share");
-          if (!visible) throw new WriteAuthorityChanged();
-        }
       }
       if (staff.length) {
         const available = await tx.select({id:usersTable.id}).from(usersTable).where(and(
           inArray(usersTable.id,staff.map(s => s.userId)),eq(usersTable.isActive,true),isNull(usersTable.deletedAt),
-          inArray(usersTable.role,[...STAFF_ROLES]),admin ? undefined : eq(usersTable.branchId,branchId!),
+          inArray(usersTable.role,[...STAFF_ROLES]),or(eq(usersTable.role,"super_admin"), inArray(usersTable.branchId,links)),
         )).for("share");
         if (available.length !== staff.length) throw new WriteAuthorityChanged();
       }
@@ -2036,10 +2030,10 @@ router.post("/agents", requireAuth, requireRole(...MANAGER_ROLES), async (req, r
         action: "agent.create",
         resource: "agent",
         resourceId: created.id,
-        changes: JSON.stringify({ uploadedFields: preparedProfileUploads.map((upload) => upload.field) }),
+        changes: JSON.stringify({ branchIds: links, uploadedFields: preparedProfileUploads.map((upload) => upload.field) }),
         ipAddress: req.ip ?? null,
       });
-      if (links.length) await tx.insert(agentBranchesTable).values(links.map(branchId => ({agentId:created.id,branchId})));
+      await tx.insert(agentBranchesTable).values(links.map(branchId => ({agentId:created.id,branchId})));
       if (staff.length) await setAgencyStaff(created.id,staff,tx);
       await tx.update(emailVerificationCodesTable).set({used:true})
         .where(and(eq(emailVerificationCodesTable.email,normalizedAccountEmail),eq(emailVerificationCodesTable.used,false)));
@@ -2172,7 +2166,11 @@ router.patch("/agents/:id", requireAuth, requireRole(...MANAGER_ROLES), async (r
         }
         updates[key] = String(req.body[key]).toUpperCase();
       } else if (key === "parentAgentId") {
-        updates[key] = req.body[key] ? parseInt(req.body[key], 10) : null;
+        const parent = req.body[key] === "" || req.body[key] === null ? null : recordId(req.body[key]);
+        if (parent === id || (parent == null && req.body[key] !== "" && req.body[key] !== null)) {
+          res.status(400).json({ error: "Invalid parent agency" }); return;
+        }
+        updates[key] = parent;
       } else if (key === "assignedStaffId") {
         // Handled out-of-band by setAgencyStaff below to keep the
         // agency_assigned_staff join table in sync.
@@ -2224,32 +2222,12 @@ router.patch("/agents/:id", requireAuth, requireRole(...MANAGER_ROLES), async (r
     }
   }
 
-  // branchIds is a separate concern (join table), handle it before/after the agent update.
-  if (req.body.branchIds !== undefined && Array.isArray(req.body.branchIds)) {
-    const newIds: number[] = req.body.branchIds
-      .map((x: any) => parseInt(x, 10))
-      .filter((n: number) => !isNaN(n));
-    // Authorization: non-super_admin may only assign visible branches.
-    if (req.user!.role !== "super_admin" && newIds.length > 0) {
-      const visible = await getVisibleBranchIds(req.user!.id, req.user!.role, req.user!);
-      const allowed = new Set(visible || []);
-      const bad = newIds.filter(b => !allowed.has(b));
-      if (bad.length > 0) {
-        res.status(403).json({ error: "Cannot assign branches outside your scope", branches: bad });
-        return;
-      }
-    }
-    await db.delete(agentBranchesTable).where(eq(agentBranchesTable.agentId, id));
-    if (newIds.length > 0) {
-      await db.insert(agentBranchesTable)
-        .values(newIds.map(bid => ({ agentId: id, branchId: bid })))
-        .onConflictDoNothing();
-    }
+  const requestedBranches = req.body.branchIds === undefined ? undefined : recordIds(req.body.branchIds);
+  if (requestedBranches === null) {
+    res.status(422).json({ error: "Select at least one active branch.", code: "BRANCH_REQUIRED" }); return;
   }
-
-  // No regular fields? Return early.
   let agent = oldAgent;
-  if (Object.keys(updates).length > 0) {
+  {
     const fieldChanges: Record<string, { from: unknown; to: unknown }> = {};
     for (const key of Object.keys(updates)) {
       const oldVal = (oldAgent as Record<string, unknown>)[key];
@@ -2260,6 +2238,7 @@ router.patch("/agents/:id", requireAuth, requireRole(...MANAGER_ROLES), async (r
     }
     try {
       agent = await db.transaction(async (tx) => {
+        await lockWriteActor(tx, req, ["agents.edit"]);
         for (const upload of preparedProfileUploads) {
           if (!await consumeFinalizedUploadGrantInDrizzle(tx, {
             objectPath: upload.objectPath,
@@ -2272,7 +2251,41 @@ router.patch("/agents/:id", requireAuth, requireRole(...MANAGER_ROLES), async (r
         if(oldAgent.userId) await tx.execute(sql`SELECT id FROM users WHERE id=${oldAgent.userId} FOR UPDATE`);
         const [beforeSave] = await tx.select().from(agentsTable).where(eq(agentsTable.id,id)).for("update");
         if(!beforeSave) throw new Error("AGENT_NOT_FOUND");
-        const [saved] = await tx.update(agentsTable).set(updates).where(eq(agentsTable.id, id)).returning();
+        const previous = await activeAgencyBranches(tx, id);
+        const next = requestedBranches ?? previous;
+        if (req.user!.role !== "super_admin" && (!previous.length ||
+            [...previous, ...next].some(b => b !== req.user!.branchId))) throw new WriteAuthorityChanged();
+        const parentId = updates.parentAgentId === undefined ? beforeSave.parentAgentId : updates.parentAgentId as number | null;
+        if (parentId != null) {
+          const [parent] = await tx.select({id: agentsTable.id}).from(agentsTable).where(and(
+            eq(agentsTable.id,parentId), isNull(agentsTable.deletedAt), eq(agentsTable.status,"active"),
+            isNull(agentsTable.parentAgentId))).for("share");
+          if (!parent) throw new WriteAuthorityChanged();
+        }
+        await requireBranchLinks(tx, next, parentId);
+        if (requestedBranches) {
+          const removed = previous.filter(branch => !next.includes(branch));
+          if (removed.length) {
+            const ids = sql.join(removed.map(b => sql`${b}`), sql`, `);
+            const dependencies = await tx.execute(sql`
+              SELECT 1 FROM (
+                SELECT branch_id FROM students WHERE agent_id=${id} AND deleted_at IS NULL
+                UNION ALL SELECT branch_id FROM applications WHERE agent_id=${id} AND deleted_at IS NULL
+                UNION ALL SELECT branch_id FROM leads WHERE agent_id=${id} AND deleted_at IS NULL
+                UNION ALL SELECT b.branch_id FROM agents a JOIN agent_branches b ON b.agent_id=a.id
+                  WHERE a.parent_agent_id=${id} AND a.deleted_at IS NULL
+              ) bound WHERE branch_id IN (${ids}) LIMIT 1`);
+            if (dependencies.rows.length) throw Object.assign(new Error("Move linked records first."),{status:409});
+            await tx.delete(agentBranchesTable).where(and(eq(agentBranchesTable.agentId, id),
+              inArray(agentBranchesTable.branchId, removed)));
+          }
+          const added = next.filter(branch => !previous.includes(branch));
+          if (added.length) await tx.insert(agentBranchesTable).values(added.map(branchId => ({agentId:id,branchId})));
+          if (removed.length || added.length) fieldChanges.branchIds = {from: previous, to: next};
+        }
+        const [saved] = Object.keys(updates).length
+          ? await tx.update(agentsTable).set(updates).where(eq(agentsTable.id, id)).returning()
+          : [beforeSave];
         if (!saved) throw new Error("AGENT_NOT_FOUND");
         if (Object.keys(fieldChanges).length > 0) {
           await tx.insert(auditLogsTable).values({
@@ -2355,9 +2368,6 @@ router.patch("/agents/:id", requireAuth, requireRole(...MANAGER_ROLES), async (r
   }
 
   const auditChanges: Record<string, { from: unknown; to: unknown }> = {};
-  if (req.body.branchIds !== undefined) {
-    auditChanges["branchIds"] = { from: null, to: Array.isArray(req.body.branchIds) ? req.body.branchIds.join(",") : String(req.body.branchIds) };
-  }
   if (hasStaffUpdate) {
     auditChanges["assignedStaff"] = { from: null, to: String(req.body.assignedStaff ?? req.body.assignedStaffId ?? null) };
   }

@@ -1,12 +1,14 @@
-import { db, usersTable, agentBranchesTable } from "@workspace/db";
-import { getAgentVisibleIds } from "./agentVisibility";
-import { eq, inArray, isNull, or, type AnyColumn } from "drizzle-orm";
+import { db, usersTable, agentBranchesTable, branchesTable } from "@workspace/db";
+import { getAgentRecord } from "./agentVisibility";
+import { isAgentRole } from "./roles";
+import { intakeBranchId } from "./branchAssignment";
+import { and, eq, inArray, isNull, sql, type AnyColumn } from "drizzle-orm";
 
 const SUPER_ROLES = new Set(["super_admin"]);
 
 export function visibleRecordBranches(column: AnyColumn, branchIds: number[] | null) {
   if (branchIds === null) return undefined;
-  return branchIds.length ? or(isNull(column), inArray(column, branchIds))! : isNull(column);
+  return branchIds.length ? inArray(column, branchIds) : sql`false`;
 }
 
 type BranchContext = {
@@ -23,7 +25,7 @@ function hasRequestBranchContext(context: BranchContext | undefined): context is
  * - super_admin → null (means: no scoping, see everything)
  * - any other role with a branch_id → [branchId]
  * - agents/sub_agents/agent_staff → all branches assigned to their agency
- *   via the agent_branches join table (plus their direct branchId if any)
+ *   via the agency's own active links, never a stale direct user branch
  * - users with no branch assigned → [] (sees nothing branch-scoped)
  */
 export async function getVisibleBranchIds(
@@ -33,74 +35,51 @@ export async function getVisibleBranchIds(
 ): Promise<number[] | null> {
   if (SUPER_ROLES.has(role)) return null;
 
-  const user = hasRequestBranchContext(context)
-    ? { branchId: context.branchId ?? null, managingAgentId: context.managingAgentId ?? null }
-    : (await db
-        .select({ branchId: usersTable.branchId, managingAgentId: usersTable.managingAgentId })
-        .from(usersTable)
-        .where(eq(usersTable.id, userId)))[0];
-
-  const ids = new Set<number>();
-  if (user?.branchId) ids.add(user.branchId);
-
-  if (role === "agent" || role === "sub_agent") {
-    const agentIds = await getAgentVisibleIds(userId, role);
-    if (agentIds.length) {
-      const rows = await db
-        .select({ branchId: agentBranchesTable.branchId })
-        .from(agentBranchesTable)
-        .where(inArray(agentBranchesTable.agentId, agentIds));
-      rows.forEach(r => ids.add(r.branchId));
-    }
-  } else if (role === "agent_staff" && user?.managingAgentId) {
-    const rows = await db.select({ branchId: agentBranchesTable.branchId }).from(agentBranchesTable).where(eq(agentBranchesTable.agentId, user.managingAgentId));
-    rows.forEach(r => ids.add(r.branchId));
+  if (isAgentRole(role)) {
+    const agency = await getAgentRecord(userId, role);
+    if (!agency) return [];
+    const rows = await db.select({ id: branchesTable.id }).from(agentBranchesTable)
+      .innerJoin(branchesTable, eq(agentBranchesTable.branchId, branchesTable.id))
+      .where(and(eq(agentBranchesTable.agentId, agency.id), isNull(branchesTable.archivedAt)));
+    return rows.map(row => row.id);
   }
 
-  return Array.from(ids);
+  const user = hasRequestBranchContext(context) ? context : (await db.select({ branchId: usersTable.branchId })
+    .from(usersTable).where(and(eq(usersTable.id, userId), eq(usersTable.role, role),
+      eq(usersTable.isActive, true), isNull(usersTable.deletedAt))))[0];
+  if (!user?.branchId) return [];
+  const [branch] = await db.select({ id: branchesTable.id }).from(branchesTable)
+    .where(and(eq(branchesTable.id, user.branchId), isNull(branchesTable.archivedAt)));
+  return branch ? [branch.id] : [];
 }
 
-/**
- * Resolve a branch_id to inherit on a newly created record.
- * - super_admin may pass any branchId explicitly (or null = unassigned).
- * - Branch-scoped users: explicitBranchId is honored only if it is within
- *   their visible scope; otherwise inherit their first visible branch.
- *   If they have no visible branches, returns null (caller should 403).
- */
+// A missing, ambiguous or out-of-scope selection must not fall back to the first branch.
 export async function resolveCreateBranchId(
   userId: number,
   role: string,
   explicitBranchId?: number | null,
   context?: BranchContext,
 ): Promise<number | null> {
-  if (SUPER_ROLES.has(role)) {
-    return explicitBranchId ?? null;
-  }
+  if (explicitBranchId != null && (!Number.isSafeInteger(explicitBranchId) || explicitBranchId < 1 || explicitBranchId > 2147483647)) return null;
   const visible = await getVisibleBranchIds(userId, role, context);
-  if (!visible || visible.length === 0) return null;
-  if (explicitBranchId != null && visible.includes(explicitBranchId)) {
-    return explicitBranchId;
+  if (visible === null) {
+    const target = explicitBranchId ?? intakeBranchId();
+    if (!target) return null;
+    const [branch] = await db.select({ id: branchesTable.id }).from(branchesTable)
+      .where(and(eq(branchesTable.id, target), isNull(branchesTable.archivedAt)));
+    return branch?.id ?? null;
   }
-  return visible[0];
+  const target = explicitBranchId ?? (visible.length === 1 ? visible[0] : intakeBranchId());
+  return target && visible.includes(target) ? target : null;
 }
 
-/**
- * Verify that the given agent is in the caller's visible branch scope.
- * Returns true for super_admin (no scope), or when at least one of the
- * agent's branches intersects with the caller's visible branches.
- */
-/**
- * Returns true when a record (identified by its branchId) is within the user's
- * visible branch scope. Records with a null branchId are globally visible.
- * Use after granting "records.view_others" access to prevent cross-branch IDOR.
- */
 export async function isInBranchScope(
   userId: number,
   userRole: string,
   recordBranchId: number | null,
   context?: BranchContext,
 ): Promise<boolean> {
-  if (recordBranchId == null) return true; // null-branch records are globally visible
+  if (recordBranchId == null) return SUPER_ROLES.has(userRole);
   const visibleBranchIds = await getVisibleBranchIds(userId, userRole, context);
   if (visibleBranchIds === null) return true; // super_admin sees everything
   if (visibleBranchIds.length === 0) return false; // user has no branch assignments

@@ -321,7 +321,7 @@ export default function AgentsPage() {
   function openCreate(isSub: boolean) {
     setEditingAgent(null);
     setIsSubAgent(isSub);
-    setForm({ ...emptyForm });
+    setForm({ ...emptyForm, branchIds: branchOptions.length === 1 ? [branchOptions[0].id] : [] });
     setCities([]);
     setShowDialog(true);
   }
@@ -431,7 +431,11 @@ export default function AgentsPage() {
       toast({ title: translateUi(uiLanguage, "Error"), description: translateUi(uiLanguage, "Parent Agent is required for sub-agents."), variant: "destructive" });
       return;
     }
-
+    if (!form.branchIds.length) {
+      toast({ title: t("staffAgents.selectBranches"), variant: "destructive" });
+      setBranchPickerOpen(true);
+      return;
+    }
     setSaving(true);
     const phone = form.phone.trim() ? `${form.phoneCode}${form.phone.trim()}` : "";
     const body: Record<string, any> = {
@@ -1676,7 +1680,7 @@ export default function AgentsPage() {
 
               {/* Branches (multi-select) — Point of Contact removed; use Assigned Staff instead */}
               <div className="space-y-1.5">
-                <Label>{t("staffAgents.branches")}</Label>
+                  <Label>{t("staffAgents.branches")} *</Label>
                 <Popover open={branchPickerOpen} onOpenChange={setBranchPickerOpen}>
                   <PopoverTrigger asChild>
                     <Button type="button" variant="outline" className="w-full justify-start rounded-xl font-normal h-auto min-h-[40px] py-2 flex-wrap gap-1">

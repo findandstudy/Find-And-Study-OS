@@ -1,3 +1,4 @@
+import { intakeBranch, requireActiveBranch } from "../lib/branchAssignment";
 import { positiveApplicationCommandId } from "../lib/applicationCommandIdentity";
 import { ApplicationEligibilityError, respondApplicationEligibilityProblem } from "../lib/applicationEligibilityErrors";
 import { assessStudentApplicationEligibility, assertReviewableApplicationIntent, readEligibilityCatalogs, readProgramEligibilityCandidate } from "../lib/applicationEligibilityRepository";
@@ -347,7 +348,7 @@ export async function createApplicationForStudent(studentId: number, programId: 
       originEntityType: studentsTable.originEntityType,
       originEntityId: studentsTable.originEntityId,
       originDisplayName: studentsTable.originDisplayName,
-    }).from(studentsTable).where(eq(studentsTable.id, studentId));
+    }).from(studentsTable).where(and(eq(studentsTable.id, studentId), isNull(studentsTable.deletedAt))).for("share");
     const studentFullName = studentRec ? `${studentRec.firstName || ""} ${studentRec.lastName || ""}`.trim() : null;
 
     const [app] = await tx.insert(applicationsTable).values({
@@ -361,7 +362,7 @@ export async function createApplicationForStudent(studentId: number, programId: 
       programId: programId || null,
       agentId: studentRec?.agentId ?? null,
       assignedToId: studentRec?.assignedToId ?? null,
-      branchId: studentRec?.branchId ?? null,
+      branchId: await requireActiveBranch(tx, studentRec?.branchId),
       originType: studentRec?.originType || "direct",
       originEntityType: studentRec?.originEntityType ?? null,
       originEntityId: studentRec?.originEntityId ?? null,
@@ -843,7 +844,7 @@ router.post("/public/apply", applyLimiter, applyJson, async (req: Request, res: 
           gpa: s(gpa, 20),
           languageScore: s(languageScore, 100),
           assignedToId: websiteLead?.assignedToId ?? null,
-          branchId: websiteLead?.branchId ?? null,
+          branchId: websiteLead ? await requireActiveBranch(tx, websiteLead.branchId) : await intakeBranch(tx),
         }).returning();
 
       const newAppResult = await createApplicationForStudent(newStudent.id, programIdNum, programName, universityName, gpa || null, languageScore || null, leadId, "public_apply", tx, passportHold);

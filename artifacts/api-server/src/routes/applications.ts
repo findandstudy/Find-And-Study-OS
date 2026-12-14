@@ -1,3 +1,4 @@
+import { requireActiveBranch, requireBranchLinks } from "../lib/branchAssignment";
 import { normalizeCatalogCurrency } from "@workspace/api-zod/currencies";
 import { currentApplicationAgencyAuthority } from "../lib/applicationAgencyAuthority";
 import { positiveApplicationCommandId } from "../lib/applicationCommandIdentity";
@@ -22,7 +23,7 @@ import { getAgentVisibleIds, getAgentRecord, getAgentNotificationRecipientIds } 
 import { isAgentSourcedAndBlockedForStaff } from "../lib/rbac/agentSourceScope";
 import { getEffectivePermissionSet, canAccessAssignedRecord, userHasPermission } from "../lib/permissions";
 import { cascadeApplicationAssignment } from "../lib/leadAssignment";
-import { getVisibleBranchIds, resolveCreateBranchId, isInBranchScope } from "../lib/branchScope";
+import { getVisibleBranchIds, isInBranchScope } from "../lib/branchScope";
 import { applicationAssignedTo, applicationInStaffBranchScope, GLOBAL_APPLICATION_STAFF_ROLES } from "../lib/recordReadScope";
 import { or as orFn } from "drizzle-orm";
 import { loadStageFinance } from "../lib/stageFinance";
@@ -531,8 +532,7 @@ export async function listApplications(req: Request, res: Response, exportIds?: 
 
   if (isStaff) {
     if (studentId) conditions.push(eq(applicationsTable.studentId, parseInt(studentId, 10)));
-    // Super admins/admins retain global read access. Other staff roles see
-    // their branch plus branchless/shared legacy rows.
+    // Resolve staff scope identically for lists, detail and trends.
     if (!GLOBAL_APPLICATION_STAFF_ROLES.has(user.role)) {
       visibleBranchIds = await getVisibleBranchIds(user.id, user.role, user);
       conditions.push(applicationInStaffBranchScope(visibleBranchIds ?? []));
@@ -555,17 +555,9 @@ export async function listApplications(req: Request, res: Response, exportIds?: 
     if (studentId) conditions.push(eq(applicationsTable.studentId, parseInt(studentId, 10)));
   }
 
-  // Staff application visibility is global. Branch scoping remains enforced
-  // for agents; students are already limited to their own application rows.
   if (!isStaff && user.role !== "student") {
     visibleBranchIds = await getVisibleBranchIds(user.id, user.role, user);
-    if (visibleBranchIds !== null) {
-      if (visibleBranchIds.length === 0) {
-        conditions.push(isNull(applicationsTable.branchId));
-      } else {
-        conditions.push(orFn(inArray(applicationsTable.branchId, visibleBranchIds), isNull(applicationsTable.branchId))!);
-      }
-    }
+    conditions.push(applicationInStaffBranchScope(visibleBranchIds ?? []));
   }
   recordRequestSpan("scopeResolve", Number(process.hrtime.bigint() - scopeResolveStartedAt) / 1_000_000);
   const facetScope = {
@@ -1309,44 +1301,31 @@ router.post("/applications", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_R
     ? { originType: studentFull.originType as any, originEntityType: studentFull.originEntityType, originEntityId: studentFull.originEntityId, originDisplayName: studentFull.originDisplayName }
     : await inferOriginFromUser(user);
 
-  let inheritedBranchId: number | null;
-  if (user.role === "super_admin") {
-    inheritedBranchId = studentFull.branchId
-      ?? (await resolveCreateBranchId(user.id, user.role, req.body.branchId ?? null, user));
-  } else {
-    const callerVisible = await getVisibleBranchIds(user.id, user.role, user);
-    if (!isAgentRole(user.role) && callerVisible !== null && callerVisible.length === 0) {
-      res.status(403).json({
-        code: "USER_BRANCH_REQUIRED",
-        error: "Your account is not assigned to a branch. Ask an administrator to assign your branch.",
-      });
-      return;
-    }
-    if (!isAgentRole(user.role) && callerVisible !== null && studentFull.branchId != null &&
-        !callerVisible.includes(studentFull.branchId)) {
-      res.status(403).json({
-        code: "STUDENT_BRANCH_SCOPE_MISMATCH",
-        error: "This student belongs to a branch outside your access scope.",
-      });
-      return;
-    }
-    inheritedBranchId = studentFull.branchId
-      ?? (await resolveCreateBranchId(user.id, user.role, req.body.branchId ?? null, user));
-    if (inheritedBranchId == null && !isAgentRole(user.role)) {
-      res.status(403).json({ error: "No accessible branch — cannot create application" });
-      return;
-    }
+  const inheritedBranchId = studentFull.branchId;
+  if (!inheritedBranchId || (req.body.branchId != null && req.body.branchId !== inheritedBranchId) ||
+      !await isInBranchScope(user.id, user.role, inheritedBranchId, user)) {
+    res.status(403).json({code:"STUDENT_BRANCH_SCOPE_MISMATCH", error:"An accessible student branch is required."});
+    return;
   }
   const [app] = await db.transaction(async tx => {
-    const [currentActor] = await tx.select({role:usersTable.role,isActive:usersTable.isActive,managingAgentId:usersTable.managingAgentId}).from(usersTable).where(eq(usersTable.id,user.id)).for("share");
+    const [currentActor] = await tx.select({branchId:usersTable.branchId,role:usersTable.role,isActive:usersTable.isActive,managingAgentId:usersTable.managingAgentId}).from(usersTable).where(eq(usersTable.id,user.id)).for("share");
     if (!currentActor?.isActive || currentActor.role !== user.role) throw Object.assign(new Error("Application actor authority changed"),{status:403});
     const [currentStudent] = await tx.select().from(studentsTable).where(eq(studentsTable.id,resolvedStudentId)).for("update");
     if (!currentStudent || currentStudent.deletedAt || ["userId","agentId","assignedToId","branchId"].some(key=>currentStudent[key as keyof typeof currentStudent] !== studentFull[key as keyof typeof studentFull])) throw Object.assign(new Error("Student assignment changed; refresh before applying"),{status:409});
     if (!requestedSeason && currentStudent.season !== studentFull.season) {
       throw Object.assign(new Error("Student season changed; refresh before applying"), { status: 409 });
     }
+    await requireActiveBranch(tx, currentStudent.branchId);
+    if (user.role !== "super_admin" && !isAgentRole(user.role) && currentActor.branchId !== inheritedBranchId) {
+      throw Object.assign(new Error("Branch changed"), {status:403});
+    }
     const currentAgencyId = await currentApplicationAgencyAuthority(tx,{id:user.id,role:currentActor.role,managingAgentId:currentActor.managingAgentId},currentStudent.agentId);
     if (isAgentRole(user.role) && currentAgencyId !== resolvedAgentId) throw Object.assign(new Error("Agency context changed; refresh before applying"),{status:409});
+    if (currentAgencyId) await requireBranchLinks(tx, [inheritedBranchId], currentAgencyId);
+    if (currentStudent.agentId && currentStudent.agentId !== currentAgencyId)
+      await requireBranchLinks(tx, [inheritedBranchId], currentStudent.agentId);
+    if (resolvedAgentId && resolvedAgentId !== currentAgencyId && resolvedAgentId !== currentStudent.agentId)
+      await requireBranchLinks(tx, [inheritedBranchId], resolvedAgentId);
     if (resolvedProgramId) {
       const [currentProgram] = await tx.select().from(programsTable).where(eq(programsTable.id,resolvedProgramId)).for("share");
       if (!currentProgram || JSON.stringify(currentProgram) !== observedProgramSnapshot) throw Object.assign(new Error("Program details changed; refresh before applying"),{status:409});
@@ -1500,7 +1479,7 @@ router.get("/applications/:id", requireAuth, requireAgentStaffPermission("applic
   const user = req.user!;
   const isStaff = STAFF_ROLES.includes(user.role as any);
   const canExposeCommission = await canViewApplicationCommission(user);
-  if (isStaff && !GLOBAL_APPLICATION_STAFF_ROLES.has(user.role)) {
+  if ((isStaff || isAgentRole(user.role)) && !GLOBAL_APPLICATION_STAFF_ROLES.has(user.role)) {
     const visibleBranchIds = await getVisibleBranchIds(user.id, user.role, user);
     const [visibleRow] = await db
       .select({ id: applicationsTable.id })

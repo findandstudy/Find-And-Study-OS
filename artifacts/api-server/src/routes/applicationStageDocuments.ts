@@ -84,7 +84,8 @@ async function linkColumn(req: Request) {
 
 async function stageScope(req: Request, lockedGrants?: ReadonlySet<string>) {
   const user = req.user!;
-  const active = and(isNull(applicationsTable.deletedAt), isNull(studentsTable.deletedAt));
+  const active = and(isNull(applicationsTable.deletedAt), isNull(studentsTable.deletedAt),
+    eq(applicationsTable.branchId, studentsTable.branchId));
   if (isStaffRole(user.role)) {
     const branches = await getVisibleBranchIds(user.id, user.role, user);
     const grants = lockedGrants ?? await getEffectivePermissionSet(user);

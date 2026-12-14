@@ -7,7 +7,9 @@ import { isAgentRole } from "./roles";
 const owner = alias(agentsTable, "agency_owner");
 const parent = alias(agentsTable, "agency_parent");
 const active = (a: typeof agentsTable | typeof owner | typeof parent) =>
-  and(eq(a.status, "active"), eq(a.accessTier, "full"), isNull(a.deletedAt));
+  and(eq(a.status, "active"), eq(a.accessTier, "full"), isNull(a.deletedAt),
+    sql`exists (select 1 from agent_branches ab join branches b on b.id = ab.branch_id
+      where ab.agent_id = ${a.id} and b.archived_at is null)`);
 
 // Resolve membership and the two supported levels in one statement. A cached
 // parent/child list would survive reassignment or suspension on another worker.

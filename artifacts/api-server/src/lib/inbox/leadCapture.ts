@@ -1,3 +1,4 @@
+import { intakeBranch } from "../branchAssignment";
 // FAZ 3 — AI agent lead capture & document tracking.
 //
 // This module turns the inbox intake bot from a "replier" into a funnel
@@ -729,6 +730,7 @@ export async function captureLeadFromConversation(opts: {
     const [inserted] = await tx
       .insert(leadsTable)
       .values({
+        branchId: await intakeBranch(tx),
         season: await getCurrentSeason(tx),
         firstName: toLatinUpper(firstNameRaw).slice(0, 100),
         lastName: toLatinUpper(lastNameRaw).slice(0, 100),

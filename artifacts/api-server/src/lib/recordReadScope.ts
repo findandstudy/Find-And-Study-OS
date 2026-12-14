@@ -26,7 +26,7 @@ export function staffStudentReadScope(userId: number, visibility: AssignmentVisi
   );
 }
 
-export const GLOBAL_APPLICATION_STAFF_ROLES: ReadonlySet<string> = new Set(["super_admin", "admin"]);
+export const GLOBAL_APPLICATION_STAFF_ROLES: ReadonlySet<string> = new Set(["super_admin"]);
 
 // Match the application's explicit assignment before inheriting the student's.
 export function applicationAssignedTo(userId: number) {
@@ -36,37 +36,16 @@ export function applicationAssignedTo(userId: number) {
   )!;
 }
 
-// Keep the shared legacy pool and resolve older records through the linked student
-// and assignees, as well as the application branch itself.
+// Assignments do not substitute for an application and its student's branch.
 export function applicationInStaffBranchScope(visibleBranchIds: number[]) {
-  const branchIds = visibleBranchIds.length > 0 ? visibleBranchIds : [-1];
-  const ids = sql.join(branchIds.map(id => sql`${id}`), sql`, `);
-  return or(
-    isNull(applicationsTable.branchId),
-    inArray(applicationsTable.branchId, branchIds),
-    sql`EXISTS (
-      SELECT 1 FROM users application_assignee
-      WHERE application_assignee.id = ${applicationsTable.assignedToId}
-        AND application_assignee.branch_id IN (${ids})
-    )`,
+  if (!visibleBranchIds.length) return sql`false`;
+  return and(
+    inArray(applicationsTable.branchId, visibleBranchIds),
     sql`EXISTS (
       SELECT 1 FROM students scoped_student
-      LEFT JOIN users student_assignee ON student_assignee.id = scoped_student.assigned_to_id
       WHERE scoped_student.id = ${applicationsTable.studentId}
-        AND (
-          scoped_student.branch_id IN (${ids})
-          OR student_assignee.branch_id IN (${ids})
-        )
-    )`,
-    sql`(
-      ${applicationsTable.branchId} IS NOT NULL
-      AND NOT EXISTS (
-        SELECT 1 FROM users branch_staff
-        WHERE branch_staff.branch_id = ${applicationsTable.branchId}
-          AND branch_staff.deleted_at IS NULL
-          AND branch_staff.is_active = true
-          AND branch_staff.role IN ('staff', 'consultant', 'manager', 'admin', 'editor', 'accountant')
-      )
+        AND scoped_student.deleted_at IS NULL
+        AND scoped_student.branch_id = ${applicationsTable.branchId}
     )`,
   )!;
 }

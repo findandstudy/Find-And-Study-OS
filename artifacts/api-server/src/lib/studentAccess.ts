@@ -34,7 +34,7 @@ export async function assertCanAccessStudent(
     .select()
     .from(studentsTable)
     .where(and(eq(studentsTable.id, studentId), isNull(studentsTable.deletedAt)));
-  if (!student) return { ok: false, status: 404, error: "Student not found" };
+  if (!student || student.branchId == null) return { ok: false, status: 404, error: "Student not found" };
 
   const isStaff = (STAFF_ROLES as readonly string[]).includes(user.role);
   const isAdmin = (ADMIN_ROLES as readonly string[]).includes(user.role);
@@ -79,6 +79,10 @@ export async function documentApplicationScope(req: Request) {
       eq(applicationsTable.id, documentsTable.applicationId),
       eq(applicationsTable.studentId, documentsTable.studentId),
       isNull(applicationsTable.deletedAt),
+      exists(db.select({ id: studentsTable.id }).from(studentsTable).where(and(
+        eq(studentsTable.id, documentsTable.studentId), isNull(studentsTable.deletedAt),
+        eq(studentsTable.branchId, applicationsTable.branchId),
+      ))),
       visibleRecordBranches(applicationsTable.branchId, branches),
       agent ? inArray(applicationsTable.agentId, await getAgentVisibleIds(user.id, user.role)) : undefined,
       assignedOnly ? or(isNull(applicationsTable.assignedToId), eq(applicationsTable.assignedToId, user.id)) : undefined,

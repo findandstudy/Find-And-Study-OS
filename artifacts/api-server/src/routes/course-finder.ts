@@ -1,3 +1,4 @@
+import { intakeBranch, requireActiveBranch, requireBranchLinks } from "../lib/branchAssignment";
 import { applicantNationalityContext, courseFinderNationalityScope, NationalitySearchError } from "../lib/courseFinderNationality";
 import { currentApplicationAgencyAuthority } from "../lib/applicationAgencyAuthority";
 import { respondApplicationEligibilityProblem } from "../lib/applicationEligibilityErrors";
@@ -844,13 +845,7 @@ router.get("/course-finder/students", requireAuth, requireAgentStaffPermission("
   // Branch scoping for staff and agents (super_admin → null = all).
   if (user.role !== "student") {
     const visibleBranchIds = await getVisibleBranchIds(user.id, user.role, user);
-    if (visibleBranchIds !== null) {
-      if (visibleBranchIds.length === 0) {
-        conditions.push(isNull(studentsTable.branchId));
-      } else {
-        conditions.push(or(inArray(studentsTable.branchId, visibleBranchIds), isNull(studentsTable.branchId))!);
-      }
-    }
+    if (visibleBranchIds !== null) conditions.push(inArray(studentsTable.branchId, visibleBranchIds));
   }
 
   if (search && search.trim()) {
@@ -908,15 +903,16 @@ router.post("/course-finder/apply", requireAuth, requireRole(...STAFF_ROLES, ...
     if (!myStudent) {
       const [me] = await db.select().from(usersTable).where(eq(usersTable.id, req.user!.id));
       if (!me) { res.status(404).json({ error: "User not found" }); return; }
-      [myStudent] = await db.insert(studentsTable).values({
-        season: await getCurrentSeason(),
+      [myStudent] = await db.transaction(async tx => tx.insert(studentsTable).values({
+        branchId: await intakeBranch(tx),
+        season: await getCurrentSeason(tx),
         userId: me.id,
         firstName: me.firstName || "",
         lastName: me.lastName || "",
         email: me.email || "",
         phone: me.phone || null,
         ...resolveResidenceAddress({}),
-      }).returning();
+      }).returning());
     }
     resolvedStudentId = myStudent.id;
   }
@@ -966,24 +962,10 @@ router.post("/course-finder/apply", requireAuth, requireRole(...STAFF_ROLES, ...
         return;
       }
     }
-    // Branch scoping (applies to both staff and agents). Mirrors the
-    // listing semantics in /course-finder/students and /students:
-    //  - visibleBranchIds=null    → unrestricted (admin-equivalent)
-    //  - visibleBranchIds=[ids]   → only those branches OR null-branch
-    //  - visibleBranchIds=[]      → only null-branch students allowed
-    // Returning a blanket 403 when the list is empty would deny legitimate
-    // access to null-branch students that ARE visible in the picker,
-    // breaking the listing/apply consistency contract.
     const visibleBranchIds = await getVisibleBranchIds(req.user!.id, req.user!.role, req.user!);
-    if (visibleBranchIds !== null) {
-      const studentBranchId = student.branchId;
-      const allowed = studentBranchId == null
-        ? true
-        : visibleBranchIds.includes(studentBranchId);
-      if (!allowed) {
-        res.status(403).json({ error: "You do not have access to this student" });
-        return;
-      }
+    if (!student.branchId || (visibleBranchIds !== null && !visibleBranchIds.includes(student.branchId))) {
+      res.status(403).json({ error: "You do not have access to this student" });
+      return;
     }
   }
 
@@ -991,7 +973,7 @@ router.post("/course-finder/apply", requireAuth, requireRole(...STAFF_ROLES, ...
     studentId: student.id, programId: Number(programId), notes: notes || null, uploadedDocumentIds, season: requestedSeason || undefined });
 
   async function assertCurrentApplicationAuthority(tx: any) {
-    const [actor] = await tx.select({ isActive: usersTable.isActive, role: usersTable.role, managingAgentId: usersTable.managingAgentId })
+    const [actor] = await tx.select({ branchId: usersTable.branchId, isActive: usersTable.isActive, role: usersTable.role, managingAgentId: usersTable.managingAgentId })
       .from(usersTable).where(eq(usersTable.id, req.user!.id)).for("share");
     if (!actor?.isActive || actor.role !== req.user!.role) {
       throw Object.assign(new Error("Application actor authority changed"), { status: 403 });
@@ -1000,7 +982,15 @@ router.post("/course-finder/apply", requireAuth, requireRole(...STAFF_ROLES, ...
     if (!currentStudent || currentStudent.deletedAt || currentStudent.userId !== student.userId || currentStudent.agentId !== student.agentId || currentStudent.assignedToId !== student.assignedToId || currentStudent.branchId !== student.branchId) {
       throw Object.assign(new Error("Student assignment changed; refresh before applying"), { status: 409 });
     }
-    await currentApplicationAgencyAuthority(tx,{id:req.user!.id,role:actor.role,managingAgentId:actor.managingAgentId},currentStudent.agentId);
+    const branch = await requireActiveBranch(tx, currentStudent.branchId);
+    const agency = await currentApplicationAgencyAuthority(tx,{id:req.user!.id,role:actor.role,managingAgentId:actor.managingAgentId},currentStudent.agentId);
+    if (isAgentRole(actor.role)) {
+      if (!agency || !currentStudent.agentId) throw Object.assign(new Error("Agency required"),{status:403});
+      await requireBranchLinks(tx, [branch], agency);
+      if (agency !== currentStudent.agentId) await requireBranchLinks(tx, [branch], currentStudent.agentId);
+    } else if (actor.role !== "student" && actor.role !== "super_admin" && actor.branchId !== branch) {
+      throw Object.assign(new Error("Branch changed"), { status: 403 });
+    }
 
     return currentStudent;
   }
@@ -1179,6 +1169,7 @@ router.post("/course-finder/apply", requireAuth, requireRole(...STAFF_ROLES, ...
       await tx.insert(auditLogsTable).values({ userId, action, resource, resourceId, changes: JSON.stringify(changes), ipAddress: ipAddress || null });
     }
     const [application] = await tx.insert(applicationsTable).values({
+      branchId: currentStudent.branchId,
       studentId: student.id,
       programId: program.id,
       universityId: program.universityId,

@@ -31,6 +31,7 @@ test("student intake through real HTTP and disposable accounts", async t => {
   const origin = "http://127.0.0.1:" + address.port;
   process.env.ALLOWED_ORIGINS = origin;
   const [local, away] = await db.insert(branchesTable).values([{name:"TEST INTAKE"}, {name:"TEST AWAY"}]).returning();
+  process.env.PUBLIC_INTAKE_BRANCH_ID = String(local.id);
   const person = () => ({ firstName:"Test", lastName:"Intake", email:randomUUID()+"@example.invalid" });
   async function actor(role:string, managingAgentId?:number, switches = ["students","leads"]) {
     const [u] = await db.insert(usersTable).values({ ...person(), role, isActive:true, emailVerified:true,
@@ -75,6 +76,7 @@ test("student intake through real HTTP and disposable accounts", async t => {
     assert.equal((await verify()).status,400);
     const rows=await db.select().from(studentsTable).where(eq(studentsTable.userId,account.id));
     assert.equal(rows.length,1);
+    assert.equal(rows[0].branchId,local.id);
     assert.equal(rows[0].interestedLevel,"Bachelor");
     assert.equal(rows[0].originType,"direct");
     assert.equal((await read(archived.id)).userId,null);
@@ -93,6 +95,15 @@ test("student intake through real HTTP and disposable accounts", async t => {
       assert.equal(row.originEntityId,agencyId);
     });
   }
+  await t.test("super admin selects an active branch for each manual creation", async()=>{
+    const central=await actor("super_admin");
+    const fields=person();
+    assert.equal((await post("/students",fields,central)).status,422);
+    assert.equal((await post("/students",{...fields,branchId:2147483647},central)).status,403);
+    const saved=await post("/students",{...fields,branchId:away.id},central);
+    assert.equal(saved.status,201);
+    assert.equal((await read(saved.data.id)).branchId,away.id);
+  });
   await t.test("cross-branch, wrong agency, arbitrary login and revoked create grant never write", async()=>{
     const fields=person();
     assert.equal((await post("/students",{...fields,branchId:away.id},admin)).status,403);

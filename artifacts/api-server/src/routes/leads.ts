@@ -1,3 +1,4 @@
+import { requireActiveBranch, requireBranchLinks } from "../lib/branchAssignment";
 import { enqueueLegacyApplicationReconcile } from "../lib/legacyNotificationOutbox";
 import { inheritLeadEmbedAttribution } from "../lib/embedAttribution";
 import { writeAuditInTransaction } from "../lib/transactionAudit";
@@ -687,7 +688,7 @@ router.post("/leads", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), 
     ? await inferOriginFromAgentId(resolvedAgentId)
     : await inferOriginFromUser(user);
   const inheritedBranchId = await resolveCreateBranchId(user.id, user.role, req.body.branchId ?? null, user);
-  if (inheritedBranchId == null && user.role !== "super_admin" && !isAgentRole(user.role)) {
+  if (inheritedBranchId == null) {
     res.status(403).json({ error: "No accessible branch — cannot create lead" });
     return;
   }
@@ -759,7 +760,7 @@ router.post("/leads/bulk", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROL
     ? await inferOriginFromAgentId(resolvedAgentId)
     : await inferOriginFromUser(user);
   const inheritedBranchId = await resolveCreateBranchId(user.id, user.role, null, user);
-  if (inheritedBranchId == null && user.role !== "super_admin" && !isAgentRole(user.role)) {
+  if (inheritedBranchId == null) {
     res.status(403).json({ error: "No accessible branch — cannot create leads" });
     return;
   }
@@ -1654,7 +1655,9 @@ router.post("/leads/:id/convert", requireAuth, requireRole(...STAFF_ROLES, ...AG
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
   const [lead] = await db.select().from(leadsTable).where(and(eq(leadsTable.id, id), isNull(leadsTable.deletedAt)));
   if (!lead) { res.status(404).json({ error: "Lead not found" }); return; }
-
+  if (!lead.branchId || !await isInBranchScope(user.id, user.role, lead.branchId, user)) {
+    res.status(404).json({ error: "Lead not found" }); return;
+  }
   if (isAgentRole(user.role)) {
     const visibleIds = await getAgentVisibleIds(user.id, user.role);
     if (!lead.agentId || !visibleIds.includes(lead.agentId)) {
@@ -1767,7 +1770,7 @@ router.post("/leads/:id/convert", requireAuth, requireRole(...STAFF_ROLES, ...AG
     agentId: (lead as any).agentId || null,
     assignedToId: lead.assignedToId || null,
     agencyAssignedToId: lead.agencyAssignedToId || null,
-    branchId: lead.branchId || null,
+    branchId: lead.branchId,
     status: "active",
     motherName: s(aiData.motherName) || null,
     fatherName: s(aiData.fatherName) || null,
@@ -1799,12 +1802,18 @@ router.post("/leads/:id/convert", requireAuth, requireRole(...STAFF_ROLES, ...AG
       const [lockedLead] = await tx.select().from(leadsTable)
         .where(and(eq(leadsTable.id, lead.id), isNull(leadsTable.deletedAt))).for("update");
       if (!lockedLead) throw new Error("Lead disappeared during conversion");
+      if (lockedLead.branchId !== lead.branchId || lockedLead.agentId !== lead.agentId)
+        throw Object.assign(new Error("Lead assignment changed"), {status:409});
+      const branch = await requireActiveBranch(tx, lockedLead.branchId);
+      if (lockedLead.agentId) await requireBranchLinks(tx, [branch], lockedLead.agentId);
       if (lockedLead.convertedStudentId) {
         const [alreadyStudent] = await tx.select().from(studentsTable).where(and(
           eq(studentsTable.id, lockedLead.convertedStudentId),
           isNull(studentsTable.deletedAt),
-        ));
+        )).for("share");
         if (alreadyStudent) {
+          if (alreadyStudent.branchId !== branch || alreadyStudent.agentId !== lockedLead.agentId)
+            throw Object.assign(new Error("Student assignment mismatch"), {status:409});
           if (lockedLead.status !== "converted") {
             await tx.update(leadsTable).set({ status: "converted" }).where(eq(leadsTable.id, lockedLead.id));
           }
@@ -1825,7 +1834,7 @@ router.post("/leads/:id/convert", requireAuth, requireRole(...STAFF_ROLES, ...AG
         ? await tx.select().from(studentsTable).where(and(
             sql`lower(trim(${studentsTable.email})) = ${normalizedLeadEmail}`,
             isNull(studentsTable.deletedAt),
-          )).orderBy(asc(studentsTable.id)).limit(2)
+          )).orderBy(asc(studentsTable.id)).limit(2).for("update")
         : [];
       if (matchingStudents.length > 1) {
         const err = new Error("Multiple active students match this lead email") as Error & { code?: string; ids?: number[] };
@@ -1866,7 +1875,8 @@ router.post("/leads/:id/convert", requireAuth, requireRole(...STAFF_ROLES, ...AG
         const mergeUpdates: any = {};
         if (!student.assignedToId && lockedLead.assignedToId) mergeUpdates.assignedToId = lockedLead.assignedToId;
         if (!student.agencyAssignedToId && lockedLead.agencyAssignedToId) mergeUpdates.agencyAssignedToId = lockedLead.agencyAssignedToId;
-        if (!student.branchId && lockedLead.branchId) mergeUpdates.branchId = lockedLead.branchId;
+        if (student.branchId !== branch || student.agentId !== lockedLead.agentId)
+          throw Object.assign(new Error("Student assignment mismatch"), {status:409});
         if (!student.motherName && studentValues.motherName) mergeUpdates.motherName = studentValues.motherName;
         if (!student.fatherName && studentValues.fatherName) mergeUpdates.fatherName = studentValues.fatherName;
         if (!student.passportNumber && studentValues.passportNumber) mergeUpdates.passportNumber = studentValues.passportNumber;
@@ -2013,7 +2023,7 @@ async function createApplicationFromSubmission(
       stage: "inquiry",
       season,
       assignedToId: studentRec?.assignedToId ?? null,
-      branchId: studentRec?.branchId ?? null,
+      branchId: await requireActiveBranch(executor, studentRec?.branchId),
       agentId: studentRec?.agentId || null,
       originType: studentRec?.originType || "direct",
       originEntityType: studentRec?.originEntityType || null,

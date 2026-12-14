@@ -1,3 +1,4 @@
+import { intakeBranch, requireActiveBranch } from "../lib/branchAssignment";
 import { publicRegistrationConditions } from "../lib/publicCatalogQueryPolicy";
 import { getCurrentSeason } from "../lib/season";
 import { admissionRuleSelection } from "../lib/applicationEligibilityRepository";
@@ -602,17 +603,18 @@ router.post("/auth/verify-email", async (req: Request, res: Response) => {
     let createdLead: typeof leadsTable.$inferSelect | undefined;
     if (user.role === "student" && user.email) {
       const season = await getCurrentSeason(tx);
+      const [prior] = await tx.select({ branchId: studentsTable.branchId }).from(studentsTable)
+        .where(and(eq(studentsTable.userId, user.id), isNull(studentsTable.deletedAt))).limit(1).for("share");
+      const branchId = prior ? await requireActiveBranch(tx, prior.branchId) : await intakeBranch(tx);
       const [profile] = await tx.select().from(studentRegistrationProfilesTable)
         .where(eq(studentRegistrationProfilesTable.userId, user.id)).limit(1);
       if (profile) {
         const [country] = profile.nationalityCode
           ? await tx.select({ name: countriesTable.name }).from(countriesTable).where(eq(countriesTable.code, profile.nationalityCode)).limit(1)
           : [];
-        const [existingStudent] = await tx.select({ id: studentsTable.id }).from(studentsTable)
-          .where(and(eq(studentsTable.userId, user.id), isNull(studentsTable.deletedAt))).limit(1);
-        if (!existingStudent) {
+        if (!prior) {
           await tx.insert(studentsTable).values({
-            season,
+            season, branchId,
             userId: user.id,
             firstName: toLatinUpper((user.firstName || "").trim()).slice(0, 100) || "STUDENT",
             lastName: toLatinUpper((user.lastName || "").trim()).slice(0, 100) || "REGISTRATION",
@@ -634,6 +636,7 @@ router.post("/auth/verify-email", async (req: Request, res: Response) => {
       if (!existingLead) {
         const phone = user.phone ? normalizePhoneField(user.phone).slice(0, 30) : null;
         [createdLead] = await tx.insert(leadsTable).values({
+          branchId,
           season,
           firstName: toLatinUpper((user.firstName || "").trim()).slice(0, 100) || "STUDENT",
           lastName: toLatinUpper((user.lastName || "").trim()).slice(0, 100) || "REGISTRATION",

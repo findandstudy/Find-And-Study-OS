@@ -1,3 +1,4 @@
+import { intakeBranchId } from "../lib/branchAssignment";
 import { writeAuditInTransaction } from "../lib/transactionAudit";
 import { Router, type IRouter } from "express";
 import { db, branchesTable, agentBranchesTable, agentsTable, usersTable, auditLogsTable } from "@workspace/db";
@@ -256,10 +257,26 @@ router.post("/branches/:id/archive", requireAuth, requireRole("super_admin"), as
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
   const branch = await db.transaction(async tx => {
+    const [current] = await tx.select({ id: branchesTable.id }).from(branchesTable)
+      .where(eq(branchesTable.id,id)).for("update");
+    if (!current) return null;
+    const linked = await tx.execute(sql`
+      SELECT 1 FROM (
+        SELECT branch_id FROM agent_branches WHERE branch_id=${id}
+        UNION ALL SELECT branch_id FROM users WHERE branch_id=${id} AND deleted_at IS NULL AND is_active
+        UNION ALL SELECT branch_id FROM students WHERE branch_id=${id} AND deleted_at IS NULL
+        UNION ALL SELECT branch_id FROM applications WHERE branch_id=${id} AND deleted_at IS NULL
+        UNION ALL SELECT branch_id FROM leads WHERE branch_id=${id} AND deleted_at IS NULL
+      ) records LIMIT 1`);
+    if (id === intakeBranchId() || linked.rows.length) return "in_use" as const;
     const [changed] = await tx.update(branchesTable).set({ archivedAt: new Date() }).where(eq(branchesTable.id, id)).returning();
     if (changed) await writeAuditInTransaction(tx,req.user!.id,"platform_config.branch.archive","branch",id,{},req.ip);
     return changed;
   });
+  if (branch === "in_use") {
+    res.status(409).json({ error: "Move linked records and intake routing before archiving.", code: "BRANCH_IN_USE" });
+    return;
+  }
   if (!branch) { res.status(404).json({ error: "Branch not found" }); return; }
   res.json(branch);
 });

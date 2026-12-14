@@ -1,3 +1,4 @@
+import { requireActiveBranch } from "../lib/branchAssignment";
 import { getCurrentSeason } from "../lib/season";
 import { applicantSearchCopy } from "../lib/applicantSearchCopy";
 import { applicantNationalityContext, courseFinderNationalityScope, NationalitySearchError } from "../lib/courseFinderNationality";
@@ -2437,7 +2438,7 @@ router.post("/public/embed/:slug/apply", embedApplicationSubmitLimiter, embedApp
         agentId: lead.agentId ?? null,
         assignedToId: lead.assignedToId ?? null,
         agencyAssignedToId: lead.agencyAssignedToId ?? null,
-        branchId: lead.branchId ?? null,
+        branchId: await requireActiveBranch(tx, lead.branchId),
         originType: lead.originType || "direct",
         originEntityType: lead.originEntityType ?? null,
         originEntityId: lead.originEntityId ?? null,

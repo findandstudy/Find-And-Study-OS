@@ -1,3 +1,4 @@
+import { useAuth } from "@/hooks/use-auth";
 import { useDocumentAiDisclosure } from "@/components/DocumentAiDisclosure";
 import { applicationAnalysisDocuments, applicationDocumentFields, type ApplicationDocumentResponse } from "@/lib/applicationDocumentReview";
 import { splitGpa } from "@workspace/api-zod/grades";
@@ -479,6 +480,20 @@ export function AddStudentModal({
   const { t } = useI18n();
   const { toast } = useToast();
   const createStudent = useCreateStudent();
+  const { user } = useAuth();
+  const chooseBranch = user?.role === "super_admin";
+  const [branchId, setBranchId] = useState("");
+  const branches = useQuery({
+    queryKey: ["student-intake-branches", user?.id],
+    enabled: open && chooseBranch,
+    queryFn: async () => {
+      const response = await fetch(`${BASE_URL}/api/branches?archived=0`, { credentials: "include" });
+      if (!response.ok) throw new Error("Branch list unavailable");
+      const body: { data: Array<{ id: number; name: string }> } = await response.json();
+      return body.data;
+    },
+  });
+  const validBranch = !chooseBranch || branches.data?.some(b => String(b.id) === branchId);
   const { levels: studyLevels } = useStudyLevels();
 
   const { data: countriesResp } = useQuery({
@@ -507,6 +522,7 @@ export function AddStudentModal({
 
   useEffect(() => {
     if (open) {
+      setBranchId("");
       const level = defaultStudyLevel(studyLevels);
       setForm({ ...buildInitialForm(prefill), interestedLevel: level });
       setApplicationLevel(level);
@@ -656,6 +672,7 @@ export function AddStudentModal({
   }
 
   function handleSubmit() {
+    if (!validBranch) return;
     const missing: string[] = [];
     if (!form.firstName.trim()) missing.push("First Name");
     if (!form.lastName.trim()) missing.push("Last Name");
@@ -700,6 +717,7 @@ export function AddStudentModal({
     createStudent.mutate(
       {
         data: {
+          ...(chooseBranch ? { branchId: Number(branchId) } : {}),
           firstName: form.firstName,
           lastName: form.lastName,
           email: form.email || null,
@@ -904,6 +922,25 @@ export function AddStudentModal({
                   <h3 className="text-sm font-bold uppercase tracking-wide text-foreground">{translateUi(uiLanguage, "Personal Information")}</h3>
                 </div>
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  {chooseBranch && (
+                    <div className="space-y-1.5 sm:col-span-2">
+                      <label className="text-sm font-medium" htmlFor={formId + "-branch"}>{t("reporting.branch")} *</label>
+                      <Select value={branchId} onValueChange={setBranchId} disabled={!branches.data?.length}>
+                        <SelectTrigger id={formId + "-branch"} className="rounded-xl h-9" aria-required="true">
+                          <SelectValue placeholder={branches.isLoading ? translateUi(uiLanguage, "Loading...") : t("staffAgents.selectBranches")} />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {branches.data?.map(b => <SelectItem key={b.id} value={String(b.id)}>{b.name}</SelectItem>)}
+                        </SelectContent>
+                      </Select>
+                      {!branches.isLoading && !branches.data?.length && (
+                        <div role="alert" className="flex items-center gap-2 text-sm text-destructive">
+                          {t("staffAgents.noBranches")}
+                          <Button type="button" variant="outline" size="sm" onClick={() => void branches.refetch()}>{t("reporting.retry")}</Button>
+                        </div>
+                      )}
+                    </div>
+                  )}
                   <FormField required label={t("studentsPage.firstName")} value={form.firstName} onChange={field("firstName")} placeholder={t("studentsPage.firstNamePlaceholder")} aiExtracted={ef.has("firstName")} latinUppercase />
                   <FormField required label={t("studentsPage.lastName")} value={form.lastName} onChange={field("lastName")} placeholder={t("studentsPage.lastNamePlaceholder")} aiExtracted={ef.has("lastName")} latinUppercase />
                   <FormField required label={translateUi(uiLanguage, "Email")} value={form.email} onChange={field("email")} placeholder={translateUi(uiLanguage, "email@example.com")} type="email" aiExtracted={ef.has("email")} />
@@ -1072,7 +1109,7 @@ export function AddStudentModal({
                 <ChevronLeft className="w-4 h-4" /> {translateUi(uiLanguage, "Back")} </Button>
               <Button
                 onClick={handleSubmit}
-                disabled={createStudent.isPending || !documentPolicyReady || !form.firstName.trim() || !form.lastName.trim() || !form.email.trim() || !form.phone.trim() || !form.dateOfBirth.trim() || !form.gender.trim() || !form.nationality.trim() || !form.motherName.trim() || !form.fatherName.trim() || !form.passportNumber.trim() || !form.passportIssueDate.trim() || !form.passportExpiry.trim() || !form.interestedLevel.trim()}
+                disabled={!validBranch || createStudent.isPending || !documentPolicyReady || !form.firstName.trim() || !form.lastName.trim() || !form.email.trim() || !form.phone.trim() || !form.dateOfBirth.trim() || !form.gender.trim() || !form.nationality.trim() || !form.motherName.trim() || !form.fatherName.trim() || !form.passportNumber.trim() || !form.passportIssueDate.trim() || !form.passportExpiry.trim() || !form.interestedLevel.trim()}
                 className="rounded-xl gap-2"
               >
                 {createStudent.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />} {translateUi(uiLanguage, "Create Student")} </Button>

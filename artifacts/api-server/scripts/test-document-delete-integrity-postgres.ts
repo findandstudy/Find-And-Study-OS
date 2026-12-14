@@ -297,6 +297,8 @@ test("document boundaries, delete races and atomic audit on real PostgreSQL", as
         // No direct branch on this member. The parent needs a current branch link.
         await assert.rejects(check(child.id),WriteAuthorityChanged);
         await db.insert(agentBranchesTable).values({agentId:parent.id,branchId:branchA.id});
+        await assert.rejects(check(child.id),WriteAuthorityChanged);
+        await db.insert(agentBranchesTable).values({agentId:child.id,branchId:branchA.id});
         assert.ok((await getAgentVisibleIds(member.id,member.role)).includes(child.id));
         await check(child.id);
         await pool.query("UPDATE agents SET parent_agent_id=NULL WHERE id=$1",[child.id]);
@@ -363,14 +365,16 @@ test("document boundaries, delete races and atomic audit on real PostgreSQL", as
         await pool.query("UPDATE students SET branch_id=$1 WHERE id=$2", [branchA.id, own.id]);
       }
     });
-    await t.test("ownerless deletion requires admin; same-branch and legacy null-branch access remain", async () => {
+    await t.test("orphan cleanup requires super admin and assigned staff cannot use a branchless record", async () => {
       const orphan = (await db.insert(documentsTable).values({ name: "TEST ORPHAN", type: "other" }).returning())[0];
       assert.equal((await call("DELETE", `/api/documents/${orphan.id}`)).status, 403);
       assert.equal((await row(orphan.id)).deleted_at, null);
       assert.equal((await call("DELETE", `/api/documents/${orphan.id}`, undefined, true)).status, 204);
       const [global] = await db.insert(studentsTable).values({ firstName: "TEST", lastName: run, assignedToId: staff.id }).returning();
-      const d = await doc(global.id); assert.equal((await call("GET", `/api/documents/${d.id}`)).status, 200);
-      assert.equal((await call("DELETE", `/api/documents/${d.id}`)).status, 204);
+      const d = await doc(global.id);
+      assert.equal((await call("GET", `/api/documents/${d.id}`)).status, 404);
+      assert.equal((await call("DELETE", `/api/documents/${d.id}`)).status, 404);
+      assert.equal((await row(d.id)).deleted_at, null);
       const [otherAssigned] = await db.insert(studentsTable).values({ firstName: "TEST", lastName: run, assignedToId: admin.id, branchId: branchA.id }).returning();
       const other = await doc(otherAssigned.id);
       assert.equal((await call("GET", `/api/documents/${other.id}`)).status, 403);

@@ -1,3 +1,4 @@
+import { intakeBranch } from "../lib/branchAssignment";
 import { syncAgentAcademyPermission } from "../lib/agentAcademyAccess";
 import { Router, raw as rawBody, type IRouter } from "express";
 import rateLimit from "express-rate-limit";
@@ -696,7 +697,10 @@ router.post("/public/agent-applications", publicLimiter, async (req, res): Promi
         embedToken: crypto.randomUUID(),
       }).returning();
 
+      const branchId = await intakeBranch(tx);
+      await tx.insert(agentBranchesTable).values({ agentId: agent.id, branchId });
       const [linkedApplication] = await tx.update(agentApplicationsTable).set({
+        branchId,
         provisionalUserId: user.id,
         provisionalAgentId: agent.id,
         portalAccessStatus: "provisional",
@@ -1394,10 +1398,11 @@ router.post("/agent-applications/:id/approve", requireAuth, requireRole(...MANAG
         throw Object.assign(new Error("COMMISSION_REQUIRED"), { status: 409 });
       }
       const [[staffUser], [branch]] = await Promise.all([
-        tx.select().from(usersTable).where(eq(usersTable.id, assignedStaffId)),
-        tx.select().from(branchesTable).where(and(eq(branchesTable.id, branchId), isNull(branchesTable.archivedAt))),
+        tx.select().from(usersTable).where(eq(usersTable.id, assignedStaffId)).for("share"),
+        tx.select().from(branchesTable).where(and(eq(branchesTable.id, branchId), isNull(branchesTable.archivedAt))).for("share"),
       ]);
-      if (!staffUser || !staffUser.isActive || !new Set<string>(STAFF_ROLES).has(staffUser.role)) {
+      if (!staffUser || !staffUser.isActive || staffUser.deletedAt || (staffUser.role !== "super_admin" &&
+          staffUser.branchId !== branchId) || !new Set<string>(STAFF_ROLES).has(staffUser.role)) {
         throw Object.assign(new Error("STAFF_INVALID"), { status: 409 });
       }
       if (!branch) throw Object.assign(new Error("BRANCH_INVALID"), { status: 409 });
@@ -1504,6 +1509,10 @@ router.post("/agent-applications/:id/approve", requireAuth, requireRole(...MANAG
       }).where(eq(agentsTable.id, agent.id)).returning();
       await syncAgentAcademyPermission(tx,activatedAgent);
       agent = activatedAgent;
+      if (application.provisionalAgentId === agent.id) {
+        await tx.delete(agentBranchesTable).where(and(eq(agentBranchesTable.agentId, agent.id),
+          ne(agentBranchesTable.branchId, branchId)));
+      }
       await tx.insert(agentBranchesTable).values({ agentId: agent.id, branchId }).onConflictDoNothing();
       await tx.update(signingSessionsTable).set({ agentId: agent.id, updatedAt: now }).where(eq(signingSessionsTable.id, session.id));
       await tx.update(signedContractsTable).set({ agentId: agent.id }).where(eq(signedContractsTable.id, signed.id));

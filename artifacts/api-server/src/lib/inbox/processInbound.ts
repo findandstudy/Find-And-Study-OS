@@ -1,3 +1,4 @@
+import { intakeBranch } from "../branchAssignment";
 import { getCurrentSeason } from "../season";
 import {
   db,
@@ -153,10 +154,11 @@ export async function processInboundMessage(opts: {
         const parts = fullName.split(/\s+/).filter(Boolean);
         const firstName = parts[0] || (contact.email?.split("@")[0]) || (contact.phone || "Web");
         const lastName = parts.slice(1).join(" ") || "Lead";
-        const [createdLead] = await db
+        const [createdLead] = await db.transaction(async tx => tx
           .insert(leadsTable)
           .values({
-            season: await getCurrentSeason(),
+            branchId: await intakeBranch(tx, matched.id),
+            season: await getCurrentSeason(tx),
             firstName,
             lastName,
             email: contact.email ? String(contact.email).toLowerCase() : null,
@@ -170,7 +172,7 @@ export async function processInboundMessage(opts: {
             originEntityId: matched.id,
             originDisplayName: matched.name || matched.code || `Agent #${matched.id}`,
           })
-          .returning({ id: leadsTable.id });
+          .returning({ id: leadsTable.id }));
         if (createdLead) {
           await applyLeadAssignmentRules({
             id: createdLead.id,

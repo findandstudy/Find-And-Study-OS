@@ -163,7 +163,8 @@ async function lockDocumentTargets(tx: DocTx, req: Request, grants: ReadonlySet<
         byId.get(d.applicationId)?.studentId !== d.studentId)) throw new DocumentBindingChanged();
     const user = req.user!;
     for (const app of apps) {
-      if (app.branchId !== null) applicationBranches.push(app.branchId);
+      if (!app.branchId || students.get(app.studentId)?.branchId !== app.branchId) throw new DocumentBindingChanged();
+      applicationBranches.push(app.branchId);
       if (isAgentRole(user.role)) applicationAgent = app.agentId;
       if (STAFF_ROLES.includes(user.role) && user.role !== "super_admin" &&
           ((app.branchId != null && app.branchId !== user.branchId) ||
@@ -250,8 +251,8 @@ router.get("/documents", requireAuth, requireAgentStaffPermission("documents"), 
 
   if (!isStaff) {
     if (user.role === "student") {
-      const [studentRec] = await db.select({ id: studentsTable.id }).from(studentsTable).where(and(eq(studentsTable.userId, user.id), isNull(studentsTable.deletedAt)));
-      if (!studentRec) { res.json([]); return; }
+      const [studentRec] = await db.select({ id: studentsTable.id, branchId: studentsTable.branchId }).from(studentsTable).where(and(eq(studentsTable.userId, user.id), isNull(studentsTable.deletedAt)));
+      if (!studentRec?.branchId) { res.json([]); return; }
       conditions.push(eq(documentsTable.studentId, studentRec.id));
     } else if (isAgentRole(user.role)) {
       const visibleIds = await getAgentVisibleIds(user.id, user.role);

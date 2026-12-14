@@ -1,3 +1,4 @@
+import { intakeBranch, requireActiveBranch } from "../lib/branchAssignment";
 import { getEffectivePermissionSet } from "../lib/permissions";
 import { WriteAuthorityChanged } from "../lib/writeAuthority";
 import { getCurrentSeason } from "../lib/season";
@@ -2626,6 +2627,7 @@ router.post(
       const [inserted] = await tx
         .insert(leadsTable)
         .values({
+          branchId: req.user!.role === "super_admin" ? await intakeBranch(tx) : await requireActiveBranch(tx, req.user!.branchId),
           season: await getCurrentSeason(tx),
           firstName: toLatinUpper(firstName).slice(0, 100),
           lastName: toLatinUpper(lastName).slice(0, 100),
@@ -2692,10 +2694,11 @@ router.post(
     }
     const [firstName, ...rest] = displayName.split(/\s+/);
     const lastName = rest.join(" ") || "Contact";
-    const [lead] = await db
+    const [lead] = await db.transaction(async tx => tx
       .insert(leadsTable)
       .values({
-        season: await getCurrentSeason(),
+        branchId: req.user!.role === "super_admin" ? await intakeBranch(tx) : await requireActiveBranch(tx, req.user!.branchId),
+        season: await getCurrentSeason(tx),
         firstName: toLatinUpper(firstName).slice(0, 100),
         lastName: toLatinUpper(lastName).slice(0, 100),
         email: contact.email || null,
@@ -2705,7 +2708,7 @@ router.post(
         status: "new",
         ...directOrigin(),
       })
-      .returning();
+      .returning());
     await db.update(externalContactsTable).set({ leadId: lead.id }).where(eq(externalContactsTable.id, contact.id));
     await db.update(conversationsTable).set({ unmatched: false }).where(eq(conversationsTable.id, id));
     await applyLeadAssignmentRules({ ...lead, channelAccountId: conv.channelAccountId }, req.ip);

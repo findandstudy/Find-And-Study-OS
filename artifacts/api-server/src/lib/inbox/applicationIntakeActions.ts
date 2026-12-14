@@ -1,3 +1,4 @@
+import { requireActiveBranch } from "../branchAssignment";
 import { isDeepStrictEqual } from "node:util";
 import type { Request } from "express";
 import { lockWriteActor, WriteAuthorityChanged } from "../writeAuthority";
@@ -124,6 +125,7 @@ async function lockIntake(tx: Tx, opts: IntakeExecution, state: ApplicationIntak
       (student && lead && (student.agentId !== lead.agentId || student.branchId !== lead.branchId))) {
     throw new WriteAuthorityChanged();
   }
+  await requireActiveBranch(tx, student?.branchId ?? lead?.branchId);
   if (req) {
     const user = req.user!;
     const owner = student?.assignedToId ?? lead?.assignedToId ?? conv.assignedToId;
