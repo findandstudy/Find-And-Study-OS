@@ -30,7 +30,7 @@ export async function lockStaffCommands(tx: Tx, req: Request, ids: number[], req
   const rows = await tx.select({
     id: apps.id, branchId: apps.branchId, assignedToId: apps.assignedToId, studentId: apps.studentId,
     agentId: apps.agentId, universityId: apps.universityId, universityName: apps.universityName,
-    programId: apps.programId, stage: apps.stage,
+    programId: apps.programId, level: apps.level, stage: apps.stage,
   }).from(apps).where(and(inArray(apps.id,ids),staffCommandScope(req.user!, grants, true)))
     .orderBy(asc(apps.id)).for("update");
   return { rows, grants };

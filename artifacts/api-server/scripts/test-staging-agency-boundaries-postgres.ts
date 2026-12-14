@@ -68,6 +68,38 @@ test("staging access boundaries with disposable organisations and sessions", asy
   const [note]=await db.insert(notesTable).values({
     resourceId:foreign.id,resourceType:"student",content:"branch-only",authorId:manager.id,isInternal:true
   }).returning();
+  await t.test("passport tickets bind the student and branch, and the final review locks live grants", async () => {
+    const {passportRenewalTicket,createPassportRenewalHold,verifyPassportRenewalTicket,
+      storePassportReplacement,passportReviewGrants,finishPassportRenewal}=await import("../src/lib/passportRenewal");
+    const {applicationPassportRenewalsTable: renewals}=await import("@workspace/db");
+    const {WriteAuthorityChanged}=await import("../src/lib/writeAuthority");
+    const reviewer=await actor("staff");
+    const overrides=Object.fromEntries(passportReviewGrants.map(k=>[k,true]));
+    await db.update(usersTable).set({permissionOverrides:overrides}).where(eq(usersTable.id,reviewer.id));
+    const [subject]=await db.insert(studentsTable).values({...person(),branchId:local.id,assignedToId:reviewer.id}).returning();
+    const [app]=await db.insert(applicationsTable).values({studentId:subject.id,branchId:local.id,assignedToId:reviewer.id}).returning();
+    await db.transaction(tx=>createPassportRenewalHold(tx,app,"inquiry",{reason:"expired",consent:{email:false,whatsapp:false}}));
+    const [renewal]=await db.select().from(renewals).where(eq(renewals.applicationId,app.id));
+    const token=passportRenewalTicket(app.id,renewal.createdAt,subject.id,local.id);
+    const ticket=await verifyPassportRenewalTicket(token);
+    assert.ok(ticket);
+    assert.equal(await verifyPassportRenewalTicket(passportRenewalTicket(app.id,renewal.createdAt,foreign.id,local.id)),null);
+    await db.update(applicationsTable).set({branchId:away.id}).where(eq(applicationsTable.id,app.id));
+    const file={base64:"VGVzdA==",mime:"application/pdf",size:4};
+    assert.equal(await verifyPassportRenewalTicket(token),null);
+    assert.equal(await storePassportReplacement(ticket,file),false);
+    await db.update(applicationsTable).set({branchId:local.id}).where(eq(applicationsTable.id,app.id));
+    assert.equal(await storePassportReplacement(ticket,file),"received");
+    const [uploaded]=await db.select().from(renewals).where(eq(renewals.applicationId,app.id));
+    const req={user:{...reviewer,isActive:true,branchId:local.id,managingAgentId:null},cookies:{sid:reviewer.sid},headers:{}} as any;
+    const verify=()=>finishPassportRenewal(app.id,uploaded.replacementDocumentId!,req,"T12345678","2036-12-31",null,[],app);
+    await db.update(usersTable).set({permissionOverrides:{...overrides,"documents.verify":false}}).where(eq(usersTable.id,reviewer.id));
+    await assert.rejects(verify(),WriteAuthorityChanged);
+    await db.update(usersTable).set({permissionOverrides:overrides}).where(eq(usersTable.id,reviewer.id));
+    assert.equal(await verify(),true);
+    assert.equal(await verify(),false);
+    assert.equal(await storePassportReplacement(ticket,file),false);
+  });
   await t.test("the initial package is a ceiling, never a source of new grants during a write", async () => {
     const { bindRequestPackage, getEffectivePermissionSet, currentMemberSwitches, userHasPermission } = await import("../src/lib/permissions");
     const { lockWriteActor, WriteAuthorityChanged } = await import("../src/lib/writeAuthority");

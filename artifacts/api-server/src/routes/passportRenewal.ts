@@ -7,13 +7,15 @@ import { z } from "zod";
 import { DEFAULT_LANGUAGE, SUPPORTED_LANGUAGES, isValidLanguage } from "@workspace/i18n";
 import { db, applicationsTable, documentsTable, applicationPassportRenewalsTable as renewals,
   applicationPassportRenewalReadsTable as reads } from "@workspace/db";
-import { requireAuth, requireRole } from "../lib/auth";
+import { getEffectivePermissionSet } from "../lib/permissions";
+import { staffCommandScope } from "../lib/applicationWriteScope";
+import { requireAuth, requireRole, requirePermission } from "../lib/auth";
 import { getRateLimitIp } from "../lib/clientIp";
 import { PgRateLimitStore } from "../lib/pgRateLimiter";
 import { STAFF_ROLES } from "../lib/roles";
 import { APPLICATION_DOCUMENT_MAX_SIZE, validateStudentDocumentBuffer, validateStudentDocumentFile } from "../lib/fileUploadValidation";
 import { checkMandatoryDocs } from "../lib/mandatoryDocs";
-import { finishPassportRenewal, isPassportRenewalTicketOpen, storePassportReplacement,
+import { passportReadGrants, passportReviewGrants, finishPassportRenewal, isPassportRenewalTicketOpen, storePassportReplacement,
   validReplacementPassport, verifyPassportRenewalTicket } from "../lib/passportRenewal";
 import { documentAiDisclosure, documentAiDisclosureConsent } from "../lib/documentAiDisclosure";
 import { passportRenewalAiAvailable, resolvePassportRenewalAiPlan } from "../lib/passportRenewalAi";
@@ -57,7 +59,7 @@ router.post("/public/passport-renewal/ai-policy", policyLimiter, json({ limit: "
   res.set("Cache-Control", "no-store");
   if (!passportRenewalAiAvailable()) { res.sendStatus(503); return; }
   const input = ticketInput.safeParse(req.body);
-  const ticket = input.success && verifyPassportRenewalTicket(input.data.token);
+  const ticket = input.success && await verifyPassportRenewalTicket(input.data.token);
   if (!ticket || !await isPassportRenewalTicketOpen(ticket)) { res.sendStatus(404); return; }
   try {
     const { plan } = await resolvePassportRenewalAiPlan();
@@ -71,7 +73,7 @@ router.post("/public/passport-renewal", uploadLimiter, json({ limit: "8mb" }), a
   res.set("Cache-Control","no-store");
   const input = uploadInput.safeParse(req.body);
   if (!input.success) { res.status(400).json({ code:"PASSPORT_UPLOAD_INVALID" }); return; }
-  const ticket = verifyPassportRenewalTicket(input.data.token);
+  const ticket = await verifyPassportRenewalTicket(input.data.token);
   if (!ticket) { res.status(404).json({ code:"PASSPORT_RENEWAL_LINK_CLOSED" }); return; }
   const { base64, mime } = input.data;
   const bytes = Buffer.from(base64,"base64");
@@ -101,7 +103,7 @@ function requestedApplicationId(input: string | string[]) {
   return Number.isInteger(value) && value > 0 && value <= 2147483647 ? value : null;
 }
 
-router.get("/applications/:id/passport-renewal",requireAuth,reviewRoles,async (req,res):Promise<void>=>{
+router.get("/applications/:id/passport-renewal",requireAuth,reviewRoles,requirePermission(...passportReadGrants),async (req,res):Promise<void>=>{
   res.set("Cache-Control","private, no-store");
   const id = requestedApplicationId(req.params.id);
   if (!id || !await verifyApplicationAccess(req,id)) { res.sendStatus(404); return; }
@@ -109,10 +111,12 @@ router.get("/applications/:id/passport-renewal",requireAuth,reviewRoles,async (r
     reason: renewals.reason, documentId: documentsTable.id, resolvedAt: renewals.resolvedAt,
     aiState: reads.state, suggestion: reads.suggestion,
   }).from(renewals)
+    .innerJoin(applicationsTable,eq(applicationsTable.id,renewals.applicationId))
     .leftJoin(documentsTable, and(eq(documentsTable.id, renewals.replacementDocumentId), eq(documentsTable.applicationId, renewals.applicationId),
+      eq(documentsTable.studentId, applicationsTable.studentId),eq(documentsTable.type,"passport"),
       eq(documentsTable.source, "passport_renewal"), eq(documentsTable.status, "pending"), isNull(documentsTable.deletedAt)))
     .leftJoin(reads, and(eq(reads.applicationId, renewals.applicationId), eq(reads.documentId, documentsTable.id), isNull(renewals.resolvedAt)))
-    .where(eq(renewals.applicationId,id));
+    .where(and(eq(renewals.applicationId,id), staffCommandScope(req.user!,await getEffectivePermissionSet(req.user!))));
   res.json(record ?? null);
 });
 
@@ -121,18 +125,19 @@ const reviewInput = z.object({
   expiry:z.string().length(10), issueDate:z.string().length(10).nullable(),
 }).strict();
 
-router.post("/applications/:id/passport-renewal/verify",requireAuth,reviewRoles,async (req,res):Promise<void>=>{
+router.post("/applications/:id/passport-renewal/verify",requireAuth,reviewRoles,requirePermission(...passportReviewGrants),async (req,res):Promise<void>=>{
   const id = requestedApplicationId(req.params.id);
   if (!id || !await verifyApplicationAccess(req,id)) { res.sendStatus(404); return; }
   const input = reviewInput.safeParse(req.body);
   if (!input.success || !validReplacementPassport(input.data.passportNumber,input.data.expiry,input.data.issueDate)) {
     res.status(422).json({ code:"PASSPORT_REPLACEMENT_INVALID" }); return;
   }
-  const [app] = await db.select({programId:applicationsTable.programId,level:applicationsTable.level}).from(applicationsTable)
+  const [app] = await db.select({studentId:applicationsTable.studentId,branchId:applicationsTable.branchId,
+    programId:applicationsTable.programId,level:applicationsTable.level}).from(applicationsTable)
     .where(and(eq(applicationsTable.id,id),isNull(applicationsTable.deletedAt)));
   if (!app) { res.sendStatus(404); return; }
   const { mandatory } = await checkMandatoryDocs(app.programId,[],app.level);
-  const verified = await finishPassportRenewal(id,input.data.documentId,req.user!.id,input.data.passportNumber,input.data.expiry,input.data.issueDate,mandatory);
+  const verified = await finishPassportRenewal(id,input.data.documentId,req,input.data.passportNumber,input.data.expiry,input.data.issueDate,mandatory,app);
   if (!verified) { res.status(409).json({ code:"PASSPORT_RENEWAL_CHANGED" }); return; }
   res.json({ verified:true });
 });

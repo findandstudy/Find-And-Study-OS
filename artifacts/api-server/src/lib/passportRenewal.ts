@@ -3,10 +3,13 @@ import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto
 import {
   db, applicationPassportRenewalsTable as renewals, applicationPassportRenewalDeliveriesTable as deliveries,
   applicationPassportRenewalReadsTable as reads,
-  applicationStageDocumentsTable, applicationsTable, auditLogsTable, documentsTable, notificationsTable, studentsTable, tasksTable, usersTable,
+  applicationStageDocumentsTable, applicationsTable, branchesTable, auditLogsTable, documentsTable, notificationsTable, studentsTable, tasksTable, usersTable,
 } from "@workspace/db";
 import { and, eq, isNull, ne, or, sql } from "drizzle-orm";
 import { findMissingMandatoryTypes } from "@workspace/doc-equivalence";
+import type { Request } from "express";
+import { lockStaffCommands } from "./applicationWriteScope";
+import { WriteAuthorityChanged } from "./writeAuthority";
 import { STAFF_ROLES } from "./roles";
 import { canonicalJson } from "./jsonCanonical";
 import { parseFlexibleDate, isPassportExpired } from "./passportValidity";
@@ -78,7 +81,15 @@ export async function syncPassportRenewalTask(tx: Tx, applicationId: number, ass
   const [owner] = assignedToId ? await tx.select({
     id: usersTable.id, name: sql<string>`trim(concat_ws(' ', ${usersTable.firstName}, ${usersTable.lastName}))`,
     role: usersTable.role,
-  }).from(usersTable).where(and(eq(usersTable.id, assignedToId), eq(usersTable.isActive, true), isNull(usersTable.deletedAt))) : [];
+  }).from(usersTable)
+    .innerJoin(applicationsTable, eq(applicationsTable.assignedToId, usersTable.id))
+    .innerJoin(studentsTable, eq(studentsTable.id, applicationsTable.studentId))
+    .innerJoin(branchesTable, eq(branchesTable.id, applicationsTable.branchId))
+    .where(and(eq(applicationsTable.id, applicationId), eq(usersTable.id, assignedToId),
+      eq(usersTable.isActive, true), isNull(usersTable.deletedAt), isNull(studentsTable.deletedAt),
+      isNull(applicationsTable.deletedAt), isNull(branchesTable.archivedAt),
+      eq(studentsTable.branchId, branchesTable.id),
+      or(eq(usersTable.role,"super_admin"),eq(usersTable.branchId, branchesTable.id)))).for("share") : [];
   const assignee = owner && STAFF_ROLES.some(role => role === owner.role) ? owner : null;
   const assignedTo = assignee?.id ?? null;
   const assignedToName = assignee?.name || null;
@@ -119,27 +130,32 @@ const LINK_LIFETIME = 7 * 24 * 60 * 60 * 1000;
 function ticketSignature(material: string) {
   const secret = process.env.SESSION_SECRET;
   if (!secret) throw new Error("PASSPORT_RENEWAL_LINK_UNAVAILABLE");
-  return createHmac("sha256", secret).update("passport-renewal-v1:" + material).digest();
+  return createHmac("sha256", secret).update("passport-renewal-v2:" + material).digest();
 }
 
-export function passportRenewalTicket(applicationId: number, createdAt: Date) {
+export function passportRenewalTicket(applicationId: number, createdAt: Date, studentId: number, branchId: number) {
   const expires = createdAt.getTime() + LINK_LIFETIME;
   const payload = applicationId + "." + expires;
-  return payload + "." + ticketSignature(payload).toString("base64url");
+  return payload + "." + ticketSignature([payload, studentId, branchId].join(".")).toString("base64url");
 }
 
-export function verifyPassportRenewalTicket(token: unknown, now = Date.now()) {
+export async function verifyPassportRenewalTicket(token: unknown, now = Date.now()) {
   if (typeof token !== "string" || !/^\d{1,10}\.\d{13}\.[A-Za-z0-9_-]{43}$/.test(token)) return null;
   const [id, expires, signature] = token.split(".");
   const applicationId = Number(id);
   const expiresAt = Number(expires);
   if (!Number.isSafeInteger(applicationId) || applicationId <= 0 || applicationId > 2147483647 || expiresAt <= now) return null;
-  const actual = Buffer.from(signature, "base64url");
-  const expected = ticketSignature(id + "." + expires);
-  return actual.length === expected.length && timingSafeEqual(actual, expected) ? { applicationId, expiresAt } : null;
+  const [subject] = await db.select({ studentId: studentsTable.id, branchId: branchesTable.id })
+    .from(applicationsTable).innerJoin(studentsTable,eq(studentsTable.id,applicationsTable.studentId))
+    .innerJoin(branchesTable,eq(branchesTable.id,studentsTable.branchId))
+    .where(and(eq(applicationsTable.id,applicationId),eq(applicationsTable.branchId,branchesTable.id),
+      isNull(branchesTable.archivedAt),isNull(applicationsTable.deletedAt),isNull(studentsTable.deletedAt)));
+  if (!subject) return null;
+  const expected = ticketSignature([id,expires,subject.studentId,subject.branchId].join(".")).toString("base64url");
+  return timingSafeEqual(Buffer.from(signature), Buffer.from(expected)) ? { applicationId, expiresAt, ...subject } : null;
 }
 
-type RenewalTicket = { applicationId: number; expiresAt: number };
+type RenewalTicket = { applicationId: number; expiresAt: number; studentId: number; branchId: number };
 
 function ticketMatches(renewal: { createdAt: Date; resolvedAt: Date | null } | undefined, ticket: RenewalTicket) {
   return !!renewal && !renewal.resolvedAt && renewal.createdAt.getTime() + LINK_LIFETIME === ticket.expiresAt &&
@@ -150,7 +166,10 @@ export async function isPassportRenewalTicketOpen(ticket: RenewalTicket) {
   const [renewal] = await db.select({createdAt: renewals.createdAt, resolvedAt: renewals.resolvedAt}).from(renewals)
     .innerJoin(applicationsTable, eq(applicationsTable.id, renewals.applicationId))
     .innerJoin(studentsTable, eq(studentsTable.id, applicationsTable.studentId))
-    .where(and(eq(renewals.applicationId, ticket.applicationId), isNull(applicationsTable.deletedAt), isNull(studentsTable.deletedAt)));
+    .innerJoin(branchesTable, eq(branchesTable.id,applicationsTable.branchId))
+    .where(and(eq(renewals.applicationId, ticket.applicationId), eq(studentsTable.id,ticket.studentId),
+      eq(branchesTable.id,ticket.branchId),eq(studentsTable.branchId,ticket.branchId),
+      isNull(branchesTable.archivedAt),isNull(applicationsTable.deletedAt), isNull(studentsTable.deletedAt)));
   return ticketMatches(renewal, ticket);
 }
 
@@ -166,19 +185,24 @@ export async function storePassportReplacement(
 ) {
   return db.transaction(async tx => {
     const [app] = await tx.select({ studentId: applicationsTable.studentId }).from(applicationsTable)
-      .where(and(eq(applicationsTable.id, ticket.applicationId), isNull(applicationsTable.deletedAt))).for("update");
+      .where(and(eq(applicationsTable.id, ticket.applicationId), eq(applicationsTable.studentId,ticket.studentId),
+        eq(applicationsTable.branchId,ticket.branchId),isNull(applicationsTable.deletedAt))).for("update");
     if (!app) return false;
     const [renewal] = await tx.select().from(renewals)
       .where(eq(renewals.applicationId, ticket.applicationId)).for("update");
     if (!renewal || !ticketMatches(renewal, ticket)) return false;
     const [student] = await tx.select({ id: studentsTable.id }).from(studentsTable)
-      .where(and(eq(studentsTable.id, app.studentId), isNull(studentsTable.deletedAt))).for("share");
+      .innerJoin(branchesTable,eq(branchesTable.id,studentsTable.branchId))
+      .where(and(eq(studentsTable.id, app.studentId),eq(branchesTable.id,ticket.branchId),isNull(branchesTable.archivedAt),
+        isNull(studentsTable.deletedAt))).for("share");
     if (!student) return false;
     if (renewal.replacementDocumentId) {
       const [previous] = await tx.select({ id: documentsTable.id, fileData: documentsTable.fileData, status: documentsTable.status }).from(documentsTable)
         .where(and(eq(documentsTable.id, renewal.replacementDocumentId), eq(documentsTable.applicationId, ticket.applicationId),
-          eq(documentsTable.studentId, app.studentId), isNull(documentsTable.deletedAt))).for("share");
-      if (previous && previous.status !== "rejected") {
+          eq(documentsTable.studentId, app.studentId), eq(documentsTable.source, "passport_renewal"),
+          eq(documentsTable.type, "passport"), isNull(documentsTable.deletedAt))).for("share");
+      if (!previous) return false;
+      if (previous.status !== "rejected") {
         if (previous.fileData !== file.base64) return "awaiting_review";
         if (previous.status === "pending") await queuePassportRead(tx, ticket.applicationId, previous.id, policyHash);
         return "received";
@@ -195,7 +219,7 @@ export async function storePassportReplacement(
     await queuePassportRead(tx, ticket.applicationId, replacement.id, policyHash);
     await tx.insert(auditLogsTable).values({
       action: "passport_renewal_upload_received", resource: "application", resourceId: ticket.applicationId,
-      changes: JSON.stringify({ documentId: replacement.id }),
+      changes: JSON.stringify({ documentId: replacement.id, branchId: ticket.branchId }),
     });
     return "received";
   });
@@ -210,14 +234,19 @@ export function validReplacementPassport(passportNumber: string, expiry: string,
     (!issueDate || issue?.toISOString().slice(0,10) === issueDate && issueDate <= today && issueDate < expiry);
 }
 
+export const passportReadGrants = ["applications.view","documents.view","documents.download"];
+export const passportReviewGrants = [...passportReadGrants,"documents.verify","students.edit","applications.change_stage"];
+
 export async function finishPassportRenewal(
-  applicationId: number, documentId: number, actorUserId: number, passportNumber: string,
+  applicationId: number, documentId: number, req: Request, passportNumber: string,
   expiry: string, passportIssueDate: string | null, mandatory: string[],
+  expected: Pick<typeof applicationsTable.$inferSelect, "programId" | "level" | "studentId" | "branchId">,
 ) {
   return db.transaction(async tx => {
-    const [app] = await tx.select().from(applicationsTable)
-      .where(and(eq(applicationsTable.id, applicationId), isNull(applicationsTable.deletedAt))).for("update");
-    if (!app) return false;
+    const actorUserId = req.user!.id;
+    const { rows: [app] } = await lockStaffCommands(tx, req, [applicationId], passportReviewGrants);
+    if (!app || !app.branchId || app.branchId !== expected.branchId || app.studentId !== expected.studentId ||
+        app.programId !== expected.programId || app.level !== expected.level) throw new WriteAuthorityChanged();
     const [renewal] = await tx.select().from(renewals).where(eq(renewals.applicationId, app.id)).for("update");
     if (!renewal || renewal.resolvedAt || renewal.replacementDocumentId !== documentId) return false;
     const [doc] = await tx.select({
@@ -226,11 +255,12 @@ export async function finishPassportRenewal(
     }).from(documentsTable)
       .where(and(eq(documentsTable.id, documentId), eq(documentsTable.applicationId, app.id), eq(documentsTable.studentId, app.studentId),
         eq(documentsTable.type, "passport"), isNull(documentsTable.deletedAt),
-        sql`${documentsTable.status} <> 'rejected' AND length(${documentsTable.fileData}) > 0`)).for("update");
+        eq(documentsTable.status, "pending"), eq(documentsTable.source, "passport_renewal"), sql`length(${documentsTable.fileData}) > 0`)).for("update");
     if (!doc) return false;
     const [student] = await tx.select({ id: studentsTable.id }).from(studentsTable)
       .where(and(eq(studentsTable.id, app.studentId), isNull(studentsTable.deletedAt))).for("update");
     if (!student) return false;
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${"passport:" + passportNumber},0))`);
     const [duplicate] = await tx.select({ id: studentsTable.id }).from(studentsTable)
       .where(and(eq(studentsTable.passportNumber, passportNumber), isNull(studentsTable.deletedAt),
         sql`${studentsTable.id} <> ${app.studentId}`)).limit(1);
@@ -257,7 +287,7 @@ export async function finishPassportRenewal(
       .where(eq(tasksTable.id, renewal.taskId));
 
     const types = await tx.select({ type: documentsTable.type }).from(documentsTable)
-      .where(and(eq(documentsTable.studentId, app.studentId), isNull(documentsTable.deletedAt), sql`${documentsTable.status} <> 'rejected'`));
+      .where(and(eq(documentsTable.studentId, app.studentId), or(isNull(documentsTable.applicationId),eq(documentsTable.applicationId,app.id)), isNull(documentsTable.deletedAt), sql`${documentsTable.status} <> 'rejected'`));
     // Keep room for other mandatory files and for any later staff stage change.
     const [anotherRequest] = await tx.select({ id: applicationStageDocumentsTable.id }).from(applicationStageDocumentsTable)
       .where(and(eq(applicationStageDocumentsTable.applicationId, app.id), eq(applicationStageDocumentsTable.isMissingDocNote, true),
@@ -267,7 +297,7 @@ export async function finishPassportRenewal(
     }
     await tx.insert(auditLogsTable).values({
       userId: actorUserId, action: "passport_renewal_verified", resource: "application", resourceId: app.id,
-      changes: JSON.stringify({ documentId, taskId: renewal.taskId }),
+      changes: JSON.stringify({ documentId, taskId: renewal.taskId, branchId: app.branchId }),
     });
     return true;
   });

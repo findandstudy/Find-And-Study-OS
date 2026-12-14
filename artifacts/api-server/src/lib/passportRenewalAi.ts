@@ -3,7 +3,7 @@ import { and, asc, eq, exists, isNull, lt, sql } from "drizzle-orm";
 import {
   applicationPassportRenewalReadsTable as reads,
   applicationPassportRenewalsTable as renewals,
-  applicationsTable, auditLogsTable, db, documentsTable, studentsTable,
+  applicationsTable, branchesTable, auditLogsTable, db, documentsTable, studentsTable,
   type PassportRenewalSuggestion,
 } from "@workspace/db";
 import { validatePassportNumber } from "@workspace/portal-adapters/identity-validation";
@@ -75,7 +75,8 @@ function passportScope(job: ReadBinding, fileHash?: string) {
   const current = db.select({id: renewals.applicationId}).from(renewals)
     .innerJoin(applicationsTable, eq(applicationsTable.id, renewals.applicationId))
     .innerJoin(studentsTable, eq(studentsTable.id, applicationsTable.studentId))
-    .where(and(eq(renewals.applicationId, job.applicationId), eq(renewals.replacementDocumentId, job.documentId),
+    .innerJoin(branchesTable,eq(branchesTable.id,applicationsTable.branchId))
+    .where(and(eq(studentsTable.branchId,branchesTable.id),isNull(branchesTable.archivedAt),eq(renewals.applicationId, job.applicationId), eq(renewals.replacementDocumentId, job.documentId),
       eq(applicationsTable.studentId, documentsTable.studentId), isNull(renewals.resolvedAt),
       isNull(applicationsTable.deletedAt), isNull(studentsTable.deletedAt),
     ));
@@ -96,8 +97,9 @@ async function claimPassportRead() {
       .from(reads).where(eq(reads.state, "queued")).orderBy(asc(reads.createdAt), asc(reads.documentId))
       .limit(1).for("update", { skipLocked: true });
     if (!job) return;
-    await tx.update(reads).set({state: "reading", startedAt: new Date()}).where(eq(reads.documentId, job.documentId));
-    return job;
+    const startedAt = new Date();
+    await tx.update(reads).set({state: "reading", startedAt}).where(eq(reads.documentId, job.documentId));
+    return { ...job, startedAt };
   });
 }
 
@@ -107,7 +109,8 @@ async function readNextPassport(signal: AbortSignal) {
     lt(reads.startedAt, new Date(Date.now() - staleReadMs))));
   const job = await claimPassportRead();
   if (!job) return;
-  const claimed = and(eq(reads.documentId, job.documentId), eq(reads.state, "reading"));
+  const claimed = and(eq(reads.documentId, job.documentId), eq(reads.state, "reading"),
+    eq(reads.applicationId,job.applicationId),eq(reads.startedAt,job.startedAt),eq(reads.policyHash,job.policyHash));
   try {
     const [passport] = await db.select({
       data: documentsTable.fileData, mime: documentsTable.mimeType,
@@ -130,7 +133,8 @@ async function readNextPassport(signal: AbortSignal) {
         },
       ],
       authorize: async () => {
-        const [active] = await currentPassport(job, fileHash);
+        const [active] = await db.select({ id: reads.documentId }).from(reads)
+          .where(and(claimed,exists(currentPassport(job,fileHash))));
         if (!passportRenewalAiAvailable() || !active) throw new DocumentAiFailure("POLICY");
       },
     }));

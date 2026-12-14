@@ -1,0 +1,176 @@
+// The package is a signed upper bound, never a replacement for a live grant or an object check.
+// The staging issuer is offline. No private key is present in the API image.
+import { createHash, createPublicKey, verify } from "node:crypto";
+import { db, usersTable, getAllPermissions } from "@workspace/db";
+import { sql } from "drizzle-orm";
+import { canonicalJson } from "./jsonCanonical";
+import { isAgentRole, isStaffRole } from "./roles";
+import { ADMIN_MFA_ORIGIN, adminMfaStagingAvailable } from "./adminMfaPolicy";
+import { agencyMemberSwitches, applyPermissionOverrides, defaultRoleGrants } from "./permissions";
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+type User = Pick<typeof usersTable.$inferSelect,"id"|"role"|"branchId"|"managingAgentId"|"permissionOverrides"|"agentStaffPermissions">;
+export const tenant = "01a1c851-cdc5-7a1c-b716-f46b6636d426";
+export const organization = "01a1c851-cdc5-7a1c-b716-f46b6636d427";
+const publicKey = createPublicKey({ format: "der", type: "spki",
+  key: Buffer.from("MCowBQYDK2VwAyEARg95YnT8C7hAN/u7P+VR7hk/6hSlBE/2LwkhNLKpV7Y=", "base64") });
+const catalog = new Set(getAllPermissions());
+export function crmKeys(user: User, permissions: unknown) {
+  const raw = permissions === undefined ? defaultRoleGrants(user.role) : permissions;
+  const live = applyPermissionOverrides(user.role === "super_admin" ? [...catalog] :
+    Array.isArray(raw) ? raw : [],user.permissionOverrides as Record<string,boolean> | null);
+  const grants = [...live].filter(k => catalog.has(k)).sort();
+  const switches = user.role === "agent_staff"
+    ? [...agencyMemberSwitches(user.agentStaffPermissions,user.permissionOverrides)].sort() : [];
+  return {grants,switches};
+}
+
+export type CrmScope = {kind:"BRANCH"|"CENTRAL"|"STUDENT_SELF"|"AGENCY"; branches:number[];
+  subject:number; parent:number|null};
+export type CrmCeiling = {
+  kind:"crm_ceiling_v1"; tenant:string; organization:string; principal:string; packageId:string;
+  user:number; role:string; branch:number|null; managingAgent:number|null; scope:CrmScope;
+  membership:string|null; assignment:string|null; grants:string[]; switches:string[];
+};
+export function packageKey(principal:string) { return "crm.ceiling.p"+principal.replace(/-/g,""); }
+export function packageCapabilities(body: CrmCeiling) {
+  // Explicit non-delegable CRM keys, disjoint from institution and automation capabilities.
+  return [...body.grants.map(k => "crm.limit.p_"+Buffer.from(k).toString("hex")),
+    ...body.switches.map(k => "crm.limit.s_"+Buffer.from(k).toString("hex"))].sort();
+}
+export function packageBytes(body: CrmCeiling) { return Buffer.from(canonicalJson(body)); }
+export function packageDigest(body: CrmCeiling) { return createHash("sha256").update(packageBytes(body)).digest("hex"); }
+export function signedPackage(body: CrmCeiling, signature:string) {
+  return typeof signature==="string" && /^[A-Za-z0-9_-]{86}$/.test(signature) &&
+    verify(null,packageBytes(body),publicKey,Buffer.from(signature,"base64url"));
+}
+
+export async function currentCrmScope(tx:Tx, user:User):Promise<CrmScope|null> {
+  const id=user.id;
+  if (isStaffRole(user.role)) {
+    if (user.managingAgentId!==null) return null;
+    if (user.role==="super_admin" && !user.branchId) return {kind:"CENTRAL",subject:id,branches:[],parent:null};
+    if (!user.branchId) return null;
+    const row=await tx.execute(sql`select id from branches where id=${user.branchId} and archived_at is null for share`);
+    return row.rows.length===1 ? {kind:"BRANCH",subject:id,branches:[user.branchId],parent:null} : null;
+  }
+  if (user.role==="student" && user.managingAgentId===null) {
+    const rows=await tx.execute<{id:number; branch_id:number}>(sql`select s.id, s.branch_id from students s
+      join branches b on b.id=s.branch_id and b.archived_at is null
+      where s.user_id=${id} and s.deleted_at is null for share of s,b`);
+    const student=rows.rows[0];
+    return student && rows.rows.length===1 && (!user.branchId || user.branchId===student.branch_id)
+      ? {kind:"STUDENT_SELF",subject:student.id,branches:[student.branch_id],parent:null} : null;
+  }
+  if (!isAgentRole(user.role)) return null;
+  const member=user.role==="agent_staff";
+  if (member!==!!user.managingAgentId) return null;
+  const agencies=await tx.execute<{id:number; parent:number|null; branch:number}>(sql`
+    select a.id,a.parent_agent_id as parent,b.id as branch from agents a
+      join agent_branches l on l.agent_id=a.id join branches b on b.id=l.branch_id and b.archived_at is null
+      where ${member ? sql`a.id=${user.managingAgentId}` : sql`a.user_id=${id}`}
+        and a.deleted_at is null and a.status='active' and a.access_tier='full'
+        and (a.parent_agent_id is null or exists (
+          select 1 from agents p join agent_branches pl on pl.agent_id=p.id and pl.branch_id=b.id
+          where p.id=a.parent_agent_id and p.parent_agent_id is null and p.deleted_at is null
+            and p.status='active' and p.access_tier='full' for share of p,pl))
+      order by b.id for share of a,l,b`);
+  const first=agencies.rows[0];
+  if (!first || agencies.rows.some(row=>row.id!==first.id || (user.branchId && user.branchId!==row.branch)) ||
+      (!member && (user.role==="sub_agent")!==!!first.parent)) return null;
+  return {kind:"AGENCY",subject:first.id,parent:first.parent,branches:agencies.rows.map(r=>r.branch)};
+}
+
+export function crmRequired() {
+  return process.env.NODE_ENV==="production" && (process.env.APP_BASE_URL===ADMIN_MFA_ORIGIN ||
+    process.env.BASE_URL===ADMIN_MFA_ORIGIN || process.env.RELEASE_ID?.startsWith("staging-")===true ||
+    /\/fasos_staging(?:$|\?)/.test(process.env.DATABASE_URL??""));
+}
+
+export async function readCrmCeiling(tx:Tx,user:User) {
+  const result=await tx.execute<{context:string|null}>(sql`select current_setting('app.tenant_id',true) as context`);
+  const previous=result.rows[0]?.context;
+  if (previous && previous!==tenant) return null;
+  await tx.execute(sql`select set_config('app.tenant_id',${tenant},true)`);
+  const row=await loadBoundCeiling(tx,user);
+  await tx.execute(sql`select set_config('app.tenant_id',${previous || ""},true)`);
+  return row;
+}
+
+async function loadBoundCeiling(tx:Tx,user:User) {
+  const result=await tx.execute<{principal:string; package_id:string; scope:string; checksum:string;
+    payload:{body:CrmCeiling;signature:string}}>(sql`
+    select p.id as principal,v.id as package_id,v.default_scope_type as scope,v.checksum,v.constraint_document as payload
+      from principals p
+      join users u on u.id=p.legacy_user_id and u.is_active and u.deleted_at is null
+        and u.role=${user.role} and u.branch_id is not distinct from ${user.branchId}
+        and u.managing_agent_id is not distinct from ${user.managingAgentId}
+      join role_definitions d on d.key='crm.ceiling.p'||replace(p.id::text,'-','') and d.status='ACTIVE'
+        and d.principal_type='HUMAN' and d.version=1
+      join role_package_versions v on v.role_definition_id=d.id and v.status='ACTIVE' and v.version_number=1
+        and v.effective_at<=now() and (v.deprecated_at is null or v.deprecated_at>now())
+      join tenants t on t.id=${tenant} and t.status='ACTIVE' and t.version=1 and t.policy_version=1
+      join organizations o on o.tenant_id=t.id and o.id=${organization} and o.status='ACTIVE' and o.version=1
+      where p.legacy_user_id=${user.id} and p.status='ACTIVE' and p.risk_state='NORMAL' and p.principal_type='HUMAN'
+      for share of p,d,v,t,o,u`);
+  const row=result.rows[0];
+  if (result.rows.length!==1 || !row?.payload?.body) return null;
+  const {body,signature}=row.payload;
+  if (body.kind!=="crm_ceiling_v1" || body.packageId!==row.package_id || body.principal!==row.principal ||
+      body.tenant!==tenant || body.organization!==organization || body.user!==user.id || body.role!==user.role ||
+      body.branch!==user.branchId || body.managingAgent!==user.managingAgentId ||
+      !signedPackage(body,signature) || row.checksum!==packageDigest(body)) return null;
+  const scope=await currentCrmScope(tx,user);
+  if (!scope || canonicalJson(scope)!==canonicalJson(body.scope)) return null;
+  if (scope.branches.length) {
+    const links=await tx.execute(sql`select legacy_branch_id from tenant_organization_legacy_branches
+      where tenant_id=${tenant} and organization_id=${organization}
+        and legacy_branch_id in (${sql.join(scope.branches.map(id=>sql`${id}`),sql`,`)}) for share`);
+    if (links.rows.length!==scope.branches.length) return null;
+  }
+  if (row.scope!==(scope.kind==="BRANCH" ? "LEGACY_BRANCH":"ORGANIZATION")) return null;
+  if (scope.kind==="BRANCH" || (scope.kind==="CENTRAL" && body.assignment!==null)) {
+    if (!body.assignment || !body.membership) return null;
+    const grant=await tx.execute(sql`select a.id from access_assignments a
+      join memberships m on m.id=a.membership_id and m.tenant_id=a.tenant_id
+      join authorization_change_receipts r on r.id=a.grant_receipt_id and r.tenant_id=a.tenant_id
+        and r.resource_id=a.id and r.receipt_type='GRANT' and r.evidence->>'checksum'=${row.checksum}
+      where a.id=${body.assignment} and a.role_package_version_id=${body.packageId} and a.tenant_id=${tenant}
+        and a.scope_type=${row.scope} and a.status='ACTIVE' and a.version=1 and a.organization_id=${organization}
+        and a.legacy_branch_id is not distinct from ${user.branchId} and a.valid_from<=now()
+        and (a.valid_until is null or a.valid_until>now()) and a.constraint_document->>'checksum'=${row.checksum}
+        and m.id=${body.membership} and m.principal_id=${body.principal} and m.status='ACTIVE' and m.version=1
+        and m.organization_id=${organization} and m.legacy_branch_id is not distinct from ${user.branchId}
+        and m.valid_from<=now() and (m.valid_until is null or m.valid_until>now()) for share of a,m,r`);
+    if (grant.rows.length!==1) return null;
+  } else if (body.assignment || body.membership) return null;
+  const keys=await tx.execute<{key:string}>(sql`
+    select c.key from role_package_capabilities pc join capability_definitions c on c.key=pc.capability_key
+    where pc.role_package_version_id=${body.packageId} and pc.effect='ALLOW' and c.status='ACTIVE'
+      and c.version=1 and not c.delegable for share of pc,c`);
+  if (canonicalJson(keys.rows.map(k=>k.key).sort())!==canonicalJson(packageCapabilities(body))) return null;
+  return body;
+}
+
+const proofs = new WeakMap<object,string>();
+export async function bindCrmCeiling(actor:object, user:User, grants:Set<string>, switches:Set<string>) {
+  if (!crmRequired()) return true;
+  if (!adminMfaStagingAvailable()) return false;
+  if (user.role==="institution_user") {
+    grants.clear(); switches.clear(); // Admissions checks its own membership and versioned authority.
+    return true;
+  }
+  const body=await db.transaction(tx=>readCrmCeiling(tx,user));
+  if (!body) return false;
+  for (const grant of grants) if (!body.grants.includes(grant)) grants.delete(grant);
+  for (const key of switches) if (!body.switches.includes(key)) switches.delete(key);
+  proofs.set(actor,packageDigest(body));
+  return true;
+}
+
+export async function revalidateCrmCeiling(tx:Tx,actor:object,user:User) {
+  if (!crmRequired()) return true;
+  if (!adminMfaStagingAvailable() || user.role==="institution_user" || !proofs.has(actor)) return false;
+  const body=await readCrmCeiling(tx,user);
+  return !!body && proofs.get(actor)===packageDigest(body);
+}

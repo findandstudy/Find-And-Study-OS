@@ -13,6 +13,7 @@ import {
 } from "../lib/replitAuth";
 import { getSessionCookieOptions } from "../lib/cookieOptions";
 import { extractBearerToken, lookupApiToken } from "../lib/apiTokenAuth";
+import { bindCrmCeiling } from "../lib/crmCeiling";
 import { agencyMemberSwitches, applyPermissionOverrides, bindRequestPackage, defaultRoleGrants } from "../lib/permissions";
 import { verifyStudentPhotoSignature } from "@workspace/portal-adapters";
 import { studentPhotoSignatureInput } from "../lib/studentPhoto";
@@ -59,26 +60,30 @@ async function enrichWithEffectivePerms(
   user: SessionUser,
   dbUser: typeof usersTable.$inferSelect,
   permissionsFromAuthQuery?: unknown,
-): Promise<void> {
+): Promise<boolean> {
   Object.defineProperties(user, {
     branchId: { value: dbUser.branchId, enumerable: false },
     managingAgentId: { value: dbUser.managingAgentId, enumerable: false },
   });
   if (ADMINISH_ROLES.has(user.role)) {
-    bindRequestPackage(user, new Set(getAllPermissions()), new Set());
-    return;
+    const grants = new Set(getAllPermissions());
+    if (!await bindCrmCeiling(user,dbUser,grants,new Set())) return false;
+    bindRequestPackage(user, grants, new Set());
+    return true;
   }
   const rolePerms = await resolveRolePerms(user.role, permissionsFromAuthQuery);
   const recognized = permissionsFromAuthQuery !== null || Object.hasOwn(DEFAULT_ROLE_PERMISSIONS, user.role);
   const effective = !recognized || !Array.isArray(rolePerms) ? new Set<string>() :
     applyPermissionOverrides(rolePerms, dbUser.permissionOverrides as Record<string, boolean> | null);
   const member = user.role === "agent_staff" && !!dbUser.managingAgentId;
-  const current = bindRequestPackage(user, effective, member
-    ? agencyMemberSwitches(dbUser.agentStaffPermissions, dbUser.permissionOverrides) : new Set());
+  const switches = member ? agencyMemberSwitches(dbUser.agentStaffPermissions,dbUser.permissionOverrides) : new Set<string>();
+  if (!await bindCrmCeiling(user,dbUser,effective,switches)) return false;
+  const current = bindRequestPackage(user,effective,switches);
   Object.defineProperty(user, "effectivePermissions", {
     value: Object.freeze(current.grants), enumerable: false,
   });
   user.agentStaffPermissions = [...current.grants, ...current.switches];
+  return true;
 }
 
 async function fetchDbUser(id: number): Promise<{
@@ -144,7 +149,10 @@ export async function authMiddleware(
       return;
     }
     req.user = buildSessionUser(result.dbUser);
-    await enrichWithEffectivePerms(req.user, result.dbUser);
+    if (!await enrichWithEffectivePerms(req.user, result.dbUser)) {
+      res.status(403).json({ error:"Permission denied", code:"PACKAGE_REQUIRED" });
+      return;
+    }
     req.tokenScopes = result.scopes;
     req.apiTokenAuth = true;
     next();
@@ -267,7 +275,10 @@ export async function authMiddleware(
   }
 
   req.user = buildSessionUser(dbUser);
-  await enrichWithEffectivePerms(req.user, dbUser, rolePermissions);
+  if (!isPublicApplyPendingVerification && !leaveSession && !await enrichWithEffectivePerms(req.user,dbUser,rolePermissions)) {
+    res.status(403).json({ error:"Permission denied", code:"PACKAGE_REQUIRED" });
+    return;
+  }
 
   // The helper throttles PostgreSQL writes to once per session per five
   // minutes while user status/role remains checked on every request.

@@ -2,9 +2,9 @@
 import { createTransport } from "nodemailer";
 import {
   db, applicationPassportRenewalsTable as renewals, applicationPassportRenewalDeliveriesTable as deliveries,
-  applicationsTable, integrationsTable, studentsTable, usersTable,
+  applicationsTable, branchesTable, integrationsTable, studentsTable, usersTable,
 } from "@workspace/db";
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, exists, inArray, isNull, sql } from "drizzle-orm";
 import { classifyEmailTransportReceipt, isEmailMailbox } from "./emailDeliveryPolicy";
 import { toE164 } from "./inbox/phone";
 import {
@@ -27,19 +27,25 @@ function testRecipients(emails: string[]): string[] {
  * local test inbox and the already-pinned WhatsApp sandbox recipient. */
 export async function deliverStagingPassportRenewalNotices(emails: string[]) {
   const allowed = testRecipients(emails);
-  const jobs = await db.select({
-    applicationId: deliveries.applicationId, channel: deliveries.channel, operationId: deliveries.operationId,
-    email: studentsTable.email, userEmail: usersTable.email, phone: studentsTable.phone,
+  const recipients = () => db.select({
+    branchId:sql<number>`${branchesTable.id}`.as("scope_branch"), studentId:sql<number>`${studentsTable.id}`.as("scope_student"), userId:sql<number>`${usersTable.id}`.as("scope_user"),
+    applicationId: deliveries.applicationId, channel: deliveries.channel, state: deliveries.state, operationId: deliveries.operationId,
+    email: studentsTable.email, userEmail: sql<string>`${usersTable.email}`.as("user_email"), phone: studentsTable.phone,
     consent: renewals.channelConsent, createdAt: renewals.createdAt, reason: renewals.reason,
   }).from(deliveries)
     .innerJoin(renewals, eq(deliveries.applicationId, renewals.applicationId))
     .innerJoin(applicationsTable, eq(renewals.applicationId, applicationsTable.id))
     .innerJoin(studentsTable, eq(applicationsTable.studentId, studentsTable.id))
     .innerJoin(usersTable, eq(studentsTable.userId, usersTable.id))
-    .where(and(inArray(studentsTable.email, allowed), eq(deliveries.state, "queued"),
+    .innerJoin(branchesTable,eq(branchesTable.id,applicationsTable.branchId))
+    .where(and(inArray(studentsTable.email, allowed),eq(studentsTable.branchId,branchesTable.id),
+      isNull(branchesTable.archivedAt),eq(usersTable.isActive,true),eq(usersTable.email,studentsTable.email),
+      sql`${renewals.createdAt} > now() - interval '7 days'`,
       isNull(renewals.resolvedAt), isNull(applicationsTable.deletedAt), isNull(studentsTable.deletedAt),
-      isNull(usersTable.deletedAt), eq(usersTable.role, "student")))
-    .orderBy(deliveries.applicationId, deliveries.channel);
+      isNull(usersTable.deletedAt), eq(usersTable.role, "student"))).as("eligible");
+  const eligible = recipients();
+  const jobs = await db.select().from(eligible).where(eq(eligible.state, "queued"))
+    .orderBy(eligible.applicationId, eligible.channel);
 
   const outcomes: Array<{ applicationId: number; channel: "email" | "whatsapp"; state: string }> = [];
   for (const job of jobs) {
@@ -56,15 +62,21 @@ export async function deliverStagingPassportRenewalNotices(emails: string[]) {
       }
     }
 
+    const stillEligible = db.select({id:eligible.applicationId}).from(eligible)
+      .where(and(eq(eligible.operationId,job.operationId),eq(eligible.applicationId,job.applicationId),
+        eq(eligible.channel,job.channel),eq(eligible.branchId,job.branchId),eq(eligible.studentId,job.studentId),
+        eq(eligible.userId,job.userId),eq(eligible.email,job.email),sql`date_trunc('milliseconds',${eligible.createdAt}) = ${job.createdAt.toISOString()}::timestamptz`,
+        sql`${eligible.phone} is not distinct from ${job.phone}`,
+        sql`${eligible.consent} -> ${job.channel}::text = 'true'::jsonb`));
     const [claimed] = await db.update(deliveries).set({ state:"attempting" }).where(and(
-      eq(deliveries.operationId, job.operationId), eq(deliveries.state, "queued"),
+      eq(deliveries.operationId, job.operationId), eq(deliveries.state, "queued"),exists(stillEligible),
     )).returning({ id: deliveries.applicationId });
     if (!claimed) continue;
 
     let receipt: string | null = null;
     try {
       const link = ZERNIO_SANDBOX_STAGING_ORIGIN + "/api/public/passport-renewal#" +
-        passportRenewalTicket(job.applicationId, job.createdAt);
+        passportRenewalTicket(job.applicationId, job.createdAt, job.studentId, job.branchId);
       const title = "Passport update for application #" + job.applicationId;
       const message = "We received your application #" + job.applicationId + ". " +
         (job.reason === "expired" ? "Please upload a current passport." : "Please upload a clear passport copy so we can check the expiry date.") +

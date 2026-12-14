@@ -166,6 +166,15 @@
       "reviewSha256": "45e59f2be0779ef82f93aac344cda89bf0822717a599d9a0ad795b239491b3f4"
     },
     {
+      "path": "artifacts/api-server/src/lib/crmCeiling.ts",
+      "ownership": "tenant_owned",
+      "enforcement": "quarantine_required",
+      "risk": "critical",
+      "owner": "Platform Security",
+      "externalPilot": "quarantine",
+      "note": "Staging-only signed ceiling. Pending disposable membership, capability and revocation checks."
+    },
+    {
       "path": "artifacts/api-server/src/lib/crmExcelExport.ts",
       "ownership": "mixed_legacy",
       "enforcement": "quarantine_required",

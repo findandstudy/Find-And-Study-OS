@@ -9,6 +9,7 @@ import { isAdminRole, requiresDirectBranch } from "./roles";
 import { agencyMemberSwitches, applyPermissionOverrides, defaultRoleGrants, limitToRequest, matchesRequestPackage } from "./permissions";
 import { SESSION_COOKIE, sameSessionAuthority, type SessionData } from "./replitAuth";
 import { isAbsoluteSessionExpired } from "./sessionLifetime";
+import { revalidateCrmCeiling } from "./crmCeiling";
 import { adminMfaSessionAllowed } from "./adminMfa";
 import { adminMfaRequired } from "./adminMfaPolicy";
 
@@ -33,6 +34,7 @@ export async function lockActorGrants(tx: Tx, req: Request, required: readonly s
     throw new WriteAuthorityChanged();
   }
 
+  if (!await revalidateCrmCeiling(tx,user,actor)) throw new WriteAuthorityChanged();
   if (requiresDirectBranch(actor.role)) {
     if (!actor.branchId) throw new WriteAuthorityChanged();
     const [branch] = await tx.select({ id: branchesTable.id }).from(branchesTable)
