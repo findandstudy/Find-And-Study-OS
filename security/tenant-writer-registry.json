@@ -173,7 +173,7 @@
       "owner": "Platform Security",
       "externalPilot": "quarantine",
       "note": "Staging-only CRM read guard. Signed principal and exact version constrained by live branch, self or partner joins under transaction-local RLS. Disposable enrollment checks tampered capabilities, revoked assignments, suspended principals and changed subjects. No enrollment endpoint.",
-      "reviewSha256": "6ef783367b0866598c691283e00504b156229cdd28aad63b1660a37bf6269ca5"
+      "reviewSha256": "37a62f69b22ef7d01bc0b7f5345a52422220d2ac8450f28a0bf0951e2dce48af"
     },
     {
       "path": "artifacts/api-server/src/lib/crmExcelExport.ts",

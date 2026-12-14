@@ -98,7 +98,7 @@ export async function readCrmCeiling(tx:Tx,user:User) {
   return row;
 }
 
-async function loadBoundCeiling(tx:Tx,user:User) {
+async function loadBoundCeiling(tx:Tx,user:User, movedSelf=false) {
   const result=await tx.execute<{principal:string; package_id:string; scope:string; checksum:string;
     payload:{body:CrmCeiling;signature:string}}>(sql`
     select p.id as principal,v.id as package_id,v.default_scope_type as scope,v.checksum,v.constraint_document as payload
@@ -119,10 +119,15 @@ async function loadBoundCeiling(tx:Tx,user:User) {
   const {body,signature}=row.payload;
   if (body.kind!=="crm_ceiling_v1" || body.packageId!==row.package_id || body.principal!==row.principal ||
       body.tenant!==tenant || body.organization!==organization || body.user!==user.id || body.role!==user.role ||
-      body.branch!==user.branchId || body.managingAgent!==user.managingAgentId ||
+      (!movedSelf && body.branch!==user.branchId) || body.managingAgent!==user.managingAgentId ||
       !signedPackage(body,signature) || row.checksum!==packageDigest(body)) return null;
   const scope=await currentCrmScope(tx,user);
-  if (!scope || canonicalJson(scope)!==canonicalJson(body.scope)) return null;
+  if (!scope) return null;
+  if (movedSelf) {
+    if (user.role!=="student" || scope.kind!=="STUDENT_SELF" || body.scope.kind!=="STUDENT_SELF" ||
+        body.scope.subject!==scope.subject || body.scope.branches.length!==1 ||
+        (body.scope.branches[0]===scope.branches[0] && body.branch===user.branchId)) return null;
+  } else if (canonicalJson(scope)!==canonicalJson(body.scope)) return null;
   if (scope.branches.length) {
     const links=await tx.execute(sql`select legacy_branch_id from tenant_organization_legacy_branches
       where tenant_id=${tenant} and organization_id=${organization}
@@ -159,6 +164,48 @@ async function loadBoundCeiling(tx:Tx,user:User) {
       and c.version=1 and not c.delegable for share of pc,c`);
   if (canonicalJson(keys.rows.map(k=>k.key).sort())!==canonicalJson(packageCapabilities(body))) return null;
   return body;
+}
+
+// Waiting for enrollment never opens the general student router. Serve only
+// the exact, read-only session and self projections from verified DB rows.
+export function pendingSelfRoute(method:string,path:string,delegated:boolean) {
+  return !delegated && method==="GET" && (path==="/api/auth/me" || path==="/api/students/me");
+}
+
+export async function pendingStudentProfile(tx:Tx,user:User) {
+  if (user.role!=="student" || user.managingAgentId!=null) return null;
+  const context=await tx.execute<{previous:string|null}>(sql`select current_setting('app.tenant_id',true) as previous`);
+  const previous=context.rows[0]?.previous;
+  if (previous && previous!==tenant) return null;
+  await tx.execute(sql`select set_config('app.tenant_id',${tenant},true)`);
+  const result=await tx.execute<{id:number; firstName:string; lastName:string; email:string; phone:string|null;
+    nationality:string|null; status:string}>(sql`
+    select s.id,s.first_name as "firstName",s.last_name as "lastName",s.email,s.phone,s.nationality,s.status
+    from students s join users u on u.id=s.user_id
+      join branches b on b.id=s.branch_id and b.archived_at is null
+      join tenant_organization_legacy_branches l on l.legacy_branch_id=b.id and l.tenant_id=${tenant}
+      join organizations o on o.id=l.organization_id and o.tenant_id=l.tenant_id and o.id=${organization} and o.status='ACTIVE'
+      join tenants t on t.id=l.tenant_id and t.status='ACTIVE' and t.policy_version=1
+    where s.user_id=${user.id} and u.role='student' and u.is_active and u.email_verified and u.deleted_at is null
+      and u.activation_pending is not true and u.managing_agent_id is null
+      and u.branch_id is not distinct from ${user.branchId} and (u.branch_id is null or u.branch_id=s.branch_id)
+      and s.deleted_at is null and s.status='active' and length(trim(s.email))>0 and lower(trim(s.email))=lower(trim(u.email))
+      and not exists(select 1 from students other where other.user_id=u.id and other.deleted_at is null and other.id<>s.id)
+    for share of u,s,b,l,t,o`);
+  let profile=result.rows.length===1 ? result.rows[0] : null;
+  if (profile) {
+    const prior=await tx.execute(sql`select 1 from principals where legacy_user_id=${user.id}
+      union all select 1 from role_package_versions where constraint_document->'body'->>'kind'='crm_ceiling_v1'
+        and constraint_document->'body'->>'user'=${String(user.id)} limit 1`);
+    if (prior.rows.length && !await loadBoundCeiling(tx,user,true)) profile=null;
+  }
+  await tx.execute(sql`select set_config('app.tenant_id',${previous||""},true)`);
+  return profile;
+}
+
+export async function pendingSelf(user:User) {
+  if (!crmRequired() || !adminMfaStagingAvailable() || user.role!=="student") return null;
+  return db.transaction(tx=>pendingStudentProfile(tx,user),{isolationLevel:"repeatable read"});
 }
 
 const proofs = new WeakMap<object,string>();

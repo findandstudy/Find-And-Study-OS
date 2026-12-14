@@ -3,6 +3,7 @@ import type { Request } from "express";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { db, usersTable, rolesTable, sessionsTable, studentsTable, getAllPermissions } from "@workspace/db";
 import { applyPermissionOverrides } from "./permissions";
+import { lockWriteActor, WriteAuthorityChanged } from "./writeAuthority";
 import { SESSION_COOKIE } from "./replitAuth";
 import { isAbsoluteSessionExpired } from "./sessionLifetime";
 
@@ -37,6 +38,11 @@ export async function lockMergeReviewer(req:Request,tx:Tx,expectedActorId:number
     .from(sessionsTable).where(eq(sessionsTable.sid,sid)).for("share");
   if(!session||session.owner!==actor.id||session.subject!==actor.id||session.role!==actor.role||session.impersonated||session.expire.getTime()<=Date.now()
     ||typeof session.issued!=="number"||!Number.isSafeInteger(session.issued)||session.issued<=0||session.issued>Date.now()||isAbsoluteSessionExpired(session.issued))return fail(403,"MERGE_PREVIEW_FORBIDDEN");
+  try { await lockWriteActor(tx,req,required); }
+  catch (error) {
+    if (error instanceof WriteAuthorityChanged) return fail(403,"MERGE_PREVIEW_FORBIDDEN");
+    throw error;
+  }
   return actor;
 }
 

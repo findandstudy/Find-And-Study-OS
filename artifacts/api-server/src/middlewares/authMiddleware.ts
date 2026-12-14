@@ -13,7 +13,7 @@ import {
 } from "../lib/replitAuth";
 import { getSessionCookieOptions } from "../lib/cookieOptions";
 import { extractBearerToken, lookupApiToken } from "../lib/apiTokenAuth";
-import { bindCrmCeiling } from "../lib/crmCeiling";
+import { bindCrmCeiling, pendingSelf, pendingSelfRoute } from "../lib/crmCeiling";
 import { agencyMemberSwitches, applyPermissionOverrides, bindRequestPackage, defaultRoleGrants } from "../lib/permissions";
 import { verifyStudentPhotoSignature } from "@workspace/portal-adapters";
 import { studentPhotoSignatureInput } from "../lib/studentPhoto";
@@ -276,6 +276,15 @@ export async function authMiddleware(
 
   req.user = buildSessionUser(dbUser);
   if (!isPublicApplyPendingVerification && !leaveSession && !await enrichWithEffectivePerms(req.user,dbUser,rolePermissions)) {
+    res.set("Cache-Control","private, no-store");
+    if (pendingSelfRoute(req.method,req.path,!!req.impersonatedSession || !!req.headers.authorization)) {
+      const profile=await pendingSelf(dbUser);
+      if (profile) {
+        const self=req.path==="/api/auth/me" ? {...req.user,permissions:[],isImpersonating:false,originalUserId:null} : profile;
+        res.json({...self,accessMode:"self_read_only"});
+        return;
+      }
+    }
     res.status(403).json({ error:"Permission denied", code:"PACKAGE_REQUIRED" });
     return;
   }

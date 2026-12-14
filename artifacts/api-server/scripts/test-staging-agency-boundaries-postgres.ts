@@ -68,6 +68,38 @@ test("staging access boundaries with disposable organisations and sessions", asy
   const [note]=await db.insert(notesTable).values({
     resourceId:foreign.id,resourceType:"student",content:"branch-only",authorId:manager.id,isInternal:true
   }).returning();
+  await t.test("synthetic merge rechecks branch, links, independent reviewer and active maker before applying",async()=>{
+    const {previewStudentMergeReview,startStudentMergeReview,decideStudentMergeReview}=await import("../src/lib/studentMergeReview");
+    const saved=process.env;
+    const maker=await actor("super_admin"),checker=await actor("super_admin");
+    const input={email:"inbox-merge-uat-"+randomUUID()+"@example.invalid",firstName:"Staff Inbox Merge UAT",lastName:"Pair"};
+    const [a,b]=await db.insert(studentsTable).values([{...input,branchId:local.id},{...input,branchId:away.id}]).returning();
+    const preview=()=>db.transaction(tx=>previewStudentMergeReview(tx,a.id,b.id));
+    try {
+      process.env={...saved,STUDENT_MERGE_REVIEW_ENABLED:"true",INBOX_STAFF_WORKFLOW_UAT_ENABLED:"true",
+        CRM_CAMPAIGN_UAT_ENABLED:"true",APP_BASE_URL:"https://staging.findandstudy.com",RELEASE_ID:"staging-20261214T000000Z-0123456789ab"};
+      assert.equal((await preview())?.blocker,"MERGE_OWNERSHIP_CONFLICT");
+      await db.update(studentsTable).set({branchId:null}).where(eq(studentsTable.id,a.id));
+      await db.update(studentsTable).set({branchId:null}).where(eq(studentsTable.id,b.id));
+      assert.equal((await preview())?.blocker,"MERGE_OWNERSHIP_CONFLICT");
+      for(const id of [a.id,b.id]) await db.update(studentsTable).set({branchId:local.id}).where(eq(studentsTable.id,id));
+      const [linked]=await db.insert(applicationsTable).values({studentId:a.id,branchId:away.id}).returning();
+      assert.equal((await preview())?.blocker,"MERGE_OWNERSHIP_CONFLICT");
+      await db.update(applicationsTable).set({branchId:local.id}).where(eq(applicationsTable.id,linked.id));
+      const hash=(await preview())?.planHash;
+      assert.ok(hash);
+      const review=await db.transaction(tx=>startStudentMergeReview(tx,maker.id,{sourceId:a.id,targetId:b.id,planHash:hash}));
+      const decide=(by:number,action:"approve"|"revert")=>db.transaction(
+        tx=>decideStudentMergeReview(tx,by,review.id,hash,action),{isolationLevel:"serializable"});
+      await assert.rejects(decide(maker.id,"approve"),/MERGE_DIFFERENT_REVIEWER_REQUIRED/);
+      await db.update(usersTable).set({isActive:false}).where(eq(usersTable.id,maker.id));
+      await assert.rejects(decide(checker.id,"approve"),/MERGE_REQUESTER_CHANGED/);
+      await db.update(usersTable).set({isActive:true}).where(eq(usersTable.id,maker.id));
+      assert.equal((await decide(checker.id,"approve")).state,"applied");
+      assert.equal((await decide(checker.id,"revert")).state,"reverted");
+      assert.equal((await db.select().from(applicationsTable).where(eq(applicationsTable.id,linked.id)))[0].studentId,a.id);
+    } finally { process.env=saved; }
+  });
   await t.test("passport tickets bind the student and branch, and the final review locks live grants", async () => {
     const {passportRenewalTicket,createPassportRenewalHold,verifyPassportRenewalTicket,
       storePassportReplacement,passportReviewGrants,finishPassportRenewal}=await import("../src/lib/passportRenewal");

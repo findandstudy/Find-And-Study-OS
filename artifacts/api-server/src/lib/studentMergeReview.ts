@@ -46,10 +46,12 @@ function assertFixtureScope(rows: Array<{ email: string | null; first_name: stri
     || target.email?.trim().toLowerCase() !== email || rows.some(row => row.first_name !== "Staff Inbox Merge UAT"
       || row.user_id !== null || row.agent_id !== null)) fail("MERGE_FIXTURE_SCOPE_ONLY");
   if (source.last_name.trim().toLowerCase() !== target.last_name.trim().toLowerCase()) fail("MERGE_IDENTITY_CONFLICT");
-  if (source.branch_id !== target.branch_id || source.assigned_to_id !== target.assigned_to_id) fail("MERGE_OWNERSHIP_CONFLICT");
+  if (!source.branch_id || source.branch_id !== target.branch_id || source.assigned_to_id !== target.assigned_to_id) fail("MERGE_OWNERSHIP_CONFLICT");
 }
 
 async function loadPeople(tx: Tx, sourceId: number, targetId: number, lock: boolean) {
+  if (!Number.isSafeInteger(sourceId) || !Number.isSafeInteger(targetId) || sourceId<=0 || targetId<=0 ||
+      sourceId===targetId) return fail("MERGE_PREVIEW_NOT_AVAILABLE",404);
   const { rows } = await tx.execute<{
     id: number; email: string | null; first_name: string; last_name: string; user_id: number | null; agent_id: number | null;
     branch_id: number | null; assigned_to_id: number | null; deleted_at: string | null; fingerprint: string;
@@ -60,6 +62,11 @@ async function loadPeople(tx: Tx, sourceId: number, targetId: number, lock: bool
   const target = rows.find(r => r.id === targetId);
   if (!source || !target) return fail("MERGE_PREVIEW_NOT_AVAILABLE", 404);
   assertFixtureScope([source, target]);
+  const office=await tx.execute(sql`select b.id from branches b where b.id=${source.branch_id} and b.archived_at is null
+    and (${source.assigned_to_id}::integer is null or exists (
+      select 1 from users u where u.id=${source.assigned_to_id} and u.is_active and u.deleted_at is null
+        and u.branch_id=b.id for share of u)) for share of b`);
+  if (office.rows.length!==1) return fail("MERGE_OWNERSHIP_CONFLICT");
   return { source, target, fingerprints: [source.fingerprint, target.fingerprint] };
 }
 
@@ -90,6 +97,18 @@ async function assertSupportedReferences(tx: Tx, sourceId: number) {
 }
 
 async function readLinks(tx: Tx, ownerId: number, lock: boolean, only?: Links): Promise<Links> {
+  // A student pair cannot move an application, lead or document into the
+  // target if the record belongs to a different office or agency.
+  const mismatch = await tx.execute(sql`
+    select 1 from students s where s.id=${ownerId} and (
+      exists(select 1 from applications a where a.student_id=s.id and
+        (a.branch_id is distinct from s.branch_id or a.agent_id is distinct from s.agent_id)) or
+      exists(select 1 from leads l where l.converted_student_id=s.id and
+        (l.branch_id is distinct from s.branch_id or l.agent_id is distinct from s.agent_id)) or
+      exists(select 1 from documents d where d.student_id=s.id and d.application_id is not null and not exists(
+        select 1 from applications a where a.id=d.application_id and a.student_id=s.id and a.branch_id=s.branch_id))
+    )`);
+  if (mismatch.rows.length) return fail("MERGE_OWNERSHIP_CONFLICT");
   const result: Links = [];
   let count = 0;
   for (const relation of Object.keys(relations) as Relation[]) {
@@ -128,6 +147,7 @@ export async function previewStudentMergeReview(tx: Tx, sourceId: number, target
 
 export async function startStudentMergeReview(tx: Tx, actorId: number, input: { sourceId: number; targetId: number; planHash: string }) {
   await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('staff-inbox-student-merge-v1'))`);
+  if (!studentMergeReviewEnabled()) return fail("MERGE_PREVIEW_NOT_AVAILABLE",404);
   const plan = await readPlan(tx, input.sourceId, input.targetId, false);
   if (hash(plan) !== input.planHash) fail("MERGE_PREVIEW_STALE");
   const { rows: [existing] } = await tx.execute<{ id: string }>(sql`
@@ -157,12 +177,21 @@ async function mergeAudit(tx: Tx, actorId: number, sourceId: number, targetId: n
 
 export async function decideStudentMergeReview(tx: Tx, actorId: number, id: string, expectedHash: string, action: "approve" | "revert") {
   await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('staff-inbox-student-merge-v1'))`);
+  if (!studentMergeReviewEnabled()) return fail("MERGE_PREVIEW_NOT_AVAILABLE",404);
   const { rows: [review] } = await tx.execute<Review>(sql`SELECT * FROM student_merge_reviews WHERE id=${id} FOR UPDATE`);
   if (!review || review.plan_hash !== expectedHash) return fail("MERGE_REQUEST_NOT_FOUND", 404);
   if (action === "approve") {
     if (review.requested_by === actorId) fail("MERGE_DIFFERENT_REVIEWER_REQUIRED", 403);
     if (review.state === "applied") return { state: review.state };
     if (review.state !== "pending" || Date.parse(review.expires_at) <= Date.now()) fail("MERGE_REQUEST_EXPIRED");
+    const maker = await tx.execute(sql`select id from users where id=${review.requested_by}
+      and role='super_admin' and is_active and deleted_at is null
+      and (permission_overrides is null or jsonb_typeof(permission_overrides)='object')
+      and coalesce(permission_overrides->'students.view','true'::jsonb)='true'::jsonb
+      and coalesce(permission_overrides->'students.edit','true'::jsonb)='true'::jsonb
+      and coalesce(permission_overrides->'students.delete','true'::jsonb)='true'::jsonb
+      for share`);
+    if (maker.rows.length!==1) return fail("MERGE_REQUESTER_CHANGED",403);
     const plan = await readPlan(tx, review.source_id, review.target_id, true);
     if (hash(plan) !== review.plan_hash) fail("MERGE_PREVIEW_STALE");
     await moveLinks(tx, plan.links, plan.sourceId, plan.targetId);

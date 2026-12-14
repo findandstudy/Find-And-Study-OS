@@ -9,7 +9,7 @@ import { canonicalJson } from "../src/lib/jsonCanonical";
 import { adminMfaStagingAvailable } from "../src/lib/adminMfaPolicy";
 import {
   tenant,organization,crmKeys,packageKey,packageBytes,packageCapabilities,packageDigest,
-  bindCrmCeiling,revalidateCrmCeiling,crmRequired,
+  bindCrmCeiling,revalidateCrmCeiling,crmRequired,pendingStudentProfile,pendingSelfRoute,
   signedPackage,readCrmCeiling,currentCrmScope,type CrmCeiling,
 } from "../src/lib/crmCeiling";
 
@@ -49,11 +49,11 @@ async function main() {
       const [office,other]=await tx.insert(branchesTable).values([{name:uuid()},{name:uuid()}]).returning();
       const identity=()=>({firstName:"TEST",lastName:"Enrollment",email:uuid()+"@example.invalid"});
       const [student,agent]=await tx.insert(usersTable).values([
-        {...identity(),role:"student",isActive:true},{...identity(),role:"agent",isActive:true},
+        {...identity(),role:"student",isActive:true,emailVerified:true},{...identity(),role:"agent",isActive:true},
         {...identity(),role:"staff",isActive:true,branchId:office.id,permissionOverrides:{"students.edit":false}},
         {...identity(),role:"super_admin",isActive:true},
       ]).returning();
-      await tx.insert(studentsTable).values({...identity(),userId:student.id,branchId:office.id});
+      await tx.insert(studentsTable).values({...identity(),userId:student.id,email:student.email,branchId:office.id});
       const [agency]=await tx.insert(agentsTable).values({...identity(),companyName:"TEST",userId:agent.id,status:"active",accessTier:"full"}).returning();
       await tx.insert(agentBranchesTable).values({agentId:agency.id,branchId:other.id});
       await tx.insert(usersTable).values({...identity(),role:"agent_staff",isActive:true,
@@ -90,6 +90,21 @@ async function main() {
     let accounts=0,staff=0,partners=0,self=0,overlay=0,grants=0,switches=0,existingPortal=0;
     for (const user of users) {
       phase="binding-"+user.role;
+      if (fixture) {
+        const profile=await pendingStudentProfile(tx,user);
+        if (user.role==="student") {
+          assert.ok(profile);
+          assert.ok(!("passportNumber" in profile) && !("branchId" in profile) && !("agentId" in profile));
+          assert.equal(pendingSelfRoute("GET","/api/students/me",false),true);
+          for (const path of ["/api/students/1","/api/students","/api/students/me/journey","/api/documents"])
+            assert.equal(pendingSelfRoute("GET",path,false),false);
+          assert.equal(pendingSelfRoute("PUT","/api/students/me",false),false);
+          assert.equal(pendingSelfRoute("GET","/api/students/me",true),false);
+          await tx.execute(sql`update users set email_verified=false where id=${user.id}`);
+          assert.equal(await pendingStudentProfile(tx,user),null);
+          await tx.execute(sql`update users set email_verified=true where id=${user.id}`);
+        } else assert.equal(profile,null);
+      }
       const p=await tx.execute<{id:string; issuer:string}>(sql`select id,issuer from principals
         where legacy_user_id=${user.id} and status='ACTIVE' and risk_state='NORMAL' and principal_type='HUMAN' for share`);
       const prior=p.rows[0];
@@ -173,9 +188,19 @@ async function main() {
         assert.equal(await readCrmCeiling(tx,{...user,role:"other"}),null);
         assert.equal(await readCrmCeiling(tx,{...user,branchId:-1}),null);
         await tx.execute(sql`savepoint tamper`);
+        if (user.role==="student") {
+          const next=branches.rows.find(r=>r.id!==scope.branches[0])!;
+          await tx.execute(sql`update students set branch_id=${next.id} where user_id=${user.id}`);
+          assert.equal(await readCrmCeiling(tx,user),null);
+          assert.ok(await pendingStudentProfile(tx,user));
+          await tx.execute(sql`update principals set status='SUSPENDED' where id=${actual.principal}`);
+          assert.equal(await pendingStudentProfile(tx,user),null);
+          await tx.execute(sql`rollback to savepoint tamper`);
+        }
         await tx.execute(sql`update role_package_versions set constraint_document=jsonb_set(constraint_document,
           '{body,grants}', '["extra"]'::jsonb) where id=${actual.packageId}`);
         assert.equal(await readCrmCeiling(tx,user),null);
+        assert.equal(await pendingStudentProfile(tx,user),null);
         await tx.execute(sql`rollback to savepoint tamper`);
         if (internal) {
           await tx.execute(sql`update access_assignments set status='REVOKED' where id=${actual.assignment}`);
