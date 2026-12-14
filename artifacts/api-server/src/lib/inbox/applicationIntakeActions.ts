@@ -248,8 +248,10 @@ async function createStudentFromReadyLead(opts: IntakeExecution, state: Applicat
 }
 
 async function createApplicationFromReadyIntake(opts: IntakeExecution, state: ApplicationIntakeState): Promise<number> {
-  const universityName = state.programCandidate?.universityName;
-  if (!state.studentId || !state.programCandidate || !universityName) {
+  const candidate = state.programCandidate;
+  const universityName = candidate?.universityName;
+  const universityId = candidate?.universityId;
+  if (!state.studentId || !candidate || !universityName || !universityId) {
     throw new Error("AI intake does not have a confirmed Student and programme");
   }
   return db.transaction(async (tx) => {
@@ -260,22 +262,22 @@ async function createApplicationFromReadyIntake(opts: IntakeExecution, state: Ap
     const [existing] = await tx.select({ id: applicationsTable.id, branchId: applicationsTable.branchId,
       agentId: applicationsTable.agentId, universityId: applicationsTable.universityId }).from(applicationsTable).where(and(
       eq(applicationsTable.studentId, state.studentId!),
-      eq(applicationsTable.programId, state.programCandidate!.programId),
+      eq(applicationsTable.programId, candidate.programId),
       eq(applicationsTable.season, season),
       isNull(applicationsTable.deletedAt),
     )).for("share");
     if (existing) {
       if (existing.branchId !== student.branchId || existing.agentId !== student.agentId ||
-          existing.universityId !== state.programCandidate!.universityId) throw new WriteAuthorityChanged();
+          existing.universityId !== universityId) throw new WriteAuthorityChanged();
       return existing.id;
     }
     const evidence = await intakeEvidence({ studentId: student.id, leadId: state.leadId, level: state.level }, tx);
     if (!evidence.approved) throw new WriteAuthorityChanged();
     const [program] = await tx.select().from(programsTable).where(and(
-      eq(programsTable.id, state.programCandidate!.programId),
+      eq(programsTable.id, candidate.programId),
       eq(programsTable.isActive, true),
-      eq(programsTable.universityId, state.programCandidate!.universityId),
-      eq(programsTable.name, state.programCandidate!.programName),
+      eq(programsTable.universityId, universityId),
+      eq(programsTable.name, candidate.programName),
     )).for("share");
     if (!program) throw new Error("Confirmed programme is no longer active");
     const [university] = await tx.select().from(universitiesTable).where(and(
