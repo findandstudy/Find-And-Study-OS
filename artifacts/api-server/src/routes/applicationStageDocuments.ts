@@ -118,27 +118,33 @@ async function stageScope(req: Request, lockedGrants?: ReadonlySet<string>) {
   return sql`false`;
 }
 
-export async function verifyApplicationAccess(req: Request, applicationId: number): Promise<boolean> {
-  if (!Number.isSafeInteger(applicationId) || applicationId <= 0 || applicationId > 2147483647) return false;
-  const [app] = await db.select({ id: applicationsTable.id }).from(applicationsTable)
+// Keep the precise subject through body parsing and file processing. A user
+// can legitimately see two students but a pending file belongs to just one.
+const stageBinding = {
+  studentId: applicationsTable.studentId, stage: applicationsTable.stage, applicationBranchId: applicationsTable.branchId,
+  applicationAgent: applicationsTable.agentId, applicationAssignee: applicationsTable.assignedToId,
+  agentId: studentsTable.agentId, userId: studentsTable.userId,
+  assignedToId: studentsTable.assignedToId, branchId: studentsTable.branchId,
+};
+export async function verifyApplicationAccess(req: Request, applicationId: number) {
+  if (!Number.isSafeInteger(applicationId) || applicationId <= 0 || applicationId > 2147483647) return null;
+  const [app] = await db.select(stageBinding).from(applicationsTable)
     .innerJoin(studentsTable, eq(studentsTable.id, applicationsTable.studentId))
     .where(and(eq(applicationsTable.id, applicationId), await stageScope(req)));
-  return !!app;
+  return app ?? null;
 }
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 async function lockStageWrite(tx: Tx, req: Request, id: number, required: string[]) {
   const grants = await lockDocumentActor(tx, req, required);
-  const [binding] = await tx.select({ studentId: applicationsTable.studentId, stage: applicationsTable.stage, applicationBranchId: applicationsTable.branchId,
-    applicationAgent: applicationsTable.agentId, agentId: studentsTable.agentId, userId: studentsTable.userId,
-    assignedToId: studentsTable.assignedToId, branchId: studentsTable.branchId }).from(applicationsTable)
+  const [binding] = await tx.select(stageBinding).from(applicationsTable)
     .innerJoin(studentsTable, eq(studentsTable.id, applicationsTable.studentId))
     .where(and(eq(applicationsTable.id, id), await stageScope(req, grants))).for("update");
   if (!binding) throw new WriteAuthorityChanged();
   await lockDocumentSubjects(tx, req, grants, [binding], false, binding.applicationAgent,
     binding.applicationBranchId === null ? [] : [binding.applicationBranchId]);
-  return { ...binding, grants, audit: { branchId: binding.branchId, applicationBranchId: binding.applicationBranchId } };
+  return { ...binding, binding, grants, audit: { branchId: binding.branchId, applicationBranchId: binding.applicationBranchId } };
 }
 
 async function scopedStageDocuments(req: Request) {
@@ -198,17 +204,20 @@ router.post("/applications/:id/stage-documents", requireAuth, requireAgentStaffP
     res.status(400).json({ error: "Invalid application ID" });
     return;
   }
-  if (!await verifyApplicationAccess(req, applicationId)) {
+  const target = await verifyApplicationAccess(req, applicationId);
+  if (!target) {
     res.status(403).json({ error: "Access denied" });
     return;
   }
+  res.locals.uploadTarget = target;
   next();
 }, stageDocsJsonParser, async (req, res): Promise<void> => {
   const applicationId = Number(req.params.id);
   const user = req.user!;
 
   // An upload may take time. Recheck scope before processing its contents.
-  if (!await verifyApplicationAccess(req, applicationId)) {
+  const target = await verifyApplicationAccess(req, applicationId);
+  if (!target?.branchId || !isDeepStrictEqual(target, res.locals.uploadTarget)) {
     res.status(403).json({ error: "Access denied" });
     return;
   }
@@ -217,7 +226,14 @@ router.post("/applications/:id/stage-documents", requireAuth, requireAgentStaffP
     return;
   }
   const { stage, fileName, fileUrl, validUntil, documentNameOverride, respondingToNoteId } = req.body;
-  let { fileData, mimeType, sizeBytes } = req.body;
+  let { fileData, mimeType } = req.body;
+  let sizeBytes: number | null = null;
+  if ((fileData != null && typeof fileData !== "string") || (fileUrl != null && typeof fileUrl !== "string") ||
+      (mimeType != null && (typeof mimeType !== "string" || /[\r\n\0]/.test(mimeType))) ||
+      (fileData && fileUrl) || (documentNameOverride != null && typeof documentNameOverride !== "string")) {
+    res.status(400).json({ error: "Provide a single document source with valid metadata" });
+    return;
+  }
 
   if (typeof stage !== "string" || !stage.trim() || typeof fileName !== "string" || !fileName.trim()) {
     res.status(400).json({ error: "stage and fileName are required" });
@@ -246,6 +262,10 @@ router.post("/applications/:id/stage-documents", requireAuth, requireAgentStaffP
     return;
   }
 
+  if (!canUploadStageDocument(behavior.uploadPermissionLevel, user.role)) {
+    res.status(403).json({ error: "You do not have permission to upload documents for this stage" });
+    return;
+  }
   let validUntilDate: Date | null = null;
   if (validUntil) {
     const parsed = new Date(validUntil);
@@ -260,24 +280,11 @@ router.post("/applications/:id/stage-documents", requireAuth, requireAgentStaffP
     return;
   }
 
-  let descriptiveName: string | null = null;
-  try {
-    const [appStudent] = await db
-      .select({ firstName: studentsTable.firstName, lastName: studentsTable.lastName })
-      .from(applicationsTable)
-      .innerJoin(studentsTable, eq(studentsTable.id, applicationsTable.studentId))
-      .where(eq(applicationsTable.id, applicationId));
-    if (appStudent) {
-      descriptiveName = buildDocNameFromParts(
-        appStudent.firstName,
-        appStudent.lastName,
-        stage,
-        mimeType,
-      );
-    }
-  } catch {
-    console.error("[STAGE-DOC] failed to resolve student name for descriptive doc name");
-  }
+  const [appStudent] = await db.select({ firstName: studentsTable.firstName, lastName: studentsTable.lastName })
+    .from(studentsTable).where(and(eq(studentsTable.id, target.studentId), isNull(studentsTable.deletedAt),
+      eq(studentsTable.branchId, target.branchId)));
+  if (!appStudent) throw new WriteAuthorityChanged();
+  const descriptiveName = buildDocNameFromParts(appStudent.firstName, appStudent.lastName, stage, mimeType);
   // Priority: admin-configured Document Name > descriptive student name > raw upload name.
   const safeName = overrideBase
     ? sanitizeFileName(overrideBase)
@@ -288,13 +295,12 @@ router.post("/applications/:id/stage-documents", requireAuth, requireAgentStaffP
       res.status(400).json({ error: "mimeType is required for file uploads" });
       return;
     }
-    let buffer: Buffer;
-    try {
-      buffer = Buffer.from(fileData, "base64");
-    } catch {
+    const buffer = Buffer.from(fileData, "base64");
+    if (!buffer.length || buffer.toString("base64") !== fileData) {
       res.status(400).json({ error: "Invalid base64 file data" });
       return;
     }
+    sizeBytes = buffer.length;
     const validationError = await validateUploadedFileBuffer(safeName, mimeType, buffer);
     if (validationError) {
       const httpStatus = validationError.type === "size_exceeded" ? 413 : 400;
@@ -323,7 +329,7 @@ router.post("/applications/:id/stage-documents", requireAuth, requireAgentStaffP
   if (fileUrl) {
     try {
       const url = new URL(fileUrl);
-      if (url.protocol !== "https:" && url.protocol !== "http:") {
+      if ((url.protocol !== "https:" && url.protocol !== "http:") || url.username || url.password || /[\r\n\0]/.test(fileUrl)) {
         res.status(400).json({ error: "fileUrl must use http or https protocol" });
         return;
       }
@@ -338,12 +344,6 @@ router.post("/applications/:id/stage-documents", requireAuth, requireAgentStaffP
     return;
   }
 
-  const allowed = canUploadStageDocument(behavior.uploadPermissionLevel, user.role);
-  if (!allowed) {
-    res.status(403).json({ error: "You do not have permission to upload documents for this stage" });
-    return;
-  }
-
   const uploaderName = `${user.firstName || ""} ${user.lastName || ""}`.trim() || user.email;
 
   const docType = (typeof documentNameOverride === "string" && documentNameOverride.trim())
@@ -351,13 +351,13 @@ router.post("/applications/:id/stage-documents", requireAuth, requireAgentStaffP
     : stage;
   const doc = await db.transaction(async (tx) => {
     const appRow = await lockStageWrite(tx, req, applicationId, editGrants);
-    if (!isDeepStrictEqual(await getStageBehavior(stage, tx), behavior)) throw new WriteAuthorityChanged();
+    if (!isDeepStrictEqual(appRow.binding, target) || !isDeepStrictEqual(await getStageBehavior(stage, tx), behavior)) throw new WriteAuthorityChanged();
     if (parsedRespondingToNoteId !== undefined) {
-      const [open] = await tx.select({ id: applicationStageDocumentsTable.id }).from(applicationStageDocumentsTable)
+      const [open] = await tx.select({ id: applicationStageDocumentsTable.id, fileName: applicationStageDocumentsTable.fileName }).from(applicationStageDocumentsTable)
         .where(and(eq(applicationStageDocumentsTable.id, parsedRespondingToNoteId),
           eq(applicationStageDocumentsTable.applicationId, applicationId), eq(applicationStageDocumentsTable.isMissingDocNote, true),
           isNull(applicationStageDocumentsTable.fulfilledAt), isNull(applicationStageDocumentsTable.respondedAt))).for("update");
-      if (!open) throw new WriteAuthorityChanged();
+      if (!open || open.fileName?.trim() !== docType) throw new WriteAuthorityChanged();
     }
     const [inserted] = await tx.insert(applicationStageDocumentsTable).values({
       applicationId,
@@ -366,7 +366,7 @@ router.post("/applications/:id/stage-documents", requireAuth, requireAgentStaffP
       fileData: fileData || null,
       fileUrl: fileUrl || null,
       mimeType: mimeType || null,
-      sizeBytes: sizeBytes ? Number(sizeBytes) : null,
+      sizeBytes,
       uploadedBy: user.id,
       uploadedByRole: user.role,
       uploadedByName: uploaderName,
@@ -374,6 +374,7 @@ router.post("/applications/:id/stage-documents", requireAuth, requireAgentStaffP
       validUntil: behavior.tracksOfferExpiry ? validUntilDate : null,
     }).returning(stageMetadata);
 
+    const mirrorStatus = isStaffRole(user.role) && appRow.grants.has("documents.verify") ? "approved" : "pending";
     const [existingMirror] = await tx
       .select({ id: documentsTable.id })
       .from(documentsTable)
@@ -387,11 +388,11 @@ router.post("/applications/:id/stage-documents", requireAuth, requireAgentStaffP
         applicationId,
         name: safeName,
         type: docType,
-        status: "approved",
+        status: mirrorStatus,
         fileData: fileData || null,
         fileUrl: fileUrl || null,
         mimeType: mimeType || null,
-        sizeBytes: sizeBytes ? Number(sizeBytes) : null,
+        sizeBytes,
         sourceStageDocumentId: inserted.id,
       });
     }
@@ -400,7 +401,7 @@ router.post("/applications/:id/stage-documents", requireAuth, requireAgentStaffP
       action: "upload_stage_document",
       resource: "application",
       resourceId: applicationId,
-      changes: JSON.stringify({ ...appRow.audit, stage, docId: inserted.id }),
+      changes: JSON.stringify({ ...appRow.audit, stage, docId: inserted.id, mirrorStatus }),
       ipAddress: req.ip || null,
     });
     await recordApplicationNotice(tx,{applicationId,actorId:user.id,event:"document.received",key:"stage-document:"+inserted.id,title:"Document uploaded",body:"A document is available for this application.",data:{documentId:inserted.id,stage}});

@@ -119,6 +119,78 @@ test("document boundaries, delete races and atomic audit on real PostgreSQL", as
         assert.equal(changes.applicationBranchId,branchA.id);
       }
     });
+    await t.test("stage file registration validates one source, real byte length and live approval authority", async () => {
+      const { eq } = await import("drizzle-orm");
+      const { pipelineStagesTable } = await import("@workspace/db");
+      const entry = await stageFile();
+      const stage = "upload-" + run.slice(0,8);
+      await db.insert(pipelineStagesTable).values({key:stage,label:"Test",entityType:"application",uploadPermissionLevel:"staff_only"});
+      const fileData = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+      const payload = {stage, fileName:"proof.png", mimeType:"image/png", sizeBytes:1, fileData};
+      const send = (body:object) => fetch(entry.list, {method:"POST",headers:{"x-branch-admin":"1","content-type":"application/json"}, body:JSON.stringify(body)});
+      for (const invalid of [{fileData:fileData+"!"}, {fileUrl:"https://example.invalid/other"}, {fileData:[1,2]},
+        {fileData:null,fileUrl:"https://fixture@example.invalid/path"}]) {
+        assert.equal((await send({...payload,...invalid})).status,400);
+      }
+      const [ticket] = await db.insert(applicationStageDocumentsTable).values({
+        applicationId:entry.application.id, stage, fileName:"requested document", uploadedByRole:"admin", uploadedBy:branchAdmin.id,
+        isMissingDocNote:true, isCustom:true,
+      }).returning();
+      assert.equal((await send({...payload,respondingToNoteId:ticket.id,documentNameOverride:"different document"})).status,403);
+      const mirrors = async () => (await db.select().from(documentsTable).where(eq(documentsTable.applicationId,entry.application.id)));
+      assert.equal((await mirrors()).length,0);
+      const before = branchAdmin.permissionOverrides as Record<string,boolean> | null;
+      await db.update(usersTable).set({permissionOverrides:{...before,"documents.verify":false}}).where(eq(usersTable.id,branchAdmin.id));
+      try {
+        const result = await send(payload);
+        assert.equal(result.status,201,await result.clone().text());
+        const created = await result.json();
+        assert.equal(created.sizeBytes,Buffer.from(fileData,"base64").length);
+        assert.ok(!("fileData" in created) && !("fileUrl" in created));
+        const m = await mirrors();
+        assert.equal(m.length,1); assert.equal(m[0].sourceStageDocumentId,created.id);
+        assert.equal(m[0].status,"pending"); assert.equal(m[0].sizeBytes,created.sizeBytes);
+        const receipts = await pool.query("SELECT changes FROM audit_logs WHERE action='upload_stage_document' AND resource_id=$1",[entry.application.id]);
+        assert.equal(receipts.rows.length,1);assert.equal(JSON.parse(receipts.rows[0].changes).mirrorStatus,"pending");
+      } finally {
+        await db.update(usersTable).set({permissionOverrides:before}).where(eq(usersTable.id,branchAdmin.id));
+      }
+      assert.equal((await send(payload)).status,201);
+      assert.deepEqual((await mirrors()).map(d=>d.status).sort(),["approved","pending"]);
+    });
+    await t.test("stage upload stops when another visible student becomes the owner during validation", async () => {
+      const { pipelineStagesTable } = await import("@workspace/db");
+      const entry = await stageFile();
+      const stage = "owner-" + run.slice(0,8);
+      await db.insert(pipelineStagesTable).values({key:stage,label:"Test",entityType:"application",uploadPermissionLevel:"admin_only"});
+      const [second] = await db.insert(studentsTable).values({branchId:branchA.id,firstName:"Another",lastName:run}).returning();
+      const blocker = await pool.connect();
+      let pending: Promise<Response> | undefined;
+      let open = false;
+      try {
+        await blocker.query("BEGIN"); open = true;
+        await blocker.query("SELECT id FROM applications WHERE id=$1 FOR UPDATE",[entry.application.id]);
+        pending = fetch(entry.list,{method:"POST",headers:{"x-branch-admin":"1","content-type":"application/json"},
+          body:JSON.stringify({stage,fileName:"fixture.pdf",fileUrl:"https://example.invalid/review.pdf"})});
+        let waiting = false;
+        for (let i=0;i<100;i++) {
+          const result = await pool.query("SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query ILIKE '%applications%') waiting");
+          if (result.rows[0].waiting) {waiting=true;break;}
+          await delay(25);
+        }
+        assert.ok(waiting,"expected stage registration to wait on the application");
+        await blocker.query("UPDATE applications SET student_id=$1 WHERE id=$2",[second.id,entry.application.id]);
+        await blocker.query("COMMIT");open=false;
+        assert.equal((await pending).status,403);
+        assert.equal((await pool.query("SELECT count(*)::int n FROM application_stage_documents WHERE application_id=$1 AND stage=$2",[entry.application.id,stage])).rows[0].n,0);
+        assert.equal((await pool.query("SELECT count(*)::int n FROM documents WHERE application_id=$1",[entry.application.id])).rows[0].n,0);
+        assert.equal((await pool.query("SELECT count(*)::int n FROM audit_logs WHERE resource_id=$1 AND action='upload_stage_document'",[entry.application.id])).rows[0].n,0);
+      } finally {
+        if (open) await blocker.query("ROLLBACK");
+        blocker.release();
+        if (pending) await pending;
+      }
+    });
     await t.test("stage edit cannot commit after the application's branch changes while waiting", async () => {
       const entry = await stageFile();
       const blocker = await pool.connect();

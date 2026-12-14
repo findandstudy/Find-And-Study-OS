@@ -245,7 +245,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/applicationStageDocuments.ts",
-      "sha256": "e6ad9e24b8919f8502bb64cce42bf46e5a36f1d55c1f24511501e4fbb9ee0f09",
+      "sha256": "ad2e5bf459e3171185f8be463fe390ecba6132ccfbc4b886945f5e1115b5b55f",
       "routeRegistrations": 10,
       "requireAuth": 11,
       "requireRole": 0,
