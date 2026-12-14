@@ -368,7 +368,8 @@ async function downloadSandboxMedia(apiKey: string, accountId: string, document:
     const mimeType = headerType && headerType !== "application/octet-stream"
       ? headerType
       : (await detectUploadedFileType(bytes))?.mime || document.mimeType || "application/octet-stream";
-    return { bytes, mimeType, name: ensureAttachmentFilenameExtension(document.name, mimeType) };
+    const contentType = mimeType.split(";", 1)[0].trim().toLowerCase();
+    return { bytes, mimeType: contentType, name: ensureAttachmentFilenameExtension(document.name, contentType) };
   } catch (error) {
     if (error instanceof ZernioSandboxError) throw error;
     throw failure;

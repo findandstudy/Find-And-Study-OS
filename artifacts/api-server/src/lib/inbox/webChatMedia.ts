@@ -118,7 +118,7 @@ export async function validateWebChatMedia(
   }
 
   const detected = await detectUploadedFileType(buffer);
-  if (!detected || !selectedRule.detectedMimes.has(detected.mime)) {
+  if (!detected || !selectedRule.detectedMimes.has(normalizeMime(detected.mime))) {
     throw new WebChatMediaValidationError("The file contents do not match the selected file type.");
   }
 

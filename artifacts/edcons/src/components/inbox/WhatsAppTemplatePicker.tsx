@@ -22,6 +22,12 @@ const TEMPLATE_VARIABLE_LABEL_KEYS: Record<string, string> = {
   intake: "messagesPage.variableIntake",
 };
 
+function templateVariableCount(template: any): number {
+  const body = String(template.content ?? template.bodyText ?? "");
+  const placeholders = new Set(Array.from(body.matchAll(/\{\{\s*(\d+)\s*\}\}/g), match => match[1]));
+  return placeholders.size || template.variables?.length || template.variableCount || 0;
+}
+
 function initialTemplateParameters(template: any, count: number): string[] {
   const resolved = Array.isArray(template?.resolvedParameters)
     ? template.resolvedParameters.map((value: unknown) => String(value || ""))
@@ -89,15 +95,12 @@ export function WhatsAppTemplatePicker({
       setTargetAccount((r as any)?.channelAccount || null);
       if (initialTemplateId != null) {
         const initial = loaded.find((tpl: any) =>
-          tpl.id === initialTemplateId &&
+          tpl.id === initialTemplateId && tpl.isActive !== false &&
           tpl.externalTemplateName &&
           String(tpl.approvalStatus ?? tpl.status ?? "").toLowerCase() === "approved"
         );
         if (initial) {
-          const body = initial.content ?? initial.bodyText ?? "";
-          const count = Array.isArray(initial.variables)
-            ? initial.variables.length
-            : (initial.variableCount ?? (body.match(/\{\{\d+\}\}/g) || []).length);
+          const count = templateVariableCount(initial);
           setTplId(String(initial.id));
           setTplVars(initialTemplateParameters(initial, count));
         }
@@ -154,7 +157,7 @@ export function WhatsAppTemplatePicker({
   }
 
   const approved = templates.filter(tpl =>
-    tpl.externalTemplateName &&
+    tpl.isActive !== false && tpl.externalTemplateName &&
     (tpl.approvalStatus ?? tpl.status ?? "").toLowerCase() === "approved"
   );
   const q = templateQuery.toLowerCase();
@@ -168,11 +171,9 @@ export function WhatsAppTemplatePicker({
 
   const selectedTpl = templates.find(tpl => String(tpl.id) === tplId);
   const selBody = selectedTpl ? (selectedTpl.content ?? selectedTpl.bodyText ?? "") : "";
-  const varCount = selectedTpl
-    ? (Array.isArray(selectedTpl.variables) ? selectedTpl.variables.length : (selectedTpl.variableCount ?? (selBody.match(/\{\{\d+\}\}/g) || []).length))
-    : 0;
+  const varCount = selectedTpl ? templateVariableCount(selectedTpl) : 0;
 
-  const preview = selBody.replace(/\{\{(\d+)\}\}/g, (_: string, n: string) => {
+  const preview = selBody.replace(/\{\{\s*(\d+)\s*\}\}/g, (_: string, n: string) => {
     const val = tplVars[parseInt(n, 10) - 1];
     return val?.trim() ? val.trim() : `{{${n}}}`;
   });
@@ -233,9 +234,7 @@ export function WhatsAppTemplatePicker({
                   const isSelected = tplId === String(tpl.id);
                   const rawStatus = (tpl.approvalStatus ?? tpl.status ?? "").toUpperCase();
                   const body = tpl.content ?? tpl.bodyText ?? "";
-                  const vCount = Array.isArray(tpl.variables)
-                    ? tpl.variables.length
-                    : (tpl.variableCount ?? (body.match(/\{\{\d+\}\}/g) || []).length);
+                  const vCount = templateVariableCount(tpl);
                   return (
                     <button
                       key={tpl.id}

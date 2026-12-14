@@ -52,7 +52,9 @@ const cspDirectives = {
   // TODO: switch scriptSrc/styleSrc to nonce-based CSP once template/SSR pipeline emits per-request nonces.
   scriptSrc: ["'self'"],
   styleSrc: ["'self'"],
-  imgSrc: ["'self'", "data:", "https:"],
+  // Local previews of staff attachments and voice recordings never need a public URL.
+  imgSrc: ["'self'", "data:", "https:", "blob:"],
+  mediaSrc: ["'self'", "blob:"],
   fontSrc: ["'self'", "data:"],
   connectSrc: ["'self'", "https:"],
       frameSrc: ["'self'", "https://maps.google.com", "https://www.google.com/maps"],

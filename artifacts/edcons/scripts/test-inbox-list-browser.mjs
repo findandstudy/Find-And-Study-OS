@@ -58,6 +58,10 @@ try {
     args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"],
   });
   page = await browser.newPage();
+  // An isolated CI browser may report offline even though the local SSE
+  // fixture and intercepted APIs are available. Simulate an online browser.
+  const simulateOnline = () => Object.defineProperty(navigator, "onLine", { configurable: true, get: () => true });
+  await page.addInitScript(simulateOnline);
   page.setDefaultTimeout(12_000);
   page.on("pageerror", error => pageErrors.push(error.message));
   page.on("console", message => { if (message.type() === "error") pageErrors.push(message.text()); });
@@ -245,7 +249,7 @@ try {
   const mediaReplies = [];
   const templateSamples = [
     { id: 901, name: "greeting", content: "Hello there", channel: "whatsapp", isActive: true },
-    { id: 902, name: "offer", externalTemplateName: "offer_follow_up", content: "Welcome {{1}}", variables: ["firstName"], approvalStatus: "approved", channel: "whatsapp", isActive: true },
+    { id: 902, name: "offer", externalTemplateName: "offer_follow_up", content: "Welcome {{ 1 }}", variables: [], approvalStatus: "approved", channel: "whatsapp", isActive: true },
     { id: 903, name: "hold", externalTemplateName: "pending", content: "Pending review", approvalStatus: "pending", channel: "whatsapp", isActive: true },
     { id: 904, name: "off", content: "Inactive", channel: "whatsapp", isActive: false },
   ];
@@ -309,6 +313,7 @@ try {
     await dialog.dismiss();
   });
   sandboxPage.setDefaultTimeout(12_000);
+  await sandboxPage.addInitScript(simulateOnline);
   await sandboxPage.clock.install();
   await sandboxPage.addInitScript(() => {
     localStorage.setItem("edcons_client_state_version", "2026-12-01");
@@ -1101,6 +1106,7 @@ try {
 
   sandboxLanguage = "ar";
   const rtlPage = await browser.newPage({ viewport: { width: 375, height: 780 }, serviceWorkers: "block", hasTouch: true });
+  await rtlPage.addInitScript(simulateOnline);
   await rtlPage.addInitScript(() => {
     localStorage.setItem("edcons_client_state_version", "2026-12-01");
     localStorage.setItem("edcons_lang", "ar");

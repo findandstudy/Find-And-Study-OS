@@ -88,7 +88,7 @@ export function InboxReplyField({
     .filter(tpl => tpl.isActive && approved(tpl));
   const options = [
     ...verified,
-    ...(sandbox && !quick.length && !windowClosed ? quickStarts(tr) : quick),
+    ...(!quick.length && !windowClosed && !local.isFetching ? quickStarts(tr) : quick),
   ].filter(tpl => [tpl.name, tpl.externalTemplateName, tpl.category, tpl.language, tpl.content]
     .some(field => field?.toLowerCase().includes(search)));
   const selected = index < options.length ? index : 0;
