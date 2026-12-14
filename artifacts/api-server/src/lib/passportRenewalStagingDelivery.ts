@@ -23,11 +23,9 @@ function testRecipients(emails: string[]): string[] {
   return emails;
 }
 
-/** Staging receipt driver. Only explicit synthetic accounts can use the
- * local test inbox and the already-pinned WhatsApp sandbox recipient. */
-export async function deliverStagingPassportRenewalNotices(emails: string[]) {
-  const allowed = testRecipients(emails);
-  const recipients = () => db.select({
+/** Only current, active student accounts with matching application and branch. */
+export function passportNoticeRecipients(allowed: string[]) {
+  return db.select({
     branchId:sql<number>`${branchesTable.id}`.as("scope_branch"), studentId:sql<number>`${studentsTable.id}`.as("scope_student"), userId:sql<number>`${usersTable.id}`.as("scope_user"),
     applicationId: deliveries.applicationId, channel: deliveries.channel, state: deliveries.state, operationId: deliveries.operationId,
     email: studentsTable.email, userEmail: sql<string>`${usersTable.email}`.as("user_email"), phone: studentsTable.phone,
@@ -43,7 +41,13 @@ export async function deliverStagingPassportRenewalNotices(emails: string[]) {
       sql`${renewals.createdAt} > now() - interval '7 days'`,
       isNull(renewals.resolvedAt), isNull(applicationsTable.deletedAt), isNull(studentsTable.deletedAt),
       isNull(usersTable.deletedAt), eq(usersTable.role, "student"))).as("eligible");
-  const eligible = recipients();
+}
+
+/** Staging receipt driver. Only explicit synthetic accounts can use the
+ * local test inbox and the already-pinned WhatsApp sandbox recipient. */
+export async function deliverStagingPassportRenewalNotices(emails: string[]) {
+  const allowed = testRecipients(emails);
+  const eligible = passportNoticeRecipients(allowed);
   const jobs = await db.select().from(eligible).where(eq(eligible.state, "queued"))
     .orderBy(eligible.applicationId, eligible.channel);
 
@@ -75,6 +79,7 @@ export async function deliverStagingPassportRenewalNotices(emails: string[]) {
 
     let receipt: string | null = null;
     try {
+      if (!zernioSandboxAllowed() || !(await stillEligible).length) throw new Error("PASSPORT_RENEWAL_SCOPE_CHANGED");
       const link = ZERNIO_SANDBOX_STAGING_ORIGIN + "/api/public/passport-renewal#" +
         passportRenewalTicket(job.applicationId, job.createdAt, job.studentId, job.branchId);
       const title = "Passport update for application #" + job.applicationId;

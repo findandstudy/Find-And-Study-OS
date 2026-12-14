@@ -131,6 +131,8 @@ async function loadBoundCeiling(tx:Tx,user:User) {
   if (row.scope!==(scope.kind==="BRANCH" ? "LEGACY_BRANCH":"ORGANIZATION")) return null;
   if (scope.kind==="BRANCH" || (scope.kind==="CENTRAL" && body.assignment!==null)) {
     if (!body.assignment || !body.membership) return null;
+    // GRANT receipts are append-only. A locking read would require an UPDATE
+    // policy on the receipt and hide it under FORCE RLS. Lock the revocable rows.
     const grant=await tx.execute(sql`select a.id from access_assignments a
       join memberships m on m.id=a.membership_id and m.tenant_id=a.tenant_id
       join authorization_change_receipts r on r.id=a.grant_receipt_id and r.tenant_id=a.tenant_id
@@ -141,9 +143,15 @@ async function loadBoundCeiling(tx:Tx,user:User) {
         and (a.valid_until is null or a.valid_until>now()) and a.constraint_document->>'checksum'=${row.checksum}
         and m.id=${body.membership} and m.principal_id=${body.principal} and m.status='ACTIVE' and m.version=1
         and m.organization_id=${organization} and m.legacy_branch_id is not distinct from ${user.branchId}
-        and m.valid_from<=now() and (m.valid_until is null or m.valid_until>now()) for share of a,m,r`);
+        and m.valid_from<=now() and (m.valid_until is null or m.valid_until>now()) for share of a,m`);
     if (grant.rows.length!==1) return null;
-  } else if (body.assignment || body.membership) return null;
+  } else {
+    if (body.assignment || body.membership) return null;
+    const receipt=await tx.execute(sql`select id from authorization_change_receipts
+      where tenant_id=${tenant} and receipt_type='GRANT' and resource_type='relationship_ceiling'
+        and resource_id=${body.packageId} and evidence->>'checksum'=${row.checksum} and evidence->>'purpose'=${scope.kind}`);
+    if (receipt.rows.length!==1) return null;
+  }
   const keys=await tx.execute<{key:string}>(sql`
     select c.key from role_package_capabilities pc join capability_definitions c on c.key=pc.capability_key
     where pc.role_package_version_id=${body.packageId} and pc.effect='ALLOW' and c.status='ACTIVE'

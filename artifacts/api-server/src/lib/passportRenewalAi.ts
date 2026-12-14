@@ -87,7 +87,7 @@ function passportScope(job: ReadBinding, fileHash?: string) {
   );
 }
 
-function currentPassport(job: ReadBinding, fileHash: string) {
+export function currentPassport(job: ReadBinding, fileHash: string) {
   return db.select({id: documentsTable.id}).from(documentsTable).where(passportScope(job, fileHash));
 }
 
