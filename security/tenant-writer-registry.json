@@ -1121,11 +1121,12 @@
     {
       "path": "artifacts/api-server/src/lib/publicWebDiscoveryReadModel.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Catalog & Content",
       "externalPilot": "quarantine",
-      "note": "Public discovery read model uses bounded read-only queries and invalidation; sitemap/index rollout remains disabled."
+      "note": "Read-only scoped database queries. Cache and in-flight isolation by tenant and organization, versioned eviction. Staging discovery coverage includes separate tenants.",
+      "reviewSha256": "9d3f59eeabae0549f13183cebaddde8587a675c2d1d3e22317f98a12f9e96543"
     },
     {
       "path": "artifacts/api-server/src/lib/replitAuth.ts",
@@ -1140,11 +1141,12 @@
     {
       "path": "artifacts/api-server/src/lib/requestPerformance.ts",
       "ownership": "mixed_legacy",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Platform Engineering",
       "externalPilot": "quarantine",
-      "note": "Live-first surface requires route/domain review before corridor migration."
+      "note": "Process-local timer, numerical aggregates and normalized route timings only. No durable tenant writes. Staging async isolation and safe request performance tests.",
+      "reviewSha256": "a6ec26572926692a2b295a1d5f154bf87d7c9c0ef1220d59586d9183c12cc3b2"
     },
     {
       "path": "artifacts/api-server/src/lib/season.ts",
@@ -1265,18 +1267,22 @@
     {
       "path": "artifacts/api-server/src/lib/studentPhoto.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Evidence & Storage",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Photo flags use matching student, active branch and application under a row lock. Staging covers cross-office photo suppression and metadata refresh.",
+      "reviewSha256": "77b8e6f9bf48fda014307c2b7cd0d8e5865eca8c750fa0f7b3428bbf6ef56e6f"
     },
     {
       "path": "artifacts/api-server/src/lib/studentPhotoThumbnail.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "AI Platform",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Private per-render directory removed on exit, bounded source and output. Session, file grants and document revision checked around revision-keyed thumbnail reads. Covered by staging photo and read-path tests.",
+      "reviewSha256": "4b425ef7849bc64a1cc4bf59d15000a63219ba095ccb3227867e76cf7c15d66a"
     },
     {
       "path": "artifacts/api-server/src/lib/systemHealthReadStore.ts",
@@ -2005,20 +2011,22 @@
     {
       "path": "artifacts/api-server/src/routes/socialAdvertising.ts",
       "ownership": "external_integration",
-      "enforcement": "quarantine_required",
+      "enforcement": "receipt_guarded",
       "risk": "critical",
       "owner": "Growth & Social",
       "externalPilot": "quarantine",
-      "note": "Ads Control requires explicit permissions and dual approval, provisions new campaigns paused, and remains quarantined until signed active-context adoption and provider pilot approval."
+      "note": "Six handlers bind the current direct actor and permission at transaction boundaries. Approval revalidates the independent maker. Isolated staging advertising tests cover tenant RLS, separate spend approval, budget and provider guards, append-only evidence. No live spend.",
+      "reviewSha256": "84dea8515e7233e3e2c423c6e04583b2b983d0645b51cb4f5275deda3d927240"
     },
     {
       "path": "artifacts/api-server/src/routes/socialOperations.ts",
       "ownership": "external_integration",
-      "enforcement": "quarantine_required",
+      "enforcement": "receipt_guarded",
       "risk": "critical",
       "owner": "Growth & Social",
       "externalPilot": "quarantine",
-      "note": "Management and dual approval are available internally; provider connectivity, publishing and performance workers remain independently default-off."
+      "note": "Interactive transactions check the live direct user, scope and grant before and after work. Approval rechecks a distinct active creator. Media ownership, receipt replay and provider separation tested using isolated staging DB. No live provider enabled.",
+      "reviewSha256": "8e5252ee7b7749f82a309b14ead5f32eb6ce36ed8a7ca6373144ba593e628659"
     },
     {
       "path": "artifacts/api-server/src/routes/staffCards.ts",
