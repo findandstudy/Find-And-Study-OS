@@ -556,6 +556,16 @@ try {
   await sandboxPage.route("**/*", routeSandbox);
   const device = await sandboxPage.context().newCDPSession(sandboxPage);
   await device.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+  // Some Linux headless builds report neither a mouse nor touch after
+  // disabling touch emulation. Provide the missing mouse in this fixture.
+  // Re-enabling touch below still exercises the actual tablet breakpoint.
+  await sandboxPage.addInitScript(() => {
+    const media = window.matchMedia.bind(window);
+    if (media("(pointer: fine)").matches || media("(pointer: coarse)").matches) return;
+    window.matchMedia = query => media(query === "(min-width: 1024px) and (hover: hover) and (pointer: fine)"
+      ? "(min-width: 1024px) and (not (pointer: coarse))"
+      : query);
+  });
 
   sandboxPage.on("requestfailed", request => { if (request.url().startsWith(sandboxOrigin)) pageErrors.push(new URL(request.url()).pathname + " " + request.failure()?.errorText); });
   await sandboxPage.goto(sandboxOrigin + "/staff/messages");
@@ -951,8 +961,9 @@ try {
   }
 
   await sandboxPage.setViewportSize({ width: 1440, height: 900 });
+  await sandboxPage.locator('[data-layout="desktop"]').waitFor();
   const desktopRow = swipeRow(ordinaryRow);
-  await desktopRow.scrollIntoViewIfNeeded();
+  await desktopRow.click({ trial: true });
   const desktopBox = await desktopRow.boundingBox();
   assert.ok(desktopBox);
   const desktopX = desktopBox.x + desktopBox.width / 2;
@@ -980,6 +991,7 @@ try {
 
   await sandboxPage.setViewportSize({ width: 375, height: 780 });
   await device.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
+  await sandboxPage.locator('[data-layout="single"]').waitFor();
   await swipe(ordinaryRow, 20);
   assert.equal(await swipeRow(ordinaryRow).getAttribute("data-swipe-side"), null);
   await swipe(unreadRow, 1, -100);
