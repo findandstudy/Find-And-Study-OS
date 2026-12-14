@@ -32,8 +32,9 @@ import {
   educationRecordsTable,
   studentEducationRecordsTable,
 } from "@workspace/db";
-import { eq, and, isNull, isNotNull, ne, or, desc } from "drizzle-orm";
-import { buildProfile, mapDocType, REQUIRED_DOCS, extractStudentDocumentRefs, selectPriorSchoolName, buildSignedStudentPhotoPath, buildSignedDocumentPath, validateIdentityFields, formatIdentityErrors, portalPreflightManifest, sitPassportIdentityProofFromDocument } from "@workspace/portal-adapters";
+import { approvedPortalDocument } from "./mandatoryDocuments.js";
+import { eq, and, isNull, isNotNull, or, desc } from "drizzle-orm";
+import { buildProfile, mapDocType, REQUIRED_DOCS, extractStudentDocumentRefs, selectPriorSchoolName, buildSignedDocumentPath, validateIdentityFields, formatIdentityErrors, portalPreflightManifest, sitPassportIdentityProofFromDocument } from "@workspace/portal-adapters";
 import type { SubmitProfile, SubmitFiles, StudentDocumentRef } from "@workspace/portal-adapters";
 import {
   resolveAltinbasPassportDates,
@@ -144,12 +145,6 @@ export interface DraftApplicationPreflightInput {
   universityName: string | null;
 }
 
-function eligibleDocument(studentId: number, applicationId: number | null) {
-  return and(eq(documentsTable.studentId, studentId), isNull(documentsTable.deletedAt), ne(documentsTable.status, "rejected"),
-    applicationId === null ? isNull(documentsTable.applicationId)
-      : or(isNull(documentsTable.applicationId), eq(documentsTable.applicationId, applicationId)));
-}
-
 async function buildPreflightSnapshotFromRecords(
   applicationId: number | null,
   student: StudentRow,
@@ -167,7 +162,7 @@ async function buildPreflightSnapshotFromRecords(
     db.select({ type: documentsTable.type })
       .from(documentsTable)
       .where(and(
-        eligibleDocument(student.id, applicationId),
+        approvedPortalDocument(student.id, applicationId),
         or(
           isNotNull(documentsTable.fileUrl),
           isNotNull(documentsTable.fileKey),
@@ -197,7 +192,7 @@ async function buildPreflightSnapshotFromRecords(
   profile.addressCity ||= residence.addressCity;
   profile.addressZip ||= residence.postalCode;
   if (merged.length > 0) profile.educationRecords = merged as any;
-  if (student.photoUrl?.trim()) profile.photoUrl = student.photoUrl.trim();
+  // The CRM avatar is not an approved portal document.
 
   return {
     applicationId,
@@ -752,7 +747,7 @@ async function collectDocuments(
       confidenceScore: documentsTable.confidenceScore,
     })
     .from(documentsTable)
-    .where(eligibleDocument(studentId, applicationId))
+    .where(approvedPortalDocument(studentId, applicationId))
     .orderBy(desc(documentsTable.createdAt));
 
   // Sort: content-bearing records first so they win the first-wins slot race
@@ -866,20 +861,13 @@ async function collectDocuments(
 
   // URL refs for URL-fetching create webhooks (e.g. SIT). Independent of the
   // local-file download above — derived directly from the CRM document rows.
-  const { photoUrl: docPhotoUrl, hasPhotoDoc, documents: documentRefs } = extractStudentDocumentRefs(docs);
-  let photoUrl = docPhotoUrl;
-  if (!photoUrl && hasPhotoDoc) {
-    // Photo exists but only as base64/DB content (no public object URL). Fall
-    // back to a signed, auth-free photo-endpoint URL the webhook can fetch.
-    const signed = buildSignedStudentPhotoPath(studentId);
-    if (signed) photoUrl = signed;
-  }
-  console.log(
-    `[portal-profile] ${logLabel} doc urls — photo: ${photoUrl ? "yes" : "no"}` +
-    ` | documents: ${documentRefs.length}` +
-    (documentRefs.length ? ` [${documentRefs.map((d) => d.type).join(", ")}]` : ""),
-  );
-
+  // Never use a mutable "latest student photo" or a raw stored URL. Each
+  // reference is scoped to the approved document row and rechecked on fetch.
+  const photo = docs.find(d => /^(photo|photograph)$/i.test(d.type.trim()));
+  const photoUrl = photo ? buildSignedDocumentPath(photo.id) ?? undefined : undefined;
+  const { documents: documentRefs } = extractStudentDocumentRefs(docs.map(d => ({
+    ...d, fileUrl: null, fileKey: d.fileKey || d.fileUrl,
+  })));
   return { files, tempDir, filledSlots, missingSlots, downloadErrors, photoUrl, documentRefs, hasContentBearingDocs, passportIdentityProof };
 }
 

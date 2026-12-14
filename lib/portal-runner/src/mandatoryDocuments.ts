@@ -1,5 +1,6 @@
 import {
   applicationsTable,
+  applicationPassportRenewalsTable, programsTable,
   catalogOptionsTable,
   db,
   degreeDocumentRequirementsTable,
@@ -7,7 +8,25 @@ import {
   programDocumentRequirementsTable,
 } from "@workspace/db";
 import { findMissingMandatoryTypes } from "@workspace/doc-equivalence";
-import { and, eq, isNull, ne, or, sql } from "drizzle-orm";
+import { and, eq, isNull, or, sql } from "drizzle-orm";
+
+/** Shared predicate for preflight, file references and portal dispatch. */
+export function approvedPortalDocument(studentId: number, applicationId: number | null) {
+  const d = documentsTable;
+  return and(eq(d.studentId, studentId), isNull(d.deletedAt), eq(d.status, "approved"),
+    applicationId === null ? isNull(d.applicationId) : or(isNull(d.applicationId), eq(d.applicationId, applicationId)),
+    sql`coalesce(nullif(${d.fileKey}, ''), nullif(${d.fileUrl}, ''), nullif(${d.fileData}, '')) is not null`);
+}
+
+export class PortalDocumentsPending extends Error {
+  constructor() { super("PORTAL_DOCUMENT_APPROVAL_PENDING"); }
+}
+
+export async function requireApprovedPortalDocuments(applicationId: number) {
+  const status = await getApplicationMandatoryDocumentStatus(applicationId);
+  if (!status) throw new Error("PORTAL_APPLICATION_UNAVAILABLE");
+  if (status.missing.length) throw new PortalDocumentsPending();
+}
 
 export interface EffectiveDocRequirement {
   documentType: string;
@@ -140,9 +159,10 @@ export async function getApplicationMandatoryDocumentStatus(
       id: applicationsTable.id,
       studentId: applicationsTable.studentId,
       programId: applicationsTable.programId,
-      level: applicationsTable.level,
+      level: sql<string | null>`coalesce(nullif(trim(${applicationsTable.level}), ''), ${programsTable.degree})`,
     })
     .from(applicationsTable)
+    .leftJoin(programsTable, eq(programsTable.id, applicationsTable.programId))
     .where(
       and(
         eq(applicationsTable.id, applicationId),
@@ -152,7 +172,7 @@ export async function getApplicationMandatoryDocumentStatus(
     .limit(1);
   if (!application) return null;
 
-  const [requirements, documents] = await Promise.all([
+  const [requirements, documents, [renewal]] = await Promise.all([
     getEffectiveDocRequirements({
       programId: application.programId,
       level: application.level,
@@ -160,17 +180,10 @@ export async function getApplicationMandatoryDocumentStatus(
     db
       .select({ type: documentsTable.type })
       .from(documentsTable)
-      .where(
-        and(
-          eq(documentsTable.studentId, application.studentId),
-          or(isNull(documentsTable.applicationId), eq(documentsTable.applicationId, application.id)),
-          isNull(documentsTable.deletedAt),
-          or(
-            isNull(documentsTable.status),
-            ne(documentsTable.status, "rejected"),
-          ),
-        ),
-      ),
+      .where(approvedPortalDocument(application.studentId, application.id)),
+    db.select({id: applicationPassportRenewalsTable.applicationId}).from(applicationPassportRenewalsTable)
+      .where(and(eq(applicationPassportRenewalsTable.applicationId, applicationId),
+        isNull(applicationPassportRenewalsTable.resolvedAt))).limit(1),
   ]);
 
   const mandatory = mandatoryDocTypes(requirements);
@@ -181,6 +194,11 @@ export async function getApplicationMandatoryDocumentStatus(
     mandatory,
     new Set(uploaded.map((type) => type.toLowerCase())),
   );
+
+  if (renewal) {
+    if (!mandatory.includes("passport")) mandatory.push("passport");
+    if (!missing.includes("passport")) missing.push("passport");
+  }
 
   return {
     applicationId: application.id,

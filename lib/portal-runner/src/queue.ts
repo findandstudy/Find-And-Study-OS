@@ -29,6 +29,14 @@
 import { pool } from "@workspace/db";
 import { buildStaleIneligibleQueueStatement } from "./queueReconcilePolicy.js";
 
+// Wake on a relevant approval. The bounded recheck also covers a changed
+// requirement, a resolved renewal, or an approval racing the lease release.
+const documentWaitReady = `(error IS DISTINCT FROM 'PORTAL_DOCUMENT_APPROVAL_PENDING'
+  OR updated_at <= now() - interval '30 minutes'
+  OR EXISTS (SELECT 1 FROM documents d WHERE d.student_id=portal_submissions.student_id
+    AND (d.application_id IS NULL OR d.application_id=portal_submissions.application_id)
+    AND d.deleted_at IS NULL AND d.status='approved' AND d.updated_at > portal_submissions.updated_at))`;
+
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
@@ -89,7 +97,7 @@ function buildClaimConditions(filters: ClaimFilters): {
 } {
   // This runner has no signed organization grant. A shared adapter key
   // does not authorize it to claim or repair organization-owned work.
-  const conditions: string[] = ["status = 'queued'", "deleted_at IS NULL", "organization_id IS NULL"];
+  const conditions: string[] = ["status = 'queued'", "deleted_at IS NULL", "organization_id IS NULL", documentWaitReady];
   const params: unknown[] = [];
   const isManualCond = `(meta->>'manual')::boolean IS TRUE`;
   const gatedConditions: string[] = [];
@@ -457,6 +465,7 @@ export async function claimById(id: number, workerId: string): Promise<ClaimedSu
       SELECT ${CLAIM_COLS}
       FROM portal_submissions
       WHERE id = $1 AND organization_id IS NULL
+        AND ${documentWaitReady}
         AND status = 'queued'
         AND deleted_at IS NULL
         AND (

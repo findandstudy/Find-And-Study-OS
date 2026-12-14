@@ -7,7 +7,7 @@
  * `crm_university_id`'yi otomatik doldurur.
  *
  * Kurallar:
- *   - Yalnız `crm_university_id` yazılır; başka veri değişmez.
+ *   - Bağ değişince eski doğrulama geçersizleşir ve işlem geçmişine yazılır.
  *   - Belirsiz / çoklu yakın aday → NULL bırak, "unmatched" raporla (asla yanlış bağlama).
  *   - Elle doğrulanmış mevcut bağ otomatik EZİLMEZ (force=true hariç).
  *   - `study_in_turkey` gibi toplayıcılar bilerek unlinked bırakılır.
@@ -19,7 +19,11 @@ import {
   universitiesTable,
   programsTable,
 } from "@workspace/db";
-import { and, count, eq, isNull } from "drizzle-orm";
+import { and, count, eq, isNull, sql } from "drizzle-orm";
+import type { Request } from "express";
+import { isAdminRole } from "./roles";
+import { lockWriteActor, WriteAuthorityChanged } from "./writeAuthority";
+import { type AuditTransaction, writeAuditInTransaction } from "./transactionAudit";
 import { transliterateToLatin } from "./textNormalize";
 
 // ---------------------------------------------------------------------------
@@ -168,23 +172,45 @@ interface CrmCandidate {
  *                    left as-is).
  */
 export async function reconcilePortalUniversityCrmLinks(
-  opts?: { force?: boolean },
+  opts: { request: Request; force?: boolean },
 ): Promise<ReconcileResult> {
-  const force = !!opts?.force;
+  const request = opts?.request;
+  if (!request?.user || !isAdminRole(request.user.role) || request.impersonatedSession) {
+    throw new WriteAuthorityChanged();
+  }
+  return db.transaction(async tx => {
+    await lockWriteActor(tx, request, ["settings.view", "settings.edit"]);
+    return reconcile(tx, { request, force: opts.force === true });
+  }, { isolationLevel: "serializable" }).catch(error => {
+    // Do not replay a forced match against a changed administrator selection.
+    if (["40001", "40P01"].includes(error?.cause?.code ?? error?.code)) throw new WriteAuthorityChanged();
+    throw error;
+  });
+}
 
-  const portalRows = await db
+// No HTTP option selects this path. Scheduled work can only fill empty links.
+function reconcileUnlinkedUniversities() {
+  return db.transaction(tx => reconcile(tx, { force: false }), { isolationLevel: "serializable" });
+}
+
+async function reconcile(tx: AuditTransaction, context: {request: Request; force: boolean} | {request?: never; force: false}) {
+  const {request, force} = context;
+  const userId = request?.user?.id ?? null;
+  const portalRows = await tx
     .select({
       id: portalUniversitiesTable.id,
+      version: portalUniversitiesTable.verificationGeneration,
       universityKey: portalUniversitiesTable.universityKey,
       universityName: portalUniversitiesTable.universityName,
       isMultiPortal: portalUniversitiesTable.isMultiPortal,
       crmUniversityId: portalUniversitiesTable.crmUniversityId,
     })
     .from(portalUniversitiesTable)
-    .where(isNull(portalUniversitiesTable.deletedAt));
+    .where(isNull(portalUniversitiesTable.deletedAt))
+    .orderBy(portalUniversitiesTable.id);
 
   // CRM universities with their ACTIVE program counts.
-  const crmRows = await db
+  const crmRows = await tx
     .select({
       id: universitiesTable.id,
       name: universitiesTable.name,
@@ -358,16 +384,30 @@ export async function reconcilePortalUniversityCrmLinks(
       }
     }
 
-    // --- Write (only crm_university_id) ---
+    // Compare the exact mapping read above, then invalidate old partner evidence.
     if (chosen) {
       if (row.crmUniversityId === chosen.id) {
         // force recompute produced the same link — treat as already linked.
         result.alreadyLinked++;
       } else {
-        await db
-          .update(portalUniversitiesTable)
-          .set({ crmUniversityId: chosen.id })
-          .where(eq(portalUniversitiesTable.id, row.id));
+        const portal = portalUniversitiesTable;
+        const [changed] = await tx.update(portal).set({
+          crmUniversityId: chosen.id,
+          verificationGeneration: sql`${portal.verificationGeneration} + 1`,
+          updatedAt: new Date(),
+        }).where(and(
+          eq(portal.id, row.id), isNull(portal.deletedAt),
+          eq(portal.verificationGeneration, row.version),
+          eq(portal.universityKey, row.universityKey),
+          eq(portal.universityName, row.universityName),
+          eq(portal.isMultiPortal, false),
+          row.crmUniversityId === null ? isNull(portal.crmUniversityId) : eq(portal.crmUniversityId, row.crmUniversityId),
+        )).returning({id: portal.id});
+        if (!changed) throw new WriteAuthorityChanged();
+        await writeAuditInTransaction(tx, userId, "portal.university_linked", "portal_universities", changed.id, {
+          previousId: row.crmUniversityId, universityId: chosen.id, via: matchVia,
+          source: request ? "manual" : "schedule", force,
+        }, request?.ip);
         result.linked.push({
           universityKey: row.universityKey,
           universityName: row.universityName,
@@ -379,10 +419,12 @@ export async function reconcilePortalUniversityCrmLinks(
     }
   }
 
-  console.log(
-    `[PORTAL-LINK] reconcile done (force=${force}): linked=${result.linked.length} alreadyLinked=${result.alreadyLinked} unmatched=${result.unmatched.length} stale=${result.stale.length}`,
-  );
-
+  if (request) {
+    await writeAuditInTransaction(tx, userId, "relink_portal_universities", "portal_universities", undefined, {
+      force, linked: result.linked.length, alreadyLinked: result.alreadyLinked,
+      unmatched: result.unmatched.length, stale: result.stale.length,
+    }, request.ip);
+  }
   return result;
 }
 
@@ -402,13 +444,13 @@ export function startPortalUniversityLinker(): () => void {
   // Initial run shortly after boot (staggered from other checkers).
   initialTimer = setTimeout(() => {
     initialTimer = null;
-    reconcilePortalUniversityCrmLinks().catch((err) =>
-      console.error("[PORTAL-LINK] Initial reconcile error:", err),
+    reconcileUnlinkedUniversities().catch(() =>
+      console.error("[PORTAL-LINK] Initial reconcile failed"),
     );
   }, 25000);
   intervalHandle = setInterval(() => {
-    reconcilePortalUniversityCrmLinks().catch((err) =>
-      console.error("[PORTAL-LINK] Scheduled reconcile error:", err),
+    reconcileUnlinkedUniversities().catch(() =>
+      console.error("[PORTAL-LINK] Scheduled reconcile failed"),
     );
   }, CHECK_INTERVAL);
   return stopPortalUniversityLinker;

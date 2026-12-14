@@ -5,6 +5,7 @@ import type { ClaimedSubmission } from "./queue.js";
 import { getPortalExecutionVerification, samePortalPartnerVerificationBinding,
   type PortalPartnerVerificationBinding as Binding } from "./partnerVerification.js";
 import { resolveAdapterKey } from "./resolveAdapter.js";
+import { requireApprovedPortalDocuments } from "./mandatoryDocuments.js";
 
 // Every queue consumer, including a targeted retry, must own the same lease
 // and use the same verified account through profile, login and submit.
@@ -23,6 +24,7 @@ export async function bindPortalExecution(
         (mode === "dry" ? !current.binding?.strictDryRunCapable : !current.strictDryRunPassed)) {
       throw new Error("PORTAL_VERIFICATION_CHANGED");
     }
+    await requireApprovedPortalDocuments(claim.applicationId);
     await requirePortalWorkerScope(claim, workerId, binding, revision);
   }
   await revalidateWorker();
@@ -48,6 +50,7 @@ export async function bindDiagnosticDryRun(applicationId: number, universityKey:
     const state = await getPortalExecutionVerification({universityKey: binding.universityKey, adapterKey});
     if (!state?.testLoginPassed || !state.binding?.strictDryRunCapable ||
         !samePortalPartnerVerificationBinding(binding, state.binding)) throw new Error("PORTAL_VERIFICATION_CHANGED");
+    await requireApprovedPortalDocuments(applicationId);
     await validateProfileTarget(applicationId, binding, revision);
   }
   await revalidateWorker();

@@ -26,7 +26,7 @@ import {
   writebackResult,
   runSubmission,
   resolveAdapterKey,
-  getPortalExecutionVerification, bindPortalExecution, cleanupPortalProfile,
+  getPortalExecutionVerification, bindPortalExecution, cleanupPortalProfile, PortalDocumentsPending, deferPortalDocuments,
   recordPortalPartnerVerificationReceipt,
   samePortalPartnerVerificationBinding,
 } from "@workspace/portal-runner";
@@ -194,7 +194,11 @@ async function main(): Promise<void> {
     console.log("  alreadyExists :", runResult.result.alreadyExists);
     console.log("  programMissing:", runResult.result.programMissing);
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
+    if (err instanceof PortalDocumentsPending) {
+      await deferPortalDocuments(sub, WORKER_ID);
+      return;
+    }
+    const msg = "PORTAL_EXECUTION_FAILED";
     if (effectiveMode === "dry" && adapterRunStarted && verificationBefore?.binding) {
       const verificationAfter = await getPortalExecutionVerification({
         universityKey: executionUniversityKey,

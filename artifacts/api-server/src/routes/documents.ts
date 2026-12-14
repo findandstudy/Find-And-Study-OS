@@ -690,6 +690,8 @@ router.get("/documents/:id/file", async (req, res): Promise<void> => {
   if (!verifyDocumentSignature(id, exp, sig)) {
     res.status(403).json({ error: "Forbidden" }); return;
   }
+  res.setHeader("Cache-Control", "private, no-store");
+  res.setHeader("Referrer-Policy", "no-referrer");
   const [doc] = await db
     .select({
       fileKey: documentsTable.fileKey,
@@ -699,12 +701,9 @@ router.get("/documents/:id/file", async (req, res): Promise<void> => {
       name: documentsTable.name,
     })
     .from(documentsTable)
-    .where(and(eq(documentsTable.id, id), isNull(documentsTable.deletedAt)));
+    .where(and(eq(documentsTable.id, id), isNull(documentsTable.deletedAt), eq(documentsTable.status, "approved")));
   if (!doc) {
-    // Row missing or soft-deleted — distinct from "row exists but storage
-    // object is gone" so 404s are diagnosable from logs (e.g. doc 5045).
-    console.warn(`[DOCUMENTS] signed file #${id} 404 — document row missing or deleted`);
-    res.status(404).json({ error: `Document #${id} not found (row missing or deleted)` }); return;
+    res.status(404).json({ error: "Document unavailable" }); return;
   }
   if (!doc.fileKey && !doc.fileData && !doc.fileUrl) {
     console.warn(`[DOCUMENTS] signed file #${id} 404 — row exists but has no content (empty stub)`);

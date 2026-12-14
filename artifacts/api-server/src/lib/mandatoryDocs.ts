@@ -1,5 +1,5 @@
 import { writeAuditInTransaction } from "./transactionAudit";
-import { hasOpenPassportRenewal } from "./passportRenewal";
+import { approvedPortalDocument, getApplicationMandatoryDocumentStatus } from "@workspace/portal-runner";
 import {
   db,
   applicationsTable,
@@ -121,27 +121,17 @@ export async function checkMandatoryDocsForStudent(
 export async function checkMandatoryDocsForApplication(
   applicationId: number,
 ): Promise<MandatoryDocCheckResult | null> {
-  const [app] = await db
-    .select({
-      programId: applicationsTable.programId,
-      level: applicationsTable.level,
-      studentId: applicationsTable.studentId,
-    })
-    .from(applicationsTable)
-    .where(
-      and(
-        eq(applicationsTable.id, applicationId),
-        isNull(applicationsTable.deletedAt),
-      ),
-    )
-    .limit(1);
+  return getApplicationMandatoryDocumentStatus(applicationId);
+}
 
-  if (!app) return null;
-  const result = await checkMandatoryDocsForStudent(app.programId, app.studentId, app.level);
-  if (await hasOpenPassportRenewal(applicationId)) {
-    return { ...result, missing: [...new Set([...result.missing, "passport"])], mandatory: [...new Set([...result.mandatory, "passport"])] };
-  }
-  return result;
+// Before fan-out creates a destination application, only the student's
+// approved, non-application-specific documents can follow it.
+export async function checkPortalDestinationDocuments(
+  programId: number, studentId: number, level: string | null, applicationId: number | null,
+) {
+  const docs = await db.select({ type: documentsTable.type }).from(documentsTable)
+    .where(approvedPortalDocument(studentId, applicationId));
+  return checkMandatoryDocs(programId, docs.map(d => d.type), level);
 }
 
 /**

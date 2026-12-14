@@ -31,6 +31,9 @@ import { portalExecutionAdmissionGate } from "./admission/portalAdmissionEligibi
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { PortalDocumentsPending } from "./mandatoryDocuments.js";
+import { and, eq, isNull, sql } from "drizzle-orm";
+import { auditLogsTable, portalSubmissionsTable as queue, db } from "@workspace/db";
 import {
   resolveAdapterByKey,
   resolveAdapterForUniversity,
@@ -380,6 +383,7 @@ export async function runSubmission(
       },
     };
   } catch (error) {
+    if (error instanceof PortalDocumentsPending) throw error;
     if (error instanceof PortalSubmissionBlockedError) {
       return {
         result: {
@@ -413,6 +417,33 @@ export async function runSubmission(
 // ---------------------------------------------------------------------------
 // Internal helpers
 // ---------------------------------------------------------------------------
+
+// Never convert a pre-dispatch approval wait into a failed application, a
+// provider retry, or a new submission. Leave the original intent in the queue.
+export async function deferPortalDocuments(claim: ClaimedSubmission, workerId: string): Promise<boolean> {
+  return db.transaction(async tx => {
+    const [row] = await tx.update(queue).set({
+      status: "queued", error: "PORTAL_DOCUMENT_APPROVAL_PENDING", lockedBy: null, lockedAt: null,
+      updatedAt: sql`clock_timestamp()`,
+    }).where(and(
+      eq(queue.id, claim.id), eq(queue.applicationId, claim.applicationId), eq(queue.studentId, claim.studentId),
+      eq(queue.status, "running"), eq(queue.lockedBy, workerId), eq(queue.attempts, claim.attempts + 1),
+      eq(queue.universityKey, claim.universityKey), eq(queue.mode, claim.mode),
+      isNull(queue.deletedAt), isNull(queue.providerCommittedAt), isNull(queue.organizationId),
+      sql`exists (select 1 from applications a join students s on s.id=a.student_id
+         join branches b on b.id=s.branch_id and b.archived_at is null
+         where a.id=${queue.applicationId} and s.id=${queue.studentId}
+           and a.branch_id=s.branch_id and a.agent_id is not distinct from s.agent_id
+           and a.deleted_at is null and s.deleted_at is null)`,
+    )).returning({id: queue.id});
+    if (!row) return false;
+    await tx.insert(auditLogsTable).values({
+      action: "portal.awaiting_document_approval", resource: "portal_submission", resourceId: row.id,
+      changes: JSON.stringify({applicationId: claim.applicationId, attempt: claim.attempts + 1}),
+    });
+    return true;
+  });
+}
 
 export async function cleanupPortalProfile(tempDir: string): Promise<void> {
   if (path.dirname(tempDir) !== path.resolve(os.tmpdir()) ||

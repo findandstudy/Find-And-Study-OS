@@ -10,7 +10,7 @@ import {
   runSubmission,
   writebackResult,
   resolveAdapterKey,
-  getPortalExecutionVerification, bindPortalExecution, cleanupPortalProfile,
+  getPortalExecutionVerification, bindPortalExecution, cleanupPortalProfile, PortalDocumentsPending, deferPortalDocuments,
   recordPortalPartnerVerificationReceipt,
   samePortalPartnerVerificationBinding,
 } from "@workspace/portal-runner";
@@ -138,6 +138,10 @@ async function run(): Promise<void> {
     console.log(`\n[force-drain] === RESULT ===`);
     console.log(`[force-drain] #${sub.id} → ${status}`);
   } catch (err) {
+    if (err instanceof PortalDocumentsPending) {
+      await deferPortalDocuments(sub, WORKER_ID);
+      return;
+    }
     const msg = "PORTAL_EXECUTION_FAILED";
     if (sub.mode === "dry" && adapterRunStarted && verificationBefore?.binding) {
       const verificationAfter = await getPortalExecutionVerification({

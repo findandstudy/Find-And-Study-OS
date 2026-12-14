@@ -20,7 +20,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { and, asc, eq, isNull } from "drizzle-orm";
 import { db, pool, pipelineStagesTable, portalUniversitiesTable, portalAutomationSettingsTable } from "@workspace/db";
-import { claimNextWithLaneLease, type ClaimedSubmission, type ClaimedSubmissionLease, cancelStaleIneligibleQueued, releaseStale, requeueStuck, buildStudentProfile, runSubmission, writebackResult, handleNeedsFallback, resolveAdapterKey, getNonGraduatedExperimentalAdapterKeys, portalEvidenceFromError, getApplicationMandatoryDocumentStatus, getPortalExecutionVerification, loadPortalPartnerVerificationStates, recordPortalPartnerVerificationReceipt, samePortalPartnerVerificationBinding, claimNextPortalWorkerJob, currentPortalRuntimeReleaseId, parsePortalWorkerExecutionModes, recordPortalWorkerHeartbeat } from "@workspace/portal-runner";
+import { claimNextWithLaneLease, type ClaimedSubmission, type ClaimedSubmissionLease, cancelStaleIneligibleQueued, releaseStale, requeueStuck, buildStudentProfile, runSubmission, writebackResult, handleNeedsFallback, resolveAdapterKey, getNonGraduatedExperimentalAdapterKeys, portalEvidenceFromError, requireApprovedPortalDocuments, PortalDocumentsPending, deferPortalDocuments, getPortalExecutionVerification, loadPortalPartnerVerificationStates, recordPortalPartnerVerificationReceipt, samePortalPartnerVerificationBinding, claimNextPortalWorkerJob, currentPortalRuntimeReleaseId, parsePortalWorkerExecutionModes, recordPortalWorkerHeartbeat } from "@workspace/portal-runner";
 import { isSitFamilyKey } from "@workspace/portal-adapters";
 import { requireGhostscript, resolveWritebackTarget } from "@workspace/portal-runner";
 import { cleanupPortalProfile, bindPortalExecution } from "@workspace/portal-runner";
@@ -234,13 +234,7 @@ async function processClaimedSubmission(sub: ClaimedSubmission): Promise<void> {
     : null;
 
   try {
-    const mandatoryDocs = await getApplicationMandatoryDocumentStatus(sub.applicationId);
-    if (!mandatoryDocs || mandatoryDocs.missing.length > 0) {
-      const reason = mandatoryDocs ? `MISSING_MANDATORY_DOCUMENTS: ${mandatoryDocs.missing.join(", ")}` : `MISSING_MANDATORY_DOCUMENTS: application ${sub.applicationId} not found`;
-      console.error(`[portal-worker] Submission #${sub.id} blocked before portal access: ${reason}`);
-      await writebackResult(sub.id, null, reason, WORKER_ID);
-      return;
-    }
+    await requireApprovedPortalDocuments(sub.applicationId);
 
     // Verify the destination before reading private profile or document content.
     // Both dry AND real modes need credentials because dry mode still performs
@@ -334,6 +328,10 @@ async function processClaimedSubmission(sub: ClaimedSubmission): Promise<void> {
 
     console.log(`[portal-worker] Submission #${sub.id} run complete —` + ` submitted=${runResult.result.submitted}` + ` alreadyExists=${runResult.result.alreadyExists}` + ` programMissing=${runResult.result.programMissing}` + ` programFull=${runResult.result.programFull ?? false}`);
   } catch (err) {
+    if (err instanceof PortalDocumentsPending) {
+      await deferPortalDocuments(sub, WORKER_ID);
+      return;
+    }
     const msg = err instanceof Error && /^(PORTAL_[A-Z_]+|STRICT_DRY_RUN_BINDING_CHANGED)$/.test(err.message)
       ? err.message : "PORTAL_EXECUTION_FAILED";
     if (sub.mode === "dry" && adapterRunStarted && verificationBefore?.binding) {

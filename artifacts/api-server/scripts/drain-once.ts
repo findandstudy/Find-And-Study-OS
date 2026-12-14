@@ -46,7 +46,7 @@ import {
   writebackResult,
   portalEvidenceFromError,
   getNonGraduatedExperimentalAdapterKeys,
-  getPortalExecutionVerification, bindPortalExecution, cleanupPortalProfile, resolveAdapterKey,
+  getPortalExecutionVerification, bindPortalExecution, cleanupPortalProfile, PortalDocumentsPending, deferPortalDocuments, resolveAdapterKey,
   loadPortalPartnerVerificationStates,
 } from "@workspace/portal-runner";
 import { resolveVerifiedPortalCreds } from "../../portal-automation-worker/src/credResolver.js";
@@ -308,6 +308,10 @@ async function drain(): Promise<void> {
       results.push({ id: sub.id, status: status as DrainResult["status"] });
       console.log(`[drain-once] #${sub.id} → ${status}`);
     } catch (err) {
+      if (err instanceof PortalDocumentsPending) {
+        await deferPortalDocuments(sub, WORKER_ID);
+        processed++; continue;
+      }
       const msg = "PORTAL_EXECUTION_FAILED";
       console.error(`[drain-once] #${sub.id} failed: ${msg}`);
       await writebackResult(

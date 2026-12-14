@@ -69,7 +69,7 @@ import {
 } from "../lib/portalAccess";
 import { ADMIN_ROLES, STAFF_ROLES } from "../lib/roles";
 import { transliterateToLatin } from "../lib/textNormalize";
-import { checkMandatoryDocsForApplication, checkMandatoryDocsForStudent } from "../lib/mandatoryDocs.js";
+import { checkMandatoryDocsForApplication, checkPortalDestinationDocuments } from "../lib/mandatoryDocs.js";
 import { getDocLabel } from "../lib/docNaming.js";
 import { getValidated, validate } from "../middlewares/validate";
 import {
@@ -1773,11 +1773,18 @@ async function fanOutApplicationToUniversities(
       }
       const program = candidatePrograms.find((p) => String(p.id) === matched.match.id)!;
 
-      const docStatus = await checkMandatoryDocsForStudent(
-        program.id,
-        srcApp.studentId,
-        program.degree,
-      );
+      const [prior] = await db.select({ id: applicationsTable.id }).from(applicationsTable).where(and(
+        eq(applicationsTable.studentId, srcApp.studentId),
+        eq(applicationsTable.universityId, crmUniversityId),
+        eq(applicationsTable.season, srcApp.season),
+        eq(applicationsTable.programId, program.id),
+        sql`${applicationsTable.branchId} is not distinct from ${srcApp.branchId}`,
+        sql`${applicationsTable.agentId} is not distinct from ${srcApp.agentId}`,
+        isNull(applicationsTable.deletedAt),
+      )).orderBy(applicationsTable.id).limit(1);
+      const docStatus = prior ? await getApplicationMandatoryDocumentStatus(prior.id)
+        : await checkPortalDestinationDocuments(program.id, srcApp.studentId, program.degree, null);
+      if (!docStatus) throw new WriteAuthorityChanged();
       if (docStatus.missing.length > 0) {
         results.push({
           universityKey: uni.universityKey,
@@ -1836,6 +1843,7 @@ async function fanOutApplicationToUniversities(
               and ${applicationsTable.programId} = ${program.id} then 0 else 1 end`, applicationsTable.id)
             .limit(1);
 
+          if (prior?.id !== existingApp?.id) throw new WriteAuthorityChanged();
           await lockFanoutDestination(tx, {
             authority, source: srcApp, destination: routeVia ?? uni, viaAggregator: !!routeVia,
             universityId: crmUniversityId, program, existingId: existingApp?.id, mode,
@@ -2680,21 +2688,7 @@ router.post(
   validate({ body: relinkUniversitiesBodySchema }),
   async (req, res): Promise<void> => {
     const { force } = getValidated<RelinkUniversitiesSchemas>(req).body;
-    const result = await reconcilePortalUniversityCrmLinks({ force: !!force });
-    await logAudit(
-      req.user!.id,
-      "relink_portal_universities",
-      "portal_universities",
-      undefined,
-      {
-        force: !!force,
-        linked: result.linked.length,
-        alreadyLinked: result.alreadyLinked,
-        unmatched: result.unmatched.length,
-        stale: result.stale.length,
-      },
-      req.ip,
-    );
+    const result = await reconcilePortalUniversityCrmLinks({ request: req, force: !!force });
     res.json(result);
   },
 );

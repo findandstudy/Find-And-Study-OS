@@ -78,6 +78,33 @@ try{
  await assert.rejects(worker.resolvePortalCreds(destination.universityKey,"different"),/BINDING_UNAVAILABLE/);
  await assert.rejects(worker.resolveVerifiedPortalCreds({...binding,credentialId:binding.credentialId+5}),/BINDING_UNAVAILABLE/);
  await assert.rejects(worker.resolveVerifiedPortalCreds({...binding,credentialUpdatedAt:new Date(0)}),/BINDING_UNAVAILABLE/);
+ const {reconcilePortalUniversityCrmLinks:relink}=await import("../src/lib/portalUniversityLinker");
+ const [owner]=await db.insert(usersTable).values({role:"super_admin",isActive:true,emailVerified:true,
+    email:`relink-${tag}@example.invalid`,firstName:"TEST",lastName:"OWNER"}).returning();
+ const ownerSid=await createSession({user:owner as any,access_token:"TEST ONLY"},owner.id);
+ const ownerReq={user:owner,headers:{},cookies:{sid:ownerSid}} as unknown as express.Request;
+ const [unlinked]=await db.insert(portalUniversitiesTable).values({universityKey:"link_"+tag,universityName:university.name,adapterKey:"link_"+tag}).returning();
+ const mapping=async()=> (await db.select({id:portalUniversitiesTable.crmUniversityId,
+   version:portalUniversitiesTable.verificationGeneration}).from(portalUniversitiesTable).where(eq(portalUniversitiesTable.id,unlinked.id)))[0];
+ await assert.rejects(relink({request,force:true}),WriteAuthorityChanged);
+ await assert.rejects(relink({request:{...ownerReq,cookies:{sid:sessions[0]}} as express.Request}),WriteAuthorityChanged);
+ await assert.rejects(relink({request:{...ownerReq,impersonatedSession:true} as express.Request}),WriteAuthorityChanged);
+ await db.update(usersTable).set({permissionOverrides:{"settings.edit":false}}).where(eq(usersTable.id,owner.id));
+ await assert.rejects(relink({request:ownerReq,force:true}),WriteAuthorityChanged);
+ await db.update(usersTable).set({permissionOverrides:owner.permissionOverrides}).where(eq(usersTable.id,owner.id));
+ check("denied and revoked link requests cannot change the destination",await mapping(),{id:null,version:unlinked.verificationGeneration});
+ const hook="relink_"+tag;
+ await pool.query(`CREATE FUNCTION ${hook}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action='relink_portal_universities' THEN RAISE EXCEPTION 'TEST_RELINK_AUDIT'; END IF; RETURN NEW; END $$; CREATE TRIGGER ${hook} BEFORE INSERT ON audit_logs FOR EACH ROW EXECUTE FUNCTION ${hook}()`);
+ try {
+   await assert.rejects(relink({request:ownerReq}),(e:any)=>String(e.cause?.message??e.message).includes("TEST_RELINK_AUDIT"));
+   check("link and verification generation roll back with a failed audit",await mapping(),{id:null,version:unlinked.verificationGeneration});
+ } finally {await pool.query(`DROP TRIGGER ${hook} ON audit_logs; DROP FUNCTION ${hook}()`);}
+ await relink({request:ownerReq});
+ check("only the linked portal advances its credential generation",await mapping(),{id:university.id,version:unlinked.verificationGeneration+1});
+ await relink({request:ownerReq});
+ check("a repeat does not invalidate fresh partner verification",await mapping(),{id:university.id,version:unlinked.verificationGeneration+1});
+ const links=await db.select().from(auditLogsTable).where(and(eq(auditLogsTable.action,"portal.university_linked"),eq(auditLogsTable.resourceId,unlinked.id)));
+ check("per-destination receipt belongs to the acting administrator",links.map(l=>l.userId),[owner.id]);
  const [workerApp]=await db.insert(applicationsTable).values({studentId:student.id,branchId:branch.id,universityId:university.id,programId:program.id}).returning();
  const [job]=await db.insert(portalSubmissionsTable).values({studentId:student.id,applicationId:workerApp.id,
    universityKey:destination.universityKey,universityName:destination.universityName,adapterKey:destination.adapterKey,
@@ -99,6 +126,32 @@ try{
  await db.update(applicationsTable).set({branchId:branch.id}).where(eq(applicationsTable.id,workerApp.id));
  await assert.rejects(requirePortalWorkerScope(claim,tag,binding,rev),/TARGET_CHANGED/);
  checks.push("portal credentials and lease require the verified account, live office, exact job, current version and shared scope");
+ const {programDocumentRequirementsTable}=await import("@workspace/db");
+ const {claimById,deferPortalDocuments,requireApprovedPortalDocuments,getApplicationMandatoryDocumentStatus,PortalDocumentsPending}=await import("@workspace/portal-runner");
+ const {checkMandatoryDocsForApplication}=await import("../src/lib/mandatoryDocs");
+ const [required]=await db.insert(programDocumentRequirementsTable).values({programId:program.id,documentType:"passport",mandatory:true}).returning();
+ const sample={studentId:student.id,name:"TEST ONLY",type:"passport",fileData:Buffer.from("TEST").toString("base64"),mimeType:"application/pdf"};
+ const packet=await db.insert(documentsTable).values([
+   {...sample,applicationId:workerApp.id,status:"pending"},
+   {...sample,applicationId:otherApp.id,status:"approved"},
+   {...sample,applicationId:workerApp.id,status:"approved",fileData:null},
+   {...sample,applicationId:workerApp.id,type:"photo",status:"pending"},
+ ]).returning();
+ check("another application, pending and empty documents never satisfy an obligation",(await checkMandatoryDocsForApplication(workerApp.id))?.missing,["passport"]);
+ await assert.rejects(requireApprovedPortalDocuments(workerApp.id),PortalDocumentsPending);
+ check("another worker cannot defer the job",await deferPortalDocuments(claim,tag+"x"),false);
+ check("an owned job waits in the same queue",await deferPortalDocuments(claim,tag),true);
+ check("a deferred job does not spin on every poll",await claimById(job.id,tag),null);
+ await db.update(documentsTable).set({status:"approved",updatedAt:sql`clock_timestamp()`}).where(eq(documentsTable.id,packet[0].id));
+ const retry=await claimById(job.id,tag);
+ check("the same job is eligible when approved",retry?.id,job.id);
+ check("the previous claim cannot release a new attempt",await deferPortalDocuments(claim,tag),false);
+ await requireApprovedPortalDocuments(workerApp.id);
+ check("optional unapproved photos stay out of the packet",(await getApplicationMandatoryDocumentStatus(workerApp.id))?.uploaded,["passport"]);
+ await db.update(documentsTable).set({status:"rejected"}).where(eq(documentsTable.id,packet[0].id));
+ await assert.rejects(requireApprovedPortalDocuments(workerApp.id),PortalDocumentsPending);
+ for(const d of packet)await db.delete(documentsTable).where(eq(documentsTable.id,d.id));
+ await db.delete(programDocumentRequirementsTable).where(eq(programDocumentRequirementsTable.id,required.id));
  const {mkdtemp,stat,rm}=await import("node:fs/promises");
  const {tmpdir}=await import("node:os");
  const {join}=await import("node:path");
@@ -162,8 +215,20 @@ try{
  check("failed audit never changes profile",await db.select().from(studentsTable).where(eq(studentsTable.id,student.id)),original);
  const delegated=await createSession({user:actors[1] as any,access_token:"TEST ONLY",originalSid:sessions[0],issued_at:(await getSession(sessions[0]))!.issued_at});
  const app=express();app.use(express.json());app.use((req,_res,next)=>{const actor=Number(req.headers["x-fixture-actor"]??1);req.user=actors[actor] as any;req.cookies={sid:req.headers["x-fixture-delegated"]?delegated:sessions[actor]};next();});app.use("/api",intakeRouter);
+ app.use("/api",(await import("../src/routes/documents")).default);
  server=app.listen(0,"127.0.0.1");await once(server,"listening");base=`http://127.0.0.1:${(server.address() as any).port}`;
  async function call(path:string,body:unknown,actor=1,delegatedSession=false){const response=await fetch(base+path,{method:"POST",headers:{"Content-Type":"application/json","x-fixture-actor":String(actor),...(delegatedSession?{"x-fixture-delegated":"1"}:{})},body:JSON.stringify(body)});return {status:response.status,body:await response.json() as any};}
+ process.env.ASSET_URL_SIGNING_SECRET=randomUUID()+randomUUID();
+ const {buildSignedDocumentPath}=await import("@workspace/portal-adapters");
+ const [linkedDoc]=await db.insert(documentsTable).values({...sample,status:"approved",applicationId:workerApp.id}).returning();
+ const signed=buildSignedDocumentPath(linkedDoc.id);
+ assert.ok(signed);
+ const response=await fetch(base+signed);
+ check("a valid approved document is readable",response.status,200);
+ await response.arrayBuffer();
+ await db.update(documentsTable).set({status:"pending"}).where(eq(documentsTable.id,linkedDoc.id));
+ check("a valid link stops working after approval is revoked",(await fetch(base+signed)).status,404);
+ await db.delete(documentsTable).where(eq(documentsTable.id,linkedDoc.id));
  const preview=await call("/api/students/me/document-intake/preview",{documentIds:[document.id],mode:"manual",consent:true});check("student can preview the preserved document manually",preview.status,200);
  check("new city and gender fields are current snapshots",[preview.body.current.addressCity,preview.body.current.cityOfBirth,preview.body.current.gender],[null,null,null]);
  const approval={proposalId:preview.body.proposalId,changes:{addressCity:"GUJRAT",cityOfBirth:"LAHORE",gender:"male"},consent:true};
