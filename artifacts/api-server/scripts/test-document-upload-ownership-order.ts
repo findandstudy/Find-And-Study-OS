@@ -23,7 +23,7 @@ mock.method(globalThis, "fetch", async () => { throw new Error("REAL_FETCH_FORBI
 // Expected denials contain only synthetic fixture IDs; keep test output compact.
 mock.method(console, "warn", () => {});
 
-const { db, pool, usersTable, sessionsTable, rolesTable, studentsTable, leadsTable, agentsTable, objectOwnersTable, documentsTable, auditLogsTable, applicationsTable, applicationStageDocumentsTable, notificationRulesTable } = await import("@workspace/db");
+const { db, pool, branchesTable, agentBranchesTable, usersTable, sessionsTable, rolesTable, studentsTable, leadsTable, agentsTable, objectOwnersTable, documentsTable, auditLogsTable, applicationsTable, applicationStageDocumentsTable, notificationRulesTable } = await import("@workspace/db");
 mock.method(pool, "connect", () => { throw new Error("REAL_DATABASE_FORBIDDEN"); });
 mock.method(pool, "query", () => { throw new Error("REAL_DATABASE_FORBIDDEN"); });
 
@@ -31,9 +31,12 @@ const dialect = new PgDialect();
 const userId = 7001;
 let fixtureRole = "student";
 let expired = false;
-const student = { id: 8001, userId, deletedAt: null, branchId: null, assignedToId: userId, firstName: "SYNTHETIC", lastName: "FIXTURE", agentId: 9001 };
-const agent = { id: 9001, userId, parentAgentId: 9000, planTier: "full", featureOverrides: { lead_document_upload: true } };
-const lead = { id: 6001, agentId: agent.id, assignedToId: userId, convertedStudentId: null, firstName: "SYNTHETIC", lastName: "FIXTURE" };
+const branchId = 501;
+const permissions = ["leads.view", "documents.view", "documents.upload"];
+const userBranch = () => fixtureRole === "admin" ? branchId : null;
+const student = { id: 8001, userId, deletedAt: null, branchId, assignedToId: userId, firstName: "SYNTHETIC", lastName: "FIXTURE", agentId: 9001 };
+const agent = { id: 9001, userId, parentAgentId: null, status: "active", accessTier: "full", deletedAt: null, planTier: "full", featureOverrides: { lead_document_upload: true } };
+const lead = { id: 6001, branchId, deletedAt: null, agentId: agent.id, assignedToId: userId, convertedStudentId: null, firstName: "SYNTHETIC", lastName: "FIXTURE" };
 const key = "/objects/student-documents/synthetic-known-key";
 const canonicalKey = key.slice("/objects/".length);
 const pdf = await PDFDocument.create();
@@ -52,26 +55,43 @@ function queryRows(table: unknown, where: unknown): unknown[] {
     assert.ok(dialect.sqlToQuery(where as Parameters<PgDialect["sqlToQuery"]>[0]).params.includes(canonicalKey));
     return owner === undefined ? [] : [{ uploadedBy: owner }];
   }
+  if (table === branchesTable) return [{ id: branchId, archivedAt: null }];
+  if (table === agentBranchesTable) return [{ id: agent.id, branch: branchId }];
   if (table === sessionsTable) return [{ userId, expire: new Date(expired ? 0 : Date.now() + 60_000),
-    sess: { user: { id: userId, role: fixtureRole }, issued_at: Date.now() - 1000 } }];
-  if (table === usersTable) return [{ id: userId, role: fixtureRole, isActive: true, deletedAt: null, branchId: null, managingAgentId: null }];
-  if (table === rolesTable) return [{ permissions: ["documents.view", "documents.upload"] }];
+    sess: { user: { id: userId, role: fixtureRole }, authority: { branchId: userBranch(), managingAgentId: null }, issued_at: Date.now() - 1000 } }];
+  if (table === usersTable) return [{ id: userId, role: fixtureRole, isActive: true, deletedAt: null, branchId: userBranch(), managingAgentId: null }];
+  if (table === rolesTable) return [{ permissions }];
   if (table === studentsTable) return [student];
   if (table === leadsTable) return [lead];
   if (table === agentsTable) return [{ ...agent, parent: agent.parentAgentId, plan: agent.planTier, flags: agent.featureOverrides }];
   if (table === notificationRulesTable) return [];
-  if (table === applicationsTable) return dialect.sqlToQuery(where as any).params.includes(4001) ? [{id:4001,studentId:student.id}] : [];
+  if (table === applicationsTable) return dialect.sqlToQuery(where as any).params.includes(4001) ? [{id:4001,studentId:student.id,branchId,agentId:agent.id,assigned:userId}] : [];
   if (table === applicationStageDocumentsTable) return requestRow && dialect.sqlToQuery(where as any).params.includes(requestRow.id) ? [requestRow] : [];
   if (table === documentsTable) return [];
   throw new Error("UNEXPECTED_DATABASE_READ");
 }
+const agencyAlias = { id: agent.id, parentAgentId: null };
 mock.method(db, "select", () => ({
-  from: (table: unknown) => ({
-    where: (where: unknown) => {
-      const result = Promise.resolve(queryRows(table, where));
-      return Object.assign(result, { limit: () => result, orderBy: () => result, for: () => result });
-    },
-  }),
+  from: (table: unknown) => {
+    let joined = false;
+    const chain = {
+      innerJoin() {
+        if (table === agencyAlias) return Promise.resolve([{ id: agent.id, own: agent.id }]);
+        assert.ok(table === usersTable || table === agentBranchesTable);
+        joined = true;
+        return chain;
+      },
+      leftJoin() { assert.ok(joined && table === usersTable); return chain; },
+      where(where: unknown) {
+        const rows = joined && table === usersTable ? [agent] :
+          joined && table === agentBranchesTable ? [{ id: branchId }] : queryRows(table, where);
+        const result = Promise.resolve(rows);
+        return Object.assign(result, { limit: () => result, orderBy: () => result, for: () => result,
+          as(name: string) { assert.equal(name, "my_agency"); return agencyAlias; } });
+      },
+    };
+    return chain;
+  },
 }));
 mock.method(db, "insert", (table: unknown) => ({
   values: (value: Record<string, unknown>) => {
@@ -97,7 +117,13 @@ mock.method(db, "transaction", async (fn: (tx: typeof db) => unknown) => {
   return fn(db);
 });
 mock.method(db, "delete", () => { throw new Error("UNEXPECTED_DATABASE_MUTATION"); });
-mock.method(db, "execute", () => {
+mock.method(db, "execute", (statement: Parameters<PgDialect["sqlToQuery"]>[0]) => {
+  const sql = dialect.sqlToQuery(statement).sql.trim();
+  if (/^SELECT id FROM application_stage_documents/i.test(sql)) {
+    assert.match(sql, /FOR UPDATE/i);
+    return Promise.resolve({ rowCount: requestRow ? 1 : 0, rows: requestRow ? [{id:requestRow.id}] : [] });
+  }
+  assert.match(sql, /^UPDATE object_upload_grants/i);
   events.push("consume-grant");
   return Promise.resolve({ rowCount: finalizedGrant ? 1 : 0, rows: [] });
 });
@@ -130,7 +156,7 @@ async function invoke(target: "document" | "lead", role: string, userPresent = t
   fixtureRole = role;
   const req = {
     cookies: { sid: "synthetic-upload-session" }, headers: {},
-    user: userPresent ? { id: userId, role, isActive: true, branchId: null, effectivePermissions: ["documents.view", "documents.upload"] } : undefined,
+    user: userPresent ? { id: userId, role, isActive: true, branchId: userBranch(), effectivePermissions: permissions } : undefined,
     params: { id: String(lead.id) },
     ip: "127.0.0.1",
     body: { ...(target === "document" ? { studentId: student.id } : {}), name: "Synthetic passport", type: "passport", fileKey: key, mimeType: "application/pdf", sizeBytes: storedBody.length, originalFileName: "fixture.pdf",...extra },

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
+import bcrypt from "bcryptjs";
 import { once } from "node:events";
 import { and, eq, inArray } from "drizzle-orm";
 import { PDFDocument } from "pdf-lib";
@@ -19,8 +20,8 @@ for (const [key, expected] of Object.entries({ ALLOW_LIVE_INTEGRATIONS: "false",
   assert.equal(process.env[key], expected);
 }
 
-const { db, pool, usersTable, studentsTable, documentsTable, programsTable, universitiesTable, universityOnboardingTable, universityApplicationPeriodsTable, auditLogsTable, countriesTable, catalogOptionsTable, universityContractsTable, aiExtractorsTable, integrationsTable } = await import("@workspace/db");
-assert.deepEqual((await pool.query("select current_database() as db, current_user as role")).rows[0], { db: "fasos_apply_local", role: "fas_migrator" });
+const { db, pool, branchesTable, adminMfaCredentialsTable, usersTable, studentsTable, documentsTable, programsTable, universitiesTable, universityOnboardingTable, universityApplicationPeriodsTable, auditLogsTable, countriesTable, catalogOptionsTable, universityContractsTable, aiExtractorsTable, integrationsTable } = await import("@workspace/db");
+assert.deepEqual((await pool.query("select current_database() as db, current_user as role, inet_server_port() as port")).rows[0], { db: "fasos_apply_local", role: "fas_migrator", port: 5433 });
 const { createSession } = await import("../src/lib/replitAuth");
 const { default: app } = await import("../src/app");
 const server = app.listen(0, "127.0.0.1");
@@ -33,10 +34,24 @@ const publicPath = "/api/public/university-onboarding";
 const tag = randomUUID();
 const fixtureIp = `198.18.${parseInt(tag.slice(0, 2), 16)}.${parseInt(tag.slice(2, 4), 16)}`;
 
+const [branch] = await db.insert(branchesTable).values({ name: "Onboarding " + tag }).returning();
+const passwordHash = await bcrypt.hash(randomBytes(32).toString("hex"), 5);
 async function actor(role: "super_admin" | "staff" | "student") {
-  const [user] = await db.insert(usersTable).values({ email: `test-onboarding-${randomUUID()}@example.invalid`, role, firstName: "Synthetic", lastName: "Onboarding", isActive: true, emailVerified: true }).returning();
+  const [user] = await db.insert(usersTable).values({ branchId: branch.id, passwordHash, email: `test-onboarding-${randomUUID()}@example.invalid`, role, firstName: "Synthetic", lastName: "Onboarding", isActive: true, emailVerified: true }).returning();
+  return sessionFor(user);
+}
+
+async function sessionFor(user: typeof usersTable.$inferSelect) {
+  // The separate MFA suite exercises enrollment. This fixture represents its
+  // completed, account-specific factor on the isolated test database only.
+  let adminMfaVersion: string | undefined;
+  if (user.role === "super_admin" && process.env.UNIVERSITY_ONBOARDING_AI_ENABLED === "true") {
+    adminMfaVersion = randomUUID();
+    await db.insert(adminMfaCredentialsTable).values({ userId: user.id, version: adminMfaVersion,
+      secretEncrypted: "synthetic-unused", lastTotpCounter: 1, recoveryHashes: [] });
+  }
   const csrf = randomUUID();
-  const sid = await createSession({ access_token: "synthetic", user: { ...user, replitId: `test-${user.id}`, language: "en" } }, user.id);
+  const sid = await createSession({ adminMfaVersion, access_token: "synthetic", user: { ...user, replitId: `test-${user.id}`, language: "en" } }, user.id);
   return { id: user.id, cookie: `sid=${sid}; csrf_token=${csrf}`, csrf };
 }
 
@@ -79,7 +94,7 @@ try {
     !activeChoices.some(choice => choice.category === option.category && choice.value === option.value));
   if (missingChoices.length) await db.insert(catalogOptionsTable).values(missingChoices);
 
-  const admin = await actor("super_admin");
+  let admin = await actor("super_admin");
   const staff = await actor("staff");
   const outsider = await actor("staff");
   const [university] = await db.insert(universitiesTable).values({ name: `Synthetic ${tag}`, country: "Türkiye", assignedStaffIds: [staff.id] }).returning();
@@ -142,13 +157,19 @@ try {
   assert.equal((await downloaded.arrayBuffer()).byteLength, file.length);
   const aiPath = `${path}/document-ai/${encodeURIComponent(keys.discount)}`;
   await expect(await send(`${aiPath}?revision=6`, "GET", undefined, { session: admin }), 503, "disabled external processing does not read a provider credential or send evidence");
-  const testEnv = { WORK_PIPELINES_ENV: "staging", BASE_URL: "https://staging.findandstudy.com", ALLOW_LIVE_INTEGRATIONS: "false",
+  // As in test-admin-mfa-postgres, the policy sees staging metadata only
+  // after the open pool was pinned to the disposable loopback database.
+  const testEnv = { NODE_ENV: "production", APP_BASE_URL: "https://staging.findandstudy.com",
+    RELEASE_ID: "staging-20261214T000000Z-0123456789ab-guard", ADMIN_MFA_STAGING_PILOT: "false",
+    ENCRYPTION_KEY: randomBytes(32).toString("hex"), DATABASE_URL: "postgresql://fas_app@db:5432/fasos_staging",
+    WORK_PIPELINES_ENV: "staging", BASE_URL: "https://staging.findandstudy.com", ALLOW_LIVE_INTEGRATIONS: "false",
     EMAIL_DELIVERY_DISABLED: "true", BACKGROUND_JOBS_ENABLED: "false", UNIVERSITY_ONBOARDING_AI_ENABLED: "true" };
   assert.equal(isStagingOnboardingDocumentAiEnabled(testEnv), true);
   for (const [key, value] of Object.entries({ UNIVERSITY_ONBOARDING_AI_ENABLED: "false", WORK_PIPELINES_ENV: "local",
     BASE_URL: origin, ALLOW_LIVE_INTEGRATIONS: "true", EMAIL_DELIVERY_DISABLED: "false", BACKGROUND_JOBS_ENABLED: "true" })) {
     assert.equal(isStagingOnboardingDocumentAiEnabled({ ...testEnv, [key]: value }), false, key);
   }
+  const [adminRow] = await db.select().from(usersTable).where(eq(usersTable.id, admin.id));
   const previousAiEnv = Object.fromEntries(Object.keys(testEnv).map(key => [key, process.env[key]]));
   const connectionKey = `openai:fixture-${tag}`;
   const [connection] = await db.insert(integrationsTable).values({ key: connectionKey, name: "Synthetic Onboarding", category: "ai",
@@ -192,6 +213,8 @@ try {
   };
   try {
     Object.assign(process.env, testEnv);
+    await expect(await send(`${aiPath}?revision=6`, "GET", undefined, { session: admin }), 401, "pre-MFA session stops at the staging boundary");
+    admin = await sessionFor(adminRow);
     await expect(await send(`${aiPath}?revision=6`, "GET", undefined, { session: staff }), 403, "staging policy preserves manager-only document reading");
     const policyResponse = await expect(await send(`${aiPath}?revision=6`, "GET", undefined, { session: admin }), 200, "staging Onboarding discloses the configured primary provider");
     const policy = await policyResponse.json();
@@ -352,6 +375,7 @@ try {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
     }
+    admin = await sessionFor(adminRow);
     await db.delete(aiExtractorsTable).where(eq(aiExtractorsTable.id, extractor.id));
     await db.delete(integrationsTable).where(eq(integrationsTable.id, connection.id));
   }
@@ -463,7 +487,7 @@ try {
   assert.ok(evaluateProgramEligibility({ nationalityCode: "DE", satTotal: 1100 }, candidate, catalogs).reasons.some(reason => reason.code === "sat_not_met"));
   assert.ok(evaluateProgramEligibility({ nationalityCode: "DE", satTotal: 1300 }, candidate, catalogs).reasons.some(reason => reason.code === "sat_met"));
   const studentActor = await actor("student");
-  const [student] = await db.insert(studentsTable).values({ userId: studentActor.id, firstName: "Synthetic", lastName: "SAT", nationality: "Germany", assignedToId: staff.id }).returning();
+  const [student] = await db.insert(studentsTable).values({ branchId: branch.id, userId: studentActor.id, firstName: "Synthetic", lastName: "SAT", nationality: "Germany", assignedToId: staff.id }).returning();
   const fileKey = `/objects/testing-sat/${randomUUID()}`;
   await new ObjectStorageService().overwriteObjectBuffer(fileKey, Buffer.from(file), "application/pdf");
   const [report] = await db.insert(documentsTable).values({ studentId: student.id, type: "sat_score_report", name: "Synthetic SAT.pdf", fileKey, mimeType: "application/pdf" }).returning();
