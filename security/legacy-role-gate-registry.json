@@ -935,7 +935,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/portalAutomation.ts",
-      "sha256": "a4976e9c921fcadfbbb41fed293a3cfe89b16b8e96a2f590943767ad81962211",
+      "sha256": "38ce2a0c1eae06a9023f044906a1e4181eca914d03936397895e1a4e980db275",
       "routeRegistrations": 44,
       "requireAuth": 45,
       "requireRole": 38,

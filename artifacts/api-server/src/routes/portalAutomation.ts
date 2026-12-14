@@ -1,4 +1,5 @@
-import { lockWriteActor, handleWriteAuthorityError } from "../lib/writeAuthority";
+import { portalFanoutAuthority, lockFanoutDestination } from "../lib/portalFanoutScope";
+import { lockWriteActor, handleWriteAuthorityError, WriteAuthorityChanged } from "../lib/writeAuthority";
 import { requireActiveBranch } from "../lib/branchAssignment";
 import { writeAuditInTransaction } from "../lib/transactionAudit";
 import { Router, type IRouter, raw } from "express";
@@ -1618,6 +1619,7 @@ async function fanOutApplicationToUniversities(
   unis: CredentialReadyUniversity[],
   mode: "dry" | "real",
   userId: number,
+  initiator: Parameters<typeof portalFanoutAuthority>[1],
   /**
    * Aggregator routing (SIT/United). When set, every submission is enqueued on
    * the aggregator's universityKey (its adapter + credentials) while the
@@ -1633,6 +1635,7 @@ async function fanOutApplicationToUniversities(
     verificationGeneration: number;
   },
 ): Promise<ApplyToAllItem[]> {
+  const authority = await portalFanoutAuthority(srcApp, initiator, userId);
   const [student] = await db
     .select({ nationality: studentsTable.nationality })
     .from(studentsTable)
@@ -1673,7 +1676,7 @@ async function fanOutApplicationToUniversities(
         // so the source application is a safe, mutation-free preflight input.
         // Cache per adapter to avoid repeating AI extraction for every member.
         preflightPromise = prepareApplicationPortalPreflight({
-          authority: req,
+          authority,
           applicationId: srcApp.id,
           adapterKey,
           actorUserId: userId,
@@ -1715,6 +1718,7 @@ async function fanOutApplicationToUniversities(
       const programs = await db
         .select({
           id:              programsTable.id,
+          updatedAt:       programsTable.updatedAt,
           name:            programsTable.name,
           degree:          programsTable.degree,
           language:        programsTable.language,
@@ -1823,11 +1827,17 @@ async function fanOutApplicationToUniversities(
               and(
                 eq(applicationsTable.studentId, srcApp.studentId),
                 eq(applicationsTable.universityId, crmUniversityId),
+                eq(applicationsTable.season, srcApp.season),
+                eq(applicationsTable.programId, program.id),
                 isNull(applicationsTable.deletedAt),
               ),
             )
             .limit(1);
 
+          await lockFanoutDestination(tx, {
+            authority, source: srcApp, destination: routeVia ?? uni, viaAggregator: !!routeVia,
+            universityId: crmUniversityId, program, existingId: existingApp?.id, mode,
+          });
           if (existingApp) {
             appId = existingApp.id;
             intentApplication = existingApp;
@@ -1999,6 +2009,11 @@ async function fanOutApplicationToUniversities(
             })
             .returning({ id: portalSubmissionsTable.id });
 
+          await syncApplicationFinance(appId, tx);
+          await writeAuditInTransaction(tx, userId, "portal.fanout_queued", "portal_submission", subRow.id, {
+            applicationId: appId, sourceApplicationId: srcApp.id, branchId: srcApp.branchId,
+            universityId: crmUniversityId, createdApplication: !existingApp, mode, automatic: authority.request === "automatic",
+          }, authority.request === "automatic" ? undefined : authority.request.ip);
           return { kind: "queued", appId, subId: subRow.id };
         },
       );
@@ -2006,7 +2021,6 @@ async function fanOutApplicationToUniversities(
       // Fan-out application creation bypasses the normal applications route.
       // Reconcile finance here so the new row immediately receives the same
       // commission/service-fee treatment as a manually-created application.
-      await syncApplicationFinance(txOutcome.appId);
 
       results.push({
         universityKey:  uni.universityKey,
@@ -2023,8 +2037,9 @@ async function fanOutApplicationToUniversities(
         confidence:     matched.conf,
       });
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      console.error(`[apply-to-all] uni=${uni.universityKey} failed:`, msg);
+      if (err instanceof WriteAuthorityChanged) throw err;
+      const msg = "PORTAL_FANOUT_FAILED";
+      console.error("[apply-to-all] candidate transaction failed");
       results.push({
         universityKey:  uni.universityKey,
         universityName: uni.universityName,
@@ -2298,7 +2313,7 @@ export async function maybeFanOutStudentForApplication(
     if (unis.length === 0) return;
 
     const mode = settings.mode === "real" ? "real" : "dry";
-    const results = await fanOutApplicationToUniversities(srcApp, unis, mode, actorUserId, routeVia);
+    const results = await fanOutApplicationToUniversities(srcApp, unis, mode, actorUserId, {request:"automatic", sourcePortal:routing.portalUni}, routeVia);
     const counts  = computeApplyToAllCounts(results);
 
     if (counts.queued > 0) triggerBackgroundDrain(`fanout-${actorUserId}`);
@@ -2378,7 +2393,7 @@ router.post(
     // Fan out to all credential-ready universities (same pool as apply-to-all).
     const mode  = settings.mode === "real" ? "real" : "dry";
     const unis  = await loadCredentialReadyPortalUniversities(mode);
-    const results = await fanOutApplicationToUniversities(srcApp, unis, mode, user.id);
+    const results = await fanOutApplicationToUniversities(srcApp, unis, mode, user.id, { request: req });
     const counts  = computeApplyToAllCounts(results);
 
     if (counts.queued > 0) triggerBackgroundDrain(`manual-fanout-${user.id}`);
@@ -2437,7 +2452,7 @@ router.post(
 
     // Fan-out via the shared core (credential-ready, CRM-linked universities).
     const unis = await loadCredentialReadyPortalUniversities(mode);
-    const results = await fanOutApplicationToUniversities(srcApp, unis, mode, user.id);
+    const results = await fanOutApplicationToUniversities(srcApp, unis, mode, user.id, { request: req });
     const counts = computeApplyToAllCounts(results);
 
     // ----- Trigger a background drain (non-blocking) -----------------------
@@ -2568,7 +2583,7 @@ router.post(
     const unis = await loadCredentialReadyPortalUniversities(mode);
     const allResults: ApplyToAllItem[] = [];
     for (const srcApp of srcApps) {
-      const results = await fanOutApplicationToUniversities(srcApp, unis, mode, user.id);
+      const results = await fanOutApplicationToUniversities(srcApp, unis, mode, user.id, { request: req, bulk: true });
       allResults.push(...results);
     }
     const counts = computeApplyToAllCounts(allResults);
