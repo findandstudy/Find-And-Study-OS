@@ -561,7 +561,7 @@ export function AddStudentModal({ open, onClose, onSuccess, defaultStatus, onCre
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o && step !== "analyzing") handleClose(); }}>
       <DialogContent
-        className="sm:max-w-2xl max-h-[92dvh] flex flex-col p-0 gap-0 overflow-hidden"
+        className="max-sm:w-[calc(100%_-_1rem)] max-sm:rounded-xl sm:max-w-2xl max-h-[92dvh] flex flex-col p-0 gap-0 overflow-hidden motion-reduce:data-[state=open]:animate-none"
         onInteractOutside={(e) => { if (step === "analyzing") e.preventDefault(); }}
         onEscapeKeyDown={(e) => { if (step === "analyzing") e.preventDefault(); }}
       >

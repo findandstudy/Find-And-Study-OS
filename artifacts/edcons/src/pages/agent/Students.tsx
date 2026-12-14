@@ -1485,7 +1485,7 @@ function StuFilterPopover({ filters, onChange, stages, nationalities }: {
     <>
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button variant="outline" size="icon" className={`rounded-full relative ${hasActive ? "border-primary text-primary bg-primary/5" : ""}`}>
+        <Button variant="outline" size="icon" aria-label={t("agentStudents.filter.title")} className={`rounded-full relative ${hasActive ? "border-primary text-primary bg-primary/5" : ""}`}>
           <Filter className="w-4 h-4" />
           {hasActive && <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-primary" />}
         </Button>
@@ -1827,26 +1827,26 @@ export default function AgentStudentsPage() {
   return (
     <>
       <div className="h-[calc(100vh-8rem)] flex flex-col">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6 shrink-0">
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 sm:gap-4 mb-4 sm:mb-6 shrink-0">
           <div>
             <h1 className="text-3xl font-display font-bold text-foreground">{t("agentStudents.title")}</h1>
             <p className="text-muted-foreground text-sm mt-1">{data?.meta?.total ?? 0} {translateUi(uiLanguage, "total students")}</p>
           </div>
-          <div className="flex items-center gap-3">
-            <div className="relative w-64">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-              <Input placeholder={translateUi(uiLanguage, "Search students...")} value={search} onChange={e => setSearch(e.target.value)} className="pl-9 bg-white dark:bg-black/20 border-border rounded-full" />
+          <div className="flex min-w-0 flex-wrap items-center gap-2 sm:gap-3">
+            <div className="relative min-w-0 basis-full sm:w-64 sm:basis-36 sm:grow xl:basis-64 xl:grow-0">
+              <Search className="absolute start-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+              <Input aria-label={translateUi(uiLanguage, "Search students...")} placeholder={translateUi(uiLanguage, "Search students...")} value={search} onChange={e => setSearch(e.target.value)} className="ps-9 bg-white dark:bg-black/20 border-border rounded-full" />
             </div>
             <StuFilterPopover filters={filters} onChange={setFilters} stages={pipelineStages} nationalities={nationalityOptions} />
             <Button variant="outline" className="rounded-full gap-2" onClick={() => handleExport("all")} title={t("agentStudents.export.button")}>
-              <Download className="w-4 h-4" /> {t("agentStudents.export.button")}
+              <Download className="w-4 h-4" /> <span className="sr-only sm:not-sr-only">{t("agentStudents.export.button")}</span>
             </Button>
             <div className="flex items-center border rounded-full overflow-hidden">
               <button onClick={() => toggleView("pipeline")} className={`p-2 transition-colors ${viewMode === "pipeline" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground hover:bg-muted"}`} title={translateUi(uiLanguage, "Pipeline view")}><LayoutGrid className="w-4 h-4" /></button>
               <button onClick={() => toggleView("list")} className={`p-2 transition-colors ${viewMode === "list" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground hover:bg-muted"}`} title={translateUi(uiLanguage, "List view")}><List className="w-4 h-4" /></button>
             </div>
-            <Button className="rounded-full shadow-lg shadow-primary/20" onClick={() => setAddOpen(true)}>
-              <Plus className="w-4 h-4 mr-2" /> {translateUi(uiLanguage, "Add Student")} </Button>
+            <Button className="ms-auto h-auto min-h-9 max-w-full whitespace-normal rounded-full shadow-lg shadow-primary/20" onClick={() => setAddOpen(true)}>
+              <Plus className="w-4 h-4" /> {translateUi(uiLanguage, "Add Student")} </Button>
           </div>
         </div>
 

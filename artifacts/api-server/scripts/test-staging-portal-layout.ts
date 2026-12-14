@@ -20,6 +20,11 @@ async function measure(page: Page, target: "main" | "dialog", label: string) {
   for (const [width, height] of screens) {
     await page.setViewportSize({ width, height });
     await page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+    // Measure after Radix entrance and responsive transitions, including at the first width.
+    await element.evaluate(async node => {
+      const finite = node.getAnimations().filter(animation => Number.isFinite(animation.effect?.getComputedTiming().endTime));
+      await Promise.allSettled(finite.map(animation => animation.finished));
+    });
     const result = await element.evaluate(node => {
       const rect = node.getBoundingClientRect();
       const overflow = Math.ceil(Math.max(0, document.documentElement.scrollWidth - innerWidth, node.scrollWidth - node.clientWidth, -rect.left, rect.right - innerWidth));
@@ -84,11 +89,13 @@ test("authenticated portal screens and student creation dialogs fit narrow and w
         for (const path of paths) {
           const page = await ctx.newPage();
           const label = role + " " + path;
+          console.log("CHECK", label);
           page.on("pageerror", error => errors.push(label + " script " + error.name));
-          const policies: import("playwright-core").Response[] = [];
+          page.setDefaultTimeout(6000);
+          const policies: number[] = [];
           page.on("response", response => {
             if (path.endsWith("/students") && new URL(response.url()).pathname === "/api/ai/document-provider-policy") {
-              policies.push(response);
+              policies.push(response.status());
               if (response.status() === 503) return; // Expected only for the disabled provider. Verify the response and consent state below.
             }
             if (response.status() >= 500) errors.push(label + " HTTP " + response.status() + " " + new URL(response.url()).pathname);
@@ -109,11 +116,15 @@ test("authenticated portal screens and student creation dialogs fit narrow and w
               errors.push(...await measure(page, "dialog", label));
               const disclosure = page.getByTestId("document-ai-disclosure");
               await disclosure.getByRole("alert").waitFor({ timeout: 5000 });
-              assert.ok(policies.length);
-              for (const response of policies) {
-                assert.equal(response.status(), 503);
-                assert.equal((await response.json()).error, "AI_DOCUMENT_UNAVAILABLE");
-              }
+              assert.ok(policies.length && policies.every(status => status === 503));
+              // The UI discards non-OK response bodies. Check the same session's
+              // JSON contract explicitly instead of awaiting a discarded body.
+              const policy = await ctx.request.get(origin + "/api/ai/document-provider-policy", {
+                timeout: 5000, maxRedirects: 0,
+              });
+              assert.equal(policy.status(), 503);
+              assert.equal((await policy.json()).error, "AI_DOCUMENT_UNAVAILABLE");
+              await policy.dispose();
               const consent = disclosure.getByRole("checkbox");
               assert.ok(await consent.isDisabled());
               assert.equal(await consent.isChecked(), false);
