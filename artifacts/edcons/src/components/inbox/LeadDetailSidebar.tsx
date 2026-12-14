@@ -761,26 +761,15 @@ export function LeadDetailSidebar({
           </Badge>
         </div>
 
-        {(lead || student) && (
-          <div className="grid grid-cols-1 gap-2.5 border-t pt-3">
-            {lead && (
-              <InboxStatusControl
-                entityType="lead"
-                entityId={lead.id}
-                status={lead.status}
-                label={`${t("inbox.sidebar.tabs.lead")} · ${t("common.status")}`}
-                onUpdated={onUpdated}
-              />
-            )}
-            {student && (
-              <InboxStatusControl
-                entityType="student"
-                entityId={student.id}
-                status={student.status}
-                label={`${t("inbox.sidebar.tabs.student")} · ${t("common.status")}`}
-                onUpdated={onUpdated}
-              />
-            )}
+        {lead && (
+          <div className="border-t pt-3">
+            <InboxStatusControl
+              entityType="lead"
+              entityId={lead.id}
+              status={lead.status}
+              label={`${t("inbox.sidebar.tabs.lead")} · ${t("common.status")}`}
+              onUpdated={onUpdated}
+            />
           </div>
         )}
 

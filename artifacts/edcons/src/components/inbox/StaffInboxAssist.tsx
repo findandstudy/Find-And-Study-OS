@@ -374,13 +374,10 @@ export function StaffInboxReviewNotice({
 export function StaffInboxRecordDetails({ data }: { data: StaffInboxDetails }) {
   const { lang } = useUiLanguage();
   const tr = (en: string, turkish: string) => translateUi(lang, en, turkish);
-  if (!data.source && !data.identity) return null;
   const { source, identity } = data;
   const name = identity?.nameDifference;
-  const stages = [
-    [tr("Lead status", "Lead durumu"), identity?.leadStage],
-    [tr("Student status", "Öğrenci durumu"), identity?.studentStage],
-  ] as const;
+  const leadStage = identity?.leadStage;
+  if (!source && !leadStage && !name) return null;
   const items: Array<readonly [string, string | null]> = source ? [
     [tr("Website", "Site"), source.domain],
     [tr("Source page", "Kaynak sayfa"), source.page],
@@ -402,14 +399,14 @@ export function StaffInboxRecordDetails({ data }: { data: StaffInboxDetails }) {
           </dl>
         </details>
       )}
-      {identity && (
+      {(leadStage || name) && (
         <details open={name ? true : undefined}>
           <summary className="cursor-pointer font-medium">{tr("CRM record check", "CRM kayıt kontrolü")}</summary>
           <dl className="mt-2 space-y-1">
-            {stages.map(([label, value]) => value && <div key={label}>
-              <dt className="inline text-muted-foreground">{label} · </dt>
-              <dd className="inline">{value}</dd>
-            </div>)}
+            {leadStage && <div>
+              <dt className="inline text-muted-foreground">{tr("Lead status", "Lead durumu")} · </dt>
+              <dd className="inline">{leadStage}</dd>
+            </div>}
             {name && <div className="rounded-md border border-amber-300 p-2">
               <dt className="font-medium">{tr("Verify the contact name", "İletişim adını doğrulayın")}</dt>
               <dd>{tr("Inbox", "Gelen kutusu")} · <CopyableInboxValue label={tr("Inbox", "Gelen kutusu")} value={name.inboxName} /></dd>

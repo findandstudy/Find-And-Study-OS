@@ -810,7 +810,8 @@ try {
   await verifyCopiedValue("Source page", "https://example.invalid/admissions");
   await sidebar.getByText("CRM record check", { exact: true }).click();
   assert.equal(await sidebar.getByTestId("inbox-lead-status-select").textContent(), "New");
-  assert.equal(await sidebar.getByTestId("inbox-student-status-select").textContent(), "Active");
+  assert.equal(await studentStatus.count(), 0, "The student status selector belongs only on the Student tab");
+  assert.equal(await sidebar.getByText(/Student\s*·?\s*status/i).count(), 0, "The Lead tab also omits the student's status in the CRM summary");
   await sidebar.locator("dd").filter({ hasText: /^New$/ }).waitFor();
   assert.equal(await sidebar.getByRole("button", { name: /^Copy · (Lead|Student)( · | )Status/i }).count(), 0);
   await sidebar.getByRole("button", { name: "Edit · Email", exact: true }).click();
