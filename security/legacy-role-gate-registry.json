@@ -1010,7 +1010,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/public-apply.ts",
-      "sha256": "d684be55f1522cee47be4ec31efd9c8d297a92af5a4d3b16c5a5bb6b4b7efb57",
+      "sha256": "da2ade845efe858f7a80f538d9ae92b707ad9b60a3561d4152c3f64bf020affa",
       "routeRegistrations": 4,
       "requireAuth": 0,
       "requireRole": 0,

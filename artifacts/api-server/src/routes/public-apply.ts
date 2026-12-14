@@ -1,3 +1,4 @@
+import { STAFF_ROLES } from "../lib/roles";
 import { intakeBranch, requireActiveBranch } from "../lib/branchAssignment";
 import { positiveApplicationCommandId } from "../lib/applicationCommandIdentity";
 import { ApplicationEligibilityError, respondApplicationEligibilityProblem } from "../lib/applicationEligibilityErrors";
@@ -12,7 +13,7 @@ import { applicationDocumentInstructions, normalizeApplicationDocumentDraft, par
 import { Router, type IRouter, type Request, type Response, json } from "express";
 import crypto from "crypto";
 import { db, usersTable, studentsTable, applicationsTable, programsTable, universitiesTable, commissionsTable, serviceFeesTable, leadsTable, documentsTable, pipelineStagesTable, programDocumentRequirementsTable, settingsTable, educationRecordsTable, embedWidgetsTable, auditLogsTable } from "@workspace/db";
-import { eq, and, isNotNull, inArray, isNull, sql, desc } from "drizzle-orm";
+import { eq, and, inArray, isNull, sql, desc } from "drizzle-orm";
 import { getDocEquivalenceGroup, getRelevantGroupsForLevel, type DocEquivalenceGroupId } from "@workspace/doc-equivalence";
 import rateLimit from "express-rate-limit";
 import { generateSecureToken, buildWelcomeEmail, buildExistingAccountEmail, sendEmail } from "../lib/email";
@@ -73,17 +74,16 @@ import { issueEmailVerificationToken } from "../lib/emailVerificationToken";
 
 const router: IRouter = Router();
 
-/**
- * Test-harness bypass for the ACCOUNT_CONFLICT security gate.
- * Call enableTestModeBypass() from the test server setup code so that
- * doc-equivalence HTTP integration suites can re-apply on existing student
- * accounts.  This flag is NEVER set in production — the production server
- * never calls this function.
- */
-let _testModeBypassAccountConflict = false;
-export function enableTestModeBypass(): void {
-  _testModeBypassAccountConflict = true;
+// Only the isolated document-equivalence harness supplies this server-local
+// fixture. No request field or process-wide toggle can enable re-application.
+function documentReuseFixture(res: Response, email: string): number | null {
+  if (process.env.NODE_ENV !== "test" || process.env.STAGING_AUDIT_DISPOSABLE !== "1" ||
+      process.env.ALLOW_LIVE_INTEGRATIONS !== "false" || process.env.EMAIL_DELIVERY_DISABLED !== "true" ||
+      process.env.DATABASE_URL !== "postgresql://fas_migrator@127.0.0.1:5433/fasos_apply_local") return null;
+  const seed = res.locals.documentReuseFixture;
+  return seed?.email === email && Number.isSafeInteger(seed.studentId) && seed.studentId > 0 ? seed.studentId : null;
 }
+class PublicIntakeConflict extends Error {}
 
 // Public-apply form (course-finder widget) and AI document extraction accept
 // base64-encoded PDF/image uploads in the JSON body. Base64 inflates payload
@@ -174,6 +174,7 @@ router.post(
   applyJson,
   async (req: Request, res: Response): Promise<void> => {
     try {
+      res.set("Cache-Control", "private, no-store");
       const applicationSession = String(req.get("x-application-session") || "").trim();
       if (!/^[A-Za-z0-9._:-]{16,512}$/.test(applicationSession)) {
         res.status(400).json({ error: "A valid application session is required." });
@@ -471,6 +472,8 @@ export async function createApplicationForStudent(studentId: number, programId: 
 }
 
 router.post("/public/apply", applyLimiter, applyJson, async (req: Request, res: Response): Promise<void> => {
+  res.set("Cache-Control", "private, no-store");
+  if (!req.body || typeof req.body !== "object" || Array.isArray(req.body)) { res.status(400).json({error:"Invalid application"}); return; }
   if (await rejectInvalidExamScores(res, req.body)) return;
   let { firstName, lastName, motherName, fatherName } = req.body;
   const { email, phone, phoneCode, nationality, programId, programName, programDegree, universityName, notes, passportNumber, passportIssueDate, passportExpiry, dateOfBirth, gender, address, addressCity, postalCode, highSchool, graduationYear, gpa, languageScore, documents, reuseDocumentIds, transferStudent, hasTcId, hasBlueCard, education } = req.body;
@@ -494,7 +497,7 @@ router.post("/public/apply", applyLimiter, applyJson, async (req: Request, res: 
   }
 
   const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-  if (!emailRegex.test(email)) {
+  if (typeof email !== "string" || email.length > 254 || !emailRegex.test(email)) {
     res.status(400).json({ error: "Invalid email format" });
     return;
   }
@@ -552,14 +555,13 @@ router.post("/public/apply", applyLimiter, applyJson, async (req: Request, res: 
   // the SAME dedup key the public website lead step (POST /public/lead) uses.
   // This binds the conversion to this flow's own lead, can't be steered by
   // the client, and preserves the lead-first -> auto-convert UX.
-  const [websiteLead] = await db.select().from(leadsTable)
-    .where(and(
-      sql`lower(${leadsTable.email}) = ${normalizedEmail}`,
-      eq(leadsTable.source, "website"),
-      isNull(leadsTable.deletedAt),
-    ))
-    .orderBy(desc(leadsTable.createdAt))
-    .limit(1);
+  const sourceMatch = and(
+    sql`lower(trim(${leadsTable.email})) = ${normalizedEmail}`,
+    eq(leadsTable.source, "website"),
+    isNull(leadsTable.deletedAt),
+  );
+  const [websiteLead] = await db.select({ id: leadsTable.id }).from(leadsTable)
+    .where(sourceMatch).orderBy(desc(leadsTable.createdAt), desc(leadsTable.id)).limit(1);
   if (websiteLead) leadId = websiteLead.id;
 
   const { getAppBaseUrl } = await import("../lib/email.js");
@@ -568,7 +570,7 @@ router.post("/public/apply", applyLimiter, applyJson, async (req: Request, res: 
 
   const trimmedPassport = passportNumber ? String(passportNumber).trim() : "";
 
-  if (trimmedPassport && validatePassportNumber(trimmedPassport)) {
+  if ((passportNumber != null && typeof passportNumber !== "string") || trimmedPassport.length > 50 || (trimmedPassport && validatePassportNumber(trimmedPassport))) {
     res.status(422).json({
       error: "Passport number is not valid. Enter only the number printed on the passport; quotation marks are not allowed.",
       code: "PASSPORT_NUMBER_INVALID",
@@ -576,54 +578,26 @@ router.post("/public/apply", applyLimiter, applyJson, async (req: Request, res: 
     return;
   }
 
+  const genericConflict = {
+    error: "We couldn't process this application with the information provided. If you already have an account with us, please log in to continue: " + loginUrl,
+    code: "ACCOUNT_CONFLICT",
+    loginUrl,
+  };
+  const accountMatch = sql`lower(trim(${usersTable.email})) = ${normalizedEmail}`;
+  const journeyMatch = sql`lower(trim(${studentsTable.email})) = ${normalizedEmail}`;
+  const passportMatch = and(sql`upper(trim(${studentsTable.passportNumber})) = upper(${trimmedPassport})`, isNull(studentsTable.deletedAt));
+  async function assertNewIdentity(reader: ApplicationCreationTx | typeof db) {
+    const [user] = await reader.select({id: usersTable.id}).from(usersTable).where(accountMatch).limit(1);
+    const [journey] = await reader.select({id: studentsTable.id}).from(studentsTable).where(journeyMatch).limit(1);
+    const [passport] = trimmedPassport ? await reader.select({id: studentsTable.id}).from(studentsTable).where(passportMatch).limit(1) : [];
+    if (user || journey || passport) throw new PublicIntakeConflict();
+  }
+
   try {
-    const [existingUser] = await db.select().from(usersTable).where(eq(usersTable.email, normalizedEmail));
-    const [archivedStudent] = await db.select({ id: studentsTable.id }).from(studentsTable).where(and(
-      sql`lower(trim(${studentsTable.email})) = ${normalizedEmail}`,
-      isNotNull(studentsTable.deletedAt),
-    ));
-    if (archivedStudent && !_testModeBypassAccountConflict) {
-      res.status(409).json({
-        error: "This student journey is archived. An administrator must restore it before a new application can be submitted.",
-        code: "STUDENT_JOURNEY_ARCHIVED",
-        loginUrl,
-      });
-      return;
-    }
-
-    // SECURITY (Public Intake — account/identity enumeration): the
-    // staff-email and passport-already-registered conflicts MUST return an
-    // identical, generic response. Distinct messages/codes let an
-    // unauthenticated attacker probe this public endpoint to confirm whether
-    // an email belongs to staff or whether a passport number is already on
-    // file. We still block the same way, but never disclose WHICH sensitive
-    // condition matched; the specific reason is logged server-side only for
-    // staff triage.
-    const genericConflict = {
-      error: `We couldn't process this application with the information provided. If you already have an account with us, please log in to continue: ${loginUrl}`,
-      code: "ACCOUNT_CONFLICT",
-      loginUrl,
-    };
-
-    // Never let a public submission attach itself to an internal staff account.
-    if (existingUser && existingUser.role !== "student") {
-      console.warn(`[PUBLIC-APPLY] Blocked submission for staff-owned email (user #${existingUser.id})`);
-      res.status(409).json(genericConflict);
-      return;
-    }
-
-    if (trimmedPassport) {
-      const [dupPassportStudent] = await db.select({ id: studentsTable.id, userId: studentsTable.userId })
-        .from(studentsTable)
-        .where(and(eq(studentsTable.passportNumber, trimmedPassport), isNull(studentsTable.deletedAt)));
-      // Passport already linked to a different user — block with the same
-      // generic response so the passport's existence is never confirmed.
-      if (dupPassportStudent && (!existingUser || dupPassportStudent.userId !== existingUser.id)) {
-        console.warn(`[PUBLIC-APPLY] Blocked submission — passport already linked to student #${dupPassportStudent.id}`);
-        res.status(409).json(genericConflict);
-        return;
-      }
-    }
+    // Return the same response for staff, inactive, archived, unlinked and
+    // student accounts before missing-document handling can update a lead.
+    const reuseId = documentReuseFixture(res, normalizedEmail);
+    if (reuseId === null) await assertNewIdentity(db);
 
     // Validate program eligibility/quota BEFORE creating any user/student
     // record. If we created the user first and then 422'd here, a retried
@@ -732,125 +706,114 @@ router.post("/public/apply", applyLimiter, applyJson, async (req: Request, res: 
     let resultApplicationStage = "inquiry";
     let resultEligibilityReceipt: { id: number; contentHash: string; decision: string } | undefined;
 
-    if (existingUser) {
-      // SECURITY (Public Intake — account takeover via email): an existing
-      // student account means someone already registered with this email.
-      // Accepting a public form submission as proof-of-ownership and
-      // attaching documents / applications to the account would let any
-      // unauthenticated caller who knows the email mutate real CRM records.
-      // The caller must authenticate (log in) to apply on behalf of an
-      // existing account. We only create new student accounts here; account
-      // holders must use the authenticated portal for subsequent applications.
-      //
-      // Exception: if the user row exists but the student row was hard-
-      // deleted (edge case), fall through to recreate a clean student record
-      // so the re-registering user is not permanently blocked.
-      const [existingStudent] = await db.select().from(studentsTable)
-        .where(and(eq(studentsTable.userId, existingUser.id), isNull(studentsTable.deletedAt)));
-      if (existingStudent) {
-        // SECURITY (Public Intake — account takeover via email): an existing
-        // student account means someone already registered with this email.
-        // Accepting a public form submission as proof-of-ownership and
-        // attaching documents / applications to the account would let any
-        // unauthenticated caller who knows the email mutate real CRM records.
-        // The caller must authenticate (log in) to apply on behalf of an
-        // existing account. We only create new student accounts here; account
-        // holders must use the authenticated portal for subsequent applications.
-        if (!_testModeBypassAccountConflict) {
-          console.warn("[PUBLIC-APPLY] EXISTING_STUDENT_AUTH_REQUIRED", { studentId: existingStudent.id });
-          res.status(409).json({
-            error: `We couldn't process this application with the information provided. If you already have an account with us, please log in to continue: ${loginUrl}`,
-            code: "ACCOUNT_CONFLICT",
-            loginUrl,
-          });
-          return;
-        }
-        // Test-harness re-apply path: create a new application for the existing
-        // student without updating any personal data fields.
-        resultStudentId = existingStudent.id;
-        const reApplyResult = await createApplicationForStudent(
-          existingStudent.id,
-          programIdNum,
-          programName,
-          universityName,
-          gpa || null,
-          languageScore || null,
-          leadId, "public_apply", undefined, passportHold,
-        );
-        if (reApplyResult.eligibilityErrors) {
-          res.status(422).json({ error: "Student does not meet program eligibility requirements", eligibilityErrors: reApplyResult.eligibilityErrors, code: "ELIGIBILITY_FAILED" });
-          return;
-        }
-        if (reApplyResult.quotaError) {
-          res.status(422).json({ error: reApplyResult.quotaError, code: "QUOTA_FULL" });
-          return;
-        }
-        resultAppId = reApplyResult.appId;
-        resultApplicationStage = reApplyResult.stage ?? "inquiry";
-        resultEligibilityReceipt = reApplyResult.eligibilityReceipt;
-        console.log("[PUBLIC-APPLY] EXISTING_STUDENT_APPLICATION_CREATED", { studentId: existingStudent.id, applicationId: resultAppId });
-      } else {
-        res.status(409).json({
-          error: `We couldn't process this application with the information provided. Please log in or contact support: ${loginUrl}`,
-          code: "ACCOUNT_CONFLICT",
-          loginUrl,
-        });
+    if (reuseId !== null) {
+      const [fixture] = await db.select({id:studentsTable.id}).from(studentsTable)
+        .innerJoin(usersTable, eq(usersTable.id,studentsTable.userId))
+        .where(and(eq(studentsTable.id,reuseId), journeyMatch, accountMatch,
+          eq(usersTable.role,"student"), isNull(studentsTable.deletedAt)));
+      if (!fixture) throw new PublicIntakeConflict();
+      resultStudentId = fixture.id;
+      const result = await createApplicationForStudent(fixture.id, programIdNum, programName, universityName,
+        gpa || null, languageScore || null, null, "public_apply", undefined, passportHold);
+      if (result.eligibilityErrors) {
+        res.status(422).json({ error:"Student does not meet program eligibility requirements", eligibilityErrors:result.eligibilityErrors, code:"ELIGIBILITY_FAILED" });
         return;
       }
-    }
-
-    if (!existingUser || resultStudentId === null) {
+      if (result.quotaError) throw new ApplicationEligibilityError("QUOTA_FULL");
+      resultAppId = result.appId;
+      resultApplicationStage = result.stage ?? "inquiry";
+      resultEligibilityReceipt = result.eligibilityReceipt;
+    } else {
       const passwordToken = generateSecureToken();
       const created = await db.transaction(async tx => {
-      const [newUser] = await tx.insert(usersTable).values({
-        email: normalizedEmail,
-        firstName: s(firstName, 100)!,
-        lastName: s(lastName, 100)!,
-        phone: phone ? `${phoneCode || ""}${phone}`.slice(0, 50) : null,
-        role: "student",
-        isActive: false,
-        emailVerified: false,
-        activationPending: true,
-        language: "en",
-        passwordResetToken: crypto.createHash("sha256").update(passwordToken).digest("hex"),
-        passwordResetExpires: new Date(Date.now() + 48 * 60 * 60 * 1000),
-        createdFromSource: "public_apply",
-      }).returning();
-
-      const verificationToken = await issueEmailVerificationToken(normalizedEmail,tx);
-
-      let newStudent: any;
-      [newStudent] = await tx.insert(studentsTable).values({
-          season: await getCurrentSeason(tx),
-          userId: newUser.id,
+        // Re-read after serialization. Different emails can still share a passport.
+        for (const identity of ["email:" + normalizedEmail, ...(trimmedPassport ? ["passport:" + trimmedPassport.toUpperCase()] : [])]) {
+          const key = crypto.createHash("sha256").update("web-intake:" + identity).digest("hex");
+          await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`);
+        }
+        await assertNewIdentity(tx);
+        const [currentLead] = await tx.select({
+          id: leadsTable.id, convertedStudentId: leadsTable.convertedStudentId, branchId: leadsTable.branchId,
+          assignedToId: leadsTable.assignedToId, agentId: leadsTable.agentId, agencyAssignedToId: leadsTable.agencyAssignedToId,
+          originType: leadsTable.originType, status: leadsTable.status, contactType: leadsTable.contactType,
+        }).from(leadsTable).where(sourceMatch)
+          .orderBy(desc(leadsTable.createdAt), desc(leadsTable.id)).limit(1).for("update");
+        if ((currentLead?.id ?? null) !== leadId || (currentLead && (
+          currentLead.agentId !== null || currentLead.agencyAssignedToId !== null ||
+          currentLead.originType !== "direct" || currentLead.convertedStudentId !== null ||
+          currentLead.status === "converted" || currentLead.contactType !== "student"
+        ))) throw new PublicIntakeConflict();
+        const branchId = currentLead ? await requireActiveBranch(tx, currentLead.branchId) : await intakeBranch(tx);
+        const assignedToId = currentLead?.assignedToId ?? null;
+        if (assignedToId !== null) {
+          const [staff] = await tx.select({ role: usersTable.role, branchId: usersTable.branchId }).from(usersTable)
+            .where(and(eq(usersTable.id,assignedToId),eq(usersTable.isActive,true),isNull(usersTable.deletedAt),
+              inArray(usersTable.role,STAFF_ROLES))).for("share");
+          if (!staff || (staff.role !== "super_admin" && staff.branchId !== branchId)) throw new PublicIntakeConflict();
+        }
+        const [newUser] = await tx.insert(usersTable).values({
+          email: normalizedEmail,
           firstName: s(firstName, 100)!,
           lastName: s(lastName, 100)!,
-          email: normalizedEmail,
           phone: phone ? `${phoneCode || ""}${phone}`.slice(0, 50) : null,
-          nationality: nationality || null,
-          dateOfBirth: s(dateOfBirth, 20),
-          gender: normalizedGender,
-          motherName: s(motherName, 100),
-          fatherName: s(fatherName, 100),
-          passportNumber: s(passportNumber, 50),
-          passportIssueDate: s(passportIssueDate, 20),
-          passportExpiry: s(passportExpiry, 20),
-          address: s(address, 300),
-          addressCity: residence.addressCity,
-          postalCode: residence.postalCode,
-          highSchool: s(highSchool, 200),
-          interestedLevel: resolvedInterestedLevel,
-          graduationYear: graduationYear ? parseInt(String(graduationYear), 10) || null : null,
-          gpa: s(gpa, 20),
-          languageScore: s(languageScore, 100),
-          assignedToId: websiteLead?.assignedToId ?? null,
-          branchId: websiteLead ? await requireActiveBranch(tx, websiteLead.branchId) : await intakeBranch(tx),
+          role: "student",
+          isActive: false,
+          emailVerified: false,
+          activationPending: true,
+          language: "en",
+          passwordResetToken: crypto.createHash("sha256").update(passwordToken).digest("hex"),
+          passwordResetExpires: new Date(Date.now() + 48 * 60 * 60 * 1000),
+          createdFromSource: "public_apply",
         }).returning();
 
-      const newAppResult = await createApplicationForStudent(newStudent.id, programIdNum, programName, universityName, gpa || null, languageScore || null, leadId, "public_apply", tx, passportHold);
-      if (newAppResult.quotaError) throw new ApplicationEligibilityError("QUOTA_FULL");
-      if (!newAppResult.appId) throw new Error("APPLICATION_CREATION_FAILED");
-      return {newUser,newStudent,newAppResult,verificationToken};
+        const verificationToken = await issueEmailVerificationToken(normalizedEmail,tx);
+
+        const [newStudent] = await tx.insert(studentsTable).values({
+            season: await getCurrentSeason(tx),
+            userId: newUser.id,
+            firstName: s(firstName, 100)!,
+            lastName: s(lastName, 100)!,
+            email: normalizedEmail,
+            phone: phone ? `${phoneCode || ""}${phone}`.slice(0, 50) : null,
+            nationality: nationality || null,
+            dateOfBirth: s(dateOfBirth, 20),
+            gender: normalizedGender,
+            motherName: s(motherName, 100),
+            fatherName: s(fatherName, 100),
+            passportNumber: trimmedPassport || null,
+            passportIssueDate: s(passportIssueDate, 20),
+            passportExpiry: s(passportExpiry, 20),
+            address: s(address, 300),
+            addressCity: residence.addressCity,
+            postalCode: residence.postalCode,
+            highSchool: s(highSchool, 200),
+            interestedLevel: resolvedInterestedLevel,
+            graduationYear: graduationYear ? parseInt(String(graduationYear), 10) || null : null,
+            gpa: s(gpa, 20),
+            languageScore: s(languageScore, 100),
+            assignedToId, branchId,
+          }).returning();
+
+        const newAppResult = await createApplicationForStudent(newStudent.id, programIdNum, programName, universityName, gpa || null, languageScore || null, leadId, "public_apply", tx, passportHold);
+        if (newAppResult.quotaError) throw new ApplicationEligibilityError("QUOTA_FULL");
+        if (!newAppResult.appId) throw new Error("APPLICATION_CREATION_FAILED");
+        // Commit conversion with the newly created records under the same lead
+        // lock. A stale link or failed conversion must not leave a partial account.
+        const [settings] = await tx.select({
+          enabled: settingsTable.autoConvertLeadEnabled,
+          stage: settingsTable.autoConvertStudentStageKey,
+        }).from(settingsTable).limit(1).for("share");
+        if (settings?.enabled !== false) {
+          await tx.update(studentsTable).set({status:settings?.stage || "active"}).where(eq(studentsTable.id,newStudent.id));
+          if (currentLead) {
+            const [converted] = await tx.update(leadsTable)
+              .set({status:"converted", convertedStudentId:newStudent.id})
+              .where(and(eq(leadsTable.id,currentLead.id), sourceMatch, eq(leadsTable.branchId,branchId), isNull(leadsTable.convertedStudentId)))
+              .returning({id:leadsTable.id});
+            if (!converted) throw new PublicIntakeConflict();
+          }
+        }
+        return {newUser,newStudent,newAppResult,verificationToken};
       });
       const {newUser,newStudent,newAppResult,verificationToken} = created;
       resultStudentId = newStudent.id;
@@ -942,10 +905,6 @@ router.post("/public/apply", applyLimiter, applyJson, async (req: Request, res: 
         console.error("[PUBLIC-APPLY] education/toggle persist failed:", err);
       }
     }
-
-    // Lead → student/application conversion happens AFTER document linking
-    // below, conditional on the application being document-complete. See the
-    // "auto-convert lead + activate student" block at the end of this handler.
 
     if (Array.isArray(documents) && documents.length > 0 && resultStudentId && resultAppId) {
       const MAX_DOCS = 10;
@@ -1216,53 +1175,6 @@ router.post("/public/apply", applyLimiter, applyJson, async (req: Request, res: 
       }
     }
 
-    // ─────────────────────────────────────────────────────────────────────
-    // Auto-convert lead + activate student on full submit.
-    //
-    // Spec: any successful /public/apply submission means the applicant
-    // completed Personal Info + Documents + Review and explicitly hit
-    // Submit. That is the funnel-closing event from the lead's
-    // perspective, regardless of whether every required document group
-    // was uploaded — staff handle missing docs from the student/app
-    // detail view, not from the lead column.
-    //   - lead.status      → "converted" (+ convertedStudentId set)
-    //   - student.status   → "active"
-    //   - application.stage → "inquiry"  (already set on insert)
-    // ─────────────────────────────────────────────────────────────────────
-    if (resultStudentId && resultAppId) {
-      try {
-        const [settingsRow] = await db.select({
-          autoConvertLeadEnabled: settingsTable.autoConvertLeadEnabled,
-          autoConvertStudentStageKey: settingsTable.autoConvertStudentStageKey,
-        }).from(settingsTable);
-        const autoConvertEnabled = settingsRow?.autoConvertLeadEnabled !== false;
-        const studentStageKey = settingsRow?.autoConvertStudentStageKey || "active";
-
-        if (autoConvertEnabled) {
-          await db.update(studentsTable)
-            .set({ status: studentStageKey })
-            .where(eq(studentsTable.id, resultStudentId));
-
-          if (leadId) {
-            const leadIdNum = parseInt(String(leadId), 10);
-            if (Number.isFinite(leadIdNum) && leadIdNum > 0) {
-              const [convertedLead] = await db.update(leadsTable)
-                .set({ status: "converted", convertedStudentId: resultStudentId })
-                .where(eq(leadsTable.id, leadIdNum))
-                .returning({ id: leadsTable.id });
-              if (convertedLead) {
-                console.log(`[PUBLIC-APPLY] Auto-converted lead #${leadIdNum} → student #${resultStudentId} (stage=${studentStageKey})`);
-              }
-            }
-          }
-        } else {
-          console.log(`[PUBLIC-APPLY] Auto-convert disabled by settings; lead/student left untouched (student #${resultStudentId})`);
-        }
-      } catch (convertErr) {
-        console.error("[PUBLIC-APPLY] Failed to auto-convert lead/student:", convertErr);
-      }
-    }
-
     // ─── Mandatory document gate ─────────────────────────────────────────
     // After all document auto-linking is done, check whether the program
     // requires documents that the student has not yet provided. If so, park
@@ -1351,7 +1263,24 @@ router.post("/public/apply", applyLimiter, applyJson, async (req: Request, res: 
     });
   } catch (err) {
     const fault = err as { code?: string; cause?: { code?: string } };
-    if ((fault.code === "23505" || fault.cause?.code === "23505") && await respondToWebReplay()) return;
+    if (fault.code === "23505" || fault.cause?.code === "23505") {
+      if (await respondToWebReplay()) return;
+      try { await assertNewIdentity(db); }
+      catch (duplicate) {
+        if (!(duplicate instanceof PublicIntakeConflict)) throw duplicate;
+        res.status(409).json(genericConflict);
+        return;
+      }
+    }
+    if (err instanceof PublicIntakeConflict) {
+      if (await respondToWebReplay()) return;
+      res.status(409).json(genericConflict);
+      return;
+    }
+    if (fault.code === "BRANCH_REQUIRED") {
+      res.status(422).json({error:"An active branch is required.",code:"BRANCH_REQUIRED"});
+      return;
+    }
     if (respondApplicationEligibilityProblem(res, err)) return;
     logOperationalError("http.request_failed", err, 500);
     res.status(500).json({ error: "An error occurred while processing your application. Please try again." });

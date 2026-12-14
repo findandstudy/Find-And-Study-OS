@@ -40,6 +40,7 @@ import {
   db,
   pool,
   countriesTable,
+  branchesTable,
   usersTable,
   studentsTable,
   applicationsTable,
@@ -56,7 +57,7 @@ import {
   getEquivalentCanonicalTypes,
 } from "@workspace/doc-equivalence";
 
-import publicApplyRouter, { enableTestModeBypass } from "../src/routes/public-apply";
+import publicApplyRouter from "../src/routes/public-apply";
 import { ensureRateLimitsTable } from "../src/lib/pgRateLimiter";
 
 const RUN_ID = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
@@ -396,6 +397,8 @@ async function ensureTestUniversityAndPrograms(suffix: string): Promise<{
   };
 }
 
+let nextReuse: SeededStudent | undefined;
+let branchId: number;
 interface SeededStudent {
   userId: number;
   studentId: number;
@@ -418,7 +421,7 @@ async function seedExistingBachelorsStudent(suffix: string): Promise<SeededStude
   }).returning();
 
   const [student] = await db.insert(studentsTable).values({
-    userId: user.id,
+    userId: user.id, branchId,
     firstName: "Eq",
     lastName: `Test_${suffix}`,
     email,
@@ -430,7 +433,7 @@ async function seedExistingBachelorsStudent(suffix: string): Promise<SeededStude
 
   // A previous bachelors application that the docs were uploaded for.
   const [prevApp] = await db.insert(applicationsTable).values({
-    studentId: student.id,
+    studentId: student.id, branchId,
     universityName: "Prior Uni",
     programName: "BSc Prior",
     level: "Bachelors",
@@ -527,7 +530,7 @@ async function testReuseSameLevel(serverUrl: string): Promise<Section> {
     strict.equal(conflict.status, 409);
     strict.equal((await conflict.json()).code, "ACCOUNT_CONFLICT");
     strict.deepEqual(await getNewlyLinkedDocTypes(seed.studentId, [seed.prevAppId]), { appId: null, types: [] });
-    enableTestModeBypass();
+    nextReuse = seed;
     const res = await submit();
     ok = assert(res.status === 201, `POST /public/apply returns 201 (got ${res.status})`, details) && ok;
 
@@ -582,7 +585,7 @@ async function testReuseCrossLevel(serverUrl: string): Promise<Section> {
     const { mastersProgramId } =
       await ensureTestUniversityAndPrograms(suffix);
     const seed = await seedExistingBachelorsStudent(suffix);
-
+    nextReuse = seed;
     const res = await fetch(`${serverUrl}/api/public/apply`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -651,6 +654,7 @@ async function testFreshUploadSuppressesEquivalentReuse(
     const { bachelorsProgramId } = await ensureTestUniversityAndPrograms(suffix);
     const seed = await seedExistingBachelorsStudent(suffix);
 
+    nextReuse = seed;
     // Client uploads a fresh "passport" (apply key) — server should NOT
     // also auto-link the equivalent canonical "passport" from the library
     // (would result in two passport docs on the same app).
@@ -732,6 +736,7 @@ async function main(): Promise<void> {
   strict.deepEqual((await pool.query("SELECT current_user AS role, current_database() AS name, inet_server_port() AS port")).rows[0],
     { name: "fasos_apply_local", role: "fas_migrator", port: 5433 });
   process.env.NODE_ENV = "test";
+  branchId = (await db.insert(branchesTable).values({name:"Equivalence " + RUN_ID}).returning())[0].id;
   await db.insert(countriesTable).values({ name: "Türkiye", code: "TR" }).onConflictDoNothing();
 
   await ensureRateLimitsTable();
@@ -745,7 +750,11 @@ async function main(): Promise<void> {
   // full apply → doc-link → mandatory-gate pipeline end-to-end.
   const app = express();
   app.use(express.json({ limit: "10mb" }));
-  app.use("/api", publicApplyRouter);
+  app.use("/api", (_req, res, next) => {
+    res.locals.documentReuseFixture = nextReuse;
+    nextReuse = undefined;
+    next();
+  }, publicApplyRouter);
   const server = http.createServer(app);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const port = (server.address() as { port: number }).port;
