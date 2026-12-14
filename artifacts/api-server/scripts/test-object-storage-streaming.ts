@@ -214,6 +214,9 @@ test("a server-issued local object is private, immutable and cannot expose metad
   await assert.rejects(storage.getObjectEntityFile(key+".ct"),ObjectNotFoundError);
   assert.equal(await storage.searchPublicObject("../university-onboarding/session-3/fixture"),null);
   const file = await storage.getObjectEntityFile(key);
+  assert.equal(await storage.searchPublicObject(key.slice(9)),null);
+  assert.equal(await storage.canAccessObjectEntity({objectFile:file,userId:"9"}),false);
+  await assert.rejects(storage.trySetObjectEntityAclPolicy(key,{} as never),/does not support/);
   assert.deepEqual((await file.download())[0],data);
   assert.deepEqual(await recompressStoredObjectIfNeeded(key,"text/plain"),{
     recompressed:false,sizeBytes:data.length,mimeType:"application/pdf",
@@ -232,6 +235,7 @@ test("publishing owns the payload, rejects unsafe locations and preserves audio 
   const key = await pending;
   const file = await storage.getObjectEntityFile(key);
   assert.equal((await file.getMetadata())[0].contentType,"audio/webm");
+  assert.ok(await storage.searchPublicObject(key.slice(9)));
   assert.equal((await collect(file.createReadStream({start:1,end:3}))).toString(),"123");
   assert.equal((await file.download())[0].toString(),"0123456789");
   assert.equal((await file.download({start:2,end:4}))[0].toString(),"234");

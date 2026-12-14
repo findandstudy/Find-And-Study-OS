@@ -380,6 +380,9 @@ export class ObjectStorageService {
   // ── searchPublicObject ────────────────────────────────────────────────────
 
   async searchPublicObject(filePath: string): Promise<ObjectFileHandle | null> {
+    // Compatibility lookup for an already authorized inbox attachment only.
+    // An arbitrary private path must never be a public lookup candidate.
+    if (!filePath.startsWith("inbox/") || !isValidLocalUploadPath(filePath) || /\.ct$/i.test(filePath)) return null;
     if (isLocalDriver()) {
       // Local-driver uploads (getObjectEntityUploadURL / local-upload route)
       // are written flat under `${STORAGE_LOCAL_DIR}/${prefix}/${objectId}` —
@@ -682,6 +685,7 @@ export class ObjectStorageService {
     // document/download callers deliberately retain their existing GCS contract.
     if (options?.requireCancellableRead) throw new ObjectReadCancellationUnavailableError();
 
+    checkLocalKey(objectPath.slice("/objects/".length));
     const parts = objectPath.slice(1).split("/");
     if (parts.length < 2) throw new ObjectNotFoundError();
     const entityId = parts.slice(1).join("/");
@@ -781,8 +785,7 @@ export class ObjectStorageService {
     aclPolicy: ObjectAclPolicy
   ): Promise<string> {
     if (isLocalDriver()) {
-      // ACL not applicable for local-disk storage; return the normalised path.
-      return this.normalizeObjectEntityPath(rawPath);
+      throw new Error("Local storage does not support object ACL changes");
     }
     const normalizedPath = this.normalizeObjectEntityPath(rawPath);
     if (!normalizedPath.startsWith("/")) return normalizedPath;
@@ -803,9 +806,8 @@ export class ObjectStorageService {
     requestedPermission?: ObjectPermission;
   }): Promise<boolean> {
     if (objectFile instanceof LocalStorageFile) {
-      // Local storage has no per-file ACL; access control is the calling
-      // route's responsibility (session auth + IDOR guard).
-      return true;
+      // Local grants are established by the owning route, never by this handle.
+      return false;
     }
     return canAccessObject({
       userId,

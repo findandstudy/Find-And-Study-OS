@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from "express";
 import { db, auditLogsTable } from "@workspace/db";
 import { isScopeList } from "./apiToken";
 import { currentMemberSwitches, getEffectivePermissionSet, matchesRequestPackage } from "./permissions";
+import { diagnosticAuditFields } from "./diagnosticAudit";
 import { logOperationalError } from "./operationalLog";
 
 export type AuthUser = {
@@ -129,11 +130,8 @@ export function logAudit(
 ): Promise<void> {
   return db.insert(auditLogsTable).values({
     userId,
-    action,
-    resource,
     resourceId,
-    changes: changes ? JSON.stringify(changes) : null,
-    ipAddress: ipAddress || null,
+    ...diagnosticAuditFields(action, resource, changes, ipAddress),
   }).then(() => undefined).catch((err) => {
     // Legacy callers that intentionally treat audit as diagnostic remain
     // non-throwing. High-impact callers await this promise so the insert is no

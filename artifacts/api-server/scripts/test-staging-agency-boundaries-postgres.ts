@@ -69,6 +69,31 @@ test("staging access boundaries with disposable organisations and sessions", asy
   const [note]=await db.insert(notesTable).values({
     resourceId:foreign.id,resourceType:"student",content:"branch-only",authorId:manager.id,isInternal:true
   }).returning();
+  await t.test("legacy diagnostic events project IDs and decisions without contact data or arbitrary payloads",async()=>{
+    const { logAudit }=await import("../src/lib/auth");
+    const { writeAudit }=await import("../src/lib/auditLog");
+    const { latestWhatsAppBlockConfirmation }=await import("../src/lib/inbox/providerBlock");
+    const mark=randomUUID()+"@example.invalid";
+    let called=false;
+    const event={channelAccountId:321,externalContactId:876,confirmed:true,blocked:false,reason:"PROVIDER_CONFIRMED"};
+    await logAudit(staff.id,"provider_block_result","conversation",111,
+      {...event,recipientName:mark,email:mark,requestKey:mark,token:mark,raw:{body:mark},
+        get mode(){called=true;return mark;},toJSON(){called=true;return mark;}},"127.0.0.1");
+    await writeAudit({userId:staff.id,action:"agent_profile_field_changed",resource:"agent_profile",resourceId:111,
+      changes:{branchId:local.id,phone:{from:mark,to:mark},unknown:mark},ipAddress:mark});
+    await logAudit(staff.id,"portal_application_preflight","application",111,{ready:false,
+      missingDocuments:["passport"],incompatibleFields:[{field:"passportNumber",detail:mark}],enrichmentWarnings:[mark]});
+    const rows=(await pool.query("select changes, ip_address, created_at from audit_logs where user_id=$1 and resource_id=111 order by id",[staff.id])).rows;
+    assert.equal(called,false);
+    assert.equal(rows.length,3);
+    assert.ok(!JSON.stringify(rows).includes(mark));
+    assert.equal(rows[0].ip_address,"127.0.0.1");
+    assert.equal(rows[1].ip_address,null);
+    assert.deepEqual(JSON.parse(rows[0].changes),event);
+    assert.equal(latestWhatsAppBlockConfirmation([{changes:rows[0].changes,createdAt:rows[0].created_at}],321,876)?.blocked,false);
+    assert.deepEqual(JSON.parse(rows[1].changes),{branchId:local.id,phoneChanged:true});
+    assert.deepEqual(JSON.parse(rows[2].changes),{ready:false,missingDocuments:["passport"],incompatibleFields:[{field:"passportNumber"}]});
+  });
   await t.test("social requests bind each permission to the current direct actor and roll back a late denial", async () => {
     const { withSocialRequest } = await import("../src/lib/socialOperationsStore");
     const env=process.env;

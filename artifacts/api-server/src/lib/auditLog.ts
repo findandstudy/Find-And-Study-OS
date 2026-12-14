@@ -1,3 +1,5 @@
+import { diagnosticAuditFields } from "./diagnosticAudit";
+import { logOperationalError } from "./operationalLog";
 import { db, auditLogsTable } from "@workspace/db";
 
 export async function writeAudit(opts: {
@@ -11,13 +13,10 @@ export async function writeAudit(opts: {
   try {
     await db.insert(auditLogsTable).values({
       userId: opts.userId ?? null,
-      action: opts.action,
-      resource: opts.resource,
       resourceId: opts.resourceId ?? null,
-      changes: opts.changes ? JSON.stringify(opts.changes) : null,
-      ipAddress: opts.ipAddress ?? null,
+      ...diagnosticAuditFields(opts.action, opts.resource, opts.changes, opts.ipAddress),
     });
   } catch (err) {
-    console.error("[AUDIT] Failed to write audit log:", err);
+    logOperationalError("audit.write_failed", err);
   }
 }
