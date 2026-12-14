@@ -9,7 +9,7 @@ import { Router, type IRouter, type Request, type Response, type NextFunction } 
 import { db, agencyAssignedStaffTable, agentBranchesTable, auditLogsTable, studentsTable, documentsTable, usersTable, agentsTable, applicationsTable, applicationStageDocumentsTable, pipelineStagesTable, notesTable, followUpsTable, leadsTable, invoicesTable, commissionsTable, serviceFeesTable, settingsTable, softDelete, studentEducationRecordsTable, educationRecordsTable, lifecycleCascadeStateTable } from "@workspace/db";
 import { eq, ilike, or, sql, and, lt, lte, gte, desc, asc, inArray, isNotNull, isNull, ne, getTableColumns } from "drizzle-orm";
 import { requireAuth, requireRole, requireAgentStaffPermission, logAudit } from "../lib/auth";
-import { STAFF_ROLES, ADMIN_ROLES, AGENT_ROLES, isAgentRole } from "../lib/roles";
+import { STAFF_ROLES, ADMIN_ROLES, AGENT_ROLES, isAgentRole, isStaffRole } from "../lib/roles";
 import { getAgentVisibleIds, getAgentRecord } from "../lib/agentVisibility";
 import { currentMemberSwitches, applyPermissionOverrides, getAssignmentVisibility, getEffectivePermissionSet, canAccessAssignedRecord, userHasPermission, type AssignmentVisibility } from "../lib/permissions";
 import { cascadeStudentAssignment } from "../lib/leadAssignment";
@@ -18,7 +18,7 @@ import { resolveAgentCommission } from "../lib/agentCommission";
 import { getAgencyMemberAgentIds, resolveAgencyPlatformAssignee } from "../lib/agencyStaff";
 import { getVisibleBranchIds, isInBranchScope, resolveCreateBranchId, visibleRecordBranches } from "../lib/branchScope";
 import { staffStudentReadScope } from "../lib/recordReadScope";
-import { assertCanAccessStudent } from "../lib/studentAccess";
+import { assertCanAccessStudent, documentApplicationScope } from "../lib/studentAccess";
 import { readVerifiedStudentSat } from "@workspace/portal-runner/admission/applicationEligibilityRepository";
 import { exportStudents } from "../lib/crmExcelExport";
 import { streamDocumentToResponse } from "../lib/documentBytes";
@@ -28,7 +28,6 @@ import { inferOriginFromUser, inferOriginFromAgentId, type OriginMeta } from "..
 import { toE164 } from "../lib/inbox/phone";
 import { rejectInvalidPhone } from "../lib/phoneValidation";
 import { parsePaginationParams, buildPageMeta } from "@workspace/pagination";
-import { buildStableSignedStudentPhotoThumbnailPath, verifyStudentPhotoSignature } from "@workspace/portal-adapters";
 import bcrypt from "bcryptjs";
 import { validatePassword } from "../lib/passwordPolicy";
 import { recordId } from "../lib/recordId";
@@ -57,7 +56,7 @@ import { recordRequestSpan } from "../lib/requestTelemetry";
 import { buildFacetFilterInput, loadFacetValue } from "../lib/facetCache";
 import { readRecordListFilters, recordAssignmentOptions } from "../lib/recordListMultiFilters";
 import { getStudentPhotoThumbnail, studentPhotoThumbnailResponsePolicy } from "../lib/studentPhotoThumbnail";
-import { studentHasServablePhotoSql, studentPhotoSignatureInput } from "../lib/studentPhoto";
+import { studentHasServablePhotoSql, studentThumbnailPath } from "../lib/studentPhoto";
 import { buildStudentJourneyProjection } from "../lib/studentJourneyProjection";
 import { isStudentJourneyEnabled } from "../lib/studentJourneyFeature";
 
@@ -366,40 +365,63 @@ router.put("/students/me", requireAuth, async (req, res): Promise<void> => {
   if (result) res.status(result.status).json(result.body);
 });
 
-// Photo access guard: allow either a normal authenticated session OR a valid
-// HMAC-signed, short-lived query signature (`?exp=&sig=`). The signed variant
-// lets external create webhooks (e.g. SIT n8n) fetch a student's photo without a
-// session cookie — most photos are base64 in the DB with no public object URL.
-function photoAccessGuard(req: Request, res: Response, next: NextFunction): void {
-  const studentId = parseInt(String(req.params.id), 10);
-  const { exp, sig } = studentPhotoSignatureInput(req);
-  if (sig && verifyStudentPhotoSignature(studentId, exp, sig)) {
-    (req as Request & { __photoSignedAccess?: boolean }).__photoSignedAccess = true;
+// A list URL is a locator, never a grant. Even a thumbnail may contain
+// identity data and its fallback can be a PDF, so use file permissions too.
+const photoAccessGuard = [
+  (req: Request, res: Response, next: NextFunction) => {
+    res.set("Cache-Control", "private, no-store");
+    res.set("Referrer-Policy", "no-referrer");
+    if (!/^[1-9]\d{0,9}$/.test(String(req.params.id)) || Number(req.params.id) > 2147483647) {
+      res.status(404).json({ error: "No photo" });
+      return;
+    }
     next();
-    return;
-  }
-  void requireAuth(req, res, () => { void requireAgentStaffPermission("students")(req, res, next); });
+  },
+  requireAuth, requireAgentStaffPermission("students"), requireAgentStaffPermission("documents"),
+  async (req: Request, res: Response, next: NextFunction) => {
+    const access = await assertCanAccessStudent(req, Number(req.params.id));
+    if (!access.ok) { res.status(access.status).json({ error: access.error }); return; }
+    if (isStaffRole(req.user!.role)) {
+      const grants = await getEffectivePermissionSet(req.user!);
+      if (!grants.has("documents.view") || !grants.has("documents.download")) {
+        res.status(403).json({ error: "Access denied" });
+        return;
+      }
+    }
+    res.locals.photoBranchId = access.student.branchId;
+    next();
+  },
+];
+
+async function photoScope(req: Request, res: Response, studentId: number) {
+  return and(eq(documentsTable.studentId, studentId), isNull(documentsTable.deletedAt),
+    or(eq(documentsTable.type, "photo"), eq(documentsTable.type, "photograph")),
+    sql`exists (select 1 from students p join branches b on b.id=p.branch_id
+      where p.id=${studentId} and p.branch_id=${res.locals.photoBranchId}
+        and p.deleted_at is null and b.archived_at is null)`,
+    await documentApplicationScope(req));
 }
 
 router.get("/students/:id/photo", photoAccessGuard, async (req, res): Promise<void> => {
   const studentId = parseInt(String(req.params.id), 10);
-  if (!(req as Request & { __photoSignedAccess?: boolean }).__photoSignedAccess) {
-    const access = await assertCanAccessStudent(req, studentId);
-    if (!access.ok) { res.status(access.status).json({ error: access.error }); return; }
-  }
   const [photoDoc] = await db.select({
+      id: documentsTable.id,
       fileKey: documentsTable.fileKey,
       fileData: documentsTable.fileData,
       fileUrl: documentsTable.fileUrl,
       mimeType: documentsTable.mimeType,
     })
     .from(documentsTable)
-    .where(and(eq(documentsTable.studentId, studentId), or(eq(documentsTable.type, "photo"), eq(documentsTable.type, "photograph")), isNull(documentsTable.deletedAt)))
+    .where(await photoScope(req, res, studentId))
     .orderBy(desc(documentsTable.createdAt), desc(documentsTable.id))
     .limit(1);
   if (!photoDoc || (!photoDoc.fileKey && !photoDoc.fileData && !photoDoc.fileUrl)) {
     res.status(404).json({ error: "No photo" }); return;
   }
+  await db.insert(auditLogsTable).values({
+    userId: req.user!.id, action: "authorize_document_access", resource: "document", resourceId: photoDoc.id,
+    changes: JSON.stringify({branchId: res.locals.photoBranchId, mode:"file"}), ipAddress:req.ip,
+  });
   // fileUrl-only documents (no object-storage key): redirect the browser so it
   // fetches the file directly.  Only allow http/https to prevent SSRF via
   // data: or file: URIs.
@@ -419,17 +441,13 @@ router.get("/students/:id/photo", photoAccessGuard, async (req, res): Promise<vo
     const sent = await streamDocumentToResponse(photoDoc, res);
     if (!sent && !res.headersSent) res.status(404).json({ error: "No photo" });
   } catch (err) {
-    console.error(`[STUDENTS] photo stream for #${studentId} failed:`, err);
+    console.error("[STUDENTS] photo delivery failed");
     if (!res.headersSent) res.status(500).json({ error: "Failed to load photo" });
   }
 });
 
 function redirectToStudentPhotoSource(req: Request, res: Response, studentId: number): void {
   const query = new URLSearchParams();
-  if ((req as Request & { __photoSignedAccess?: boolean }).__photoSignedAccess) {
-    query.set("exp", String(req.query.exp));
-    query.set("sig", String(req.query.sig));
-  }
   if (typeof req.query.v === "string" && /^\d{1,12}$/.test(req.query.v)) {
     query.set("v", req.query.v);
   }
@@ -440,27 +458,19 @@ function redirectToStudentPhotoSource(req: Request, res: Response, studentId: nu
 
 router.get("/students/:id/photo/thumbnail", photoAccessGuard, async (req, res): Promise<void> => {
   const studentId = parseInt(String(req.params.id), 10);
-  if (!(req as Request & { __photoSignedAccess?: boolean }).__photoSignedAccess) {
-    const access = await assertCanAccessStudent(req, studentId);
-    if (!access.ok) { res.status(access.status).json({ error: access.error }); return; }
-  }
   const [photoDoc] = await db.select({
       id: documentsTable.id,
       fileKey: documentsTable.fileKey,
       fileData: documentsTable.fileData,
       fileUrl: documentsTable.fileUrl,
       mimeType: documentsTable.mimeType,
-      createdAt: documentsTable.createdAt,
+      revision: sql<string>`documents.xmin::text`,
       firstName: studentsTable.firstName,
       lastName: studentsTable.lastName,
     })
     .from(documentsTable)
     .innerJoin(studentsTable, eq(documentsTable.studentId, studentsTable.id))
-    .where(and(
-      eq(documentsTable.studentId, studentId),
-      or(eq(documentsTable.type, "photo"), eq(documentsTable.type, "photograph")),
-      isNull(documentsTable.deletedAt),
-    ))
+    .where(await photoScope(req, res, studentId))
     .orderBy(desc(documentsTable.createdAt), desc(documentsTable.id))
     .limit(1);
   if (!photoDoc || (!photoDoc.fileKey && !photoDoc.fileData && !photoDoc.fileUrl)) {
@@ -469,10 +479,14 @@ router.get("/students/:id/photo/thumbnail", photoAccessGuard, async (req, res): 
 
   try {
     const thumbnail = await getStudentPhotoThumbnail(
-      `${photoDoc.id}:${photoDoc.createdAt?.getTime() || 0}`,
+      `${res.locals.photoBranchId}:${studentId}:${photoDoc.id}:${photoDoc.revision}`,
       photoDoc,
       `${photoDoc.firstName} ${photoDoc.lastName}`,
     );
+    const [stillVisible] = await db.select({ id: documentsTable.id }).from(documentsTable)
+      .where(and(eq(documentsTable.id, photoDoc.id), sql`documents.xmin::text=${photoDoc.revision}`,
+        await photoScope(req, res, studentId)));
+    if (!stillVisible) { res.status(404).json({ error: "No photo" }); return; }
     // The legacy endpoint keeps its JPEG contract. Avatar clients can request
     // the protected source when the result is a transient initials image.
     if (!thumbnail.cacheable && req.query.fallback === "source") {
@@ -493,7 +507,7 @@ router.get("/students/:id/photo/thumbnail", photoAccessGuard, async (req, res): 
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.end(thumbnail.buffer);
   } catch (err) {
-    console.error(`[STUDENTS] photo thumbnail for #${studentId} failed:`, err);
+    console.error("[STUDENTS] photo delivery failed");
     if (!res.headersSent && req.query.fallback === "source") {
       redirectToStudentPhotoSource(req, res, studentId);
       return;
@@ -721,7 +735,7 @@ export async function listStudents(req: Request, res: Response, exportIds?: numb
     ...r.student,
     agentName: r.agentName || null,
     hasPhoto: !!r.studentHasPhoto,
-    photoUrl: r.studentHasPhoto ? buildStableSignedStudentPhotoThumbnailPath(r.student.id) : null,
+    photoUrl: r.studentHasPhoto ? studentThumbnailPath(r.student.id) : null,
   }, user.role));
 
   res.json({

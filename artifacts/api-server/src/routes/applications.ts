@@ -49,12 +49,12 @@ import {
   prepareRoutedPortalDraftPreflight,
 } from "../lib/portalDraftPreflight.js";
 import { resolveApplicationCommissionTotal } from "../lib/applicationCommissionTotals";
-import { buildStableSignedStudentPhotoThumbnailPath, parseUniversityApplicationId } from "@workspace/portal-adapters";
+import { parseUniversityApplicationId } from "@workspace/portal-adapters";
 import { recordRequestSpan } from "../lib/requestTelemetry";
 import { canTransitionToPipelineStage } from "../lib/pipelineAudience";
 import { loadFacetValue } from "../lib/facetCache";
 import { readRecordListFilters, recordAssignmentOptions, matchesAnyStoredListValue, listFacetTokens } from "../lib/recordListMultiFilters";
-import { studentHasServablePhotoSql } from "../lib/studentPhoto";
+import { studentHasServablePhotoSql, studentThumbnailPath } from "../lib/studentPhoto";
 import { syncApplicationFinance } from "@workspace/portal-runner";
 
 const router: IRouter = Router();
@@ -928,7 +928,7 @@ export async function listApplications(req: Request, res: Response, exportIds?: 
       return {
         ...rest,
         commissionAmount: null,
-        studentPhotoUrl: rest.studentHasPhoto ? buildStableSignedStudentPhotoThumbnailPath(rest.studentId) : null,
+        studentPhotoUrl: rest.studentHasPhoto ? studentThumbnailPath(rest.studentId) : null,
       };
     }
     const uniNum = parseFloat(String(uniAmt ?? "0")) || 0;
@@ -939,21 +939,21 @@ export async function listApplications(req: Request, res: Response, exportIds?: 
         return {
           ...rest,
           commissionAmount: subAgentCommissionAmount,
-          studentPhotoUrl: rest.studentHasPhoto ? buildStableSignedStudentPhotoThumbnailPath(rest.studentId) : null,
+          studentPhotoUrl: rest.studentHasPhoto ? studentThumbnailPath(rest.studentId) : null,
         };
       }
       const parentNet = agentCommissionAmount == null ? null : String(agentNum - subNum);
       return {
         ...rest,
         commissionAmount: parentNet,
-        studentPhotoUrl: rest.studentHasPhoto ? buildStableSignedStudentPhotoThumbnailPath(rest.studentId) : null,
+        studentPhotoUrl: rest.studentHasPhoto ? studentThumbnailPath(rest.studentId) : null,
       };
     }
     const netAgency = uniAmt == null ? null : String(uniNum - agentNum);
     return {
       ...rest,
       commissionAmount: netAgency,
-      studentPhotoUrl: rest.studentHasPhoto ? buildStableSignedStudentPhotoThumbnailPath(rest.studentId) : null,
+      studentPhotoUrl: rest.studentHasPhoto ? studentThumbnailPath(rest.studentId) : null,
     };
   });
 

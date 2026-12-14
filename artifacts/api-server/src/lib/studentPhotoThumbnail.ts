@@ -203,7 +203,7 @@ export function studentPhotoThumbnailResponsePolicy(thumbnail: ThumbnailResult, 
   // Old document-id-only validators may refer to a cached error placeholder.
   // A successful representation gets its own opaque validator instead.
   const etag = `"student-photo-thumb-v2-${createHash("sha256").update(thumbnail.buffer).digest("hex")}"`;
-  return { cacheControl: "private, max-age=300", etag, notModified: ifNoneMatch === etag };
+  return { cacheControl: "private, no-cache, must-revalidate", etag, notModified: ifNoneMatch === etag };
 }
 
 export function clearStudentPhotoThumbnailCacheForTests(): void {

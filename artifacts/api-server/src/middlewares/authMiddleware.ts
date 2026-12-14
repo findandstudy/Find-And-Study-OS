@@ -15,8 +15,6 @@ import { getSessionCookieOptions } from "../lib/cookieOptions";
 import { extractBearerToken, lookupApiToken } from "../lib/apiTokenAuth";
 import { bindCrmCeiling, pendingSelf, pendingSelfRoute, crmRequired, readCrmCeiling } from "../lib/crmCeiling";
 import { agencyMemberSwitches, applyPermissionOverrides, bindRequestPackage, defaultRoleGrants } from "../lib/permissions";
-import { verifyStudentPhotoSignature } from "@workspace/portal-adapters";
-import { studentPhotoSignatureInput } from "../lib/studentPhoto";
 import { getRemainingSessionCookieTtl, resolveSessionIssuedAt } from "../lib/sessionLifetime";
 import { isAuthoritativeImpersonationParent } from "../lib/impersonationPolicy";
 import { adminMfaSessionAllowed } from "../lib/adminMfa";
@@ -161,23 +159,7 @@ export async function authMiddleware(
     return;
   }
 
-  // A valid HMAC-signed student-photo URL is already an auth-free bearer URL.
-  // Do not perform the session/user/permission lookup for each list avatar;
-  // the photo route independently verifies the same signature again before it
-  // reads any bytes. Unsigned or malformed paths continue through normal auth.
-  // Explicit API bearer tokens retain precedence (and their fail-closed rules).
-  const signedPhotoMatch = req.method === "GET"
-    ? req.path.match(/^\/api\/students\/(\d+)\/photo(?:\/thumbnail)?$/)
-    : null;
-  if (signedPhotoMatch) {
-    const studentId = Number(signedPhotoMatch[1]);
-    const { exp, sig } = studentPhotoSignatureInput(req);
-    if (verifyStudentPhotoSignature(studentId, exp, sig)) {
-      next();
-      return;
-    }
-  }
-
+  // Profile photos use the same revocable session and scope as other private files.
   const sid = getSessionId(req);
   if (!sid) {
     next();

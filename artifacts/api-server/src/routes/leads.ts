@@ -30,7 +30,7 @@ import { findOrUpsertPublicLead } from "../lib/leadDedup";
 import { captureWorkSource } from "../lib/workPipelines";
 import { exportLeads } from "../lib/crmExcelExport";
 import { upcomingWorkFollowUps, mergeUpcomingFollowUps } from "../lib/workPipelineUpcoming";
-import { recomputeStudentPhoto, studentHasServablePhotoSql } from "../lib/studentPhoto";
+import { recomputeStudentPhoto, studentHasServablePhotoSql, studentThumbnailPath } from "../lib/studentPhoto";
 import { requestStudentEducationReview } from "../lib/documentProfileReview";
 import { parsePaginationParams, buildPageMeta } from "@workspace/pagination";
 import { validateStudentDocumentFile, validateStudentDocumentBuffer, sanitizeFileName, isPdf } from "../lib/fileUploadValidation";
@@ -44,7 +44,6 @@ import { UploadTooLargeError } from "../lib/uploads/processUpload";
 import { consumeFinalizedUploadGrantInDrizzle } from "../lib/uploadGrant";
 import { resolveResidenceAddress } from "../lib/studentAddressDefaults";
 import { validatePassportNumber } from "@workspace/portal-adapters/identity-validation";
-import { buildStableSignedStudentPhotoThumbnailPath } from "@workspace/portal-adapters";
 import { recordRequestSpan } from "../lib/requestTelemetry";
 import { buildFacetFilterInput, loadFacetValue } from "../lib/facetCache";
 import { readRecordListFilters, recordAssignmentOptions, matchesAnyStoredListValue, listFacetTokens } from "../lib/recordListMultiFilters";
@@ -644,7 +643,7 @@ export async function listLeads(req: Request, res: Response, exportIds?: number[
     nextFollowup: nextFollowupMap.get(r.lead.id) || null,
     convertedStudentHasPhoto: r.studentHasPhoto ?? false,
     convertedStudentPhotoUrl: r.studentHasPhoto && r.lead.convertedStudentId
-      ? buildStableSignedStudentPhotoThumbnailPath(r.lead.convertedStudentId)
+      ? studentThumbnailPath(r.lead.convertedStudentId)
       : null,
   }, user.role));
 

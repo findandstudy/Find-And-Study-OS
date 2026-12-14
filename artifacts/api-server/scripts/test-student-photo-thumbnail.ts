@@ -112,7 +112,7 @@ test("fallback responses cannot be cached or validated as not modified", () => {
 test("only successful identical representations get conditional304; legacy placeholder validators are replaced", () => {
   const valid = { buffer: Buffer.from("successful JPEG fixture"), cacheable: true };
   const first = studentPhotoThumbnailResponsePolicy(valid, '"student-photo-thumb-1"');
-  assert.equal(first.cacheControl, "private, max-age=300");
+  assert.equal(first.cacheControl, "private, no-cache, must-revalidate");
   assert.equal(first.notModified, false);
   assert.match(first.etag!, /^"student-photo-thumb-v2-[a-f0-9]{64}"$/);
   assert.equal(studentPhotoThumbnailResponsePolicy(valid, first.etag!).notModified, true);

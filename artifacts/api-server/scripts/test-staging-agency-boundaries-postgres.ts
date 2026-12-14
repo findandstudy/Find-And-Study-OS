@@ -1312,6 +1312,48 @@ test("staging access boundaries with disposable organisations and sessions", asy
     assert.equal((await request(staff,path(foreign.id)+"/documents")).status,404);
     await override({});
   });
+  await t.test("an avatar locator never grants file access, even with a previously issued signature", async()=>{
+    const {recomputeStudentPhoto,studentThumbnailPath}=await import("../src/lib/studentPhoto");
+    const {buildSignedStudentPhotoPath}=await import("@workspace/portal-adapters");
+    const base=path(mine.id)+"/photo",thumb=base+"/thumbnail";
+    assert.equal(studentThumbnailPath(mine.id),"/api"+thumb);
+    const [photo]=await db.insert(documentsTable).values({studentId:mine.id,name:"TEST PHOTO",type:"photo",
+      fileData:"dGVzdA==",mimeType:"image/jpeg"}).returning();
+    const previous=process.env.ASSET_URL_SIGNING_SECRET;
+    try {
+      await db.transaction(tx=>recomputeStudentPhoto(mine.id,tx,true));
+      const [profile]=await db.select().from(studentsTable).where(eq(studentsTable.id,mine.id));
+      assert.equal(profile.hasPhoto,true);
+      assert.equal(profile.photoUrl,"/api"+base);
+      assert.equal((await request(staff,base)).status,200);
+      assert.equal((await request(staff,thumb)).status,200);
+      assert.equal((await request(staff,base.replace("/photo","tail/photo"))).status,404);
+      process.env.ASSET_URL_SIGNING_SECRET=randomUUID();
+      const legacy=buildSignedStudentPhotoPath(mine.id)!;
+      assert.ok(legacy);
+      const legacyThumb=legacy.replace("/photo?", "/photo/thumbnail?")+"&fallback=source";
+      for (const link of [legacy,legacyThumb]) {
+        const anon=await fetch(origin+link,{redirect:"manual"});
+        assert.equal(anon.status,401);
+        assert.equal(anon.headers.get("location"),null);
+        assert.equal((await request(second.owner,link.slice(4))).status,403);
+      }
+      await db.update(usersTable).set({permissionOverrides:{"documents.download":false}}).where(eq(usersTable.id,staff.id));
+      assert.equal((await request(staff,path(mine.id))).status,200);
+      for(const link of [base,thumb,legacy.slice(4),legacyThumb.slice(4)]) assert.equal((await request(staff,link)).status,403);
+      await db.update(usersTable).set({permissionOverrides:{}}).where(eq(usersTable.id,staff.id));
+      const [remote]=await db.insert(applicationsTable).values({studentId:mine.id,agentId:first.id,branchId:away.id,assignedToId:staff.id}).returning();
+      await db.update(documentsTable).set({applicationId:remote.id}).where(eq(documentsTable.id,photo.id));
+      await db.transaction(tx=>recomputeStudentPhoto(mine.id,tx,true));
+      assert.equal((await db.select().from(studentsTable).where(eq(studentsTable.id,mine.id)))[0].hasPhoto,false);
+      for(const link of [base,thumb]) assert.equal((await request(staff,link)).status,404);
+    } finally {
+      if(previous===undefined)delete process.env.ASSET_URL_SIGNING_SECRET;else process.env.ASSET_URL_SIGNING_SECRET=previous;
+      await db.update(usersTable).set({permissionOverrides:{}}).where(eq(usersTable.id,staff.id));
+      await db.delete(documentsTable).where(eq(documentsTable.id,photo.id));
+      await recomputeStudentPhoto(mine.id);
+    }
+  });
   await t.test("an application file is checked against its own branch as well as the assigned student", async()=>{
     const [remote,localApp]=await db.insert(applicationsTable).values([away,local].map(branch=>({
       branchId:branch.id,studentId:mine.id,agentId:first.id,assignedToId:staff.id

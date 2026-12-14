@@ -21,7 +21,7 @@ import sharp from "sharp";
 import { buildSignedStudentPhotoPath } from "@workspace/portal-adapters";
 import express, { type Express } from "express";
 import { eq } from "drizzle-orm";
-import { db, studentsTable, documentsTable } from "@workspace/db";
+import { db, studentsTable, documentsTable, branchesTable, usersTable } from "@workspace/db";
 
 import studentsRouter from "../src/routes/students.js";
 import { recomputeStudentPhoto } from "../src/lib/studentPhoto.js";
@@ -89,12 +89,18 @@ function apiReq(
 // ── DB fixtures ──────────────────────────────────────────────────────────────
 
 let studentId = 0;
+let branchId = 0;
 let docIds: number[] = [];
 
 async function setup() {
+  const [branch] = await db.insert(branchesTable).values({name: "Photo " + RUN_ID + "-" + studentId}).returning();
+  branchId = branch.id;
+  const [user] = await db.insert(usersTable).values({role:"super_admin",branchId,isActive:true,emailVerified:true,
+    firstName:"Photo",lastName:"Viewer",email:`photo-viewer-${branchId}-${RUN_ID}@example.invalid`}).returning();
+  currentUser = {id:user.id,role:"super_admin",isActive:true};
   const [student] = await db
     .insert(studentsTable)
-    .values({ firstName: "Photo", lastName: `Test_${RUN_ID}`, email: `phototest_${RUN_ID}@test.invalid` })
+    .values({ branchId, firstName: "Photo", lastName: `Test_${RUN_ID}`, email: `phototest_${RUN_ID}@test.invalid` })
     .returning({ id: studentsTable.id });
   studentId = student.id;
 }
@@ -102,6 +108,7 @@ async function setup() {
 async function teardown() {
   if (docIds.length) await db.delete(documentsTable).where(eq(documentsTable.studentId, studentId));
   if (studentId) await db.delete(studentsTable).where(eq(studentsTable.id, studentId));
+  // Keep audit actors and referenced branches through the disposable DB teardown.
 }
 
 async function insertDoc(overrides: Partial<{
@@ -307,8 +314,9 @@ test("SP-10: valid PDF outside the portable aspect budget uses the protected sou
       assert.ok(signed);
       const signedThumbnail = signed.replace("/photo?", "/photo/thumbnail?") + "&fallback=source";
       const signedRedirect = await apiReq("GET", signedThumbnail);
-      assert.equal(signedRedirect.status, 302);
-      assert.equal(signedRedirect.headers.location, signed);
+      assert.equal(signedRedirect.status, 403);
+      assert.equal(signedRedirect.headers.location, undefined);
+      assert.equal((await apiReq("GET", signed)).status, 403);
       const wrongStudent = signedThumbnail.replace("/" + studentId + "/photo", "/" + (studentId + 100000) + "/photo");
       assert.ok([403, 404].includes((await apiReq("GET", wrongStudent)).status));
     } finally {
@@ -335,7 +343,7 @@ test("SP-11: the opt-in URL still returns a cacheable JPEG for a PNG or JPEG pho
       const r = await apiReq("GET", "/api/students/" + studentId + "/photo/thumbnail?fallback=source");
       assert.equal(r.status, 200);
       assert.equal(r.headers["content-type"], "image/jpeg");
-      assert.equal(r.headers["cache-control"], "private, max-age=300");
+      assert.equal(r.headers["cache-control"], "private, no-cache, must-revalidate");
       assert.ok(r.headers.etag);
       assert.equal(r.headers.location, undefined);
     }

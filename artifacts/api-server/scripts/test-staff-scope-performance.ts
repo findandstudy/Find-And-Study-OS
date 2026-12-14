@@ -123,10 +123,14 @@ test("application pipeline uses one grouped summary and skips repeated totals", 
   assert.match(applicationsPageSource, /visiblePipelineStages\.has\(stageDef\.key\)/);
 });
 
-test("list avatars use short-lived signed URLs without repeating session auth", () => {
+test("avatar list paths carry no transferable credential and use normal session scope", () => {
   assert.match(applicationsRouteSource, /studentPhotoUrl: rest\.studentHasPhoto/);
-  assert.match(authMiddlewareSource, /signedPhotoMatch/);
-  assert.match(authMiddlewareSource, /verifyStudentPhotoSignature\(studentId, exp, sig\)/);
+  for (const source of [applicationsRouteSource, leadsRouteSource, studentsRouteSource]) {
+    assert.match(source, /studentThumbnailPath\(/);
+    assert.doesNotMatch(source, /buildStableSignedStudentPhoto|__photoSignedAccess/);
+  }
+  assert.doesNotMatch(authMiddlewareSource, /signedPhotoMatch|verifyStudentPhotoSignature/);
+  assert.match(studentsRouteSource, /await documentApplicationScope\(req\)/);
 });
 
 test("student avatar lists derive photo availability from the canonical document record", () => {
