@@ -1,4 +1,4 @@
-import { requireActiveBranch } from "../lib/branchAssignment";
+import { intakeBranch, requireActiveBranch } from "../lib/branchAssignment";
 import { getCurrentSeason } from "../lib/season";
 import { applicantSearchCopy } from "../lib/applicantSearchCopy";
 import { applicantNationalityContext, courseFinderNationalityScope, NationalitySearchError } from "../lib/courseFinderNationality";
@@ -81,7 +81,7 @@ import { applyLeadAssignmentRules } from "../lib/leadAssignment";
 import { findOrUpsertEmbedLead } from "../lib/embedLeadDedup";
 import { captureWorkSource } from "../lib/workPipelines";
 import { toE164 } from "../lib/inbox/phone";
-import { resolveIdentity } from "../lib/inbox/identityResolver";
+import { lockIdentityKeys, resolveIdentity } from "../lib/inbox/identityResolver";
 import { maybeAutoReply } from "../lib/inbox/botAutoReply";
 import { inboxBus } from "../lib/inbox/eventBus";
 import { processInboundMessage } from "../lib/inbox/processInbound";
@@ -2828,149 +2828,136 @@ router.post(
     const displayName = `${cleanFirstName} ${cleanLastName}`.trim();
 
     try {
-      const identity = await resolveIdentity({ phone: phoneE164, email: cleanEmail });
-      let strong = identity.outcome === "strong"
-        ? identity.candidates.find((candidate) => candidate.type === "student" || candidate.type === "lead")
-        : null;
-      // A globally unique email/phone may already belong to another agency or
-      // to Find & Study directly. Never attach an agency widget chat to that
-      // other tenant's CRM record. Only accept the identity candidate when its
-      // persisted owner is this widget's agency; otherwise create/reuse the
-      // widget-scoped lead below.
-      if (strong && widget.agentId) {
-        if (strong.type === "lead") {
-          const [ownedLead] = await db.select({ id: leadsTable.id }).from(leadsTable).where(and(
-            eq(leadsTable.id, strong.id),
-            eq(leadsTable.agentId, widget.agentId),
-            isNull(leadsTable.deletedAt),
-          )).limit(1);
-          if (!ownedLead) strong = null;
-        } else {
-          const [ownedStudent] = await db.select({ id: studentsTable.id }).from(studentsTable).where(and(
-            eq(studentsTable.id, strong.id),
-            eq(studentsTable.agentId, widget.agentId),
-            isNull(studentsTable.deletedAt),
-          )).limit(1);
-          if (!ownedStudent) strong = null;
+      const partnerExtras = await widgetPartnerExtras(widget.agentId);
+      const { sessionId, conversation, greetingMessage, lead } = await db.transaction(async tx => {
+        const [current] = await tx.select().from(embedWidgetsTable).where(and(
+          eq(embedWidgetsTable.id, widget.id), eq(embedWidgetsTable.slug, slug),
+          eq(embedWidgetsTable.isActive, true), eq(embedWidgetsTable.mode, "ai_chatbot"),
+        )).for("share");
+        if (!current || current.agentId !== widget.agentId || current.aiBotId !== widget.aiBotId ||
+            current.communicationPipelineId !== widget.communicationPipelineId ||
+            !checkEmbedAccess(current, req.query.t as string | undefined)) throw new Error("WIDGET_CHANGED");
+        if (widget.agentId) {
+          const [agency] = await tx.select({ id: agentsTable.id }).from(agentsTable).where(and(
+            eq(agentsTable.id, widget.agentId), isNull(agentsTable.deletedAt), eq(agentsTable.status, "active"),
+          )).for("share");
+          if (!agency || partnerExtras?.agentId !== agency.id) throw new Error("WIDGET_CHANGED");
         }
-      }
-      let leadId: number | null = strong?.type === "lead" ? strong.id : null;
-      const studentId: number | null = strong?.type === "student" ? strong.id : null;
-      if (!leadId && !studentId) {
-        const partnerExtras = await widgetPartnerExtras(widget.agentId);
-        const upsert = await findOrUpsertEmbedLead({
-          slug,
-          ip: req.ip,
-          fields: {
-            firstName: tlu(cleanFirstName, 100)!,
-            lastName: tlu(cleanLastName, 100)!,
-            email: cleanEmail,
+        // A widget token authorizes the form, never a visitor's claim to
+        // someone else's dossier. Only a brand-new lead may be attached.
+        await lockIdentityKeys(tx, ["phone:" + phoneE164, "email:" + cleanEmail]);
+        const identity = await resolveIdentity({ phone: phoneE164, email: cleanEmail }, tx);
+        const [lead] = identity.outcome === "none" ? await tx.insert(leadsTable).values({
+          ...partnerExtras,
+          branchId: await intakeBranch(tx, widget.agentId),
+          season: await getCurrentSeason(tx),
+          firstName: tlu(cleanFirstName, 100)!,
+          lastName: tlu(cleanLastName, 100)!,
+          email: cleanEmail, phone: phoneE164, phoneE164,
+          status: "new", source: "embed:" + slug,
+          originType: partnerExtras?.originType ?? "direct",
+          interestedUniversity: selectedUniversityNames.length ? selectedUniversityNames.join(", ") : null,
+          sourcePageUrl: pageUrl, notes: "AI chatbot source: " + (website || pageUrl || slug),
+        }).onConflictDoNothing().returning() : [];
+        const needsReview = !lead;
+        const sessionId = crypto.randomUUID();
+        const externalId = `embed-chat:${slug}:${sessionId}`;
+        const [contact] = await tx
+          .insert(externalContactsTable)
+          .values({
+            channel: "web_chat",
+            externalId,
+            displayName,
             phone: phoneE164,
             phoneE164,
-            interestedUniversity: selectedUniversityNames.length
-              ? selectedUniversityNames.join(", ")
-              : undefined,
-            sourcePageUrl: pageUrl,
-            notes: `AI chatbot source: ${website || pageUrl || slug}`,
-          },
-          extras: partnerExtras,
-        });
-        leadId = upsert.lead.id;
-      }
+            email: cleanEmail,
+            leadId: lead?.id ?? null,
+            studentId: null,
+            metadata: {
+              widgetId: widget.id,
+              widgetSlug: slug,
+              sourcePageUrl: pageUrl,
+              sourceWebsite: website,
+              language: chatLocale,
+            },
+          })
+          .returning();
 
-      const sessionId = crypto.randomUUID();
-      const externalId = `embed-chat:${slug}:${sessionId}`;
-      const [contact] = await db
-        .insert(externalContactsTable)
-        .values({
-          channel: "web_chat",
-          externalId,
-          displayName,
-          phone: phoneE164,
-          phoneE164,
-          email: cleanEmail,
-          leadId,
-          studentId,
-          metadata: {
-            widgetId: widget.id,
-            widgetSlug: slug,
-            sourcePageUrl: pageUrl,
-            sourceWebsite: website,
-            language: chatLocale,
-          },
-        })
-        .returning();
+        const scope: ChatScopeMetadata = {
+          widgetId: widget.id,
+          widgetSlug: slug,
+          universityScope: universityScope.mode,
+          universityIds: scopedUniversities.map((university) => university.id),
+          universityNames: selectedUniversityNames,
+          universityId: primaryUniversity?.id ?? null,
+          universityName: primaryUniversity?.name ?? null,
+          universityCountry: scopeCountry || null,
+          universityCountryCode: universityCountryCode || null,
+          presetCountry: presetScopeFilters.country || null,
+          presetCity: presetScopeFilters.city || null,
+          presetUniversityType: presetScopeFilters.universityType || null,
+          presetLevel: presetScopeFilters.level || null,
+          presetLanguage: presetScopeFilters.language || null,
+          presetField: presetScopeFilters.field || null,
+          sourcePageUrl: pageUrl,
+          sourceWebsite: website,
+          assistantName,
+          language: chatLocale,
+        };
+        const externalThreadId = `chat:${slug}:${sessionId}`;
+        const [conversation] = await tx
+          .insert(conversationsTable)
+          .values({
+            type: "external",
+            title: displayName,
+            channel: "web_chat",
+            aiBotId: widget.aiBotId,
+            communicationPipelineId: widget.communicationPipelineId,
+            externalContactId: contact.id,
+            externalThreadId,
+            unmatched: needsReview,
+            needsHuman: needsReview,
+            status: "open",
+            botEnabled: !needsReview && widget.aiBotId != null,
+            metadata: {
+              source: "web_chat",
+              chatbotScope: scope,
+            },
+          })
+          .returning();
 
-      const scope: ChatScopeMetadata = {
-        widgetId: widget.id,
-        widgetSlug: slug,
-        universityScope: universityScope.mode,
-        universityIds: scopedUniversities.map((university) => university.id),
-        universityNames: selectedUniversityNames,
-        universityId: primaryUniversity?.id ?? null,
-        universityName: primaryUniversity?.name ?? null,
-        universityCountry: scopeCountry || null,
-        universityCountryCode: universityCountryCode || null,
-        presetCountry: presetScopeFilters.country || null,
-        presetCity: presetScopeFilters.city || null,
-        presetUniversityType: presetScopeFilters.universityType || null,
-        presetLevel: presetScopeFilters.level || null,
-        presetLanguage: presetScopeFilters.language || null,
-        presetField: presetScopeFilters.field || null,
-        sourcePageUrl: pageUrl,
-        sourceWebsite: website,
-        assistantName,
-        language: chatLocale,
-      };
-      const externalThreadId = `chat:${slug}:${sessionId}`;
-      const [conversation] = await db
-        .insert(conversationsTable)
-        .values({
-          type: "external",
-          title: displayName,
-          channel: "web_chat",
-          aiBotId: widget.aiBotId,
-          communicationPipelineId: widget.communicationPipelineId,
-          externalContactId: contact.id,
-          externalThreadId,
-          unmatched: false,
-          status: "open",
-          botEnabled: widget.aiBotId != null,
-          metadata: {
-            source: "web_chat",
-            chatbotScope: scope,
-          },
-        })
-        .returning();
-
-      const greeting =
-        theme.welcomeMessage ||
-        chatCopy.greeting(cleanFirstName, scopeDisplayName);
-      const [greetingMessage] = await db
-        .insert(messagesTable)
-        .values({
-          conversationId: conversation.id,
-          senderId: null,
-          content: greeting,
-          channel: "web_chat",
-          direction: "outbound",
-          status: "sent",
-          sentAt: new Date(),
-          metadata: widget.aiBotId != null
-            ? { botSent: true, botGreeting: true }
-            : { systemGreeting: true },
-        })
-        .returning();
-      await db
-        .update(conversationsTable)
-        .set({ lastMessageAt: new Date(), lastMessagePreview: greeting.slice(0, 200) })
-        .where(eq(conversationsTable.id, conversation.id));
+        const greeting =
+          theme.welcomeMessage ||
+          chatCopy.greeting(cleanFirstName, scopeDisplayName);
+        const [greetingMessage] = await tx
+          .insert(messagesTable)
+          .values({
+            conversationId: conversation.id,
+            senderId: null,
+            content: greeting,
+            channel: "web_chat",
+            direction: "outbound",
+            status: "sent",
+            sentAt: new Date(),
+            metadata: !needsReview && widget.aiBotId != null
+              ? { botSent: true, botGreeting: true }
+              : { systemGreeting: true },
+          })
+          .returning();
+        await tx
+          .update(conversationsTable)
+          .set({ lastMessageAt: new Date(), lastMessagePreview: greeting.slice(0, 200) })
+          .where(eq(conversationsTable.id, conversation.id));
+        return { sessionId, conversation, greetingMessage, lead };
+      });
+      if (lead) await applyLeadAssignmentRules(lead, req.ip).catch(() =>
+        console.warn("[EMBED CHAT] lead assignment requires review"));
       inboxBus.publish({
         type: "message",
         conversationId: conversation.id,
         channel: "web_chat",
         assignedToId: null,
-        unmatched: false,
+        unmatched: conversation.unmatched,
         direction: "outbound",
       });
 
@@ -2993,7 +2980,7 @@ router.post(
         },
       });
     } catch (err) {
-      console.error("[EMBED CHAT] session creation failed:", err);
+      console.error("[EMBED CHAT] session creation failed");
       res.status(500).json({ error: "Could not start the chat." });
     }
   },

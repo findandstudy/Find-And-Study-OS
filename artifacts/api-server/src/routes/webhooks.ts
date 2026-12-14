@@ -3,6 +3,7 @@ import express from "express";
 import rateLimit from "express-rate-limit";
 import { db, integrationsTable, channelAccountsTable } from "@workspace/db";
 import { eq, and, isNull, sql } from "drizzle-orm";
+import { signedWhatsAppSender } from "../lib/inbox/identityResolver";
 import { processInboundMessage } from "../lib/inbox/processInbound";
 import { maybeAutoReply } from "../lib/inbox/botAutoReply";
 import { verifyWhatsAppSignature, parseWhatsAppWebhook, type WhatsAppConfig } from "../lib/inbox/channels/whatsapp";
@@ -388,6 +389,12 @@ router.post("/webhooks/whatsapp", webhookLimiter, rawJson, async (req: Request, 
       const result = await processInboundMessage({
         channel: "whatsapp",
         channelAccountId,
+        // A fallback integration can accept an event for delivery, but only
+        // the receiving number's own signature can authorize a CRM link.
+        verifiedSender: phoneNumberId && m.receivingPhoneNumberId === phoneNumberId &&
+          (matchedSecret.source === "matched_account" ||
+            (matchedSecret.source === "legacy_integration" && !perAccount && legacyConfig?.phoneNumberId === phoneNumberId))
+          ? signedWhatsAppSender("direct", channelAccountId, phoneNumberId, m.fromPhone, m.fromPhone) : undefined,
         contact: {
           externalId: m.fromPhone,
           displayName: m.displayName,
@@ -750,11 +757,15 @@ async function handleWebFormPost(req: Request, res: Response): Promise<void> {
   }
 
   try {
+    // A form secret authenticates the submitting system, not the visitor.
+    // Never let another submission inherit a previously matched contact.
+    const submissionKey = "web-form:" + crypto.createHash("sha256")
+      .update(JSON.stringify([channelAccountId, replayEnvelope.requestId, replayPayloadHash])).digest("hex");
     const result = await processInboundMessage({
       channel: "web_form",
       channelAccountId,
       contact: {
-        externalId: submission.email || submission.phone || submission.externalThreadId,
+        externalId: submissionKey,
         displayName: submission.fromName,
         email: submission.email,
         phone: submission.phone,
@@ -763,7 +774,7 @@ async function handleWebFormPost(req: Request, res: Response): Promise<void> {
       message: {
         externalMessageId: submission.externalMessageId,
         text: submission.text,
-        externalThreadId: submission.externalThreadId,
+        externalThreadId: submissionKey,
         receivedAt: submission.receivedAt,
         metadata: { agentRef: submission.agentRef, raw: submission.raw },
       },
@@ -940,11 +951,18 @@ router.post("/webhooks/zernio", webhookLimiter, rawJson, async (req, res): Promi
           }
         : {};
 
+      const senderId = String(m.sender?.id ?? m.sender?.contactId ?? "");
+      if (!senderId.trim()) {
+        res.status(200).json({ ok: true, skipped: "missing sender identity" });
+        return;
+      }
       const result = await processInboundMessage({
         channel: platform as any,
+        verifiedSender: platform === "whatsapp"
+          ? signedWhatsAppSender("zernio", acct.id, zAccountId, senderId, m.sender?.phoneNumber) : undefined,
         channelAccountId: acct.id,
         contact: {
-          externalId: String(m.sender?.id ?? m.sender?.contactId ?? ""),
+          externalId: senderId,
           displayName: m.sender?.name ?? null,
           phone: platform === "whatsapp"
             ? (m.sender?.phoneNumber ?? m.sender?.id ?? undefined)

@@ -192,6 +192,7 @@ export async function sendWhatsAppTemplate(opts: {
 export interface WhatsAppInbound {
   externalMessageId: string;
   fromPhone: string;
+  receivingPhoneNumberId?: string;
   displayName?: string;
   text: string;
   receivedAt: Date;
@@ -250,6 +251,7 @@ export function parseWhatsAppWebhook(payload: unknown): WhatsAppInbound[] {
         out.push({
           externalMessageId: msg.id,
           fromPhone,
+          receivingPhoneNumberId: (value.metadata as { phone_number_id?: string } | undefined)?.phone_number_id,
           displayName: contact?.profile?.name,
           text,
           receivedAt: msg.timestamp ? new Date(parseInt(msg.timestamp, 10) * 1000) : new Date(),

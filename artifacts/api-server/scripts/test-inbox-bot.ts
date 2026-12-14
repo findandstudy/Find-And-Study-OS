@@ -21,7 +21,8 @@
  */
 import test from "node:test";
 import { readStaffInboxTranscript } from "../src/lib/inbox/staffInboxAssist";
-import { reconcileOutboundThread } from "../src/lib/inbox/processInbound";
+import { signedWhatsAppSender } from "../src/lib/inbox/identityResolver";
+import { processInboundMessage, reconcileOutboundThread } from "../src/lib/inbox/processInbound";
 import { captureLeadFromConversation, __setStructuredExtractionOverrideForTests } from "../src/lib/inbox/leadCapture";
 import assert from "node:assert/strict";
 import {
@@ -707,6 +708,83 @@ test("outbound reconciliation is limited to one matching account and owner, leav
     await db.delete(branchesTable).where(eq(branchesTable.id, branch.id));
   }
 });
+
+test("a single email extracted from chat does not attach or modify an existing student", async () => {
+  const { conversationId, contactId } = await seedConversation({ botEnabled: true });
+  const email = "only-" + RUN_ID + "@example.invalid";
+  const [branch] = await db.insert(branchesTable).values({ name: "Extract " + RUN_ID }).returning();
+  const [student] = await db.insert(studentsTable).values({
+    firstName: "Synthetic", lastName: "Existing", email, branchId: branch.id,
+  }).returning();
+  try {
+    await seedInbound(conversationId, "My email is " + email);
+    __setStructuredExtractionOverrideForTests(async () => ({ email, firstName: "Other" } as any));
+    const capture = await captureLeadFromConversation({ conversationId });
+    assert.equal(capture.studentId, null);
+    assert.equal(capture.leadId, null);
+    const [thread] = await db.select().from(conversationsTable).where(eq(conversationsTable.id, conversationId));
+    const [contact] = await db.select().from(externalContactsTable).where(eq(externalContactsTable.id, contactId));
+    assert.equal(contact.studentId, null);
+    assert.equal(contact.leadId, null);
+    assert.ok(thread.needsHuman && thread.unmatched && !thread.botEnabled);
+    assert.deepEqual((await db.select().from(studentsTable).where(eq(studentsTable.id, student.id)))[0], student);
+  } finally {
+    __setStructuredExtractionOverrideForTests(async () => { throw new Error("synthetic empty extraction"); });
+    await db.delete(studentsTable).where(eq(studentsTable.id, student.id));
+    await db.delete(branchesTable).where(eq(branchesTable.id, branch.id));
+  }
+});
+
+for (const [i, mode] of ["verified", "typed email", "metadata only", "other line", "email only match",
+  "two candidates", "no branch", "wrong account", "archived branch", "disabled account", "zernio"].entries()) {
+  test("webhook owner binding: " + mode, async () => {
+    const phone = "+141555501" + String(i).padStart(2, "0");
+    const email = "match-" + i + "-" + RUN_ID + "@example.invalid";
+    const inboxId = "signed-" + i + "-" + RUN_ID;
+    const provider = mode === "zernio" ? "zernio" : "direct";
+    const channel = mode === "typed email" ? "web_form" : "whatsapp";
+    const [account] = await db.insert(channelAccountsTable).values({
+      channel, displayName: "Isolated " + i, externalAccountId: inboxId, provider, isActive: mode !== "disabled account",
+    }).returning();
+    const [branch] = await db.insert(branchesTable).values({ name: "Match " + inboxId,
+      archivedAt: mode === "archived branch" ? new Date() : null }).returning();
+    const [student] = await db.insert(studentsTable).values({
+      firstName: "Synthetic", lastName: "Match", email, phoneE164: mode === "email only match" ? null : phone,
+      branchId: mode === "no branch" ? null : branch.id,
+    }).returning();
+    const [duplicate] = mode === "two candidates" ? await db.insert(leadsTable).values({
+      firstName: "Synthetic", lastName: "Second", phoneE164: phone, branchId: branch.id,
+    }).returning() : [];
+    try {
+      const proof = signedWhatsAppSender(provider, mode === "wrong account" ? account.id + 1 : account.id,
+        mode === "other line" ? "unrelated" : inboxId, phone, phone);
+      assert.ok(proof);
+      assert.equal(signedWhatsAppSender(provider, account.id, inboxId, "opaque-id", phone), undefined);
+      const result = await processInboundMessage({
+        channel, channelAccountId: account.id,
+        verifiedSender: mode === "typed email" || mode === "metadata only" ? undefined : proof,
+        contact: { externalId: mode === "typed email" ? inboxId : phone, email,
+          phone: mode === "typed email" ? null : phone, metadata: { verifiedSender: proof } },
+        message: { externalMessageId: inboxId, text: "Hello", metadata: { verifiedSender: proof } },
+      });
+      const [contact] = await db.select().from(externalContactsTable).where(eq(externalContactsTable.id, result.externalContactId));
+      const [thread] = await db.select().from(conversationsTable).where(eq(conversationsTable.id, result.conversationId));
+      const authorized = mode === "verified" || mode === "zernio";
+      assert.equal(contact.studentId, authorized ? student.id : null);
+      assert.equal(contact.leadId, null);
+      assert.equal(thread.unmatched, !authorized);
+      assert.equal(thread.needsHuman, !authorized);
+      if (!authorized) assert.equal(thread.botEnabled, false);
+    } finally {
+      await db.delete(conversationsTable).where(eq(conversationsTable.channelAccountId, account.id));
+      await db.delete(externalContactsTable).where(and(eq(externalContactsTable.channel, channel), eq(externalContactsTable.email, email)));
+      await db.delete(channelAccountsTable).where(eq(channelAccountsTable.id, account.id));
+      if (duplicate) await db.delete(leadsTable).where(eq(leadsTable.id, duplicate.id));
+      await db.delete(studentsTable).where(eq(studentsTable.id, student.id));
+      await db.delete(branchesTable).where(eq(branchesTable.id, branch.id));
+    }
+  });
+}
 
 test("cleanup seeded rows", async () => {
   for (const id of createdConvIds) {

@@ -1,6 +1,7 @@
-import { db, leadsTable, studentsTable, agentsTable, externalContactsTable } from "@workspace/db";
+import { db, leadsTable, studentsTable, agentsTable, branchesTable, channelAccountsTable } from "@workspace/db";
 import { and, eq, isNull, or, sql } from "drizzle-orm";
 import { toE164 } from "./phone";
+import { activeAgencyBranches } from "../branchAssignment";
 
 export interface IdentityCandidate {
   type: "lead" | "student" | "agent";
@@ -19,7 +20,7 @@ export interface IdentityResolution {
  * Resolve an external contact (a phone or email) to a lead/student/agent.
  * Phone matching is performed ONLY against the normalized phone_e164 columns.
  *
- * - "strong":     exactly one candidate across all entity types -> auto-link.
+ * - "strong":     one search result. This alone never proves the sender's identity.
  * - "ambiguous":  more than one match -> show manual UI.
  * - "none":       no matches -> create unmatched conversation.
  */
@@ -144,20 +145,74 @@ export async function resolveIdentity(opts: {
   return { outcome: "none", candidates: [] };
 }
 
-/**
- * Apply a (manually-chosen or auto-resolved) identity to an external contact.
- */
-export async function linkExternalContact(
-  externalContactId: number,
-  candidate: IdentityCandidate,
-): Promise<void> {
-  const updates: { leadId: number | null; studentId: number | null; agentId: number | null } = {
-    leadId: null,
-    studentId: null,
-    agentId: null,
-  };
-  if (candidate.type === "lead") updates.leadId = candidate.id;
-  if (candidate.type === "student") updates.studentId = candidate.id;
-  if (candidate.type === "agent") updates.agentId = candidate.id;
-  await db.update(externalContactsTable).set(updates).where(eq(externalContactsTable.id, externalContactId));
+type IdentityTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+// Form submissions, channel events and extraction share the same lock order.
+// These locks serialize lookups; they do not confer authority to link records.
+export async function lockIdentityKeys(tx: IdentityTx, keys: (string | null)[]) {
+  for (const key of [...new Set(keys.filter((value): value is string => !!value))].sort()) {
+    await tx.execute(sql`select pg_advisory_xact_lock(7311, hashtext(${key}))`);
+  }
+}
+
+export type SignedSender = {
+  provider: "direct" | "zernio";
+  accountId: number;
+  receivingId: string;
+  externalId: string;
+  phoneE164: string;
+};
+
+// Call only after the provider has authenticated the webhook. Never accept
+// contact metadata, form fields or extracted chat content as this proof.
+export function signedWhatsAppSender(provider: SignedSender["provider"], accountId: number,
+  receivingId: string | null | undefined, externalId: string, phone: unknown): SignedSender | undefined {
+  if (!receivingId || !accountId || typeof phone !== "string" || !/^\+?[1-9]\d{6,14}$/.test(phone)) return;
+  const number = "+" + phone.replace(/^\+/, "");
+  if (externalId !== number && externalId !== number.slice(1)) return;
+  if (toE164(number) !== number) return;
+  return { provider, accountId, receivingId, externalId, phoneE164: number };
+}
+
+// Resolve against the signed sender alone. A second match from the contact's
+// email can veto a link but can never supply the positive proof.
+export async function verifiedOwner(tx: IdentityTx, proof: SignedSender, candidate: IdentityCandidate) {
+  const accounts = await tx.select({ id: channelAccountsTable.id, active: channelAccountsTable.isActive,
+    status: channelAccountsTable.status }).from(channelAccountsTable).where(and(
+      eq(channelAccountsTable.channel, "whatsapp"), eq(channelAccountsTable.provider, proof.provider),
+      eq(channelAccountsTable.externalAccountId, proof.receivingId),
+    )).limit(2).for("share");
+  if (accounts.length !== 1 || accounts[0].id !== proof.accountId || !accounts[0].active ||
+      accounts[0].status !== "active") return false;
+
+  const phone = proof.phoneE164;
+  if (candidate.type === "agent") {
+    const [agency] = await tx.select({ id: agentsTable.id }).from(agentsTable).where(and(
+      eq(agentsTable.id, candidate.id), eq(agentsTable.phoneE164, phone), isNull(agentsTable.deletedAt),
+      eq(agentsTable.status, "active"),
+    )).for("share");
+    if (!agency || !(await activeAgencyBranches(tx, agency.id)).length) return false;
+  } else {
+    const rows = candidate.type === "student"
+      ? await tx.select({ branchId: studentsTable.branchId, agentId: studentsTable.agentId }).from(studentsTable).where(and(
+        eq(studentsTable.id, candidate.id), eq(studentsTable.phoneE164, phone),
+        eq(studentsTable.status, "active"), isNull(studentsTable.deletedAt),
+      )).for("share")
+      : await tx.select({ branchId: leadsTable.branchId, agentId: leadsTable.agentId }).from(leadsTable).where(and(
+        eq(leadsTable.id, candidate.id), eq(leadsTable.phoneE164, phone),
+        isNull(leadsTable.deletedAt), isNull(leadsTable.convertedStudentId),
+      )).for("share");
+    const owner = rows[0];
+    if (!owner?.branchId) return false;
+    const [branch] = await tx.select({ id: branchesTable.id }).from(branchesTable)
+      .where(and(eq(branchesTable.id, owner.branchId), isNull(branchesTable.archivedAt))).for("share");
+    if (!branch) return false;
+    if (owner.agentId != null) {
+      const [agency] = await tx.select({ id: agentsTable.id }).from(agentsTable)
+        .where(and(eq(agentsTable.id, owner.agentId), isNull(agentsTable.deletedAt), eq(agentsTable.status, "active"))).for("share");
+      if (!agency || !(await activeAgencyBranches(tx, agency.id)).includes(branch.id)) return false;
+    }
+  }
+  const match = await resolveIdentity({ phone }, tx);
+  return match.outcome === "strong" && match.candidates[0].type === candidate.type && match.candidates[0].id === candidate.id;
 }

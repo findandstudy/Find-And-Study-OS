@@ -36,7 +36,7 @@ import {
 } from "@workspace/doc-equivalence";
 import { DEFAULT_BOT_MODEL } from "./aiAgentConfig";
 import { validateStudentDocumentFile } from "@workspace/file-upload-validation";
-import { resolveIdentity } from "./identityResolver";
+import { lockIdentityKeys, resolveIdentity } from "./identityResolver";
 import { directOrigin } from "../originHelper";
 import { applyLeadAssignmentRules } from "../leadAssignment";
 import { toLatinUpper, normalizePhoneField } from "../textNormalize";
@@ -277,11 +277,6 @@ export function normalizeLevel(raw: string | null | undefined): string | null {
 // Pipeline stage advancement (forward-only).
 // ---------------------------------------------------------------------------
 
-// Advisory-lock namespaces (arbitrary, file-local) used to serialize concurrent
-// bot writes. maybeAutoReply runs fire-and-forget, so two inbound messages can
-// reach capture concurrently; these locks prevent duplicate leads / document rows.
-const LEAD_CAPTURE_LOCK_NS = 7311;
-
 const STAGE_RANK: Record<string, number> = {
   new: 0,
   contacted: 1,
@@ -451,9 +446,8 @@ async function buildTranscript(conv: typeof conversationsTable.$inferSelect, thr
 
 /**
  * Extract from the conversation transcript and idempotently create/update the
- * linked Lead. Matched by phone/email via resolveIdentity so a contact who
- * writes from a new conversation never produces a duplicate lead. Advances the
- * pipeline stage forward and links the lead to the conversation's contact.
+ * linked Lead. Only the channel ingestion boundary or authorized staff may
+ * connect a pre-existing CRM record. Extracted fields are duplicate warnings.
  *
  * When the contact is already a Student, no lead is created — we return the
  * student id so document tracking can still attach to it.
@@ -501,25 +495,17 @@ export async function captureLeadFromConversation(opts: {
   // Run extraction outside the transaction. Serialize every identifier before
   // choosing an owner, then re-read the exact thread, account and identity.
   const normalizedPhone = phone ? normalizePhoneField(phone) : null;
-  const identityKeys = Array.from(
-    new Set(
-      [
-        contact.email ? `email:${contact.email.trim().toLowerCase()}` : null,
-        email ? `email:${email}` : null,
-        phoneE164 ? `phone:${phoneE164}` : null,
-        normalizedPhone ? `phone:${normalizedPhone}` : null,
-      ].filter((k): k is string => k != null),
-    ),
-  ).sort();
-  const lockKeys = identityKeys.length > 0 ? identityKeys : [`contact:${contact.id}`];
+  const identityKeys = [
+    contact.email ? "email:" + contact.email.trim().toLowerCase() : null,
+    email ? "email:" + email : null,
+    phoneE164 ? "phone:" + phoneE164 : null,
+    normalizedPhone ? "phone:" + normalizedPhone : null,
+    "contact:" + contact.id,
+  ];
 
   type Result = CaptureResult & { newLead?: typeof leadsTable.$inferSelect };
   const result: Result = await db.transaction(async (tx): Promise<Result> => {
-    for (const key of lockKeys) {
-      await tx.execute(
-        sql`select pg_advisory_xact_lock(${LEAD_CAPTURE_LOCK_NS}, hashtext(${key}))`,
-      );
-    }
+    await lockIdentityKeys(tx, identityKeys);
 
     const [current] = await tx.select().from(conversationsTable)
       .where(eq(conversationsTable.id, conversationId)).for("update");
@@ -549,18 +535,17 @@ export async function captureLeadFromConversation(opts: {
       await requireActiveBranch(tx, owner.branchId);
       return owner.agentId == null || (await activeAgencyBranches(tx, owner.agentId)).includes(owner.branchId);
     };
-    let existingLeadId = live.leadId;
-    let studentId = live.studentId;
-    if (existingLeadId == null && studentId == null) {
-      const match = await resolveIdentity({ phone, email, alternateEmail: live.email, legacyLeadPhone: normalizedPhone }, tx);
-      if (match.outcome === "ambiguous" || match.candidates[0]?.type === "agent") {
-        await tx.update(conversationsTable).set({ unmatched: true, needsHuman: true, botEnabled: false })
-          .where(eq(conversationsTable.id, current.id));
-        return NO_CAPTURE;
-      }
-      const only = match.candidates[0];
-      if (only?.type === "lead") existingLeadId = only.id;
-      if (only?.type === "student") studentId = only.id;
+    const existingLeadId = live.leadId;
+    const studentId = live.studentId;
+    const match = await resolveIdentity({ phone, email, alternateEmail: live.email, legacyLeadPhone: normalizedPhone }, tx);
+    const conflict = match.candidates.some(candidate =>
+      candidate.type === "agent" ||
+      (candidate.type === "student" ? candidate.id !== studentId : candidate.id !== existingLeadId));
+    if (conflict) {
+      await tx.update(conversationsTable).set({
+        unmatched: existingLeadId == null && studentId == null, needsHuman: true, botEnabled: false,
+      }).where(eq(conversationsTable.id, current.id));
+      return NO_CAPTURE;
     }
 
     const patchStudentFromFields = async (studentId: number) => {
@@ -605,10 +590,6 @@ export async function captureLeadFromConversation(opts: {
     if (studentId != null) {
       const stu = await patchStudentFromFields(studentId);
       if (!stu) return NO_CAPTURE;
-      if (live.studentId == null) {
-        await tx.update(externalContactsTable).set({ studentId }).where(eq(externalContactsTable.id, live.id));
-        await tx.update(conversationsTable).set({ unmatched: false }).where(eq(conversationsTable.id, current.id));
-      }
       return {
         ...NO_CAPTURE, studentId,
         level: normalizedLevel ?? normalizeLevel(stu.interestedLevel),
@@ -655,13 +636,6 @@ export async function captureLeadFromConversation(opts: {
         await tx.update(leadsTable).set(patch).where(eq(leadsTable.id, lead.id));
       }
 
-      // Ensure the contact + conversation are linked to this lead.
-      if (contact.leadId !== lead.id) {
-        await tx
-          .update(externalContactsTable)
-          .set({ leadId: lead.id })
-          .where(eq(externalContactsTable.id, contact.id));
-      }
       if (current.unmatched) {
         await tx
           .update(conversationsTable)

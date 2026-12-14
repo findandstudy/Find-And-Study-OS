@@ -12,8 +12,7 @@
  *   - extractStructuredLead honors the override and nullifies blank fields.
  *   - captureLeadFromConversation creates a lead from extracted fields, links
  *     the contact + clears conversation.unmatched, and advances the stage.
- *   - Idempotency: a second conversation with the SAME email reuses the same
- *     lead — never a duplicate.
+ *   - A repeated self-declared email never grants access to the earlier lead.
  *   - Stage advancement is forward-only: a qualified/converted lead is never
  *     pulled back.
  *   - Inbound media parsing: WhatsApp and normalized inbox attachment metadata
@@ -29,6 +28,7 @@ import assert from "node:assert/strict";
 import { __setAiAgentConfigOverrideForTests } from "../src/lib/inbox/aiAgentConfig";
 import {
   db,
+  branchesTable,
   conversationsTable,
   messagesTable,
   externalContactsTable,
@@ -322,26 +322,34 @@ test("captureLeadFromConversation is idempotent across conversations (same email
   await seedInbound(b.conversationId, "Medicine please");
   const second = await captureLeadFromConversation({ conversationId: b.conversationId });
   assert.equal(second.created, false, "second capture must NOT create a duplicate lead");
-  assert.equal(second.leadId, first.leadId);
+  assert.equal(second.leadId, null);
+  const [review] = await db.select().from(conversationsTable).where(eq(conversationsTable.id, b.conversationId));
+  assert.ok(review.unmatched && review.needsHuman && !review.botEnabled);
+  const [newContact] = await db.select().from(externalContactsTable).where(eq(externalContactsTable.id, b.contactId));
+  assert.equal(newContact.leadId, null);
   assert.equal(await leadCountByEmail(email), 1);
 });
 
 test("captureLeadFromConversation never downgrades a qualified lead", async () => {
   resetMocks();
   const email = `qual.${RUN_ID}@example.com`;
-  // Pre-seed a qualified lead matched by email.
+  // This test exercises an already linked owner, not a self-declared match.
+  const [branch] = await db.insert(branchesTable).values({ name: "Existing " + RUN_ID }).returning();
   const [seeded] = await db
     .insert(leadsTable)
-    .values({ firstName: "PRE", lastName: "QUAL", email, status: "qualified", source: "whatsapp" })
+    .values({ branchId: branch.id, firstName: "PRE", lastName: "QUAL", email, status: "qualified", source: "whatsapp" })
     .returning({ id: leadsTable.id });
 
-  const { conversationId } = await seedConversation({ email });
+  const { conversationId, contactId } = await seedConversation({ email });
+  await db.update(externalContactsTable).set({ leadId: seeded.id }).where(eq(externalContactsTable.id, contactId));
   await seedInbound(conversationId, "hello");
   // Minimal extraction → would otherwise compute "contacted".
   nextExtraction = { ...EMPTY, email };
   const result = await captureLeadFromConversation({ conversationId });
   assert.equal(result.leadId, seeded.id);
   assert.equal(result.stage, "qualified", "stage must not regress");
+  await db.delete(leadsTable).where(eq(leadsTable.id, seeded.id));
+  await db.delete(branchesTable).where(eq(branchesTable.id, branch.id));
 });
 
 test("two concurrent captures with mixed identity (email vs phone-only) create ONE lead", async () => {
@@ -350,7 +358,7 @@ test("two concurrent captures with mixed identity (email vs phone-only) create O
   // person can run captureLeadFromConversation in parallel. They share a phone
   // but only one extracts an email — the advisory lock + recheck must still
   // collapse them into a single lead.
-  const sharedPhone = `+90555${RUN_ID.replace(/[^0-9]/g, "").slice(0, 6).padEnd(6, "0")}`;
+  const sharedPhone = "+14155550194";
   const sharedEmail = `race.${RUN_ID}@example.com`;
   const marker = `EMAILMARK_${RUN_ID}`;
 
@@ -380,9 +388,11 @@ test("two concurrent captures with mixed identity (email vs phone-only) create O
     .from(leadsTable)
     .where(eq(leadsTable.phoneE164, sharedPhone));
   assert.equal(rows.length, 1, "concurrent captures must collapse into exactly one lead");
-  // Both captures resolve to the same lead id.
-  assert.equal(ra.leadId, rb.leadId);
-  assert.equal(ra.leadId, rows[0].id);
+  // Only the winning contact is linked. The second needs staff review.
+  assert.deepEqual([ra.leadId, rb.leadId].filter(id => id != null), [rows[0].id]);
+  const heldId = ra.leadId == null ? a.conversationId : b.conversationId;
+  const [held] = await db.select().from(conversationsTable).where(eq(conversationsTable.id, heldId));
+  assert.ok(held.needsHuman && held.unmatched && !held.botEnabled);
   // Exactly one of the two reports created:true.
   assert.equal([ra.created, rb.created].filter(Boolean).length, 1);
 });

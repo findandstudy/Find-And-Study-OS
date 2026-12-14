@@ -590,7 +590,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/embed.ts",
-      "sha256": "d980b095013baae0d565e8a1ac46976a5d06f5d7087b4fd37efefe8273c17ba6",
+      "sha256": "da4573a2b238a33c2690470a216cc29a5a4aae25842ae3af4f226ad39382e581",
       "routeRegistrations": 32,
       "requireAuth": 15,
       "requireRole": 14,
@@ -1400,7 +1400,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/webhooks.ts",
-      "sha256": "54133856de28d53216683f47d21bbee80b4bfe200e3a32b6979fc64041820d67",
+      "sha256": "cf5b13f2cae7309be6d94c19022148a1942c1a7f97971a438bad0d3dc5a2892e",
       "routeRegistrations": 7,
       "requireAuth": 0,
       "requireRole": 0,

@@ -88,7 +88,7 @@ test("website translation leases, direct reviewers and atomic publication", asyn
         await db.update(jobs).set({ batchId: randomUUID() }).where(eq(jobs.id, claim.id));
         await assert.rejects(db.transaction(tx => lockTranslationLease(tx, claim)), /MANUAL_REQUEST_REQUIRED/);
       } finally {
-        await db.update(jobs).set({ status: "cancelled" }).where(eq(jobs.entityId, country.id));
+        await db.update(jobs).set({ status: "cancelled", workerId: null, leasedAt: null, leaseExpiresAt: null }).where(eq(jobs.entityId, country.id));
         await own.close();
       }
     });
