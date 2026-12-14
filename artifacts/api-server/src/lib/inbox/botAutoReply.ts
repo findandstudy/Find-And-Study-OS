@@ -1147,6 +1147,7 @@ export async function maybeAutoReply(opts: {
   if (!isInternal) {
     try {
       const capture = await captureLeadFromConversation({ conversationId, throughId: inboundMessageId, expectedContactId: conv.externalContactId });
+      if (!capture.leadId && !capture.studentId) return { acted: false, reason: "bot_disabled" };
       captureLeadId = capture.leadId;
       captureStudentId = capture.studentId;
       captureLevel = capture.level;

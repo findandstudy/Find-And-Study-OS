@@ -1,4 +1,4 @@
-import { intakeBranch } from "../branchAssignment";
+import { intakeBranch, requireActiveBranch, activeAgencyBranches } from "../branchAssignment";
 // FAZ 3 — AI agent lead capture & document tracking.
 //
 // This module turns the inbox intake bot from a "replier" into a funnel
@@ -17,6 +17,7 @@ import { intakeBranch } from "../branchAssignment";
 // or extraction failure never blocks the auto-reply.
 import {
   db,
+  channelAccountsTable,
   conversationsTable,
   externalContactsTable,
   leadsTable,
@@ -24,7 +25,7 @@ import {
   documentsTable,
 } from "@workspace/db";
 import { getCurrentSeason } from "../season";
-import { and, eq, isNull, or, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { readInboxAiHistory } from "./aiHistory";
 import { z } from "zod";
 import { getAnthropicClient } from "@workspace/integrations-anthropic-ai";
@@ -438,9 +439,10 @@ const NO_CAPTURE: CaptureResult = {
   capturedFields: { ...EMPTY_FIELDS },
 };
 
-async function buildTranscript(conv: typeof conversationsTable.$inferSelect, throughId?: number): Promise<string> {
+async function buildTranscript(conv: typeof conversationsTable.$inferSelect, throughId?: number,
+  executor?: Parameters<Parameters<typeof db.transaction>[0]>[0]): Promise<string> {
   const rows = await readInboxAiHistory(conv.id, EXTRACTION_HISTORY_LIMIT, {
-    channel: conv.channel, contactId: conv.externalContactId, throughId,
+    channel: conv.channel, contactId: conv.externalContactId, throughId, executor,
   });
   return rows
     .map((m) => `[${m.direction === "inbound" ? "Customer" : "Agent"}] ${m.content}`)
@@ -474,7 +476,9 @@ export async function captureLeadFromConversation(opts: {
     .select()
     .from(externalContactsTable)
     .where(eq(externalContactsTable.id, conv.externalContactId));
-  if (!contact || contact.isBlocked) return NO_CAPTURE;
+  if (!contact || contact.isBlocked || contact.channel !== conv.channel || contact.agentId != null ||
+      (contact.studentId != null && contact.leadId != null) ||
+      !conv.botEnabled || conv.needsHuman || conv.isArchived || conv.status !== "open") return NO_CAPTURE;
 
   // Extract before resolving Lead vs Student. The old early-return for an
   // already-linked student meant that useful facts supplied later in chat
@@ -489,172 +493,18 @@ export async function captureLeadFromConversation(opts: {
     }
   }
 
-  const patchStudentFromFields = async (studentId: number) => {
-    const [student] = await db
-      .select()
-      .from(studentsTable)
-      .where(and(eq(studentsTable.id, studentId), isNull(studentsTable.deletedAt)));
-    if (!student) return null;
-    const patch: Record<string, unknown> = {};
-    const fill = (column: keyof typeof student, value: string | null | undefined) => {
-      if (value && !student[column]) patch[column as string] = value;
-    };
-    fill("email", fields.email?.toLowerCase());
-    fill("phone", contact.phone ? normalizePhoneField(contact.phone) : null);
-    fill("phoneE164", contact.phoneE164);
-    fill("motherName", fields.motherName ? toLatinUpper(fields.motherName) : null);
-    fill("fatherName", fields.fatherName ? toLatinUpper(fields.fatherName) : null);
-    fill("interestedLevel", fields.level);
-    fill("gender", fields.gender?.toLowerCase());
-    fill("dateOfBirth", fields.dateOfBirth);
-    fill("nationality", fields.nationality);
-    fill("passportNumber", fields.passportNumber?.toUpperCase());
-    fill("passportIssueDate", fields.passportIssueDate);
-    fill("passportExpiry", fields.passportExpiry);
-    fill("address", fields.address);
-    fill("addressCity", fields.addressCity);
-    fill("postalCode", fields.postalCode);
-    fill("highSchool", fields.highSchool);
-    fill("universityBachelor", fields.universityBachelor);
-    fill("universityMaster", fields.universityMaster);
-    fill("gpa", fields.gpa);
-    if (fields.graduationYear && !student.graduationYear) {
-      const year = Number.parseInt(fields.graduationYear, 10);
-      if (Number.isInteger(year) && year >= 1900 && year <= 2200) patch.graduationYear = year;
-    }
-    if (Object.keys(patch).length > 0) {
-      await db.update(studentsTable).set(patch).where(eq(studentsTable.id, student.id));
-    }
-    return { ...student, ...patch };
-  };
-
-  // Already a student — never create a duplicate Lead, but continue filling
-  // only empty Student fields from explicit chat facts.
-  if (contact.studentId != null) {
-    const stu = await patchStudentFromFields(contact.studentId);
-    if (stu) {
-      return {
-        ...NO_CAPTURE,
-        studentId: stu.id,
-        level: normalizeLevel(fields.level) ?? normalizeLevel(stu.interestedLevel),
-        capturedFields: fields,
-      };
-    }
-  }
-
-  const email = fields.email?.toLowerCase() || contact.email?.toLowerCase() || null;
+  const email = fields.email?.trim().toLowerCase() || contact.email?.trim().toLowerCase() || null;
   const phone = contact.phoneE164 || contact.phone || null;
   const phoneE164 = contact.phoneE164 || null;
   const normalizedLevel = normalizeLevel(fields.level);
 
-  // Find an existing live lead: prefer the one already linked to this contact,
-  // else resolve by phone/email.
-  let existingLeadId: number | null = null;
-  if (contact.leadId != null) {
-    const [row] = await db
-      .select({ id: leadsTable.id })
-      .from(leadsTable)
-      .where(and(eq(leadsTable.id, contact.leadId), isNull(leadsTable.deletedAt)));
-    if (row) existingLeadId = row.id;
-  }
-  if (existingLeadId == null) {
-    const resolution = await resolveIdentity({ phone, email });
-    const leadCandidate = resolution.candidates.find((c) => c.type === "lead");
-    if (leadCandidate) existingLeadId = leadCandidate.id;
-    const studentCandidate = resolution.candidates.find((c) => c.type === "student");
-    // If they're already a student (matched by phone/email), link + skip lead.
-    if (!leadCandidate && studentCandidate) {
-      await db
-        .update(externalContactsTable)
-        .set({ studentId: studentCandidate.id })
-        .where(eq(externalContactsTable.id, contact.id));
-      await db
-        .update(conversationsTable)
-        .set({ unmatched: false })
-        .where(eq(conversationsTable.id, conversationId));
-      const stu = await patchStudentFromFields(studentCandidate.id);
-      return {
-        ...NO_CAPTURE,
-        studentId: studentCandidate.id,
-        level: normalizedLevel ?? normalizeLevel(stu?.interestedLevel),
-        capturedFields: fields,
-      };
-    }
-  }
-
-  const budgetNumeric = parseBudget(fields.budget);
-
-  if (existingLeadId != null) {
-    // ---- UPDATE: fill empty columns only (never clobber human edits) -------
-    const [lead] = await db
-      .select()
-      .from(leadsTable)
-      .where(eq(leadsTable.id, existingLeadId));
-    if (!lead) return NO_CAPTURE;
-
-    const patch: Record<string, unknown> = {};
-    const fillIfEmpty = (col: keyof typeof lead, value: string | null) => {
-      if (value && !lead[col]) patch[col as string] = value;
-    };
-    fillIfEmpty("email", email);
-    fillIfEmpty("interestedProgram", fields.program);
-    fillIfEmpty("interestedUniversity", fields.university);
-    fillIfEmpty("interestedCountry", fields.country);
-    fillIfEmpty("interestedLevel", fields.level);
-    fillIfEmpty("preferredLanguage", fields.language);
-    fillIfEmpty("motherName", fields.motherName ? toLatinUpper(fields.motherName) : null);
-    fillIfEmpty("fatherName", fields.fatherName ? toLatinUpper(fields.fatherName) : null);
-    if (budgetNumeric != null && (lead.estimatedValue == null || lead.estimatedValue === "")) {
-      patch.estimatedValue = budgetNumeric;
-    }
-    if (phone && !lead.phone) patch.phone = normalizePhoneField(phone);
-    if (contact.phoneE164 && !lead.phoneE164) patch.phoneE164 = contact.phoneE164;
-    const slotMerge = mergeAccommodationSlots(lead.educationData, fields);
-    if (slotMerge.changed) patch.educationData = slotMerge.value;
-
-    const target = computeTargetStage(fields, Boolean(phone || email));
-    const nextStage = advanceStage(lead.status, target);
-    if (nextStage !== lead.status) patch.status = nextStage;
-
-    if (Object.keys(patch).length > 0) {
-      await db.update(leadsTable).set(patch).where(eq(leadsTable.id, lead.id));
-    }
-
-    // Ensure the contact + conversation are linked to this lead.
-    if (contact.leadId !== lead.id) {
-      await db
-        .update(externalContactsTable)
-        .set({ leadId: lead.id })
-        .where(eq(externalContactsTable.id, contact.id));
-    }
-    if (conv.unmatched) {
-      await db
-        .update(conversationsTable)
-        .set({ unmatched: false })
-        .where(eq(conversationsTable.id, conversationId));
-    }
-
-    return {
-      leadId: lead.id,
-      studentId: null,
-      created: false,
-      stage: nextStage,
-      level: normalizedLevel ?? normalizeLevel(lead.interestedLevel),
-      capturedFields: fields,
-    };
-  }
-
-  // ---- CREATE (serialized by identity to prevent duplicate leads) ---------
-  // maybeAutoReply is fire-and-forget, so two inbound messages can run this path
-  // concurrently. Lock on EVERY identifier this capture can be deduped by, in a deterministic
-  // (sorted) order so concurrent workers acquire them in the same order → no
-  // deadlock. Two workers that share ANY identifier — even when one extracted an
-  // email and the other only has the phone — serialize on the shared lock, and
-  // the in-lock recheck (below) dedups by the same identifiers.
+  // Run extraction outside the transaction. Serialize every identifier before
+  // choosing an owner, then re-read the exact thread, account and identity.
   const normalizedPhone = phone ? normalizePhoneField(phone) : null;
   const identityKeys = Array.from(
     new Set(
       [
+        contact.email ? `email:${contact.email.trim().toLowerCase()}` : null,
         email ? `email:${email}` : null,
         phoneE164 ? `phone:${phoneE164}` : null,
         normalizedPhone ? `phone:${normalizedPhone}` : null,
@@ -662,39 +512,124 @@ export async function captureLeadFromConversation(opts: {
     ),
   ).sort();
   const lockKeys = identityKeys.length > 0 ? identityKeys : [`contact:${contact.id}`];
-  const firstNameRaw = fields.firstName || (contact.displayName || "").split(/\s+/)[0] || "Lead";
-  const lastNameRaw =
-    fields.lastName ||
-    (contact.displayName || "").split(/\s+/).slice(1).join(" ") ||
-    "Contact";
-  const stage = computeTargetStage(fields, Boolean(phone || email));
 
-  const result = await db.transaction(async (tx) => {
+  type Result = CaptureResult & { newLead?: typeof leadsTable.$inferSelect };
+  const result: Result = await db.transaction(async (tx): Promise<Result> => {
     for (const key of lockKeys) {
       await tx.execute(
         sql`select pg_advisory_xact_lock(${LEAD_CAPTURE_LOCK_NS}, hashtext(${key}))`,
       );
     }
 
-    // Re-check under the lock by all known identifiers (phoneE164, email, and
-    // the normalized phone fallback when phoneE164 is absent).
-    const dupConds = [
-      phoneE164 ? eq(leadsTable.phoneE164, phoneE164) : null,
-      email ? eq(sql`lower(${leadsTable.email})`, email) : null,
-      normalizedPhone ? eq(leadsTable.phone, normalizedPhone) : null,
-    ].filter((c): c is NonNullable<typeof c> => c != null);
-    const [dup] = dupConds.length
-      ? await tx
-          .select()
-          .from(leadsTable)
-          .where(and(isNull(leadsTable.deletedAt), or(...dupConds)))
-          .limit(1)
-      : [undefined];
+    const [current] = await tx.select().from(conversationsTable)
+      .where(eq(conversationsTable.id, conversationId)).for("update");
+    if (!current || current.externalContactId !== contact.id || current.channel !== conv.channel ||
+        current.channelAccountId !== conv.channelAccountId || current.externalThreadId !== conv.externalThreadId ||
+        current.aiBotId !== conv.aiBotId || current.communicationPipelineId !== conv.communicationPipelineId ||
+        current.assignedToId !== conv.assignedToId || !current.botEnabled || current.needsHuman ||
+        current.isArchived || current.status !== "open" ||
+        (opts.throughId != null && current.botLastHandledMessageId !== opts.throughId)) return NO_CAPTURE;
+    const [live] = await tx.select().from(externalContactsTable)
+      .where(eq(externalContactsTable.id, contact.id)).for("update");
+    if (!live || live.isBlocked || live.agentId != null || live.channel !== contact.channel ||
+        live.externalId !== contact.externalId || live.leadId !== contact.leadId ||
+        live.studentId !== contact.studentId || live.phoneE164 !== contact.phoneE164 ||
+        live.phone !== contact.phone || live.email !== contact.email) return NO_CAPTURE;
+    if (current.channelAccountId != null) {
+      const [account] = await tx.select({ id: channelAccountsTable.id }).from(channelAccountsTable)
+        .where(and(eq(channelAccountsTable.id, current.channelAccountId),
+          eq(channelAccountsTable.channel, current.channel), eq(channelAccountsTable.isActive, true),
+          eq(channelAccountsTable.status, "active"))).for("share");
+      if (!account) return NO_CAPTURE;
+    }
+    if (await buildTranscript(current, opts.throughId, tx) !== transcript) return NO_CAPTURE;
 
-    if (dup) {
+    const validOwner = async (owner: { branchId: number | null; agentId: number | null }) => {
+      if (owner.branchId == null) return false;
+      await requireActiveBranch(tx, owner.branchId);
+      return owner.agentId == null || (await activeAgencyBranches(tx, owner.agentId)).includes(owner.branchId);
+    };
+    let existingLeadId = live.leadId;
+    let studentId = live.studentId;
+    if (existingLeadId == null && studentId == null) {
+      const match = await resolveIdentity({ phone, email, alternateEmail: live.email, legacyLeadPhone: normalizedPhone }, tx);
+      if (match.outcome === "ambiguous" || match.candidates[0]?.type === "agent") {
+        await tx.update(conversationsTable).set({ unmatched: true, needsHuman: true, botEnabled: false })
+          .where(eq(conversationsTable.id, current.id));
+        return NO_CAPTURE;
+      }
+      const only = match.candidates[0];
+      if (only?.type === "lead") existingLeadId = only.id;
+      if (only?.type === "student") studentId = only.id;
+    }
+
+    const patchStudentFromFields = async (studentId: number) => {
+      const [student] = await tx
+        .select()
+        .from(studentsTable)
+        .where(and(eq(studentsTable.id, studentId), isNull(studentsTable.deletedAt))).for("update");
+      if (!student || !await validOwner(student)) return null;
       const patch: Record<string, unknown> = {};
-      const fillIfEmpty = (col: keyof typeof dup, value: string | null) => {
-        if (value && !dup[col]) patch[col as string] = value;
+      const fill = (column: keyof typeof student, value: string | null | undefined) => {
+        if (value && !student[column]) patch[column as string] = value;
+      };
+      fill("email", fields.email?.toLowerCase());
+      fill("phone", contact.phone ? normalizePhoneField(contact.phone) : null);
+      fill("phoneE164", contact.phoneE164);
+      fill("motherName", fields.motherName ? toLatinUpper(fields.motherName) : null);
+      fill("fatherName", fields.fatherName ? toLatinUpper(fields.fatherName) : null);
+      fill("interestedLevel", fields.level);
+      fill("gender", fields.gender?.toLowerCase());
+      fill("dateOfBirth", fields.dateOfBirth);
+      fill("nationality", fields.nationality);
+      fill("passportNumber", fields.passportNumber?.toUpperCase());
+      fill("passportIssueDate", fields.passportIssueDate);
+      fill("passportExpiry", fields.passportExpiry);
+      fill("address", fields.address);
+      fill("addressCity", fields.addressCity);
+      fill("postalCode", fields.postalCode);
+      fill("highSchool", fields.highSchool);
+      fill("universityBachelor", fields.universityBachelor);
+      fill("universityMaster", fields.universityMaster);
+      fill("gpa", fields.gpa);
+      if (fields.graduationYear && !student.graduationYear) {
+        const year = Number.parseInt(fields.graduationYear, 10);
+        if (Number.isInteger(year) && year >= 1900 && year <= 2200) patch.graduationYear = year;
+      }
+      if (Object.keys(patch).length > 0) {
+        await tx.update(studentsTable).set(patch).where(eq(studentsTable.id, student.id));
+      }
+      return { ...student, ...patch };
+    };
+
+    if (studentId != null) {
+      const stu = await patchStudentFromFields(studentId);
+      if (!stu) return NO_CAPTURE;
+      if (live.studentId == null) {
+        await tx.update(externalContactsTable).set({ studentId }).where(eq(externalContactsTable.id, live.id));
+        await tx.update(conversationsTable).set({ unmatched: false }).where(eq(conversationsTable.id, current.id));
+      }
+      return {
+        ...NO_CAPTURE, studentId,
+        level: normalizedLevel ?? normalizeLevel(stu.interestedLevel),
+        capturedFields: fields,
+      };
+    }
+
+    const budgetNumeric = parseBudget(fields.budget);
+
+    if (existingLeadId != null) {
+      // ---- UPDATE: fill empty columns only (never clobber human edits) -------
+      const [lead] = await tx
+        .select()
+        .from(leadsTable)
+        .where(and(eq(leadsTable.id, existingLeadId), isNull(leadsTable.deletedAt), isNull(leadsTable.convertedStudentId)))
+        .for("update");
+      if (!lead || !await validOwner(lead)) return NO_CAPTURE;
+
+      const patch: Record<string, unknown> = {};
+      const fillIfEmpty = (col: keyof typeof lead, value: string | null) => {
+        if (value && !lead[col]) patch[col as string] = value;
       };
       fillIfEmpty("email", email);
       fillIfEmpty("interestedProgram", fields.program);
@@ -704,28 +639,52 @@ export async function captureLeadFromConversation(opts: {
       fillIfEmpty("preferredLanguage", fields.language);
       fillIfEmpty("motherName", fields.motherName ? toLatinUpper(fields.motherName) : null);
       fillIfEmpty("fatherName", fields.fatherName ? toLatinUpper(fields.fatherName) : null);
-      if (budgetNumeric != null && (dup.estimatedValue == null || dup.estimatedValue === "")) {
+      if (budgetNumeric != null && (lead.estimatedValue == null || lead.estimatedValue === "")) {
         patch.estimatedValue = budgetNumeric;
       }
-      if (phone && !dup.phone) patch.phone = normalizePhoneField(phone);
-      if (contact.phoneE164 && !dup.phoneE164) patch.phoneE164 = contact.phoneE164;
-      const slotMerge = mergeAccommodationSlots(dup.educationData, fields);
+      if (phone && !lead.phone) patch.phone = normalizePhoneField(phone);
+      if (contact.phoneE164 && !lead.phoneE164) patch.phoneE164 = contact.phoneE164;
+      const slotMerge = mergeAccommodationSlots(lead.educationData, fields);
       if (slotMerge.changed) patch.educationData = slotMerge.value;
-      const nextStage = advanceStage(dup.status, stage);
-      if (nextStage !== dup.status) patch.status = nextStage;
+
+      const target = computeTargetStage(fields, Boolean(phone || email));
+      const nextStage = advanceStage(lead.status, target);
+      if (nextStage !== lead.status) patch.status = nextStage;
+
       if (Object.keys(patch).length > 0) {
-        await tx.update(leadsTable).set(patch).where(eq(leadsTable.id, dup.id));
+        await tx.update(leadsTable).set(patch).where(eq(leadsTable.id, lead.id));
       }
-      await tx
-        .update(externalContactsTable)
-        .set({ leadId: dup.id })
-        .where(eq(externalContactsTable.id, contact.id));
-      await tx
-        .update(conversationsTable)
-        .set({ unmatched: false })
-        .where(eq(conversationsTable.id, conversationId));
-      return { lead: dup, created: false, stage: nextStage };
+
+      // Ensure the contact + conversation are linked to this lead.
+      if (contact.leadId !== lead.id) {
+        await tx
+          .update(externalContactsTable)
+          .set({ leadId: lead.id })
+          .where(eq(externalContactsTable.id, contact.id));
+      }
+      if (current.unmatched) {
+        await tx
+          .update(conversationsTable)
+          .set({ unmatched: false })
+          .where(eq(conversationsTable.id, conversationId));
+      }
+
+      return {
+        leadId: lead.id,
+        studentId: null,
+        created: false,
+        stage: nextStage,
+        level: normalizedLevel ?? normalizeLevel(lead.interestedLevel),
+        capturedFields: fields,
+      };
     }
+
+    const firstNameRaw = fields.firstName || (contact.displayName || "").split(/\s+/)[0] || "Lead";
+    const lastNameRaw =
+      fields.lastName ||
+      (contact.displayName || "").split(/\s+/).slice(1).join(" ") ||
+      "Contact";
+    const stage = computeTargetStage(fields, Boolean(phone || email));
 
     const [inserted] = await tx
       .insert(leadsTable)
@@ -761,24 +720,15 @@ export async function captureLeadFromConversation(opts: {
       .update(conversationsTable)
       .set({ unmatched: false })
       .where(eq(conversationsTable.id, conversationId));
-    return { lead: inserted, created: true, stage };
+    return {
+      leadId: inserted.id, studentId: null, created: true, stage, newLead: inserted,
+      level: normalizedLevel ?? normalizeLevel(inserted.interestedLevel),
+      capturedFields: fields,
+    };
   });
-
-  if (result.created) {
-    await applyLeadAssignmentRules({
-      ...result.lead,
-      channelAccountId: conv.channelAccountId,
-    });
-  }
-
-  return {
-    leadId: result.lead.id,
-    studentId: null,
-    created: result.created,
-    stage: result.stage,
-    level: normalizedLevel ?? normalizeLevel(result.lead.interestedLevel),
-    capturedFields: fields,
-  };
+  const { newLead, ...capture } = result;
+  if (newLead) await applyLeadAssignmentRules({ ...newLead, channelAccountId: conv.channelAccountId });
+  return capture;
 }
 
 /** Parse a free-form budget string to a numeric string (or null). */

@@ -26,18 +26,24 @@ export interface IdentityResolution {
 export async function resolveIdentity(opts: {
   phone?: string | null;
   email?: string | null;
-}): Promise<IdentityResolution> {
+  // A legacy, normalized raw phone must participate in the same ambiguity
+  // check as the E.164 and email matches, never in a second first-row lookup.
+  legacyLeadPhone?: string | null;
+  alternateEmail?: string | null;
+}, executor: Pick<typeof db, "select"> = db): Promise<IdentityResolution> {
   const phoneE164 = toE164(opts.phone || null);
   const email = opts.email ? String(opts.email).trim().toLowerCase() : null;
 
-  if (!phoneE164 && !email) {
+  const alternate = opts.alternateEmail?.trim().toLowerCase();
+  const extra = alternate && alternate !== email ? alternate : null;
+  if (!phoneE164 && !email && !extra && !opts.legacyLeadPhone) {
     return { outcome: "none", candidates: [] };
   }
 
   const candidates: IdentityCandidate[] = [];
 
-  if (phoneE164 || email) {
-    const leads = await db
+  if (phoneE164 || email || extra || opts.legacyLeadPhone) {
+    const leads = await executor
       .select({
         id: leadsTable.id,
         firstName: leadsTable.firstName,
@@ -56,6 +62,8 @@ export async function resolveIdentity(opts: {
           or(
             phoneE164 ? eq(leadsTable.phoneE164, phoneE164) : sql`false`,
             email ? eq(sql`lower(${leadsTable.email})`, email) : sql`false`,
+            extra ? eq(sql`lower(${leadsTable.email})`, extra) : sql`false`,
+            opts.legacyLeadPhone ? eq(leadsTable.phone, opts.legacyLeadPhone) : sql`false`,
           ),
         ),
       )
@@ -71,7 +79,7 @@ export async function resolveIdentity(opts: {
       });
     }
 
-    const students = await db
+    const students = await executor
       .select({
         id: studentsTable.id,
         firstName: studentsTable.firstName,
@@ -86,6 +94,7 @@ export async function resolveIdentity(opts: {
           or(
             phoneE164 ? eq(studentsTable.phoneE164, phoneE164) : sql`false`,
             email ? eq(sql`lower(${studentsTable.email})`, email) : sql`false`,
+            extra ? eq(sql`lower(${studentsTable.email})`, extra) : sql`false`,
           ),
         ),
       )
@@ -101,7 +110,7 @@ export async function resolveIdentity(opts: {
       });
     }
 
-    const agents = await db
+    const agents = await executor
       .select({
         id: agentsTable.id,
         firstName: agentsTable.firstName,
@@ -114,6 +123,7 @@ export async function resolveIdentity(opts: {
         or(
           phoneE164 ? eq(agentsTable.phoneE164, phoneE164) : sql`false`,
           email ? eq(sql`lower(${agentsTable.email})`, email) : sql`false`,
+          extra ? eq(sql`lower(${agentsTable.email})`, extra) : sql`false`,
         ),
       )
       .limit(10);

@@ -21,16 +21,20 @@
  */
 import test from "node:test";
 import { readStaffInboxTranscript } from "../src/lib/inbox/staffInboxAssist";
-import { __setStructuredExtractionOverrideForTests } from "../src/lib/inbox/leadCapture";
+import { reconcileOutboundThread } from "../src/lib/inbox/processInbound";
+import { captureLeadFromConversation, __setStructuredExtractionOverrideForTests } from "../src/lib/inbox/leadCapture";
 import assert from "node:assert/strict";
 import {
   db,
+  branchesTable,
+  leadsTable,
+  studentsTable,
   conversationsTable,
   messagesTable,
   externalContactsTable,
   channelAccountsTable,
 } from "@workspace/db";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import {
   detectDormBookingEscalation,
   detectEscalation,
@@ -591,6 +595,117 @@ test("a private or wrong-channel trigger cannot start an external reply", async 
   }
   assert.equal(sentCalls.length, 0);
   assert.equal(await outboundCount(conversationId), 0);
+});
+
+test("an email matching a lead and a student in different branches pauses the bot without modifying either", async () => {
+  const { conversationId, contactId } = await seedConversation({ botEnabled: true });
+  const email = `shared-${RUN_ID}@example.invalid`;
+  const [a,b] = await db.insert(branchesTable).values([
+    { name: `Bot A ${RUN_ID}` }, { name: `Bot B ${RUN_ID}` },
+  ]).returning();
+  const [lead] = await db.insert(leadsTable).values({
+    firstName: "Synthetic", lastName: "Lead", email, branchId: a.id,
+  }).returning();
+  const [student] = await db.insert(studentsTable).values({
+    firstName: "Synthetic", lastName: "Student", email, branchId: b.id,
+  }).returning();
+  try {
+    await db.update(externalContactsTable).set({ email }).where(eq(externalContactsTable.id, contactId));
+    await seedInbound(conversationId, "I need help with a course");
+    const result = await captureLeadFromConversation({ conversationId });
+    assert.equal(result.created, false);
+    assert.equal(result.leadId, null);
+    assert.equal(result.studentId, null);
+    const [current] = await db.select().from(externalContactsTable).where(eq(externalContactsTable.id, contactId));
+    assert.equal(current.leadId, null);
+    assert.equal(current.studentId, null);
+    const [thread] = await db.select().from(conversationsTable).where(eq(conversationsTable.id, conversationId));
+    assert.equal(thread.needsHuman, true);
+    assert.equal(thread.unmatched, true);
+    assert.equal(thread.botEnabled, false);
+    assert.deepEqual((await db.select().from(leadsTable).where(eq(leadsTable.id, lead.id)))[0], lead);
+    assert.deepEqual((await db.select().from(studentsTable).where(eq(studentsTable.id, student.id)))[0], student);
+  } finally {
+    await db.delete(leadsTable).where(eq(leadsTable.id, lead.id));
+    await db.delete(studentsTable).where(eq(studentsTable.id, student.id));
+    await db.delete(branchesTable).where(inArray(branchesTable.id, [a.id, b.id]));
+  }
+});
+
+test("late contact block cancels student capture, an active linked contact can still fill its own empty field", async () => {
+  const { conversationId, contactId } = await seedConversation({ botEnabled: true });
+  const [branch] = await db.insert(branchesTable).values({ name: `Capture ${RUN_ID}` }).returning();
+  const [student] = await db.insert(studentsTable).values({
+    firstName: "Synthetic", lastName: "Capture", branchId: branch.id,
+  }).returning();
+  const empty = async () => { throw new Error("synthetic empty extraction"); };
+  try {
+    await db.update(externalContactsTable).set({ studentId: student.id }).where(eq(externalContactsTable.id, contactId));
+    await seedInbound(conversationId, "I have a question");
+    __setStructuredExtractionOverrideForTests(async () => {
+      await db.update(externalContactsTable).set({ isBlocked: true }).where(eq(externalContactsTable.id, contactId));
+      return empty();
+    });
+    const denied = await captureLeadFromConversation({ conversationId });
+    assert.equal(denied.studentId, null);
+    assert.deepEqual((await db.select().from(studentsTable).where(eq(studentsTable.id, student.id)))[0], student);
+    __setStructuredExtractionOverrideForTests(empty);
+    const [contact] = await db.update(externalContactsTable).set({ isBlocked: false })
+      .where(eq(externalContactsTable.id, contactId)).returning();
+    const allowed = await captureLeadFromConversation({ conversationId });
+    assert.equal(allowed.studentId, student.id);
+    const [after] = await db.select().from(studentsTable).where(eq(studentsTable.id, student.id));
+    assert.equal(after.phoneE164, contact.phoneE164);
+    assert.equal(after.branchId, branch.id);
+  } finally {
+    __setStructuredExtractionOverrideForTests(empty);
+    await db.delete(studentsTable).where(eq(studentsTable.id, student.id));
+    await db.delete(branchesTable).where(eq(branchesTable.id, branch.id));
+  }
+});
+
+test("outbound reconciliation is limited to one matching account and owner, leaving other history intact", async () => {
+  const { contactId, conversationId } = await seedConversation({ botEnabled: false });
+  const [contact] = await db.select().from(externalContactsTable).where(eq(externalContactsTable.id, contactId));
+  const [other] = await db.insert(channelAccountsTable).values({
+    channel: "whatsapp", displayName: "Other synthetic line", externalAccountId: `other_${RUN_ID}`,
+  }).returning();
+  const [branch] = await db.insert(branchesTable).values({ name: `Reconcile ${RUN_ID}` }).returning();
+  const [owner] = await db.insert(leadsTable).values({
+    firstName: "Synthetic", lastName: "Contact", branchId: branch.id, phoneE164: contact.phoneE164,
+  }).returning();
+  const [source] = await db.insert(externalContactsTable).values({
+    channel: "whatsapp", externalId: "wa_out:" + contact.phoneE164!.slice(1),
+    phoneE164: contact.phoneE164, leadId: owner.id,
+  }).returning();
+  createdContactIds.push(source.id);
+  const [first, second] = await db.insert(conversationsTable).values([channelAccountId, other.id].map(id => ({
+    channel: "whatsapp", channelAccountId: id, externalContactId: source.id, type: "external",
+    externalThreadId: null, status: "open", botEnabled: false,
+  }))).returning();
+  const input = {
+    accountId: channelAccountId, contactId, phoneE164: contact.phoneE164!,
+    externalId: contact.externalId, threadId: `reply_${RUN_ID}`,
+  };
+  try {
+    assert.equal(await reconcileOutboundThread(input), false, "do not inherit an outbound owner by phone");
+    await db.update(externalContactsTable).set({ leadId: owner.id }).where(eq(externalContactsTable.id, contactId));
+    await db.update(externalContactsTable).set({ isBlocked: true }).where(eq(externalContactsTable.id, source.id));
+    assert.equal(await reconcileOutboundThread(input), false);
+    await db.update(externalContactsTable).set({ isBlocked: false }).where(eq(externalContactsTable.id, source.id));
+    assert.equal(await reconcileOutboundThread(input), true);
+    assert.equal(await reconcileOutboundThread(input), false);
+    const [moved] = await db.select().from(conversationsTable).where(eq(conversationsTable.id, first.id));
+    assert.equal(moved.externalContactId, contactId);
+    assert.equal(moved.externalThreadId, input.threadId);
+    assert.notEqual(moved.id, conversationId);
+    assert.deepEqual((await db.select().from(conversationsTable).where(eq(conversationsTable.id, second.id)))[0], second);
+  } finally {
+    await db.delete(conversationsTable).where(inArray(conversationsTable.id, [first.id, second.id]));
+    await db.delete(channelAccountsTable).where(eq(channelAccountsTable.id, other.id));
+    await db.delete(leadsTable).where(eq(leadsTable.id, owner.id));
+    await db.delete(branchesTable).where(eq(branchesTable.id, branch.id));
+  }
 });
 
 test("cleanup seeded rows", async () => {

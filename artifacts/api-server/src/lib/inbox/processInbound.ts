@@ -9,7 +9,7 @@ import {
   agentsTable,
   leadsTable,
 } from "@workspace/db";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { resolveIdentity } from "./identityResolver";
 import { toE164 } from "./phone";
 import { dispatchNotification } from "../notificationDispatcher";
@@ -113,9 +113,15 @@ export async function processInboundMessage(opts: {
       .where(eq(externalContactsTable.id, externalContact.id));
   }
 
-  if (!workBoardId && !externalContact.leadId && !externalContact.studentId && !externalContact.agentId) {
-    const resolution = await resolveIdentity({ phone: contact.phone, email: contact.email });
-    if (resolution.outcome === "strong") {
+  let identityAmbiguous = false;
+  if (!workBoardId && !externalContact.isBlocked && !externalContact.leadId && !externalContact.studentId && !externalContact.agentId) {
+    const resolution = await resolveIdentity({
+      phone: contact.phone || externalContact.phoneE164,
+      email: contact.email || externalContact.email, alternateEmail: externalContact.email,
+    });
+    identityAmbiguous = resolution.outcome === "ambiguous" ||
+      !!(phoneE164 && externalContact.phoneE164 && externalContact.phoneE164 !== phoneE164);
+    if (!identityAmbiguous && resolution.outcome === "strong") {
       const c = resolution.candidates[0];
       const updates: { leadId: number | null; studentId: number | null; agentId: number | null } = {
         leadId: null,
@@ -125,8 +131,15 @@ export async function processInboundMessage(opts: {
       if (c.type === "lead") updates.leadId = c.id;
       if (c.type === "student") updates.studentId = c.id;
       if (c.type === "agent") updates.agentId = c.id;
-      await db.update(externalContactsTable).set(updates).where(eq(externalContactsTable.id, externalContact.id));
-      externalContact = { ...externalContact, ...updates };
+      const [linked] = await db.update(externalContactsTable).set(updates).where(and(
+        eq(externalContactsTable.id, externalContact.id), eq(externalContactsTable.isBlocked, false),
+        isNull(externalContactsTable.leadId), isNull(externalContactsTable.studentId), isNull(externalContactsTable.agentId),
+      )).returning();
+      if (!linked) {
+        const [fresh] = await db.select().from(externalContactsTable).where(eq(externalContactsTable.id, externalContact.id));
+        if (!fresh) throw new Error("Inbound contact no longer exists");
+        externalContact = fresh;
+      } else externalContact = linked;
     }
   }
 
@@ -141,38 +154,49 @@ export async function processInboundMessage(opts: {
   };
   const agentRefRaw = readAgentRef(contact.metadata) || readAgentRef(message.metadata);
   const agentRef = agentRefRaw ? String(agentRefRaw).trim() : "";
-  if (!workBoardId && agentRef && !externalContact.leadId && !externalContact.studentId && !externalContact.agentId) {
+  if (!workBoardId && !identityAmbiguous && !externalContact.isBlocked && agentRef && !externalContact.leadId && !externalContact.studentId && !externalContact.agentId) {
     try {
-      const [matched] = await db
+      const matches = await db
         .select({ id: agentsTable.id, code: agentsTable.agencyCode, name: agentsTable.companyName })
         .from(agentsTable)
         .where(sql`lower(${agentsTable.agencyCode}) = lower(${agentRef}) OR lower(${agentsTable.legacyAgencyCode}) = lower(${agentRef})`)
-        .limit(1);
-      if (matched) {
+        .limit(2);
+      if (matches.length > 1) identityAmbiguous = true;
+      if (matches.length === 1) {
+        const [matched] = matches;
         // Split displayName into first/last; fall back to channel handle.
         const fullName = (contact.displayName || "").trim();
         const parts = fullName.split(/\s+/).filter(Boolean);
         const firstName = parts[0] || (contact.email?.split("@")[0]) || (contact.phone || "Web");
         const lastName = parts.slice(1).join(" ") || "Lead";
-        const [createdLead] = await db.transaction(async tx => tx
-          .insert(leadsTable)
-          .values({
-            branchId: await intakeBranch(tx, matched.id),
-            season: await getCurrentSeason(tx),
-            firstName,
-            lastName,
-            email: contact.email ? String(contact.email).toLowerCase() : null,
-            phone: contact.phone || null,
-            phoneE164,
-            source: `web_form:${agentRef}`,
-            status: "new",
-            agentId: matched.id,
-            originType: "agent",
-            originEntityType: "agent",
-            originEntityId: matched.id,
-            originDisplayName: matched.name || matched.code || `Agent #${matched.id}`,
-          })
-          .returning({ id: leadsTable.id }));
+        const createdLead = await db.transaction(async tx => {
+          const [live] = await tx.select().from(externalContactsTable)
+            .where(eq(externalContactsTable.id, externalContact.id)).for("update");
+          if (!live || live.isBlocked || live.leadId || live.studentId || live.agentId) return null;
+          const check = await resolveIdentity({ phone: live.phoneE164, email: live.email }, tx);
+          if (check.outcome !== "none") return null;
+          const [created] = await tx.insert(leadsTable)
+            .values({
+              branchId: await intakeBranch(tx, matched.id),
+              season: await getCurrentSeason(tx),
+              firstName,
+              lastName,
+              email: contact.email ? String(contact.email).toLowerCase() : null,
+              phone: contact.phone || null,
+              phoneE164,
+              source: `web_form:${agentRef}`,
+              status: "new",
+              agentId: matched.id,
+              originType: "agent",
+              originEntityType: "agent",
+              originEntityId: matched.id,
+              originDisplayName: matched.name || matched.code || `Agent #${matched.id}`,
+            })
+            .returning({ id: leadsTable.id });
+          await tx.update(externalContactsTable).set({ leadId: created.id }).where(eq(externalContactsTable.id, live.id));
+          return created;
+        });
+        if (!createdLead) identityAmbiguous = true;
         if (createdLead) {
           await applyLeadAssignmentRules({
             id: createdLead.id,
@@ -182,10 +206,6 @@ export async function processInboundMessage(opts: {
             country: null,
             interestedCountry: null,
           });
-          await db
-            .update(externalContactsTable)
-            .set({ leadId: createdLead.id })
-            .where(eq(externalContactsTable.id, externalContact.id));
           externalContact = { ...externalContact, leadId: createdLead.id };
           subAgentMatch = {
             agentId: matched.id,
@@ -194,75 +214,24 @@ export async function processInboundMessage(opts: {
           };
         }
       }
-    } catch (err) {
-      console.error("[INBOX] agent_ref pipeline failed:", err);
+    } catch {
+      identityAmbiguous = true;
+      console.warn("[INBOX] Referral requires review");
     }
   }
 
-  // ── wa_out: reconciliation ────────────────────────────────────────────────
-  // When the CRM initiates an outbound conversation (POST /inbox/conversations/
-  // start) it creates a placeholder external_contact with
-  //   externalId = "wa_out:<digits>"  (no real wa_id yet).
-  // When the student replies, processInbound upserts a NEW contact row using
-  // the real externalId — creating a duplicate pair and a second conversation.
-  //
-  // This block detects that situation and merges the placeholder conversation
-  // into the real one so both sides of the thread stay in the same conversation:
-  //   1. Copy entity links (leadId / studentId) from wa_out to real contact.
-  //   2. Re-key the wa_out conversation (externalThreadId IS NULL) to the real
-  //      thread ID + real contact, so the upcoming conversation-upsert finds IT
-  //      instead of creating a fresh row.
-  //   3. Reassign any other conversations still pointing at the wa_out contact.
-  //   4. Delete the now-orphaned wa_out external_contact row.
-  if (!workBoardId && phoneE164 && !contact.externalId.startsWith("wa_out:")) {
+  // Do not use a placeholder to bypass an ambiguous identity resolution.
+  if (!workBoardId && !identityAmbiguous && !externalContact.isBlocked && channel === "whatsapp" &&
+      channelAccountId != null && phoneE164 && !contact.externalId.startsWith("wa_out:")) {
     try {
-      const waOutExternalId = `wa_out:${phoneE164.replace(/\+/, "")}`;
-      const [waOutContact] = await db
-        .select()
-        .from(externalContactsTable)
-        .where(and(
-          eq(externalContactsTable.channel, channel),
-          eq(externalContactsTable.externalId, waOutExternalId),
-        ))
-        .limit(1);
-
-      if (waOutContact && waOutContact.id !== externalContact.id) {
-        // 1. Copy entity links to real contact if not already set.
-        const mergeFields: { leadId?: number | null; studentId?: number | null; agentId?: number | null } = {};
-        if (!externalContact.leadId && waOutContact.leadId) mergeFields.leadId = waOutContact.leadId;
-        if (!externalContact.studentId && waOutContact.studentId) mergeFields.studentId = waOutContact.studentId;
-        if (!externalContact.agentId && waOutContact.agentId) mergeFields.agentId = waOutContact.agentId;
-        if (Object.keys(mergeFields).length > 0) {
-          await db.update(externalContactsTable).set(mergeFields).where(eq(externalContactsTable.id, externalContact.id));
-          externalContact = { ...externalContact, ...mergeFields };
-        }
-
-        // 2. Re-key the CRM-started conversation (externalThreadId IS NULL) to
-        //    the real thread + real contact.  This makes the conversation-upsert
-        //    below find the outbound conversation and add the inbound reply to it
-        //    instead of opening a second conversation.
-        const realThreadId = message.externalThreadId || contact.externalId;
-        await db
-          .update(conversationsTable)
-          .set({ externalContactId: externalContact.id, externalThreadId: realThreadId })
-          .where(and(
-            eq(conversationsTable.externalContactId, waOutContact.id),
-            isNull(conversationsTable.externalThreadId),
-          ));
-
-        // 3. Move any remaining conversations (edge-case: non-null threadId rows).
-        await db
-          .update(conversationsTable)
-          .set({ externalContactId: externalContact.id })
-          .where(eq(conversationsTable.externalContactId, waOutContact.id));
-
-        // 4. Remove the now-orphaned wa_out contact.
-        await db.delete(externalContactsTable).where(eq(externalContactsTable.id, waOutContact.id));
-      }
-    } catch (err) {
-      // Non-fatal — a unique-index conflict means a real conversation already
-      // exists for this thread; the inbound message will still land correctly.
-      console.error("[processInbound] wa_out contact merge failed (non-fatal):", err);
+      await reconcileOutboundThread({
+        accountId: channelAccountId, contactId: externalContact.id, phoneE164,
+        externalId: contact.externalId, threadId: message.externalThreadId || contact.externalId,
+      });
+    } catch {
+      // A concurrent webhook can claim the thread first. All changes roll
+      // back and the canonical upsert below checks the winning contact.
+      console.warn("[INBOX] Outbound reconciliation skipped");
     }
   }
 
@@ -316,7 +285,8 @@ export async function processInboundMessage(opts: {
         externalThreadId,
         unmatched: !isLinked,
         status: "open",
-        botEnabled: isBlocked || workBoardId ? false : aiConfig.defaultOnForNew,
+        botEnabled: isBlocked || workBoardId || identityAmbiguous ? false : aiConfig.defaultOnForNew,
+        needsHuman: identityAmbiguous,
         lastMessageAt: message.receivedAt || new Date(),
         lastMessagePreview: message.text.slice(0, 200),
         lastInboundAt: message.receivedAt || new Date(),
@@ -342,6 +312,15 @@ export async function processInboundMessage(opts: {
         throw new Error("processInbound: conversation upsert returned no row");
       }
     }
+  }
+
+  if (conversation.externalContactId !== externalContact.id) {
+    throw new Error("Inbound thread contact does not match");
+  }
+  if (identityAmbiguous && (!conversation.needsHuman || conversation.botEnabled || !conversation.unmatched)) {
+    await db.update(conversationsTable).set({ unmatched: true, botEnabled: false, needsHuman: true })
+      .where(and(eq(conversationsTable.id, conversation.id),
+        eq(conversationsTable.externalContactId, externalContact.id)));
   }
 
   // Attach legacy conversations to their inbound pipeline once it becomes
@@ -378,7 +357,7 @@ export async function processInboundMessage(opts: {
     .from(externalContactsTable)
     .where(eq(externalContactsTable.id, externalContact.id))
     .limit(1);
-  if (blockState?.isBlocked === true) {
+  if (!blockState || blockState.isBlocked === true) {
     await db
       .update(conversationsTable)
       .set({ botEnabled: false, botReplyCount: 0 })
@@ -564,4 +543,50 @@ export async function processInboundMessage(opts: {
     duplicate: false,
     unmatched: !isLinked,
   };
+}
+
+/**
+ * Match only an unclaimed CRM thread on this receiving account. A phone
+ * match alone never transfers a CRM link or another account's history.
+ * Preserve the placeholder for other accounts and future reconciliation.
+ */
+export async function reconcileOutboundThread(input: {
+  accountId: number; contactId: number; phoneE164: string; externalId: string; threadId: string;
+}): Promise<boolean> {
+  if (!input.threadId || !input.accountId || !input.phoneE164 || input.externalId.startsWith("wa_out:")) return false;
+  const placeholder = "wa_out:" + input.phoneE164.replace(/^\+/, "");
+  return db.transaction(async tx => {
+    const [source] = await tx.select().from(externalContactsTable).where(and(
+      eq(externalContactsTable.channel, "whatsapp"), eq(externalContactsTable.externalId, placeholder),
+    ));
+    if (!source || source.id === input.contactId) return false;
+    const pending = await tx.select({ id: conversationsTable.id }).from(conversationsTable).where(and(
+      eq(conversationsTable.channel, "whatsapp"), eq(conversationsTable.channelAccountId, input.accountId),
+      eq(conversationsTable.externalContactId, source.id), isNull(conversationsTable.externalThreadId),
+      eq(conversationsTable.isArchived, false), eq(conversationsTable.status, "open"),
+    )).orderBy(conversationsTable.id).limit(2).for("update");
+    if (pending.length !== 1) return false;
+
+    const contacts = await tx.select().from(externalContactsTable)
+      .where(inArray(externalContactsTable.id, [source.id, input.contactId]))
+      .orderBy(externalContactsTable.id).for("update");
+    const from = contacts.find(c => c.id === source.id);
+    const to = contacts.find(c => c.id === input.contactId);
+    if (!from || !to || from.externalId !== placeholder || to.externalId !== input.externalId ||
+        contacts.some(c => c.isBlocked || c.channel !== "whatsapp" || c.phoneE164 !== input.phoneE164) ||
+        from.agentId != null || to.agentId != null ||
+        (from.leadId == null) === (from.studentId == null) ||
+        from.studentId !== to.studentId || from.leadId !== to.leadId) return false;
+
+    const [existing] = await tx.select({ id: conversationsTable.id }).from(conversationsTable).where(and(
+      eq(conversationsTable.channelAccountId, input.accountId), eq(conversationsTable.externalThreadId, input.threadId),
+    )).limit(1);
+    if (existing) return false;
+    const [moved] = await tx.update(conversationsTable)
+      .set({ externalContactId: to.id, externalThreadId: input.threadId })
+      .where(and(eq(conversationsTable.id, pending[0].id), eq(conversationsTable.externalContactId, source.id),
+        eq(conversationsTable.channelAccountId, input.accountId), isNull(conversationsTable.externalThreadId)))
+      .returning({ id: conversationsTable.id });
+    return !!moved;
+  });
 }
