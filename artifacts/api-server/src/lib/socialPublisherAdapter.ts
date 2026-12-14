@@ -336,7 +336,28 @@ export async function publishSocialJob(
   const response = await providerPost({
     path: "v1/publications",
     idempotencyKey: job.id,
-    body: job,
+    // The worker passes a claimed row. Project the wire contract explicitly:
+    // the lease token, internal scope and retry metadata stay in the queue.
+    body: {
+      id: job.id,
+      provider: job.provider,
+      accountKey: job.accountKey,
+      integrationKey: job.integrationKey,
+      title: job.title,
+      caption: job.caption,
+      contentKind: job.contentKind,
+      locales: job.locales,
+      channels: job.channels,
+      mediaRefs: job.mediaRefs.map(({ kind, ref }) => ({ kind, ref })),
+      utm: {
+        source: job.utm.source,
+        medium: job.utm.medium,
+        campaign: job.utm.campaign,
+        term: job.utm.term,
+        content: job.utm.content,
+      },
+      scheduledFor: job.scheduledFor,
+    } satisfies SocialPublicationJob,
     schema: publicationResponseSchema,
   });
   return response.ok
@@ -399,7 +420,27 @@ export async function executeSocialAdOperation(
   const response = await providerPost({
     path: "v1/ads/campaigns/mutate",
     idempotencyKey: job.operationId,
-    body: job,
+    body: {
+      operationId: job.operationId,
+      campaignId: job.campaignId,
+      operationType: job.operationType,
+      provider: job.provider,
+      accountKey: job.accountKey,
+      integrationKey: job.integrationKey,
+      name: job.name,
+      objective: job.objective,
+      destinationUrl: job.destinationUrl,
+      countryCodes: job.countryCodes,
+      languageCodes: job.languageCodes,
+      ageMin: job.ageMin,
+      ageMax: job.ageMax,
+      currencyCode: job.currencyCode,
+      dailyBudgetMinor: job.dailyBudgetMinor,
+      lifetimeBudgetMinor: job.lifetimeBudgetMinor,
+      startsAt: job.startsAt,
+      endsAt: job.endsAt,
+      expectedProviderCampaignRefHash: job.expectedProviderCampaignRefHash,
+    } satisfies SocialAdOperationJob,
     schema: adOperationResponseSchema,
   });
   return response.ok

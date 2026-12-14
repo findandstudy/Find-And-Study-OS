@@ -17,6 +17,8 @@ import type {
 export type ClaimedSocialPublication = SocialPublicationJob & {
   tenantId: string;
   organizationId: string;
+  claimedBy: number;
+  approvalHash: string;
   leaseToken: string;
   claimedAt: Date;
   attemptNumber: number;
@@ -85,6 +87,29 @@ async function recoverOneExpiredLease(
   return true;
 }
 
+// Both claim and the final pre-send read use this scope. A lease is not a
+// substitute for a currently approved brief and a verified destination.
+const publicationScope = `
+  JOIN social_accounts account ON account.tenant_id=intent.tenant_id
+   AND account.organization_id=intent.organization_id AND account.id=intent.account_id
+  JOIN social_content_briefs brief ON brief.tenant_id=intent.tenant_id
+   AND brief.organization_id=intent.organization_id AND brief.id=intent.brief_id
+  WHERE intent.tenant_id=$1 AND intent.organization_id=$2
+    AND intent.approved_by_legacy_user_id <> intent.created_by_legacy_user_id
+    AND intent.scheduled_for <= clock_timestamp()
+    AND brief.status='APPROVED' AND brief.reviewed_at IS NOT NULL
+    AND brief.reviewed_by_legacy_user_id <> brief.created_by_legacy_user_id
+    AND account.status='VERIFIED' AND account.verification_receipt_hash IS NOT NULL
+    AND account.external_account_ref_hash IS NOT NULL AND length(trim(account.integration_key)) > 0
+    AND NOT EXISTS (
+      SELECT 1 FROM jsonb_array_elements(brief.media_refs) AS media(value)
+      WHERE NOT EXISTS (
+        SELECT 1 FROM social_media_assets asset
+        WHERE asset.tenant_id=intent.tenant_id AND asset.organization_id=intent.organization_id
+          AND asset.object_path=media.value->>'ref' AND asset.media_kind=media.value->>'kind'
+      )
+    )`;
+
 export async function claimSocialPublication(
   client: PoolClient,
   context: SocialOperationsContext,
@@ -98,6 +123,7 @@ export async function claimSocialPublication(
     leaseSeconds > 600
   )
     throw new Error("SOCIAL_LEASE_INVALID");
+  if (context.mode !== "manage") throw new Error("SOCIAL_PUBLICATION_AUTHORITY_CHANGED");
   await recoverOneExpiredLease(client, context);
   const candidate = await client.query<{
     id: string;
@@ -106,7 +132,8 @@ export async function claimSocialPublication(
   }>(
     `SELECT intent.id,intent.status,intent.account_id
      FROM social_publication_intents intent
-     WHERE intent.tenant_id=$1 AND intent.organization_id=$2
+     ${publicationScope}
+       AND intent.attempt_count < intent.max_attempts
        AND intent.status IN ('APPROVED','FAILED','QUEUED')
        AND intent.next_attempt_at <= now()
        AND NOT EXISTS (
@@ -127,7 +154,7 @@ export async function claimSocialPublication(
            AND performance_intent.account_id=intent.account_id
        )
      ORDER BY intent.next_attempt_at,intent.created_at,intent.id
-     FOR UPDATE SKIP LOCKED LIMIT 1`,
+     FOR UPDATE OF intent SKIP LOCKED LIMIT 1`,
     [context.tenantId, context.organizationId],
   );
   if (candidate.rowCount !== 1) return null;
@@ -145,6 +172,23 @@ export async function claimSocialPublication(
   }
   const leaseToken = crypto.randomBytes(32).toString("hex");
   const leaseTokenHash = socialHash(leaseToken);
+  const updated = await client.query(
+    `UPDATE social_publication_intents intent
+     SET status='RUNNING',attempt_count=intent.attempt_count+1,next_attempt_at=NULL,
+         lease_token_hash=$3,leased_at=now(),lease_expires_at=now()+make_interval(secs=>$5),
+         worker_id=$4,updated_at=now()
+     WHERE intent.tenant_id=$1 AND intent.organization_id=$2 AND intent.id=$6
+       AND intent.status='QUEUED' AND intent.attempt_count < intent.max_attempts`,
+    [context.tenantId, context.organizationId, leaseTokenHash, workerId, leaseSeconds, candidate.rows[0].id],
+  );
+  if (updated.rowCount !== 1) throw new Error("SOCIAL_PUBLICATION_LEASE_LOST");
+  return readPublication(client, context, candidate.rows[0].id, workerId, leaseToken, new Date());
+}
+
+async function readPublication(
+  client: PoolClient, context: SocialOperationsContext, id: string,
+  workerId: string, leaseToken: string, claimedAt: Date,
+): Promise<ClaimedSocialPublication> {
   const claimed = await client.query<{
     id: string;
     tenant_id: string;
@@ -160,37 +204,30 @@ export async function claimSocialPublication(
     media_refs: SocialPublicationJob["mediaRefs"];
     utm: Record<string, string>;
     tracking_key: string;
-    scheduled_for: string;
+    scheduled_for: Date;
+    brief_id: string;
+    account_id: string;
+    external_account_ref_hash: string;
+    verification_receipt_hash: string;
+    reviewed_by_legacy_user_id: number;
+    approved_by_legacy_user_id: number;
     attempt_count: number;
     max_attempts: number;
   }>(
-    `WITH changed AS (
-       UPDATE social_publication_intents intent
-       SET status='RUNNING',attempt_count=intent.attempt_count+1,next_attempt_at=NULL,
-           lease_token_hash=$3,leased_at=now(),lease_expires_at=now()+make_interval(secs=>$5),
-           worker_id=$4,updated_at=now()
-       WHERE intent.tenant_id=$1 AND intent.organization_id=$2 AND intent.id=$6
-         AND intent.status='QUEUED'
-       RETURNING intent.*
-     )
-     SELECT changed.id,changed.tenant_id,changed.organization_id,account.provider,
+    `SELECT intent.id,intent.tenant_id,intent.organization_id,account.provider,
             account.account_key,account.integration_key,brief.title,brief.caption,
             brief.content_kind,brief.locales,brief.channels,brief.media_refs,brief.utm,
-            brief.tracking_key,
-            changed.scheduled_for,changed.attempt_count,changed.max_attempts
-     FROM changed
-     JOIN social_accounts account ON account.tenant_id=changed.tenant_id AND account.id=changed.account_id
-     JOIN social_content_briefs brief ON brief.tenant_id=changed.tenant_id AND brief.id=changed.brief_id`,
-    [
-      context.tenantId,
-      context.organizationId,
-      leaseTokenHash,
-      workerId,
-      leaseSeconds,
-      candidate.rows[0].id,
-    ],
+            brief.tracking_key,intent.scheduled_for,intent.attempt_count,intent.max_attempts,
+            intent.brief_id,intent.account_id,account.external_account_ref_hash,
+            account.verification_receipt_hash,brief.reviewed_by_legacy_user_id,intent.approved_by_legacy_user_id
+     FROM social_publication_intents intent
+     ${publicationScope}
+       AND intent.id=$3 AND intent.status='RUNNING' AND intent.worker_id=$4
+       AND intent.lease_token_hash=$5 AND intent.lease_expires_at > clock_timestamp()
+     FOR SHARE OF intent, account, brief`,
+    [context.tenantId, context.organizationId, id, workerId, socialHash(leaseToken)],
   );
-  if (claimed.rowCount !== 1) return null;
+  if (claimed.rowCount !== 1) throw new Error("SOCIAL_PUBLICATION_AUTHORITY_CHANGED");
   const row = claimed.rows[0];
   if (!row.integration_key)
     throw new Error("SOCIAL_ACCOUNT_INTEGRATION_MISSING");
@@ -208,12 +245,31 @@ export async function claimSocialPublication(
     channels: row.channels,
     mediaRefs: row.media_refs,
     utm: { ...row.utm, content: row.tracking_key },
-    scheduledFor: row.scheduled_for,
+    scheduledFor: row.scheduled_for.toISOString(),
     leaseToken,
-    claimedAt: new Date(),
+    claimedAt,
+    claimedBy: context.legacyUserId,
+    approvalHash: socialHash({
+      brief: row.brief_id, account: row.account_id,
+      reviewer: row.reviewed_by_legacy_user_id, approver: row.approved_by_legacy_user_id,
+      destination: row.external_account_ref_hash, verification: row.verification_receipt_hash,
+    }),
     attemptNumber: row.attempt_count,
     maxAttempts: row.max_attempts,
   };
+}
+
+export async function verifySocialPublication(
+  client: PoolClient, context: SocialOperationsContext,
+  claim: ClaimedSocialPublication, workerId: string,
+): Promise<void> {
+  if (context.mode !== "manage" || claim.tenantId !== context.tenantId ||
+      claim.organizationId !== context.organizationId || context.legacyUserId !== claim.claimedBy)
+    throw new Error("SOCIAL_PUBLICATION_AUTHORITY_CHANGED");
+  const current = await readPublication(client, context, claim.id,
+    normalizeSocialRuntimeId(workerId), claim.leaseToken, claim.claimedAt);
+  if (socialHash(current) !== socialHash(claim))
+    throw new Error("SOCIAL_PUBLICATION_AUTHORITY_CHANGED");
 }
 
 export async function completeSocialPublication(
@@ -225,6 +281,9 @@ export async function completeSocialPublication(
   result: SocialPublisherResult,
 ): Promise<"PUBLISHED" | "QUEUED" | "DEAD_LETTER"> {
   const workerId = normalizeSocialRuntimeId(workerIdInput);
+  if (context.mode !== "manage" || claim.tenantId !== context.tenantId ||
+      claim.organizationId !== context.organizationId || context.legacyUserId !== claim.claimedBy)
+    throw new Error("SOCIAL_PUBLICATION_AUTHORITY_CHANGED");
   const runtimeReleaseId = normalizeSocialRuntimeId(runtimeReleaseIdInput);
   const leaseTokenHash = socialHash(claim.leaseToken);
   const startedAt = claim.claimedAt;
@@ -241,13 +300,14 @@ export async function completeSocialPublication(
   }>(
     `SELECT status,attempt_count,max_attempts FROM social_publication_intents
      WHERE tenant_id=$1 AND organization_id=$2 AND id=$3 AND status='RUNNING'
-       AND worker_id=$4 AND lease_token_hash=$5 AND lease_expires_at>now() FOR UPDATE`,
+       AND worker_id=$4 AND lease_token_hash=$5 AND lease_expires_at>clock_timestamp() AND attempt_count=$6 FOR UPDATE`,
     [
       context.tenantId,
       context.organizationId,
       claim.id,
       workerId,
       leaseTokenHash,
+      claim.attemptNumber,
     ],
   );
   if (locked.rowCount !== 1) throw new Error("SOCIAL_PUBLICATION_LEASE_LOST");

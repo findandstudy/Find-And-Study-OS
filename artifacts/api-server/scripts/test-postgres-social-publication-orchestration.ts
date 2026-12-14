@@ -211,7 +211,7 @@ const {
   nextSocialId,
   withSocialOperationsContext,
 } = await import("../src/lib/socialOperationsStore");
-const { claimSocialPublication, completeSocialPublication } =
+const { claimSocialPublication, completeSocialPublication, verifySocialPublication } =
   await import("../src/lib/socialPublicationQueue");
 const { claimSocialPerformance, completeSocialPerformance } =
   await import("../src/lib/socialPerformanceQueue");
@@ -839,6 +839,35 @@ test("concurrent workers claim different jobs and record receipt-bound outcomes"
   assert.ok(first);
   assert.ok(second);
   assert.notEqual(first.id, second.id);
+  const check = (job: typeof first, worker = "social-worker-a") =>
+    withSocialOperationsContext(makerUserId, "manage", (client, context) =>
+      verifySocialPublication(client, context, job, worker));
+  const denied = /SOCIAL_PUBLICATION_AUTHORITY_CHANGED/;
+  await check(first);
+  await assert.rejects(check(first, "social-worker-b"), denied);
+  await assert.rejects(check({ ...first, leaseToken: second.leaseToken }), denied);
+  await assert.rejects(check({ ...first, attemptNumber: first.attemptNumber + 1 }), denied);
+  await assert.rejects(check({ ...first, organizationId: otherOrganizationId }), denied);
+  await assert.rejects(check({ ...first, tenantId: otherTenantId }), denied);
+  await assert.rejects(check({ ...first, caption: "unapproved" }), denied);
+  await assert.rejects(check({ ...first, accountKey: second.accountKey }), denied);
+  await assert.rejects(check({ ...first, mediaRefs: [{ kind: "video", ref: "unapproved" }] }), denied);
+  await assert.rejects(withSocialOperationsContext(checkerUserId, "manage", (client, context) =>
+    verifySocialPublication(client, context, first, "social-worker-a")), denied);
+  // Simulate changes after the claim. Each failed check rolls back its
+  // temporary change, leaving the valid lease for the receipt assertions.
+  for (const change of [
+    "UPDATE social_accounts SET status='DISABLED' WHERE account_key=$1",
+    "UPDATE social_accounts SET verification_receipt_hash=repeat('1',64) WHERE account_key=$1",
+    "UPDATE social_publication_intents SET leased_at=now()-interval '2 minutes', lease_expires_at=now()-interval '1 minute' WHERE id=$1",
+  ]) {
+    await assert.rejects(withSocialOperationsContext(makerUserId, "manage", async (client, context) => {
+      const updated = await client.query(change, [change.includes("social_accounts") ? first.accountKey : first.id]);
+      assert.equal(updated.rowCount, 1);
+      await verifySocialPublication(client, context, first, "social-worker-a");
+    }), denied);
+  }
+  await check(first);
   const saturated = await withSocialOperationsContext(
     makerUserId,
     "manage",
@@ -863,6 +892,7 @@ test("concurrent workers claim different jobs and record receipt-bound outcomes"
         },
       ),
   );
+  await assert.rejects(check(first), denied);
   const retry = await withSocialOperationsContext(
     makerUserId,
     "manage",

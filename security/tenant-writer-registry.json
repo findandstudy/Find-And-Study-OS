@@ -1206,7 +1206,7 @@
     },
     {
       "path": "artifacts/api-server/src/lib/socialPublicationQueue.ts",
-      "reviewSha256": "e4151f6d31182cb7932bde8898ed3d5a9cb6a2406b3be177039d714039959092",
+      "reviewSha256": "d4bfb3928601fcd27e4f4fb3a33c0f669993728ae0b7c4c9161953b9abc41fe2",
       "ownership": "external_integration",
       "enforcement": "receipt_guarded",
       "risk": "critical",

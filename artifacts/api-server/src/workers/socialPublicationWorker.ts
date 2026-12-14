@@ -10,6 +10,7 @@ import { withSocialOperationsContext } from "../lib/socialOperationsStore";
 import {
   claimSocialPublication,
   completeSocialPublication,
+  verifySocialPublication,
 } from "../lib/socialPublicationQueue";
 import {
   assertSocialPublisherConfiguration,
@@ -103,6 +104,12 @@ while (!stopping) {
     }
     const result = await (async () => {
       await verifyStoredSocialMediaRefs(claim.mediaRefs);
+      // Media verification can outlive the lease. Re-read scope after it,
+      // and keep the external request out of retryable DB transactions.
+      await withSocialOperationsContext(legacyUserId, "manage", (client, context) =>
+        verifySocialPublication(client, context, claim, workerId),
+      );
+      if (stopping) throw new Error("worker stopping");
       return publishSocialJob(claim);
     })().catch(socialPublisherFailureFromThrown);
     await withSocialOperationsContext(

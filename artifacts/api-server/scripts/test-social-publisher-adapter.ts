@@ -107,7 +107,19 @@ test("managed social provider adapter is allowlisted, bounded and schema-strict"
     integrationKey: "meta_ads",
   });
   assert.equal(verified.ok, true);
+  const privateClaim = {
+    leaseToken: "internal-only-token",
+    tenantId: "internal-only-tenant",
+    organizationId: "internal-only-organization",
+    attemptNumber: 2,
+    maxAttempts: 5,
+    claimedAt: new Date(),
+    futureField: "internal-only-new-field",
+  };
+  const ref = "/objects/social-media/assets/" + "a".repeat(36) + "/" + "b".repeat(36) + "/" + "c".repeat(64) + ".jpg";
+  const media = { kind: "image" as const, ref, ...privateClaim };
   const published = await publishSocialJob({
+    ...privateClaim,
     id: "0199a200-0000-7000-8000-000000000001",
     provider: "meta",
     accountKey: "meta:test",
@@ -117,8 +129,8 @@ test("managed social provider adapter is allowlisted, bounded and schema-strict"
     contentKind: "POST",
     locales: ["tr"],
     channels: ["instagram"],
-    mediaRefs: [],
-    utm: {},
+    mediaRefs: [media],
+    utm: { content: "tracking-key", source: "instagram", extra: "internal-only-value" },
     scheduledFor: new Date().toISOString(),
   });
   assert.equal(published.ok, true);
@@ -131,6 +143,8 @@ test("managed social provider adapter is allowlisted, bounded and schema-strict"
   });
   assert.equal(performance.ok, true);
   const advertising = await executeSocialAdOperation({
+    ...privateClaim,
+    expectedProviderCampaignRefHash: null,
     operationId: "0199a200-0000-7000-8000-000000000010",
     campaignId: "0199a200-0000-7000-8000-000000000011",
     operationType: "CREATE",
@@ -157,6 +171,18 @@ test("managed social provider adapter is allowlisted, bounded and schema-strict"
     state: "PAUSED",
   });
   assert.equal(calls.length, 4);
+  const publicationBody = JSON.parse(String(calls[1].init?.body));
+  assert.deepEqual(publicationBody.mediaRefs, [{ kind: "image", ref }]);
+  assert.deepEqual(publicationBody.utm, { content: "tracking-key", source: "instagram" });
+  assert.equal(publicationBody.title, "Test");
+  const adBody = JSON.parse(String(calls[3].init?.body));
+  assert.equal(adBody.lifetimeBudgetMinor, 10000);
+  assert.equal(adBody.expectedProviderCampaignRefHash, null);
+  for (const call of [calls[1], calls[3]]) {
+    const serialized = String(call.init?.body);
+    assert.doesNotMatch(serialized, /internal-only/);
+    for (const key of Object.keys(privateClaim)) assert.equal(key in JSON.parse(serialized), false);
+  }
   for (const call of calls) {
     assert.equal(new URL(call.url).hostname, "publisher.example.test");
     assert.equal(call.init?.redirect, "error");

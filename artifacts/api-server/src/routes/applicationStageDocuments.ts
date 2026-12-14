@@ -137,15 +137,19 @@ export async function verifyApplicationAccess(req: Request, applicationId: numbe
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
-async function lockStageWrite(tx: Tx, req: Request, id: number, required: string[]) {
+type StageBinding = NonNullable<Awaited<ReturnType<typeof verifyApplicationAccess>>>;
+
+// Access to two applications or students does not transfer a pending command
+// between them. Check the original subject and its scope under the row locks.
+async function lockStageWrite(tx: Tx, req: Request, id: number, expected: StageBinding, required: string[]) {
   const grants = await lockDocumentActor(tx, req, required);
   const [binding] = await tx.select(stageBinding).from(applicationsTable)
     .innerJoin(studentsTable, eq(studentsTable.id, applicationsTable.studentId))
     .where(and(eq(applicationsTable.id, id), await stageScope(req, grants))).for("update");
-  if (!binding) throw new WriteAuthorityChanged();
+  if (!binding || !isDeepStrictEqual(binding, expected)) throw new WriteAuthorityChanged();
   await lockDocumentSubjects(tx, req, grants, [binding], false, binding.applicationAgent,
     binding.applicationBranchId === null ? [] : [binding.applicationBranchId]);
-  return { ...binding, binding, grants, audit: { branchId: binding.branchId, applicationBranchId: binding.applicationBranchId } };
+  return { ...binding, grants, audit: { branchId: binding.branchId, applicationBranchId: binding.applicationBranchId } };
 }
 
 async function scopedStageDocuments(req: Request) {
@@ -351,8 +355,8 @@ router.post("/applications/:id/stage-documents", requireAuth, requireAgentStaffP
     ? documentNameOverride.trim()
     : stage;
   const doc = await db.transaction(async (tx) => {
-    const appRow = await lockStageWrite(tx, req, applicationId, editGrants);
-    if (!isDeepStrictEqual(appRow.binding, target) || !isDeepStrictEqual(await getStageBehavior(stage, tx), behavior)) throw new WriteAuthorityChanged();
+    const appRow = await lockStageWrite(tx, req, applicationId, target, editGrants);
+    if (!isDeepStrictEqual(await getStageBehavior(stage, tx), behavior)) throw new WriteAuthorityChanged();
     if (parsedRespondingToNoteId !== undefined) {
       const [open] = await tx.select({ id: applicationStageDocumentsTable.id, fileName: applicationStageDocumentsTable.fileName }).from(applicationStageDocumentsTable)
         .where(and(eq(applicationStageDocumentsTable.id, parsedRespondingToNoteId),
@@ -423,7 +427,8 @@ router.patch("/applications/:id/stage-documents/:docId", requireAuth, requireAge
   if (docId === null) { res.status(400).json({ error: "Invalid record ID" }); return; }
   const user = req.user!;
 
-  if (!await verifyApplicationAccess(req, applicationId)) {
+  const hasAccess = await verifyApplicationAccess(req, applicationId);
+  if (!hasAccess) {
     res.status(403).json({ error: "Access denied" }); return;
   }
   const isAdmin = ADMIN_ROLES.includes(user.role as any);
@@ -457,7 +462,7 @@ router.patch("/applications/:id/stage-documents/:docId", requireAuth, requireAge
   }
 
   const updated = await db.transaction(async (tx) => {
-    const locked = await lockStageWrite(tx, req, applicationId, editGrants);
+    const locked = await lockStageWrite(tx, req, applicationId, hasAccess, editGrants);
     const [saved] = await tx.update(applicationStageDocumentsTable)
       .set(updates)
       .where(and(eq(applicationStageDocumentsTable.id, docId),
@@ -486,7 +491,8 @@ router.delete("/applications/:id/stage-documents/:docId", requireAuth, requireAg
   if (docId === null) { res.status(400).json({ error: "Invalid record ID" }); return; }
   const user = req.user!;
 
-  if (!await verifyApplicationAccess(req, applicationId)) {
+  const hasAccess = await verifyApplicationAccess(req, applicationId);
+  if (!hasAccess) {
     res.status(403).json({ error: "Access denied" }); return;
   }
   const isAdmin = ADMIN_ROLES.includes(user.role as any);
@@ -506,7 +512,7 @@ router.delete("/applications/:id/stage-documents/:docId", requireAuth, requireAg
   }
 
   await db.transaction(async (tx) => {
-    const locked = await lockStageWrite(tx, req, applicationId, deleteGrants);
+    const locked = await lockStageWrite(tx, req, applicationId, hasAccess, deleteGrants);
     const [removed] = await tx.delete(applicationStageDocumentsTable)
       .where(and(eq(applicationStageDocumentsTable.id, docId),
         eq(applicationStageDocumentsTable.applicationId, applicationId),
@@ -741,7 +747,7 @@ router.post("/applications/:id/missing-doc-notes", requireAuth, (req, res, next)
   }
 
   const result = await db.transaction(async tx => {
-    const locked = await lockStageWrite(tx, req, applicationId, editGrants);
+    const locked = await lockStageWrite(tx, req, applicationId, hasAccess, editGrants);
     const [currentPolicy] = await policy(tx).for("share");
     if (!currentPolicy || !isDeepStrictEqual(currentPolicy, stageRow) ||
         (!stageParam?.trim() && locked.stage !== stageKey)) throw new WriteAuthorityChanged();
@@ -807,7 +813,7 @@ router.patch("/applications/:id/missing-doc-notes/:noteId", requireAuth, require
     res.status(403).json({ error: "A document reviewer is required" }); return;
   }
   const [updated] = await db.transaction(async (tx) => {
-    const locked = await lockStageWrite(tx, req, applicationId, fulfilled ? [...editGrants, "documents.verify"] : editGrants);
+    const locked = await lockStageWrite(tx, req, applicationId, hasAccess, fulfilled ? [...editGrants, "documents.verify"] : editGrants);
     const [current] = await tx.select(stageMetadata).from(applicationStageDocumentsTable)
       .where(and(eq(applicationStageDocumentsTable.id, noteId),
         eq(applicationStageDocumentsTable.applicationId, applicationId),
@@ -848,7 +854,7 @@ router.delete("/applications/:id/missing-doc-notes/:noteId", requireAuth, requir
   if (!row) { res.status(404).json({ error: "Request not found" }); return; }
 
   await db.transaction(async (tx) => {
-    const locked = await lockStageWrite(tx, req, applicationId, deleteGrants);
+    const locked = await lockStageWrite(tx, req, applicationId, hasAccess, deleteGrants);
     const [removed] = await tx.delete(applicationStageDocumentsTable)
       .where(and(eq(applicationStageDocumentsTable.id, noteId),
         eq(applicationStageDocumentsTable.applicationId, applicationId),
@@ -917,25 +923,26 @@ router.get("/applications/:id/stage-documents/:docId/download", requireAuth, req
   if (docId === null) { res.status(400).json({ error: "Invalid record ID" }); return; }
   const user = req.user!;
 
-  const [entry] = await db.select({
-    doc: applicationStageDocumentsTable, branchId: studentsTable.branchId,
-    applicationBranchId: applicationsTable.branchId,
-    firstName: studentsTable.firstName, lastName: studentsTable.lastName,
-  }).from(applicationStageDocumentsTable)
-    .innerJoin(applicationsTable, eq(applicationsTable.id, applicationStageDocumentsTable.applicationId))
-    .innerJoin(studentsTable, eq(studentsTable.id, applicationsTable.studentId))
-    .where(and(eq(applicationStageDocumentsTable.id, docId), eq(applicationStageDocumentsTable.applicationId, applicationId),
-      eq(applicationStageDocumentsTable.isMissingDocNote, false), await stageScope(req)));
-
-  if (!entry) {
-    if (!await verifyApplicationAccess(req, applicationId)) { res.status(403).json({ error: "Access denied" }); return; }
-    res.status(404).json({ error: "Document not found" }); return;
-  }
-  const { doc, branchId, applicationBranchId } = entry;
-  await db.insert(auditLogsTable).values({
-    userId: user.id, action: "authorize_stage_document_access", resource: "application", resourceId: applicationId,
-    changes: JSON.stringify({ docId, branchId, applicationBranchId }), ipAddress: req.ip,
+  const expected = await verifyApplicationAccess(req, applicationId);
+  if (!expected) { res.status(403).json({ error: "Access denied" }); return; }
+  const entry = await db.transaction(async tx => {
+    const locked = await lockStageWrite(tx, req, applicationId, expected, ["documents.view", "documents.download"]);
+    const [row] = await tx.select({
+      doc: applicationStageDocumentsTable, firstName: studentsTable.firstName, lastName: studentsTable.lastName,
+    }).from(applicationStageDocumentsTable)
+      .innerJoin(applicationsTable, eq(applicationsTable.id, applicationStageDocumentsTable.applicationId))
+      .innerJoin(studentsTable, eq(studentsTable.id, applicationsTable.studentId))
+      .where(and(eq(applicationStageDocumentsTable.id, docId), eq(applicationStageDocumentsTable.applicationId, applicationId),
+        eq(studentsTable.id, locked.studentId), eq(applicationStageDocumentsTable.isMissingDocNote, false))).for("share");
+    if (!row) return null;
+    await writeAuditInTransaction(tx, user.id, "authorize_stage_document_access", "application", applicationId,
+      { ...locked.audit, docId }, req.ip);
+    return row;
   });
+  if (!entry) { res.status(404).json({ error: "Document not found" }); return; }
+  const { doc } = entry;
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Referrer-Policy", "no-referrer");
   const downloadName = buildDocNameFromParts(entry.firstName, entry.lastName, doc.stage, doc.mimeType);
 
   if (doc.fileData) {
@@ -950,7 +957,6 @@ router.get("/applications/:id/stage-documents/:docId/download", requireAuth, req
         const storage = new ObjectStorageService();
         const objectFile = await storage.getObjectEntityFile(doc.fileUrl);
         res.setHeader("Content-Disposition", `attachment; filename="${encodeURIComponent(downloadName)}"`);
-        res.setHeader("X-Content-Type-Options", "nosniff");
         await storage.streamObjectToResponse(req, res, objectFile, {
           contentType: doc.mimeType || "application/octet-stream",
           cacheControl: "private, no-store",
@@ -963,7 +969,13 @@ router.get("/applications/:id/stage-documents/:docId/download", requireAuth, req
         throw error;
       }
     } else {
-      res.redirect(doc.fileUrl);
+      // Older imports did not necessarily pass the upload URL checks.
+      const url = URL.canParse(doc.fileUrl) ? new URL(doc.fileUrl) : null;
+      if (!url || !["https:", "http:"].includes(url.protocol) || url.username || url.password || /[\r\n\0]/.test(doc.fileUrl)) {
+        res.status(404).json({ error: "File not found" });
+        return;
+      }
+      res.redirect(url.href);
     }
   } else {
     res.status(404).json({ error: "No file data available" });

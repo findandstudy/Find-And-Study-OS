@@ -89,6 +89,14 @@ test("document boundaries, delete races and atomic audit on real PostgreSQL", as
       const download = await fetch(owned.url + "/download");
       assert.equal(download.status, 200); assert.equal(await download.text(), "private");
       assert.match(download.headers.get("cache-control") ?? "", /no-store/);
+      assert.equal(download.headers.get("referrer-policy"), "no-referrer");
+      const receipt = await pool.query("SELECT changes FROM audit_logs WHERE action='authorize_stage_document_access' AND resource_id=$1", [owned.application.id]);
+      assert.deepEqual(JSON.parse(receipt.rows[0].changes), { branchId: branchA.id, applicationBranchId: branchA.id, docId: owned.file.id });
+      const link = await stageFile();
+      await pool.query("UPDATE application_stage_documents SET file_data=NULL, file_url=$1 WHERE id=$2", ["//example.invalid/private",link.file.id]);
+      const denied = await fetch(link.url+"/download", {redirect:"manual"});
+      assert.equal(denied.status,404);
+      assert.equal(denied.headers.has("location"),false);
     });
     await t.test("stage uploads, metadata edits, note changes and deletes respect both branch boundaries", async () => {
       const headers = { "x-branch-admin": "1", "content-type": "application/json" };
@@ -304,16 +312,29 @@ test("document boundaries, delete races and atomic audit on real PostgreSQL", as
         if (pending) await pending;
       }
     });
-    await t.test("stage edit cannot commit after the application's branch changes while waiting", async () => {
+    for (const op of ["change-branch", "download-file", "edit-file", "delete-file", "replace-notes", "fulfill-note", "delete-note"] as const)
+    await t.test(`stage ${op} stops after a branch or visible student change during the write`, async () => {
       const entry = await stageFile();
+      const { pipelineStagesTable } = await import("@workspace/db");
+      const [nextOwner] = await db.insert(studentsTable).values({branchId: branchA.id, firstName: "Second", lastName: run}).returning();
+      const key = "r-" + randomUUID().slice(0,8);
+      await db.insert(pipelineStagesTable).values({ key, label: "Test", entityType: "application", uploadPermissionLevel: "admin_only" });
+      const [note] = await db.insert(applicationStageDocumentsTable).values({
+        applicationId: entry.application.id, stage: key, fileName: "Original", isCustom: true,
+        uploadedBy: branchAdmin.id, uploadedByRole: "admin", isMissingDocNote: true,
+      }).returning();
+      const notes = entry.list.replace("stage-documents", "missing-doc-notes");
+      const url = op === "replace-notes" ? notes : op.endsWith("-note") ? notes + "/" + note.id : entry.url;
+      const method = op === "download-file" ? "GET" : op === "replace-notes" ? "POST" : op.startsWith("delete-") ? "DELETE" : "PATCH";
+      const body = method === "DELETE" || method === "GET" ? undefined : JSON.stringify(op === "replace-notes" ?
+        { stage: key, items: [{ customTitle: "Replacement" }] } : op === "fulfill-note" ? { fulfilled: true } : { validUntil: "2028-01-01" });
       const blocker = await pool.connect();
       let pending: Promise<Response> | undefined;
       let open = false;
       try {
         await blocker.query("BEGIN"); open = true;
         await blocker.query("SELECT id FROM applications WHERE id=$1 FOR UPDATE", [entry.application.id]);
-        pending = fetch(entry.url, { method: "PATCH", headers: { "x-branch-admin": "1", "content-type": "application/json" },
-          body: JSON.stringify({ validUntil: "2028-01-01" }) });
+        pending = fetch(op === "download-file" ? url + "/download" : url, { method, headers: { "x-branch-admin": "1", "content-type": "application/json" }, body });
         let waiting = false;
         for (let i = 0; i < 100; i++) {
           const result = await pool.query("SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query ILIKE '%applications%') waiting");
@@ -321,12 +342,13 @@ test("document boundaries, delete races and atomic audit on real PostgreSQL", as
           await delay(25);
         }
         assert.ok(waiting, "stage edit must reach the real application lock");
-        await blocker.query("UPDATE applications SET branch_id=$1 WHERE id=$2", [branchB.id, entry.application.id]);
+        if (op === "change-branch") await blocker.query("UPDATE applications SET branch_id=$1 WHERE id=$2", [branchB.id, entry.application.id]);
+        else await blocker.query("UPDATE applications SET student_id=$1 WHERE id=$2", [nextOwner.id, entry.application.id]);
         await blocker.query("COMMIT"); open = false;
         assert.equal((await pending).status, 403);
-        const stored = await pool.query("SELECT valid_until FROM application_stage_documents WHERE id=$1", [entry.file.id]);
-        assert.equal(stored.rows[0].valid_until, null);
-        assert.equal((await pool.query("SELECT count(*)::int n FROM audit_logs WHERE action='update_stage_document' AND resource_id=$1", [entry.application.id])).rows[0].n, 0);
+        const stored = await pool.query("SELECT id,valid_until,fulfilled_at FROM application_stage_documents WHERE application_id=$1 ORDER BY id", [entry.application.id]);
+        assert.deepEqual(stored.rows, [entry.file.id, note.id].map(id => ({ id, valid_until: null, fulfilled_at: null })));
+        assert.equal((await pool.query("SELECT count(*)::int n FROM audit_logs WHERE resource='application' AND resource_id=$1", [entry.application.id])).rows[0].n, 0);
       } finally {
         if (open) await blocker.query("ROLLBACK");
         blocker.release();
