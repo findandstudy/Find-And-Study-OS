@@ -4,7 +4,7 @@ import {
 } from "@workspace/db";
 import { eq } from "drizzle-orm";
 import { applyPermissionOverrides } from "./permissions";
-import { SESSION_COOKIE, type SessionData } from "./replitAuth";
+import { SESSION_COOKIE, sameSessionAuthority, type SessionData } from "./replitAuth";
 import { isAbsoluteSessionExpired } from "./sessionLifetime";
 import { adminMfaSessionAllowed } from "./adminMfa";
 
@@ -53,7 +53,7 @@ export async function lockWriteActor(tx: Tx, req: Request, required: readonly st
   const data = row?.sess as unknown as SessionData | undefined;
   const now = Date.now();
   if (!row || row.userId !== actor.id || !data || data.originalSid !== undefined ||
-      data.user?.id !== actor.id || data.user.role !== actor.role ||
+      data.user?.id !== actor.id || data.user.role !== actor.role || (data.authority !== undefined && !sameSessionAuthority(data, actor)) ||
       !(row.expire.getTime() > now) || typeof data.issued_at !== "number" ||
       !Number.isSafeInteger(data.issued_at) || data.issued_at <= 0 || data.issued_at > now ||
       isAbsoluteSessionExpired(data.issued_at, now) || !await adminMfaSessionAllowed(actor, data, tx)) {

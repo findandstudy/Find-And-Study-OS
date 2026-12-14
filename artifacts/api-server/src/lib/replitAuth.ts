@@ -56,6 +56,8 @@ export interface SessionUser {
 export interface SessionData {
   user: SessionUser;
   access_token: string;
+  /** Captured from the locked account, never from the login payload. */
+  authority?: { branchId: number | null; managingAgentId: number | null };
   adminMfaVersion?: string;
   refresh_token?: string;
   expires_at?: number;
@@ -94,11 +96,14 @@ export async function createSession(
         data.issued_at > Date.now() || isAbsoluteSessionExpired(data.issued_at)))) {
     throw new Error("Invalid session binding");
   }
+  // Capture both normal and delegated users. A change of organisation must
+  // require fresh authentication even when the user's role stays the same.
+  const [owner] = await executor.select({
+    role: usersTable.role, deletedAt: usersTable.deletedAt,
+    branchId: usersTable.branchId, managingAgentId: usersTable.managingAgentId,
+  }).from(usersTable).where(eq(usersTable.id, data.user.id)).for(userId === undefined ? "share" : "update");
+  if (!owner || owner.deletedAt || owner.role !== data.user.role) throw new Error("Session subject changed");
   if (userId !== undefined) {
-    // Serialize quota checks on a stable row, including the first login.
-    const [owner] = await executor.select({ role: usersTable.role, deletedAt: usersTable.deletedAt })
-      .from(usersTable).where(eq(usersTable.id, userId)).for("update");
-    if (!owner || owner.deletedAt || owner.role !== data.user.role) throw new Error("Session subject changed");
     const existing = await executor
       .select({ sid: sessionsTable.sid })
       .from(sessionsTable)
@@ -121,7 +126,8 @@ export async function createSession(
 
   const sid = crypto.randomBytes(32).toString("hex");
   const issuedAt = resolveSessionIssuedAt(data.issued_at, Date.now(), (data as SessionData & { sessionCreatedAt?: unknown }).sessionCreatedAt);
-  const storedData: SessionData = { ...data, issued_at: issuedAt };
+  const storedData: SessionData = { ...data, issued_at: issuedAt,
+    authority: { branchId: owner.branchId, managingAgentId: owner.managingAgentId } };
   await executor.insert(sessionsTable).values({
     sid,
     sess: storedData as unknown as Record<string, unknown>,
@@ -131,16 +137,31 @@ export async function createSession(
   return sid;
 }
 
+export function sameSessionAuthority(session: SessionData, actor: {
+  role: string; branchId: number | null; managingAgentId: number | null;
+}): boolean {
+  if (session.user.role !== actor.role) return false;
+  // Students own their profile independently of staff branch assignments.
+  if (actor.role === "student") return true;
+  const binding = session.authority ?? session.user;
+  return (binding.branchId ?? null) === actor.branchId && (binding.managingAgentId ?? null) === actor.managingAgentId;
+}
+
 export async function getSession(sid: string): Promise<SessionData | null> {
   if (typeof sid !== "string" || !sid || sid.length > 256) return null;
-  const [row] = await db.select().from(sessionsTable).where(eq(sessionsTable.sid, sid));
+  // Also covers long-lived streams which recheck a sid outside authMiddleware.
+  const [result] = await db.select({ row: sessionsTable, actor: {
+    role: usersTable.role, branchId: usersTable.branchId, managingAgentId: usersTable.managingAgentId,
+  } }).from(sessionsTable).leftJoin(usersTable, eq(usersTable.id, sessionsTable.userId))
+    .where(eq(sessionsTable.sid, sid));
+  const row = result?.row;
   const now = Date.now();
   if (!row || !(row.expire.getTime() > now)) return null;
   const data = row.sess as (SessionData & { sessionCreatedAt?: unknown }) | null;
   if (!data?.user || !Number.isSafeInteger(data.user.id) || data.user.id <= 0 ||
       typeof data.user.role !== "string" || !data.user.role) return null;
   if (data.originalSid === undefined) {
-    if (row.userId !== data.user.id) return null;
+    if (row.userId !== data.user.id || !result.actor || !sameSessionAuthority(data, result.actor)) return null;
   } else if (row.userId !== null || typeof data.originalSid !== "string" ||
       !/^[a-f0-9]{64}$/.test(data.originalSid) || data.originalSid === sid) return null;
 

@@ -4,7 +4,7 @@ import { writeAuditInTransaction } from "../lib/transactionAudit";
 import { rejectInvalidExamScores } from "../lib/examCatalog";
 import { maybeReconcileVisaSubject } from "../lib/visaPreparation/lifecycle";
 import { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
-import { db, agentBranchesTable, branchesTable, auditLogsTable, studentsTable, documentsTable, usersTable, agentsTable, applicationsTable, applicationStageDocumentsTable, pipelineStagesTable, notesTable, followUpsTable, leadsTable, invoicesTable, commissionsTable, serviceFeesTable, settingsTable, softDelete, studentEducationRecordsTable, educationRecordsTable, lifecycleCascadeStateTable } from "@workspace/db";
+import { db, agencyAssignedStaffTable, agentBranchesTable, branchesTable, auditLogsTable, studentsTable, documentsTable, usersTable, agentsTable, applicationsTable, applicationStageDocumentsTable, pipelineStagesTable, notesTable, followUpsTable, leadsTable, invoicesTable, commissionsTable, serviceFeesTable, settingsTable, softDelete, studentEducationRecordsTable, educationRecordsTable, lifecycleCascadeStateTable } from "@workspace/db";
 import { eq, ilike, or, sql, and, lt, lte, gte, desc, asc, inArray, isNotNull, isNull, ne, getTableColumns } from "drizzle-orm";
 import { requireAuth, requireRole, requireAgentStaffPermission, logAudit } from "../lib/auth";
 import { STAFF_ROLES, ADMIN_ROLES, AGENT_ROLES, isAgentRole } from "../lib/roles";
@@ -375,7 +375,7 @@ function photoAccessGuard(req: Request, res: Response, next: NextFunction): void
     next();
     return;
   }
-  requireAuth(req, res, next);
+  void requireAuth(req, res, () => { void requireAgentStaffPermission("students")(req, res, next); });
 }
 
 router.get("/students/:id/photo", photoAccessGuard, async (req, res): Promise<void> => {
@@ -503,6 +503,9 @@ router.get("/students", requireAuth, requireRole(...STAFF_ROLES, "student", ...A
 
 export async function listStudents(req: Request, res: Response, exportIds?: number[]): Promise<void> {
   const user = req.user!;
+  if (user.role !== "student" && !await userHasPermission(user, "students.view")) {
+    res.status(403).json({ error: "Access denied" }); return;
+  }
   const query = req.query as Record<string, string>;
   const multi = readRecordListFilters(query.filterValues, ["status", "nationality", "assignment"]);
   if (!multi) { res.status(400).json({ error: "Invalid filter values" }); return; }
@@ -741,6 +744,70 @@ export async function listStudents(req: Request, res: Response, exportIds?: numb
 const validCreationId = (id: unknown) => typeof id === "number" && Number.isSafeInteger(id) && id > 0 && id <= 2147483647;
 type CreationTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 class DuplicateStudent extends Error {}
+
+// The initial check is for a useful response. Recheck the actual locked rows
+// before writing so transfers, branch changes and revocations cannot race it.
+async function lockStudentWrite(tx: CreationTx, req: Request, expected: typeof studentsTable.$inferSelect,
+  permissions: string[] = ["students.edit"]) {
+  const user = req.user!;
+  const grants = await lockWriteActor(tx, req, user.role === "student" ? [] : ["students.view", ...permissions]);
+  const [row] = await tx.select().from(studentsTable)
+    .where(and(eq(studentsTable.id, expected.id), isNull(studentsTable.deletedAt))).for("update");
+  if (!row || row.agentId !== expected.agentId || row.branchId !== expected.branchId ||
+      row.assignedToId !== expected.assignedToId || row.agencyAssignedToId !== expected.agencyAssignedToId ||
+      row.userId !== expected.userId) throw new WriteAuthorityChanged();
+
+  if (user.role === "student") {
+    if (row.userId !== user.id) throw new WriteAuthorityChanged();
+  } else if (isAgentRole(user.role)) {
+    const member = user.role === "agent_staff";
+    if (member) {
+      const [actor] = await tx.select().from(usersTable).where(eq(usersTable.id, user.id));
+      const switches = Array.isArray(actor.agentStaffPermissions) ? actor.agentStaffPermissions : [];
+      if (!switches.includes("students") ||
+          !applyPermissionOverrides(switches, actor.permissionOverrides as Record<string, boolean> | null).has("students")) {
+        throw new WriteAuthorityChanged();
+      }
+    }
+    if (!row.agentId) throw new WriteAuthorityChanged();
+    const [agency] = await tx.select().from(agentsTable).where(and(eq(agentsTable.id, row.agentId),
+      eq(agentsTable.status, "active"), eq(agentsTable.accessTier, "full"), isNull(agentsTable.deletedAt))).for("share");
+    if (!agency) throw new WriteAuthorityChanged();
+    const [parent] = agency.parentAgentId == null ? [] : await tx.select().from(agentsTable)
+      .where(and(eq(agentsTable.id, agency.parentAgentId), isNull(agentsTable.parentAgentId),
+        eq(agentsTable.status, "active"), eq(agentsTable.accessTier, "full"), isNull(agentsTable.deletedAt))).for("share");
+    if (agency.parentAgentId != null && !parent) throw new WriteAuthorityChanged();
+    const owner = [agency, parent].find(a => a && (member ? a.id === user.managingAgentId :
+      a.userId === user.id && (user.role === "sub_agent") === (a.parentAgentId != null)));
+    if (!owner) throw new WriteAuthorityChanged();
+    if (row.branchId != null && row.branchId !== user.branchId) {
+      const branchAgencies = member ? [owner.id] : [owner.id, agency.id];
+      const [link] = await tx.select().from(agentBranchesTable).where(and(
+        inArray(agentBranchesTable.agentId, branchAgencies), eq(agentBranchesTable.branchId, row.branchId))).for("share");
+      if (!link) throw new WriteAuthorityChanged();
+    }
+  } else {
+    if (!STAFF_ROLES.includes(user.role) || (user.role !== "super_admin" &&
+        row.branchId != null && row.branchId !== user.branchId)) throw new WriteAuthorityChanged();
+    if (!ADMIN_ROLES.includes(user.role) && !canAccessAssignedRecord(grants, row.assignedToId, user.id)) {
+      if (row.agentId == null) throw new WriteAuthorityChanged();
+      const [member] = await tx.select().from(agencyAssignedStaffTable).where(and(
+        eq(agencyAssignedStaffTable.agentId, row.agentId), eq(agencyAssignedStaffTable.userId, user.id))).for("share");
+      if (!member) throw new WriteAuthorityChanged();
+    }
+  }
+  return grants;
+}
+
+async function lockStaffAssignee(tx: CreationTx, req: Request, assignedToId: unknown) {
+  if (assignedToId === null) return;
+  if (typeof assignedToId !== "number" || !Number.isSafeInteger(assignedToId) || assignedToId <= 0) throw new WriteAuthorityChanged();
+  const [target] = await tx.select({ id: usersTable.id }).from(usersTable)
+    .where(and(eq(usersTable.id, assignedToId), eq(usersTable.isActive, true), isNull(usersTable.deletedAt),
+      inArray(usersTable.role, STAFF_ROLES), req.user!.role === "super_admin" ? undefined :
+        req.user!.branchId ? eq(usersTable.branchId, req.user!.branchId) : isNull(usersTable.branchId))).for("share");
+  if (!target) throw new WriteAuthorityChanged();
+}
 
 async function lockCreationScope(tx: CreationTx, req: Request, agencyId: number | null, branchId: number | null,
   fromLead: boolean, ownAgencyId: number | null, status: string) {
@@ -1391,6 +1458,7 @@ router.put("/students/:id/education", requireAuth, requireAgentStaffPermission("
 
   // Replace-set semantics in one transaction: soft-delete current set, insert new.
   const inserted = await db.transaction(async (tx) => {
+    await lockStudentWrite(tx, req, access.student);
     await tx.update(studentEducationRecordsTable)
       .set({ deletedAt: new Date() })
       .where(and(eq(studentEducationRecordsTable.studentId, id), isNull(studentEducationRecordsTable.deletedAt)));
@@ -1412,8 +1480,9 @@ router.patch("/students/:id", requireAuth, requireAgentStaffPermission("students
   const isStudent = role === "student";
   if (!isStaff && !isAgent && !isStudent) { res.status(403).json({ error: "Forbidden" }); return; }
 
-  const [existing] = await db.select().from(studentsTable).where(and(eq(studentsTable.id, id), isNull(studentsTable.deletedAt)));
-  if (!existing) { res.status(404).json({ error: "Student not found" }); return; }
+  const access = await assertCanAccessStudent(req, id);
+  if (!access.ok) { res.status(access.status).json({ error: access.error }); return; }
+  const existing = access.student;
 
   let visibleAgentIds: number[] = [];
   if (isStudent) {
@@ -1633,6 +1702,39 @@ router.patch("/students/:id", requireAuth, requireAgentStaffPermission("students
     }
   }
   const student = await db.transaction(async (tx) => {
+        const grants = await lockStudentWrite(tx, req, existing);
+        if (studentStatusChanged && !grants.has(isAgent ? "applications.change_student_app_stage" : "students.change_stage")) {
+          throw new WriteAuthorityChanged();
+        }
+        if (studentAssignmentChanged) {
+          const target = normUpdates.assignedToId;
+          if (!isAdmin && existing.assignedToId !== req.user!.id && !grants.has("records.change_assigned") &&
+              !(existing.assignedToId === null && target === req.user!.id)) throw new WriteAuthorityChanged();
+          if (canCascadeAssignment && !grants.has("records.cascade_assignment")) throw new WriteAuthorityChanged();
+          await lockStaffAssignee(tx, req, target);
+        }
+        if (agencyStudentAssignmentChanged && agencyAssignmentTarget != null && agencyAssignmentTarget !== req.user!.id) {
+          const [member] = await tx.select().from(usersTable).where(and(eq(usersTable.id, agencyAssignmentTarget),
+            eq(usersTable.role, "agent_staff"), eq(usersTable.isActive, true), isNull(usersTable.deletedAt),
+            eq(usersTable.managingAgentId, existing.agentId!))).for("share");
+          if (!member) throw new WriteAuthorityChanged();
+        }
+        if ("agentId" in normUpdates && normUpdates.agentId !== existing.agentId) {
+          if (!isAdmin && !grants.has("records.change_assigned")) throw new WriteAuthorityChanged();
+          if (normUpdates.agentId !== null) {
+            const targetId = Number(normUpdates.agentId);
+            if (!Number.isSafeInteger(targetId) || targetId < 1) throw new WriteAuthorityChanged();
+            const [target] = await tx.select().from(agentsTable).where(and(eq(agentsTable.id, targetId),
+              isNull(agentsTable.deletedAt), eq(agentsTable.status, "active"), eq(agentsTable.accessTier, "full"))).for("share");
+            if (!target) throw new WriteAuthorityChanged();
+            if (role !== "super_admin") {
+              const [link] = await tx.select().from(agentBranchesTable).where(and(
+                eq(agentBranchesTable.agentId, target.id), eq(agentBranchesTable.branchId, req.user!.branchId ?? -1))).for("share");
+              if (!link) throw new WriteAuthorityChanged();
+            }
+          }
+          normUpdates.agencyAssignedToId = null;
+        }
         const [updatedStudent] = await tx.update(studentsTable).set(normUpdates).where(and(
           eq(studentsTable.id, id), isNull(studentsTable.deletedAt),
           unlinkStudentAgency ? (existing.agentId === null ? isNull(studentsTable.agentId) : eq(studentsTable.agentId, existing.agentId)) : undefined,
@@ -1771,8 +1873,9 @@ router.post("/students/:id/transfer-to-sub-agent", requireAuth, requireRole("age
   // A sub-agent cannot itself transfer students (no second tier exists).
   if (actingAgent.parentAgentId) { res.status(403).json({ error: "Sub-agents cannot transfer students" }); return; }
 
-  const [existing] = await db.select().from(studentsTable).where(and(eq(studentsTable.id, id), isNull(studentsTable.deletedAt)));
-  if (!existing) { res.status(404).json({ error: "Student not found" }); return; }
+  const access = await assertCanAccessStudent(req, id);
+  if (!access.ok) { res.status(access.status).json({ error: access.error }); return; }
+  const existing = access.student;
 
   // IDOR: the student must currently be inside the acting agent's own tree
   // (the agent itself or one of its own sub-agents).
@@ -1794,9 +1897,18 @@ router.post("/students/:id/transfer-to-sub-agent", requireAuth, requireRole("age
   const subOrigin = await inferOriginFromAgentId(subAgentId);
 
   await db.transaction(async (tx) => {
+    await lockStudentWrite(tx, req, existing, ["students.edit", "agents.manage_sub_agents"]);
+    const [lockedTarget] = await tx.select().from(agentsTable).where(and(
+      eq(agentsTable.id, subAgentId), eq(agentsTable.parentAgentId, actingAgent.id),
+      eq(agentsTable.status, "active"), eq(agentsTable.accessTier, "full"), isNull(agentsTable.deletedAt))).for("share");
+    if (!lockedTarget) throw new WriteAuthorityChanged();
+    if (existing.branchId != null) {
+      const links = await tx.select().from(agentBranchesTable).where(eq(agentBranchesTable.agentId, subAgentId)).for("share");
+      if (links.length && !links.some(link => link.branchId === existing.branchId)) throw new WriteAuthorityChanged();
+    }
     // 1. Student ownership → sub-agent (full origin reflects the sub-agent tier).
     await tx.update(studentsTable).set({
-      agentId: subAgentId,
+      agentId: subAgentId, agencyAssignedToId: null,
       originType: subOrigin.originType,
       originEntityType: subOrigin.originEntityType,
       originEntityId: subOrigin.originEntityId,
@@ -1874,6 +1986,7 @@ router.post("/students/bulk-action", requireAuth, requireRole(...STAFF_ROLES), a
   let updated = 0;
   if (action === "delete") {
     updated = await db.transaction(async tx => {
+      await lockWriteActor(tx, req, ["students.view", "students.delete"]);
       const eligible = await tx.select({ id: studentsTable.id, userId: studentsTable.userId })
         .from(studentsTable).where(scope).orderBy(asc(studentsTable.id)).for("update");
       if (!eligible.length) return 0;
@@ -1888,6 +2001,8 @@ router.post("/students/bulk-action", requireAuth, requireRole(...STAFF_ROLES), a
     const newAssignedToId = assignedToId ? Number(assignedToId) : null;
     const canCascade = await userHasPermission(user, "records.cascade_assignment");
     updated = await db.transaction(async (tx) => {
+      await lockWriteActor(tx, req, ["students.view", "students.edit", ...(canCascade ? ["records.cascade_assignment"] : [])]);
+      await lockStaffAssignee(tx, req, newAssignedToId);
       const affected = await tx.update(studentsTable).set({ assignedToId: newAssignedToId, updatedAt: new Date() })
         .where(scope).returning({ id: studentsTable.id });
       if (!affected.length) return 0;
@@ -1922,6 +2037,7 @@ router.post("/students/bulk-action", requireAuth, requireRole(...STAFF_ROLES), a
     }
     const visaMovedStudentIds:number[]=[];
     updated = await db.transaction(async (tx) => {
+      await lockWriteActor(tx, req, ["students.view", "students.change_stage"]);
       const moved = await tx.update(studentsTable).set({ status, updatedAt: new Date() })
         .where(and(scope, ne(studentsTable.status, status))).returning({ id: studentsTable.id });
       if (!moved.length) return 0;
@@ -1949,7 +2065,11 @@ router.delete("/students/:id", requireAuth, requireRole(...STAFF_ROLES), require
   if (!access.ok) { res.status(access.status).json({ error: access.error }); return; }
   const student = access.student;
 
-  await softDeleteStudents([id], [student.userId].filter(Boolean) as number[], req.user!.id);
+  await db.transaction(async tx => {
+    await lockStudentWrite(tx, req, student, ["students.delete"]);
+    await archiveStudentJourneys(tx, [id], student.userId ? [student.userId] : [], req.user!.id);
+    await writeAuditInTransaction(tx, req.user!.id, "delete_student", "student", id, { soft: true }, req.ip);
+  });
 
 
   res.status(204).end();
@@ -1960,15 +2080,6 @@ router.delete("/students/:id", requireAuth, requireRole(...STAFF_ROLES), require
 // keeps login records and historical author refs valid. Notes / invoices /
 // follow_ups don't have deletedAt; they're hidden via the parent.deletedAt
 // filter on listing endpoints.
-async function softDeleteStudents(studentIds: number[], userIds: number[], actorUserId: number): Promise<void> {
-  if (studentIds.length === 0) return;
-  await db.transaction(async tx => {
-    await archiveStudentJourneys(tx,studentIds,userIds,actorUserId);
-    for (const studentId of studentIds) await writeAuditInTransaction(tx,actorUserId,"delete_student","student",studentId,{soft:true});
-    for (const userId of userIds) await revokeAccountAccess(tx,userId);
-  });
-}
-
 async function archiveStudentJourneys(
   tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
   studentIds: number[],
@@ -1999,10 +2110,13 @@ async function archiveStudentJourneys(
     }
     await softDelete(studentsTable, studentIds, { actorUserId, tx });
     if (userIds.length > 0) {
-      await tx.update(usersTable).set({
+      const affectedAccounts = await tx.update(usersTable).set({
         isActive: false, activationPending: false, passwordResetToken: null,
         passwordResetExpires: null, emailVerificationToken: null,
-      }).where(inArray(usersTable.id, userIds));
+      }).where(and(inArray(usersTable.id, userIds), eq(usersTable.role, "student")))
+        .returning({ id: usersTable.id });
+      if (affectedAccounts.length !== new Set(userIds).size) throw new WriteAuthorityChanged();
+      for (const account of affectedAccounts) await revokeAccountAccess(tx, account.id);
     }
 }
 
@@ -2013,14 +2127,18 @@ async function archiveStudentJourneys(
 router.post("/students/:id/restore", requireAuth, requireRole("super_admin", "admin"), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
-  const [student] = await db.select().from(studentsTable).where(and(eq(studentsTable.id, id), isNotNull(studentsTable.deletedAt)));
+  const branches = await getVisibleBranchIds(req.user!.id, req.user!.role, req.user!);
+  const archiveScope = and(eq(studentsTable.id, id), isNotNull(studentsTable.deletedAt),
+    visibleRecordBranches(studentsTable.branchId, branches));
+  const [student] = await db.select().from(studentsTable).where(archiveScope);
   if (!student?.deletedAt) { res.status(404).json({ error: "Archived student not found" }); return; }
 
   const restored = await db.transaction(async (tx) => {
+    await lockWriteActor(tx, req, ["students.view", "students.delete"]);
     // Keep PostgreSQL microseconds: a JavaScript Date truncates the shared
     // archive transaction timestamp and would leave its children archived.
     const [locked] = await tx.select({ exactDeletedAt: sql<string>`${studentsTable.deletedAt}::text` })
-      .from(studentsTable).where(and(eq(studentsTable.id, id), isNotNull(studentsTable.deletedAt))).for("update");
+      .from(studentsTable).where(and(archiveScope, sql`${studentsTable.userId} is not distinct from ${student.userId}`)).for("update");
     if (!locked?.exactDeletedAt) throw Object.assign(new Error("Archived student changed; refresh before restoring"), { status: 409 });
     const deletedAt = sql`${locked.exactDeletedAt}::timestamptz`;
     const apps = await tx.select({ id: applicationsTable.id }).from(applicationsTable)
@@ -2044,7 +2162,12 @@ router.post("/students/:id/restore", requireAuth, requireRole("super_admin", "ad
       await tx.update(leadsTable).set({ deletedAt: null, deletedBy: null }).where(inArray(leadsTable.id, leads.map((row) => row.id)));
     }
     await tx.update(studentsTable).set({ deletedAt: null, deletedBy: null }).where(eq(studentsTable.id, id));
-    if (student.userId) await tx.update(usersTable).set({ isActive: true }).where(eq(usersTable.id, student.userId));
+    if (student.userId) {
+      const [account] = await tx.update(usersTable).set({ isActive: true }).where(and(
+        eq(usersTable.id, student.userId), eq(usersTable.role, "student"), isNull(usersTable.deletedAt),
+        visibleRecordBranches(usersTable.branchId, branches))).returning({ id: usersTable.id });
+      if (!account) throw new WriteAuthorityChanged();
+    }
     const auditResult = await ({ applications: appIds.length, leads: leads.length });
     await writeAuditInTransaction(tx, req.user!.id, "restore_student_journey", "student", id, auditResult, req.ip);
     return auditResult;
@@ -2062,6 +2185,7 @@ router.post("/students/:id/purge", requireAuth, requireRole("super_admin"), asyn
   const [student] = await db.select().from(studentsTable).where(eq(studentsTable.id, id));
   if (!student) { res.status(404).json({ error: "Student not found" }); return; }
   await db.transaction(async (tx) => {
+    await lockWriteActor(tx, req, ["students.delete"]);
     const apps = await tx.select({ id: applicationsTable.id }).from(applicationsTable).where(eq(applicationsTable.studentId, id));
     const appIds = apps.map(a => a.id);
     if (appIds.length > 0) {
@@ -2088,12 +2212,14 @@ router.patch("/students/:id/origin", requireAuth, requireRole("super_admin", "ad
     res.status(400).json({ error: "originType must be direct, agent, or sub_agent" });
     return;
   }
-  const [existing] = await db.select().from(studentsTable).where(and(eq(studentsTable.id, id), isNull(studentsTable.deletedAt)));
-  if (!existing) { res.status(404).json({ error: "Student not found" }); return; }
+  const access = await assertCanAccessStudent(req, id);
+  if (!access.ok) { res.status(access.status).json({ error: access.error }); return; }
+  const existing = access.student;
 
   const oldOrigin = { originType: existing.originType, originEntityType: existing.originEntityType, originEntityId: existing.originEntityId, originDisplayName: existing.originDisplayName };
 
   const [updated] = await db.transaction(async (tx) => {
+    await lockStudentWrite(tx, req, existing);
     const [updated] = await tx.update(studentsTable).set({
     originType,
     originEntityType: originEntityType || null,
@@ -2171,11 +2297,8 @@ router.get("/students/:id/notes", requireAuth, requireRole(...STAFF_ROLES, ...AG
   const userRole = req.user!.role;
   const isStaff = ["super_admin", "admin", "manager", "staff"].includes(userRole);
 
-  if (userRole === "student") {
-    const [student] = await db.select({ id: studentsTable.id }).from(studentsTable)
-      .where(and(eq(studentsTable.id, id), eq(studentsTable.userId, req.user!.id), isNull(studentsTable.deletedAt)));
-    if (!student) { res.status(403).json({ error: "Access denied" }); return; }
-  }
+  const access = await assertCanAccessStudent(req, id);
+  if (!access.ok) { res.status(access.status).json({ error: access.error }); return; }
 
   const conditions = [eq(notesTable.resourceId, id), eq(notesTable.resourceType, "student")];
 
@@ -2206,34 +2329,34 @@ router.get("/students/:id/notes", requireAuth, requireRole(...STAFF_ROLES, ...AG
 router.post("/students/:id/notes", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("students"), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
+  const access = await assertCanAccessStudent(req, id);
+  if (!access.ok) { res.status(access.status).json({ error: access.error }); return; }
   const { content, isInternal } = req.body;
-  if (!content?.trim()) { res.status(400).json({ error: "content is required" }); return; }
+  if (typeof content !== "string" || !content.trim()) { res.status(400).json({ error: "content is required" }); return; }
 
   const isStaff = ["super_admin", "admin", "manager", "staff"].includes(req.user!.role);
 
-  const [note] = await db.insert(notesTable).values({
-    content: String(content).slice(0, 5000),
-    authorId: req.user!.id,
-    resourceType: "student",
-    resourceId: id,
-    isInternal: isStaff && isInternal === true,
-  }).returning();
-
-  const [student] = await db.select({
-    assignedToId: studentsTable.assignedToId,
-    agentId: studentsTable.agentId,
-    firstName: studentsTable.firstName,
-    lastName: studentsTable.lastName,
-  }).from(studentsTable).where(eq(studentsTable.id, id));
+  const student = access.student;
+  const note = await db.transaction(async tx => {
+    await lockStudentWrite(tx, req, student);
+    const [created] = await tx.insert(notesTable).values({
+      content: content.slice(0, 5000), authorId: req.user!.id,
+      resourceType: "student", resourceId: id, isInternal: isStaff && isInternal === true,
+    }).returning();
+    await writeAuditInTransaction(tx, req.user!.id, "create_note", "student", id,
+      { noteId: created.id, isInternal: created.isInternal }, req.ip);
+    return created;
+  });
 
   if (student) {
     const recipientIds: number[] = [];
     if (student.assignedToId && student.assignedToId !== req.user!.id) {
       recipientIds.push(student.assignedToId);
     }
-    if (student.agentId) {
+    if (student.agentId && !note.isInternal) {
       const [agent] = await db.select({ userId: agentsTable.userId }).from(agentsTable)
-        .where(eq(agentsTable.id, student.agentId));
+        .where(and(eq(agentsTable.id, student.agentId), isNull(agentsTable.deletedAt),
+          eq(agentsTable.status, "active"), eq(agentsTable.accessTier, "full")));
       if (agent?.userId && agent.userId !== req.user!.id && !recipientIds.includes(agent.userId)) {
         recipientIds.push(agent.userId);
       }
@@ -2258,10 +2381,10 @@ router.delete("/students/:id/notes/:noteId", requireAuth, requireRole(...STAFF_R
   const id = parseInt(String(req.params.id), 10);
   const noteId = parseInt(String(req.params.noteId), 10);
   if (isNaN(id) || isNaN(noteId)) { res.status(400).json({ error: "Invalid id" }); return; }
-
+  const access = await assertCanAccessStudent(req, id);
+  if (!access.ok) { res.status(access.status).json({ error: access.error }); return; }
   const [note] = await db.select({
     id: notesTable.id,
-    content: notesTable.content,
     authorId: notesTable.authorId,
     isInternal: notesTable.isInternal,
   }).from(notesTable).where(and(
@@ -2269,15 +2392,19 @@ router.delete("/students/:id/notes/:noteId", requireAuth, requireRole(...STAFF_R
     eq(notesTable.resourceId, id),
     eq(notesTable.resourceType, "student"),
   ));
-  if (!note) { res.status(404).json({ error: "Note not found" }); return; }
+  if (!note || (note.isInternal && !["super_admin", "admin", "manager", "staff"].includes(req.user!.role))) {
+    res.status(404).json({ error: "Note not found" }); return;
+  }
 
   await db.transaction(async (tx) => {
-    await tx.delete(notesTable).where(eq(notesTable.id, noteId));
+    await lockStudentWrite(tx, req, access.student);
+    const [removed] = await tx.delete(notesTable).where(and(eq(notesTable.id, noteId),
+      eq(notesTable.resourceId, id), eq(notesTable.resourceType, "student"))).returning({ id: notesTable.id });
+    if (!removed) throw new WriteAuthorityChanged();
     await writeAuditInTransaction(tx, req.user!.id, "delete_note", "student", id, {
     noteId,
     isInternal: note.isInternal,
     authorId: note.authorId,
-    contentPreview: (note.content || "").slice(0, 200),
   }, req.ip);
 
   });
@@ -2339,6 +2466,7 @@ router.post("/students/:id/follow-ups", requireAuth, requireRole(...STAFF_ROLES)
     return;
   }
   const [followUp] = await db.transaction(async (tx) => {
+    await lockStudentWrite(tx, req, access.student);
     const [followUp] = await tx.insert(followUpsTable).values({
     studentId: id,
     resourceType: "student",

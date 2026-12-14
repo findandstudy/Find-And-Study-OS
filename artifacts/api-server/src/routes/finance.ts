@@ -14,6 +14,7 @@ import { FINANCE_ROLES, STAFF_ROLES, AGENT_ROLES } from "../lib/roles";
 import { z } from "zod";
 import { validate, getValidated } from "../middlewares/validate";
 import { getAgentRecord } from "../lib/agentVisibility";
+import { privateSession } from "../lib/sensitiveRecordAccess";
 import { dispatchNotification } from "../lib/notificationDispatcher";
 import { getCurrentSeason } from "../lib/season";
 import { loadCurrencyCatalog } from "../lib/currencyCatalog";
@@ -2352,7 +2353,33 @@ router.patch("/invoices/:id", requireAuth, requireRole(...FINANCE_ROLES), requir
   res.json(invoice);
 });
 
-router.get("/agent/finance-summary", requireAuth, requireRole(...AGENT_ROLES), requireAgentStaffPermission("commissions"), async (req, res): Promise<void> => {
+// The report permission covers both ledgers. Never serialize internal payout
+// fields or the counterparty's commission to an agency portal.
+const commissionHistory = {
+  id: commissionsTable.id, studentName: commissionsTable.studentName, universityName: commissionsTable.universityName,
+  currency: commissionsTable.currency, status: commissionsTable.status, createdAt: commissionsTable.createdAt,
+};
+const feeHistory = {
+  id: serviceFeesTable.id, studentName: serviceFeesTable.studentName, universityName: serviceFeesTable.universityName,
+  currency: serviceFeesTable.currency, status: serviceFeesTable.status, createdAt: serviceFeesTable.createdAt,
+  totalAmount: serviceFeesTable.totalAmount,
+  firstInstallmentAmount: serviceFeesTable.firstInstallmentAmount, firstInstallmentPaidAt: serviceFeesTable.firstInstallmentPaidAt,
+  secondInstallmentAmount: serviceFeesTable.secondInstallmentAmount, secondInstallmentPaidAt: serviceFeesTable.secondInstallmentPaidAt,
+};
+
+const commissionAmounts = {
+  currency: commissionsTable.currency, status: commissionsTable.status, agentCommissionAmount: commissionsTable.agentCommissionAmount,
+  agentPaid: commissionsTable.agentPaid, subAgentCommissionAmount: commissionsTable.subAgentCommissionAmount,
+  subAgentPaid: commissionsTable.subAgentPaid,
+};
+const serviceFeeAmounts = {
+  currency: serviceFeesTable.currency, status: serviceFeesTable.status, financeStatus: serviceFeesTable.financeStatus,
+  totalAmount: feeHistory.totalAmount, firstInstallmentAmount: feeHistory.firstInstallmentAmount,
+  secondInstallmentAmount: feeHistory.secondInstallmentAmount, firstInstallmentPaidAt: feeHistory.firstInstallmentPaidAt,
+  secondInstallmentPaidAt: feeHistory.secondInstallmentPaidAt,
+};
+
+router.get("/agent/finance-summary", requireAuth, requireRole(...AGENT_ROLES), privateSession, requireAgentStaffPermission("commissions"), async (req, res): Promise<void> => {
   const userId = req.user!.id;
   const userRole = req.user!.role;
   const agent = await getAgentRecord(userId, userRole);
@@ -2360,56 +2387,30 @@ router.get("/agent/finance-summary", requireAuth, requireRole(...AGENT_ROLES), r
   const agentId = agent.id;
   const isSubAgent = userRole === "sub_agent" || !!agent.parentAgentId;
 
-  if (isSubAgent) {
-    const commissions = await db.select().from(commissionsTable).where(
-      and(eq(commissionsTable.subAgentId, agentId), sql`${commissionsTable.status} != 'excluded'`)
-    );
-
-    const commSummary = {
-      potential: commissions.filter(c => c.status === "potential").reduce((s, c) => s + toNum(c.subAgentCommissionAmount), 0),
-      confirmed: commissions.filter(c => ["confirmed", "collected_partial", "collected_full"].includes(c.status)).reduce((s, c) => s + toNum(c.subAgentCommissionAmount), 0),
-      paid: commissions.reduce((s, c) => s + toNum(c.subAgentPaid), 0),
-      pending: commissions.filter(c => !["potential"].includes(c.status)).reduce((s, c) => s + (toNum(c.subAgentCommissionAmount) - toNum(c.subAgentPaid)), 0),
-    };
-
-    res.json({
-      commissions: { ...commSummary, byCurrency: buildAgentCommByCurrency(commissions, true) },
-      serviceFees: { potential: 0, confirmed: 0, paid: 0, pending: 0, byCurrency: {} },
-    });
-    return;
-  }
-
-  const commissions = await db.select().from(commissionsTable).where(
-    and(eq(commissionsTable.agentId, agentId), sql`${commissionsTable.status} != 'excluded'`)
-  );
-  const fees = await db.select().from(serviceFeesTable).where(
+  const commissions = await db.select(commissionAmounts).from(commissionsTable).where(and(
+    isSubAgent ? eq(commissionsTable.subAgentId, agentId) : eq(commissionsTable.agentId, agentId),
+    sql`${commissionsTable.status} != 'excluded'`,
+  ));
+  const fees = await db.select(serviceFeeAmounts).from(serviceFeesTable).where(
     and(eq(serviceFeesTable.agentId, agentId), sql`${serviceFeesTable.financeStatus} != 'excluded'`)
   );
 
-  const commSummary = {
-    potential: commissions.filter(c => c.status === "potential").reduce((s, c) => s + toNum(c.agentCommissionAmount), 0),
-    confirmed: commissions.filter(c => ["confirmed", "collected_partial", "collected_full"].includes(c.status)).reduce((s, c) => s + toNum(c.agentCommissionAmount), 0),
-    paid: commissions.reduce((s, c) => s + toNum(c.agentPaid), 0),
-    pending: commissions.filter(c => !["potential"].includes(c.status)).reduce((s, c) => s + (toNum(c.agentCommissionAmount) - toNum(c.agentPaid)), 0),
+  // The client renders the currency buckets. A legacy scalar is only
+  // meaningful when there is at most one denomination.
+  const report = (byCurrency: Record<string, AgentCommBucket>) => {
+    const values = Object.values(byCurrency);
+    const totals = values.length > 1
+      ? { potential: null, confirmed: null, paid: null, pending: null }
+      : values[0] ?? { potential: 0, confirmed: 0, paid: 0, pending: 0 };
+    return { ...totals, byCurrency };
   };
-
-  const feeSummary = {
-    potential: fees.filter(f => f.financeStatus === "potential").reduce((s, f) => s + toNum(f.totalAmount), 0),
-    confirmed: fees.filter(f => f.financeStatus === "confirmed").reduce((s, f) => s + toNum(f.totalAmount), 0),
-    paid: fees.reduce((s, f) => s + toNum(f.firstInstallmentPaidAt ? f.firstInstallmentAmount : 0) + toNum(f.secondInstallmentPaidAt ? f.secondInstallmentAmount : 0), 0),
-    pending: fees.filter(f => f.status !== "paid").reduce((s, f) => {
-      const collected = toNum(f.firstInstallmentPaidAt ? f.firstInstallmentAmount : 0) + toNum(f.secondInstallmentPaidAt ? f.secondInstallmentAmount : 0);
-      return s + (toNum(f.totalAmount) - collected);
-    }, 0),
-  };
-
   res.json({
-    commissions: { ...commSummary, byCurrency: buildAgentCommByCurrency(commissions, false) },
-    serviceFees: { ...feeSummary, byCurrency: buildAgentFeeByCurrency(fees) },
+    commissions: report(buildAgentCommByCurrency(commissions, isSubAgent)),
+    serviceFees: report(buildAgentFeeByCurrency(fees)),
   });
 });
 
-router.get("/agent/commissions", requireAuth, requireRole(...AGENT_ROLES), requireAgentStaffPermission("commissions"), async (req, res): Promise<void> => {
+router.get("/agent/commissions", requireAuth, requireRole(...AGENT_ROLES), privateSession, requireAgentStaffPermission("commissions"), async (req, res): Promise<void> => {
   const userId = req.user!.id;
   const userRole = req.user!.role;
   const agent = await getAgentRecord(userId, userRole);
@@ -2430,9 +2431,13 @@ router.get("/agent/commissions", requireAuth, requireRole(...AGENT_ROLES), requi
   }
   const whereClause = and(...conds);
   const [{ count }] = await db.select({ count: sql<number>`count(*)` }).from(commissionsTable).where(whereClause);
-  const data = await db.select().from(commissionsTable).where(whereClause)
+  const fields = isSubAgent
+    ? { ...commissionHistory, subAgentCommissionAmount: commissionsTable.subAgentCommissionAmount, subAgentPaid: commissionsTable.subAgentPaid }
+    : { ...commissionHistory, programFee: commissionsTable.programFee,
+        agentCommissionAmount: commissionsTable.agentCommissionAmount, agentPaid: commissionsTable.agentPaid };
+  const data = await db.select(fields).from(commissionsTable).where(whereClause)
     .orderBy(desc(commissionsTable.createdAt)).limit(limitNum).offset(offset);
-  const allRows = await db.select().from(commissionsTable).where(and(
+  const allRows = await db.select(commissionAmounts).from(commissionsTable).where(and(
     isSubAgent ? eq(commissionsTable.subAgentId, agent.id) : eq(commissionsTable.agentId, agent.id),
     sql`${commissionsTable.status} != 'excluded'`,
   ));
@@ -2441,7 +2446,7 @@ router.get("/agent/commissions", requireAuth, requireRole(...AGENT_ROLES), requi
   res.json({ data, isSubAgent, byCurrency, meta: { total: Number(count), page: pageNum, limit: limitNum, totalPages: Math.ceil(Number(count) / limitNum) } });
 });
 
-router.get("/agent/service-fees", requireAuth, requireRole(...AGENT_ROLES), requireAgentStaffPermission("commissions"), async (req, res): Promise<void> => {
+router.get("/agent/service-fees", requireAuth, requireRole(...AGENT_ROLES), privateSession, requireAgentStaffPermission("commissions"), async (req, res): Promise<void> => {
   const userId = req.user!.id;
   const userRole = req.user!.role;
   const agent = await getAgentRecord(userId, userRole);
@@ -2458,9 +2463,9 @@ router.get("/agent/service-fees", requireAuth, requireRole(...AGENT_ROLES), requ
   }
   const whereClause = and(...conds);
   const [{ count }] = await db.select({ count: sql<number>`count(*)` }).from(serviceFeesTable).where(whereClause);
-  const data = await db.select().from(serviceFeesTable).where(whereClause)
+  const data = await db.select(feeHistory).from(serviceFeesTable).where(whereClause)
     .orderBy(desc(serviceFeesTable.createdAt)).limit(limitNum).offset(offset);
-  const allRows = await db.select().from(serviceFeesTable).where(and(
+  const allRows = await db.select(serviceFeeAmounts).from(serviceFeesTable).where(and(
     eq(serviceFeesTable.agentId, agent.id), sql`${serviceFeesTable.financeStatus} != 'excluded'`,
   ));
   const byCurrency = buildAgentFeeByCurrency(allRows);

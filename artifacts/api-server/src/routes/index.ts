@@ -2,6 +2,7 @@ import { Router, type IRouter } from "express";
 import healthRouter from "./health";
 import legacyOutboxOperatorRouter from "./legacyOutboxOperator";
 import authRouter from "./auth";
+import { getAgentRecord } from "../lib/agentVisibility";
 import usersRouter from "./users";
 import leadsRouter from "./leads";
 import studentsRouter from "./students";
@@ -146,6 +147,9 @@ const PROVISIONAL_COMMERCIAL_EXACT = new Set([
   "/academy-sso",
 ]);
 const PROVISIONAL_COMMERCIAL_PREFIX = [
+  "/agent/commissions",
+  "/agent/finance-summary",
+  "/agent/service-fees",
   "/commissions",
   "/finance",
   "/academy",
@@ -169,7 +173,9 @@ router.use(async (req, res, next) => {
   // Contract gate (primary onboarding only).
   try {
     const agent = await ONBOARDING_HELPERS.loadAgentForUser(req.user.id, req.user.role);
-    if (!agent || !["active","provisional"].includes(agent.status) && agent.accessTier === "full") {
+    if (!agent || (agent.accessTier === "full" &&
+        (agent.status !== "active" || (agent.parentAgentId != null &&
+          (await getAgentRecord(req.user.id, req.user.role))?.id !== agent.id)))) {
       res.status(403).json({ error: "Agency access unavailable", code: "AGENT_ACCESS_UNAVAILABLE" });
       return;
     }

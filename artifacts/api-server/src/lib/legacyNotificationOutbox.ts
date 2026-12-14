@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { db, pool, usersTable } from "@workspace/db";
 import { sql, eq, and, isNull } from "drizzle-orm";
 import { assertCanAccessStudent } from "./studentAccess";
-import { invalidateAgentVisibilityCache } from "./agentVisibility";
 import type { DispatchContext, DurableNotificationDelivery } from "./notificationDispatcher";
 import { writeAuditInTransaction, type AuditTransaction } from "./transactionAudit";
 import { logOperationalError } from "./operationalLog";
@@ -54,7 +53,6 @@ async function actorCanContinue(job: Job): Promise<boolean> {
     if (!studentId) return false;
   }
   if (studentId) {
-    invalidateAgentVisibilityCache(actor.id,actor.role);
     return (await assertCanAccessStudent({user:actor} as any,Number(studentId))).ok;
   }
   return job.kind === "notification";

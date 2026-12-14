@@ -12,6 +12,8 @@ export const boundSignatureSql = `EXISTS (
     AND ss.subject_type IS NOT DISTINCT FROM signed_contracts.subject_type
     AND ss.subject_id IS NOT DISTINCT FROM signed_contracts.subject_id
     AND ss.signer_email = signed_contracts.signer_email
+    AND (ss.subject_type IS DISTINCT FROM 'agent'
+      OR (ss.agent_id IS NOT NULL AND ss.subject_id = ss.agent_id))
 )`;
 export const boundSignature = sql.raw(boundSignatureSql);
 

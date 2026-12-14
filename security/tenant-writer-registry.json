@@ -56,14 +56,6 @@
       "externalPilot": "quarantine"
     },
     {
-      "path": "artifacts/api-server/src/lib/agentVisibility.ts",
-      "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
-      "risk": "high",
-      "owner": "Admissions Platform",
-      "externalPilot": "quarantine"
-    },
-    {
       "path": "artifacts/api-server/src/lib/aiExtractorService.ts",
       "ownership": "mixed_legacy",
       "enforcement": "quarantine_required",
@@ -1093,8 +1085,8 @@
       "risk": "critical",
       "owner": "Platform Security",
       "externalPilot": "quarantine",
-      "note": "Direct session ownership, quota serialization, immutable issue/role binding and expiry-conditional refresh or revocation. test-critical-writes-postgres covers concurrent issuance, subject mismatch, stale roles, revocation and expired refresh. Parent authority remains checked in authMiddleware. test-privileged-writes-postgres verifies password recovery, pending challenge and token revocation. No external pilot.",
-      "reviewSha256": "4d8bbb4ca72c52eec731898bf6d981b98ecfeaf1d6201b46508fd78caf5f6988"
+      "note": "Branch and managing agency binding at issuance and lookup (test-staging-agency-boundaries-postgres). Direct session ownership, quota serialization, immutable issue/role binding and expiry-conditional refresh or revocation. test-critical-writes-postgres covers concurrent issuance, subject mismatch, stale roles, revocation and expired refresh. Parent authority remains checked in authMiddleware. test-privileged-writes-postgres verifies password recovery, pending challenge and token revocation. No external pilot.",
+      "reviewSha256": "7a38a420da12c14b93b788267817d56f553b6b0496a9aac121bfe90efa4da3f0"
     },
     {
       "path": "artifacts/api-server/src/lib/requestPerformance.ts",

@@ -5,7 +5,7 @@ import { STAFF_ROLES, ADMIN_ROLES, isAgentRole } from "./roles";
 import { getAgentVisibleIds } from "./agentVisibility";
 import { getAgencyMemberAgentIds } from "./agencyStaff";
 import { isInBranchScope } from "./branchScope";
-import { getEffectivePermissionSet } from "./permissions";
+import { canAccessAssignedRecord, getEffectivePermissionSet } from "./permissions";
 
 export type StudentAccessResult =
   | { ok: true; student: typeof studentsTable.$inferSelect }
@@ -35,42 +35,28 @@ export async function assertCanAccessStudent(
 
   const isStaff = (STAFF_ROLES as readonly string[]).includes(user.role);
   const isAdmin = (ADMIN_ROLES as readonly string[]).includes(user.role);
-  const isOwnProfile = student.userId === user.id;
+  const isOwnProfile = user.role === "student" && student.userId === user.id;
   const isAgent = isAgentRole(user.role);
+
+  if (isOwnProfile) return { ok: true, student };
+  if (!isStaff && !isAgent) return { ok: false, status: 403, error: "Access denied" };
+  const perms = await getEffectivePermissionSet(user);
+  if (!perms.has("students.view")) return { ok: false, status: 403, error: "Access denied" };
 
   if (isAgent) {
     const visibleIds = await getAgentVisibleIds(user.id, user.role);
     if (!student.agentId || !visibleIds.includes(student.agentId)) {
       return { ok: false, status: 403, error: "Access denied" };
     }
-    return { ok: true, student };
   }
 
   // An administrative assignment bypass does not grant another branch.
-  if (isStaff && !await isInBranchScope(user.id, user.role, student.branchId, user)) {
+  if (!await isInBranchScope(user.id, user.role, student.branchId, user)) {
     return { ok: false, status: 404, error: "Student not found" };
   }
-  if (isStaff && !isAdmin) {
-    const perms = await getEffectivePermissionSet(user);
-    // view_others grants full record visibility within the same branch scope (Task #494)
-    if (perms.has("records.view_others")) {
-      return { ok: true, student };
-    }
-    if (student.assignedToId !== null && student.assignedToId !== user.id) {
-      let allowed = false;
-      if (student.agentId) {
-        const agencyAgentIds = await getAgencyMemberAgentIds(user.id);
-        if (agencyAgentIds.includes(student.agentId)) {
-          allowed = true; // Branch scope was checked before all staff grants.
-        }
-      }
-      if (!allowed) return { ok: false, status: 403, error: "Access denied" };
-    }
-    return { ok: true, student };
-  }
-
-  if (!isStaff && !isOwnProfile) {
-    return { ok: false, status: 403, error: "Access denied" };
+  if (isStaff && !isAdmin && !canAccessAssignedRecord(perms, student.assignedToId, user.id)) {
+    const linked = student.agentId !== null && (await getAgencyMemberAgentIds(user.id)).includes(student.agentId);
+    if (!linked) return { ok: false, status: 403, error: "Access denied" };
   }
 
   return { ok: true, student };

@@ -21,7 +21,7 @@ import { validate, getValidated } from "../middlewares/validate";
 import { readDashboardRevenue } from "../lib/dashboardRevenue";
 import { dashboardGrowthQuery, dashboardGrowthQuerySchema, type DashboardGrowthRow } from "../lib/dashboardGrowthTrends";
 import { getVisibleBranchIds, visibleRecordBranches } from "../lib/branchScope";
-import { getAssignmentVisibility, getEffectivePermissionSet, userHasPermission } from "../lib/permissions";
+import { applyPermissionOverrides, getAssignmentVisibility, getEffectivePermissionSet, userHasPermission } from "../lib/permissions";
 import { getAgencyMemberAgentIds } from "../lib/agencyStaff";
 import { applicationInStaffBranchScope, GLOBAL_APPLICATION_STAFF_ROLES, staffLeadReadScope, staffStudentReadScope } from "../lib/recordReadScope";
 import type { SessionUser } from "../lib/replitAuth";
@@ -36,10 +36,14 @@ async function dashboardRecordScope(user: SessionUser) {
   if (isAgentRole(user.role)) {
     const agentIds = await getAgentVisibleIds(user.id, user.role);
     const [agentStaff] = user.role === "agent_staff"
-      ? await db.select({ permissions: usersTable.agentStaffPermissions }).from(usersTable).where(eq(usersTable.id, user.id))
+      ? await db.select({ permissions: usersTable.agentStaffPermissions, overrides: usersTable.permissionOverrides })
+        .from(usersTable).where(and(eq(usersTable.id, user.id), eq(usersTable.role, "agent_staff"),
+          eq(usersTable.isActive, true), isNull(usersTable.deletedAt)))
       : [];
     const staffPermissions = Array.isArray(agentStaff?.permissions) ? agentStaff.permissions : [];
-    const allowed = (permission: string) => user.role !== "agent_staff" || staffPermissions.includes(permission);
+    const enabled = applyPermissionOverrides(staffPermissions, agentStaff?.overrides as Record<string, boolean> | null);
+    const allowed = (permission: string) => user.role !== "agent_staff" ||
+      (staffPermissions.includes(permission) && enabled.has(permission));
     return {
       leads: and(leadBranch, allowed("leads") ? inArray(leadsTable.agentId, agentIds) : sql`false`),
       students: and(studentBranch, allowed("students") ? inArray(studentsTable.agentId, agentIds) : sql`false`),
@@ -48,7 +52,7 @@ async function dashboardRecordScope(user: SessionUser) {
         allowed("applications") ? inArray(applicationsTable.agentId, agentIds) : sql`false`,
       ),
       agentIds,
-      canViewAgentRevenue: allowed("view_commission_amount"),
+      canViewAgentRevenue: allowed("commissions"),
     };
   }
 
@@ -76,9 +80,10 @@ async function dashboardRevenue(
   }
 
   const agent = isAgent ? await getAgentRecord(user.id, user.role) : undefined;
+  if (isAgent && (!agent || !agentIds.includes(agent.id))) return;
   const subAgent = user.role === "sub_agent" || Boolean(agent?.parentAgentId);
   return readDashboardRevenue(
-    isAgent ? { kind: subAgent ? "subAgent" : "agent", agentIds } : { kind: "company" },
+    agent ? { kind: subAgent ? "subAgent" : "agent", agentIds: [agent.id] } : { kind: "company" },
     season,
   );
 }

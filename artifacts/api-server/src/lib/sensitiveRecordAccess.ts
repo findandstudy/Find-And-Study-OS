@@ -97,6 +97,8 @@ export async function contractScope(user: Actor, locked?: {
           isNull(signingSessionsTable.agentId), eq(signingSessionsTable.status, "signed"))));
     return and(
       or(inArray(table.agentId, agents), and(isNull(table.agentId), owned)),
+      sql`(${table.subjectType} IS DISTINCT FROM 'agent' OR ${table.agentId} IS NULL
+        OR ${table.subjectId} = ${table.agentId})`,
       subject(sql`${table.subjectType}`, sql`${table.subjectId}`),
     )!;
   }

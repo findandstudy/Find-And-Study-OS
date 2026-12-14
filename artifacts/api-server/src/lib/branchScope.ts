@@ -1,4 +1,5 @@
-import { db, usersTable, agentsTable, agentBranchesTable } from "@workspace/db";
+import { db, usersTable, agentBranchesTable } from "@workspace/db";
+import { getAgentVisibleIds } from "./agentVisibility";
 import { eq, inArray, isNull, or, type AnyColumn } from "drizzle-orm";
 
 const SUPER_ROLES = new Set(["super_admin"]);
@@ -43,11 +44,8 @@ export async function getVisibleBranchIds(
   if (user?.branchId) ids.add(user.branchId);
 
   if (role === "agent" || role === "sub_agent") {
-    const [agent] = await db.select({ id: agentsTable.id }).from(agentsTable).where(eq(agentsTable.userId, userId));
-    if (agent) {
-      // Self + child agents (sub-agents under this agent) so an agent sees its full sub-tree.
-      const children = await db.select({ id: agentsTable.id }).from(agentsTable).where(eq(agentsTable.parentAgentId, agent.id));
-      const agentIds = [agent.id, ...children.map(c => c.id)];
+    const agentIds = await getAgentVisibleIds(userId, role);
+    if (agentIds.length) {
       const rows = await db
         .select({ branchId: agentBranchesTable.branchId })
         .from(agentBranchesTable)

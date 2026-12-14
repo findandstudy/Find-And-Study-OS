@@ -1,146 +1,78 @@
 import { db, agentsTable, usersTable } from "@workspace/db";
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, getTableColumns, isNull, isNotNull, or, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
+import { applyPermissionOverrides } from "./permissions";
+import { isAgentRole } from "./roles";
 
-const AGENT_VISIBILITY_TTL = 30_000;
-const agentVisibilityCache = new Map<string, { ids: number[]; fetchedAt: number }>();
-const agentNotificationCache = new Map<number, { ids: number[]; fetchedAt: number }>();
+const owner = alias(agentsTable, "agency_owner");
+const parent = alias(agentsTable, "agency_parent");
+const active = (a: typeof agentsTable | typeof owner | typeof parent) =>
+  and(eq(a.status, "active"), eq(a.accessTier, "full"), isNull(a.deletedAt));
+
+// Resolve membership and the two supported levels in one statement. A cached
+// parent/child list would survive reassignment or suspension on another worker.
+function currentAgency(userId: number, role: string) {
+  const member = role === "agent_staff";
+  return db.select(getTableColumns(owner)).from(usersTable)
+    .innerJoin(owner, member ? eq(owner.id, usersTable.managingAgentId) : eq(owner.userId, usersTable.id))
+    .leftJoin(parent, eq(parent.id, owner.parentAgentId))
+    .where(and(
+      eq(usersTable.id, userId), eq(usersTable.role, role), eq(usersTable.isActive, true), isNull(usersTable.deletedAt),
+      active(owner),
+      member ? undefined : role === "agent" ? isNull(owner.parentAgentId) : isNotNull(owner.parentAgentId),
+      member ? undefined : sql`not exists (select 1 from agents duplicate where duplicate.user_id = ${usersTable.id}
+        and duplicate.deleted_at is null and duplicate.id <> ${owner.id})`,
+      or(isNull(owner.parentAgentId), and(isNotNull(parent.id), active(parent), isNull(parent.parentAgentId))),
+    ));
+}
 
 export async function getAgentVisibleIds(userId: number, userRole: string): Promise<number[]> {
-  const cacheKey = `${userId}:${userRole}`;
-  const cached = agentVisibilityCache.get(cacheKey);
-  if (cached && Date.now() - cached.fetchedAt < AGENT_VISIBILITY_TTL) {
-    return cached.ids;
-  }
-
-  let ids: number[];
-
-  if (userRole === "agent_staff") {
-    const [staffUser] = await db.select({ managingAgentId: usersTable.managingAgentId }).from(usersTable).where(eq(usersTable.id, userId));
-    if (!staffUser?.managingAgentId) {
-      ids = [];
-    } else {
-      const [managingAgent] = await db.select().from(agentsTable).where(eq(agentsTable.id, staffUser.managingAgentId));
-      if (!managingAgent) {
-        ids = [];
-      } else if (!managingAgent.parentAgentId) {
-        const subAgents = await db.select({ id: agentsTable.id }).from(agentsTable).where(eq(agentsTable.parentAgentId, managingAgent.id));
-        ids = [managingAgent.id, ...subAgents.map(s => s.id)];
-      } else {
-        ids = [managingAgent.id];
-      }
-    }
-  } else {
-    const [agentRec] = await db.select().from(agentsTable).where(eq(agentsTable.userId, userId));
-    if (!agentRec) {
-      ids = [];
-    } else if (userRole === "agent" && !agentRec.parentAgentId) {
-      // A parent agent (no parentAgentId) sees its OWN records plus those of its
-      // OWN sub-agents (agents whose parentAgentId === this agent). Records of
-      // other agencies (and their sub-agents) are NEVER included — the sub-agent
-      // query is scoped strictly to parentAgentId = agentRec.id, so this stays
-      // IDOR-safe.
-      const subAgents = await db.select({ id: agentsTable.id }).from(agentsTable).where(eq(agentsTable.parentAgentId, agentRec.id));
-      ids = [agentRec.id, ...subAgents.map(s => s.id)];
-    } else {
-      ids = [agentRec.id];
-    }
-  }
-
-  agentVisibilityCache.set(cacheKey, { ids, fetchedAt: Date.now() });
-  return ids;
+  if (!Number.isSafeInteger(userId) || userId <= 0 || !isAgentRole(userRole)) return [];
+  const mine = currentAgency(userId, userRole).as("my_agency");
+  const rows = await db.select({ id: agentsTable.id, own: mine.id }).from(mine)
+    .innerJoin(agentsTable, and(active(agentsTable), or(
+      eq(agentsTable.id, mine.id),
+      and(isNull(mine.parentAgentId), eq(agentsTable.parentAgentId, mine.id)),
+    )));
+  if (!rows.length) return [];
+  return [rows[0].own, ...rows.filter(r => r.id !== r.own).map(r => r.id)];
 }
 
-export function invalidateAgentVisibilityCache(userId: number, userRole: string): void {
-  agentVisibilityCache.delete(`${userId}:${userRole}`);
-  // Relationship changes can affect both visibility and notification fan-out.
-  agentNotificationCache.clear();
-}
-
-/**
- * Return the active user accounts that should receive an application
- * notification for an agent-owned record.
- *
- * The owner, its ancestor agents, and their agent_staff members are included.
- * Descendant/sibling agencies are deliberately excluded so a child event never
- * leaks to an unrelated agency.
- */
-export async function getAgentNotificationRecipientIds(agentId: number): Promise<number[]> {
-  if (!Number.isSafeInteger(agentId) || agentId <= 0) return [];
-  const cached = agentNotificationCache.get(agentId);
-  if (cached && Date.now() - cached.fetchedAt < AGENT_VISIBILITY_TTL) {
-    return [...cached.ids];
-  }
-
-  const scopedAgentIds: number[] = [];
-  const seen = new Set<number>();
-  let currentId: number | null = agentId;
-  for (let depth = 0; depth < 32 && currentId != null; depth += 1) {
-    if (seen.has(currentId)) break;
-    seen.add(currentId);
-
-    const [agent] = await db
-      .select({
-        id: agentsTable.id,
-        parentAgentId: agentsTable.parentAgentId,
-      })
-      .from(agentsTable)
-      .where(and(
-        eq(agentsTable.id, currentId),
-        eq(agentsTable.status, "active"),
-        isNull(agentsTable.deletedAt),
-      ))
-      .limit(1);
-    if (!agent) break;
-    scopedAgentIds.push(agent.id);
-    currentId = agent.parentAgentId ?? null;
-  }
-
-  if (scopedAgentIds.length === 0) return [];
-
-  const staffUsers = await db
-    .select({ id: usersTable.id })
-    .from(usersTable)
-    .where(and(
-      inArray(usersTable.managingAgentId, scopedAgentIds),
-      eq(usersTable.role, "agent_staff"),
-      eq(usersTable.isActive, true),
-    ));
-
-  // userId is nullable on legacy agent rows; active users only receive notifications.
-  const ownerUsers = await db
-    .select({ id: usersTable.id })
-    .from(agentsTable)
-    .innerJoin(usersTable, eq(agentsTable.userId, usersTable.id))
-    .where(and(
-      inArray(agentsTable.id, scopedAgentIds),
-      eq(agentsTable.status, "active"),
-      isNull(agentsTable.deletedAt),
-      eq(usersTable.isActive, true),
-    ));
-  const recipientIds = Array.from(new Set([
-    ...ownerUsers.map((row) => row.id),
-    ...staffUsers.map((row) => row.id),
-  ]));
-  agentNotificationCache.set(agentId, { ids: recipientIds, fetchedAt: Date.now() });
-  return [...recipientIds];
-}
-
-export async function getAgentRecord(userId: number, userRole?: string) {
-  if (userRole === "agent_staff") {
-    const [staffUser] = await db.select({ managingAgentId: usersTable.managingAgentId }).from(usersTable).where(eq(usersTable.id, userId));
-    if (!staffUser?.managingAgentId) return null;
-    const [agentRec] = await db.select().from(agentsTable).where(eq(agentsTable.id, staffUser.managingAgentId));
-    return agentRec || null;
-  }
-  const [agentRec] = await db.select().from(agentsTable).where(eq(agentsTable.userId, userId));
-  return agentRec || null;
+export async function getAgentRecord(userId: number, userRole: string) {
+  if (!Number.isSafeInteger(userId) || userId <= 0 || !isAgentRole(userRole)) return null;
+  const [record] = await currentAgency(userId, userRole);
+  return record ?? null;
 }
 
 export async function getManagingAgentId(userId: number, userRole: string): Promise<number | null> {
-  if (userRole === "agent_staff") {
-    const [staffUser] = await db.select({ managingAgentId: usersTable.managingAgentId }).from(usersTable).where(eq(usersTable.id, userId));
-    return staffUser?.managingAgentId || null;
-  }
-  const [agentRec] = await db.select({ id: agentsTable.id }).from(agentsTable).where(eq(agentsTable.userId, userId));
-  return agentRec?.id || null;
+  return (await getAgentRecord(userId, userRole))?.id ?? null;
+}
+
+// Application notices only go to the current agency and its direct parent.
+// Do not reuse a previous event's audience after a move or permission change.
+export async function getAgentNotificationRecipientIds(agentId: number): Promise<number[]> {
+  if (!Number.isSafeInteger(agentId) || agentId <= 0) return [];
+  const rows = await db.select({
+    id: usersTable.id, role: usersTable.role,
+    switches: usersTable.agentStaffPermissions, overrides: usersTable.permissionOverrides,
+  }).from(owner)
+    .leftJoin(parent, eq(parent.id, owner.parentAgentId))
+    .innerJoin(agentsTable, or(eq(agentsTable.id, owner.id), eq(agentsTable.id, parent.id)))
+    .innerJoin(usersTable, or(
+      and(eq(usersTable.managingAgentId, agentsTable.id), eq(usersTable.role, "agent_staff")),
+      and(eq(usersTable.id, agentsTable.userId), or(
+        and(isNull(agentsTable.parentAgentId), eq(usersTable.role, "agent")),
+        and(isNotNull(agentsTable.parentAgentId), eq(usersTable.role, "sub_agent")),
+      )),
+    ))
+    .where(and(
+      eq(owner.id, agentId), active(owner), eq(usersTable.isActive, true), isNull(usersTable.deletedAt),
+      or(isNull(owner.parentAgentId), and(isNotNull(parent.id), active(parent), isNull(parent.parentAgentId))),
+    ));
+  return [...new Set(rows.filter(row => {
+    const overrides = row.overrides as Record<string, boolean> | null;
+    if (!applyPermissionOverrides(["applications.view"], overrides).has("applications.view")) return false;
+    return row.role !== "agent_staff" || (Array.isArray(row.switches) && row.switches.includes("applications")
+      && applyPermissionOverrides(row.switches, overrides).has("applications"));
+  }).map(row => row.id))];
 }

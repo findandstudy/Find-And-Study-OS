@@ -6,6 +6,7 @@ import {
   getSessionId,
   getSession,
   touchSession,
+  sameSessionAuthority,
   SESSION_COOKIE,
   SESSION_TTL,
   type SessionUser,
@@ -250,7 +251,7 @@ export async function authMiddleware(
         : null,
     );
     if (!parentStillAuthoritative || (parentAuthRow && parentSession
-      && !await adminMfaSessionAllowed(parentAuthRow.dbUser, parentSession))) {
+      && (!sameSessionAuthority(parentSession, parentAuthRow.dbUser) || !await adminMfaSessionAllowed(parentAuthRow.dbUser, parentSession)))) {
       await clearSession(res, sid, req);
       next();
       return;
@@ -266,7 +267,7 @@ export async function authMiddleware(
   const { dbUser, rolePermissions } = authUserRow;
 
   // A new role must be bound to a newly authenticated session.
-  if (session.user.role !== dbUser.role) {
+  if (session.user.role !== dbUser.role || !sameSessionAuthority(session, dbUser)) {
     await clearSession(res, sid, req);
     res.status(401).json({ error: "Authentication required" });
     return;

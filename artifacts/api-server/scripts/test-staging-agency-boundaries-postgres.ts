@@ -1,0 +1,185 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { once } from "node:events";
+import { randomUUID } from "node:crypto";
+import { eq } from "drizzle-orm";
+
+assert.equal(process.env.DATABASE_URL, "postgresql://fas_migrator@127.0.0.1:5433/fasos_apply_local");
+for (const [name, value] of Object.entries({
+  STAGING_AUDIT_DISPOSABLE: "1", ALLOW_LIVE_INTEGRATIONS: "false", NODE_ENV: "test",
+  EMAIL_DELIVERY_DISABLED: "true", BACKGROUND_JOBS_ENABLED: "false",
+})) assert.equal(process.env[name], value);
+const { db, pool, agentsTable, branchesTable, agentBranchesTable, usersTable, leadsTable,
+  studentsTable, notesTable, commissionsTable, serviceFeesTable, contractTemplatesTable, signingSessionsTable, signedContractsTable } = await import("@workspace/db");
+assert.deepEqual((await pool.query("select current_database() db, current_user u, inet_server_port() p")).rows[0],
+  { db: "fasos_apply_local", u: "fas_migrator", p: 5433 });
+const { createSession, getSession } = await import("../src/lib/replitAuth");
+const { default: app } = await import("../src/app");
+const { feedBus } = await import("../src/lib/feedBus");
+
+test("staging access boundaries with disposable organisations and sessions", async t => {
+  const server = app.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(async () => {
+    server.closeAllConnections();
+    await new Promise<void>(done => server.close(() => done()));
+    await feedBus.shutdown();
+    await pool.end();
+  });
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  const origin = "http://127.0.0.1:" + address.port;
+  process.env.ALLOWED_ORIGINS = origin;
+  const [local, away] = await db.insert(branchesTable).values([{name:"TEST INTAKE"}, {name:"TEST AWAY"}]).returning();
+  const person = () => ({ firstName:"Test", lastName:"Intake", email:randomUUID()+"@example.invalid" });
+  async function actor(role:string, managingAgentId?:number, switches = ["students","applications","commissions"]) {
+    const [u] = await db.insert(usersTable).values({ ...person(), role, isActive:true, emailVerified:true,
+      managingAgentId, branchId:local.id, agentStaffPermissions: role === "agent_staff" ? switches : [] }).returning();
+    const sid = await createSession({ user: { ...u, replitId: "synthetic-"+u.id, language:"en" }, access_token:"test" }, u.id);
+    return { id:u.id, sid, role };
+  }
+  async function agency(role:string, parentAgentId?:number) {
+    const owner=await actor(role);
+    const [agency]=await db.insert(agentsTable).values({ ...person(), userId:owner.id, parentAgentId, companyName:"TEST INTAKE" }).returning();
+    await db.insert(agentBranchesTable).values({agentId:agency.id,branchId:local.id});
+    return { owner, id:agency.id, member:await actor("agent_staff", agency.id) };
+  }
+  const { getAgentNotificationRecipientIds, getAgentVisibleIds } = await import("../src/lib/agentVisibility");
+  async function request(who:{sid:string}, path:string, method="GET", body?:unknown) {
+    const csrf=randomUUID();
+    const res=await fetch(origin+"/api"+path, { method, redirect:"error", headers:{
+      origin, "content-type":"application/json", "x-csrf-token":csrf, cookie:"sid="+who.sid+"; csrf_token="+csrf,
+    }, ...(body ? { body:JSON.stringify(body) } : {}) });
+    const data=await res.json().catch(()=>null);
+    return {status:res.status, data, cache:res.headers.get("cache-control")};
+  }
+  const first=await agency("agent"), second=await agency("agent"), child=await agency("sub_agent",first.id);
+  const manager=await actor("manager"), staff=await actor("staff");
+  const [mine,theirs,sub,foreign,unassigned]=await db.insert(studentsTable).values([
+    {...person(),agentId:first.id,branchId:local.id,assignedToId:staff.id},
+    {...person(),agentId:second.id,branchId:local.id},
+    {...person(),agentId:child.id,branchId:local.id},
+    {...person(),agentId:first.id,branchId:away.id},
+    {...person(),branchId:local.id},
+  ]).returning();
+  const path=(id:number)=>"/students/"+id;
+  const notePath=(id:number)=>path(id)+"/notes";
+  const [note]=await db.insert(notesTable).values({
+    resourceId:foreign.id,resourceType:"student",content:"branch-only",authorId:manager.id,isInternal:true
+  }).returning();
+  await t.test("student detail and notes require both the correct organisation and branch",async()=>{
+    for(const who of [first.owner,first.member]){
+      assert.equal((await request(who,path(mine.id))).status,200);
+      assert.equal((await request(who,notePath(sub.id))).status,200);
+      assert.equal((await request(who,notePath(theirs.id))).status,403);
+      assert.equal((await request(who,notePath(theirs.id),"POST",{content:"blocked"})).status,403);
+      assert.equal((await request(who,path(foreign.id))).status,404);
+      assert.equal((await request(who,path(foreign.id),"PATCH",{firstName:"blocked"})).status,404);
+    }
+    assert.equal((await request(child.member,path(mine.id))).status,403);
+    assert.equal((await request(manager,notePath(foreign.id)+"/"+note.id,"DELETE")).status,404);
+    assert.equal((await db.select().from(notesTable).where(eq(notesTable.id,note.id))).length,1);
+    assert.equal((await db.select().from(notesTable).where(eq(notesTable.resourceId,theirs.id))).length,0);
+    assert.equal((await request(manager,notePath(mine.id),"POST",{content:"Only for staff",isInternal:true})).status,201);
+    assert.equal((await request(manager,notePath(mine.id)+"?internal=true")).data.length,1);
+    assert.deepEqual((await request(first.member,notePath(mine.id)+"?internal=true")).data,[]);
+    assert.equal((await request(first.member,path(mine.id),"PATCH",{cityOfBirth:"Test City"})).status,200);
+  });
+  await t.test("independent assignment and edit grants, including revocation while logged in",async()=>{
+    await db.update(usersTable).set({permissionOverrides:{"records.view_unassigned":false,"records.view_others":true,
+      "students.edit":false}}).where(eq(usersTable.id,staff.id));
+    assert.equal((await request(staff,path(mine.id))).status,200);
+    assert.equal((await request(staff,path(unassigned.id))).status,403);
+    assert.equal((await request(staff,path(mine.id),"PATCH",{firstName:"denied"})).status,403);
+    assert.equal((await request(staff,path(mine.id),"DELETE")).status,403);
+    await db.update(usersTable).set({permissionOverrides:{"students.view":false}}).where(eq(usersTable.id,staff.id));
+    assert.equal((await request(staff,path(mine.id))).status,403);
+    assert.equal((await request(staff,"/students")).status,403);
+    const [saved]=await db.select().from(studentsTable).where(eq(studentsTable.id,mine.id));
+    assert.equal(saved.deletedAt,null);
+    assert.equal(saved.firstName,mine.firstName);
+  });
+  await t.test("removing a sub-agency changes the audience immediately",async()=>{
+    assert.ok((await getAgentVisibleIds(first.owner.id,"agent")).includes(child.id));
+    assert.ok((await getAgentNotificationRecipientIds(child.id)).includes(first.member.id));
+    await db.update(agentsTable).set({parentAgentId:second.id}).where(eq(agentsTable.id,child.id));
+    assert.deepEqual(await getAgentVisibleIds(first.owner.id,"agent"),[first.id]);
+    const recipients=await getAgentNotificationRecipientIds(child.id);
+    assert.ok(!recipients.includes(first.member.id) && recipients.includes(second.member.id));
+    assert.equal((await request(first.member,path(sub.id))).status,403);
+    assert.equal((await request(second.owner,path(sub.id))).status,200);
+    await db.update(usersTable).set({permissionOverrides:{applications:false}}).where(eq(usersTable.id,second.member.id));
+    assert.ok(!(await getAgentNotificationRecipientIds(child.id)).includes(second.member.id));
+    await db.update(agentsTable).set({status:"suspended"}).where(eq(agentsTable.id,second.id));
+    assert.deepEqual(await getAgentVisibleIds(child.owner.id,"sub_agent"),[]);
+    assert.deepEqual(await getAgentNotificationRecipientIds(child.id),[]);
+    assert.equal((await request(child.member,path(sub.id))).status,403);
+    await db.update(agentsTable).set({status:"active"}).where(eq(agentsTable.id,second.id));
+    await db.update(agentsTable).set({parentAgentId:first.id}).where(eq(agentsTable.id,child.id));
+  });
+  await t.test("one reporting switch, with only each party's financial fields",async()=>{
+    await db.insert(commissionsTable).values([
+      {agentId:first.id,subAgentId:child.id,universityCommissionAmount:"600",agentCommissionAmount:"110",
+        subAgentCommissionAmount:"10",staffCommissionAmount:"40",status:"confirmed",currency:"USD"},
+      {agentId:second.id,agentCommissionAmount:"980",status:"confirmed",currency:"EUR"},
+    ]);
+    await db.insert(serviceFeesTable).values([{agentId:first.id,totalAmount:"45",financeStatus:"confirmed"},
+      {agentId:second.id,totalAmount:"500"},{agentId:child.id,totalAmount:"12",financeStatus:"confirmed"}]);
+    for (const who of [first.owner,first.member,child.member]) {
+      const result=await request(who,"/agent/commissions");
+      assert.equal(result.status,200);
+      assert.equal(result.cache,"private, no-store");
+      assert.equal(result.data.meta.total,1);
+      const row=result.data.data[0];
+      const isChild=who===child.member;
+      assert.equal(Number(row[isChild?"subAgentCommissionAmount":"agentCommissionAmount"]),isChild?10:110);
+      for(const key of ["universityCommissionAmount","staffCommissionAmount","universityCollected",
+        isChild?"agentCommissionAmount":"subAgentCommissionAmount",isChild?"agentPaid":"subAgentPaid"]) {
+        assert.equal(key in row,false,key);
+      }
+      const fees=await request(who,"/agent/service-fees");
+      assert.equal(fees.status,200);
+      assert.equal(fees.data.meta.total,1);
+      assert.equal(Number(fees.data.data[0].totalAmount),isChild?12:45);
+      assert.equal("agentId" in fees.data.data[0],false);
+      const summary=await request(who,"/agent/finance-summary");
+      assert.equal(summary.data.serviceFees.byCurrency.USD.confirmed,isChild?12:45);
+    }
+    await db.update(usersTable).set({permissionOverrides:{commissions:false}}).where(eq(usersTable.id,first.member.id));
+    for(const name of ["finance-summary","commissions","service-fees"]) {
+      assert.equal((await request(first.member,"/agent/"+name)).status,403);
+    }
+    const overview=await request(first.member,"/stats/overview");
+    assert.equal(overview.status,200);
+    assert.equal("monthlyRevenueByCurrency" in overview.data,false);
+  });
+  await t.test("signed records require a matching subject, a current grant and a valid signing session",async()=>{
+    const [template]=await db.insert(contractTemplatesTable).values({name:randomUUID(),entityType:"company",
+      language:"en",bodyHtml:"<p>TEST ONLY</p>",isActive:true}).returning();
+    const binding={templateId:template.id,agentId:first.id,subjectType:"agent",subjectId:first.id,signerEmail:person().email};
+    const [session]=await db.insert(signingSessionsTable).values({...binding,tokenHash:randomUUID(),mode:"admin_driven",
+      status:"signed",expiresAt:new Date(Date.now()+60000)}).returning();
+    const [contract]=await db.insert(signedContractsTable).values({...binding,signingSessionId:session.id,signedAt:new Date()}).returning();
+    const file="/contracts/signed/"+contract.id+"/pdf";
+    assert.equal((await request(manager,file)).status,202);
+    assert.equal((await request(first.member,file)).status,403);
+    await db.update(usersTable).set({permissionOverrides:{"contracts.view":false}}).where(eq(usersTable.id,manager.id));
+    assert.equal((await request(manager,file)).status,403);
+    await db.update(usersTable).set({permissionOverrides:{}}).where(eq(usersTable.id,manager.id));
+    await db.update(signingSessionsTable).set({subjectId:second.id}).where(eq(signingSessionsTable.id,session.id));
+    await db.update(signedContractsTable).set({subjectId:second.id}).where(eq(signedContractsTable.id,contract.id));
+    assert.equal((await request(manager,file)).status,403);
+    await db.update(signingSessionsTable).set({subjectId:first.id,revokedAt:new Date()}).where(eq(signingSessionsTable.id,session.id));
+    await db.update(signedContractsTable).set({subjectId:first.id}).where(eq(signedContractsTable.id,contract.id));
+    assert.equal((await request(manager,file)).status,403);
+  });
+  await t.test("same-role agency and branch transfers invalidate the prior session",async()=>{
+    assert.equal((await request(first.member,path(mine.id))).status,200);
+    await db.update(usersTable).set({managingAgentId:second.id}).where(eq(usersTable.id,first.member.id));
+    assert.equal(await getSession(first.member.sid),null);
+    assert.equal((await request(first.member,path(theirs.id))).status,401);
+    await db.update(usersTable).set({branchId:away.id}).where(eq(usersTable.id,manager.id));
+    assert.equal(await getSession(manager.sid),null);
+    assert.equal((await request(manager,path(foreign.id))).status,401);
+  });
+});
