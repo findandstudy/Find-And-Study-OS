@@ -32,7 +32,7 @@ const userId = 7001;
 let fixtureRole = "student";
 let expired = false;
 const branchId = 501;
-const permissions = ["leads.view", "documents.view", "documents.upload"];
+const permissions = ["leads.view", "documents.view", "documents.upload", "documents.download"];
 const userBranch = () => fixtureRole === "admin" ? branchId : null;
 const student = { id: 8001, userId, deletedAt: null, branchId, assignedToId: userId, firstName: "SYNTHETIC", lastName: "FIXTURE", agentId: 9001 };
 const agent = { id: 9001, userId, parentAgentId: null, status: "active", accessTier: "full", deletedAt: null, planTier: "full", featureOverrides: { lead_document_upload: true } };
@@ -123,6 +123,12 @@ mock.method(db, "execute", (statement: Parameters<PgDialect["sqlToQuery"]>[0]) =
     assert.match(sql, /FOR UPDATE/i);
     return Promise.resolve({ rowCount: requestRow ? 1 : 0, rows: requestRow ? [{id:requestRow.id}] : [] });
   }
+  if (/^INSERT INTO legacy_notification_outbox/i.test(sql)) {
+    assert.ok(events.includes("insert-reference") && events.includes("audit"));
+    assert.match(sql, /is_active=true AND deleted_at IS NULL RETURNING id/);
+    events.push("queue-notification");
+    return Promise.resolve({ rowCount: 1, rows: [] });
+  }
   assert.match(sql, /^UPDATE object_upload_grants/i);
   events.push("consume-grant");
   return Promise.resolve({ rowCount: finalizedGrant ? 1 : 0, rows: [] });
@@ -162,6 +168,7 @@ async function invoke(target: "document" | "lead", role: string, userPresent = t
     body: { ...(target === "document" ? { studentId: student.id } : {}), name: "Synthetic passport", type: "passport", fileKey: key, mimeType: "application/pdf", sizeBytes: storedBody.length, originalFileName: "fixture.pdf",...extra },
   } as unknown as Request;
   const res = {
+    setHeader(name: string, value: string) { assert.equal(name, "Cache-Control"); assert.equal(value, "private, no-store"); },
     status(value: number) { status = value; return this; },
     json(value: unknown) { body = value; return this; },
   } as unknown as Response;
@@ -221,6 +228,8 @@ for (const [target, role] of [["document", "student"], ["document", "agent"], ["
     assert.ok(events.includes("recompress-metadata"));
     assert.ok(events.includes("consume-grant"));
     assert.ok(events.includes("insert-reference"));
+    assert.ok(events.includes("audit"));
+    if (target === "document") assert.ok(events.includes("queue-notification"));
     assert.equal(events.includes("delete-bytes"), false);
   });
 }
@@ -286,6 +295,8 @@ test("expired upload sessions cannot register or retire document references", as
   expired = true;
   const { WriteAuthorityChanged } = await import("../src/lib/writeAuthority");
   for (const role of ["student","agent","admin"]) await assert.rejects(invoke("document",role), WriteAuthorityChanged);
+  for (const role of ["agent","admin"]) await assert.rejects(invoke("lead",role), WriteAuthorityChanged);
+  assert.equal(events.includes("consume-grant"),false);
   assert.equal(events.includes("insert-reference"),false);
   assert.equal(events.includes("retire-reference"),false);
 });

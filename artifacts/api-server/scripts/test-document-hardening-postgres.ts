@@ -11,7 +11,7 @@ assert.equal(process.env.ALLOW_LIVE_INTEGRATIONS, "false");
 assert.equal(process.env.EMAIL_DELIVERY_DISABLED, "true");
 
 test("real document routes: atomic receipts and bounded complete exports", async t => {
-  const { db, pool, branchesTable, usersTable, studentsTable, documentsTable, applicationsTable, applicationStageDocumentsTable } = await import("@workspace/db");
+  const { db, pool, branchesTable, usersTable, leadsTable, studentsTable, documentsTable, applicationsTable, applicationStageDocumentsTable } = await import("@workspace/db");
   assert.equal((await pool.query("SELECT current_database() n")).rows[0].n, "fasos_apply_local");
   const { default: express } = await import("express");
   const { default: router } = await import("../src/routes/documents");
@@ -25,7 +25,9 @@ test("real document routes: atomic receipts and bounded complete exports", async
   const [branch] = await db.insert(branchesTable).values({ name: "TEST "+run }).returning();
   const [student] = await db.insert(studentsTable).values({ branchId: branch.id, firstName: "TEST", lastName: run }).returning();
   const session = await fixtureSession(admin);
-  const app = express(); app.use(express.json()); app.use((req, _res, next) => { req.user = admin as any; req.cookies = session.cookies; next(); }); app.use("/api", router); app.use(operationalErrorHandler);
+  const { default: leadRouter } = await import("../src/routes/leads");
+  let principal = { actor: admin, session };
+  const app = express(); app.use(express.json()); app.use((req, _res, next) => { req.user = principal.actor as any; req.cookies = principal.session.cookies; next(); }); app.use("/api", router, leadRouter); app.use(operationalErrorHandler);
   const server = app.listen(0, "127.0.0.1"); await once(server, "listening");
   const origin = `http://127.0.0.1:${(server.address() as any).port}`;
   async function call(method: string, path: string, body?: unknown) {
@@ -37,6 +39,64 @@ test("real document routes: atomic receipts and bounded complete exports", async
   try {
     const [application] = await db.insert(applicationsTable).values({branchId:branch.id,studentId:student.id}).returning();
     const [request] = await db.insert(applicationStageDocumentsTable).values({applicationId:application.id,stage:"inquiry",fileName:"TEST CUSTOM",isMissingDocNote:true,isCustom:true,uploadedByRole:"super_admin",uploadedBy:admin.id}).returning();
+    await t.test("lead documents keep the owner, session, branch and file grants through registration", async () => {
+      const { eq } = await import("drizzle-orm");
+      const { ObjectStorageService } = await import("../src/lib/objectStorage");
+      const { recordObjectOwner } = await import("../src/lib/objectAuthz");
+      const { issueUploadGrant, finalizeUploadGrant } = await import("../src/lib/uploadGrant");
+      const [away] = await db.insert(branchesTable).values({ name: "Other " + run }).returning();
+      const [operator] = await db.insert(usersTable).values({ email: run + "@example.invalid", branchId:branch.id,
+        role:"admin", emailVerified:true, isActive:true, permissionOverrides:{"documents.download":false} }).returning();
+      const local = await fixtureSession(operator);
+      const [own, other, mismatch] = await db.insert(leadsTable).values([branch.id, away.id, branch.id].map(branchId => ({
+        firstName:"Synthetic", lastName:run, branchId, assignedToId:operator.id,
+      }))).returning();
+      const [another] = await db.insert(studentsTable).values({branchId:away.id,firstName:"Other",lastName:run}).returning();
+      await db.update(leadsTable).set({convertedStudentId:another.id}).where(eq(leadsTable.id,mismatch.id));
+      const [head] = await db.insert(documentsTable).values({leadId:own.id,name:"TEST private",type:"passport",
+        fileData:"cHJpdmF0ZQ==",fileUrl:"https://example.invalid/private",fileKey:"private-synthetic"}).returning();
+      await db.insert(documentsTable).values({leadId:own.id,studentId:another.id,name:"Mismatch",type:"other",fileData:"eA=="});
+      const url = (id:number) => "/api/leads/" + id + "/documents";
+      const png=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==","base64");
+      const fileKey="/objects/student-documents/TEST-lead-" + run + ".png";
+      const upload = { type:"passport", fileKey, mimeType:"image/png", sizeBytes:png.length };
+      await new ObjectStorageService().overwriteObjectBuffer(fileKey,png,"image/png");
+      assert.ok(await recordObjectOwner(fileKey,operator.id));
+      const grant = {objectPath:fileKey,uploadedBy:operator.id};
+      assert.ok(await issueUploadGrant({...grant,expectedSize:png.length,expectedContentType:"image/png"}));
+      assert.ok((await finalizeUploadGrant({...grant,declaredSize:png.length,declaredContentType:"image/png",bytes:png,contentType:"image/png"})).ok);
+      const status = async () => (await pool.query("SELECT status FROM object_upload_grants WHERE object_key=$1",[fileKey.slice(9)])).rows[0].status;
+      const hidden = (row:Record<string,unknown>) => {
+        for (const k of ["fileData","fileKey","fileUrl","sourceAttachmentId"]) assert.ok(!Object.hasOwn(row,k),k);
+      };
+      try {
+        principal = { actor: operator, session: local };
+        const list = await call("GET",url(own.id));
+        assert.equal(list.status,200); assert.match(list.headers.get("Cache-Control") ?? "",/no-store/);
+        const rows = await list.json(); assert.deepEqual(rows.map((x:any)=>x.id),[head.id]); hidden(rows[0]);
+        for (const id of [other.id,mismatch.id]) {
+          assert.equal((await call("GET",url(id))).status,403);
+          assert.equal((await call("POST",url(id),upload)).status,404);
+        }
+        // Keep the original authenticated principal while revoking the live grant.
+        await db.update(usersTable).set({permissionOverrides:{"documents.view":false,"documents.upload":false}}).where(eq(usersTable.id,operator.id));
+        assert.equal((await call("GET",url(own.id))).status,403);
+        assert.equal((await call("POST",url(own.id),upload)).status,403);
+        assert.equal(await status(),"FINALIZED");
+        assert.equal((await db.select().from(documentsTable).where(eq(documentsTable.id,head.id)))[0].deletedAt,null);
+        await db.update(usersTable).set({permissionOverrides:{"documents.download":false}}).where(eq(usersTable.id,operator.id));
+        const uploaded = await call("POST",url(own.id),upload);
+        assert.equal(uploaded.status,201);
+        const row = await uploaded.json(); hidden(row);
+        const receipt = (await pool.query("SELECT changes FROM audit_logs WHERE resource_id=$1 AND action='create_document'",[row.id])).rows;
+        assert.equal(receipt.length,1);
+        assert.deepEqual(JSON.parse(receipt[0].changes),{branchId:branch.id,leadId:own.id,studentId:null});
+        assert.equal(await status(),"CONSUMED");
+        assert.equal((await call("POST",url(own.id),upload)).status,409);
+      } finally {
+        principal = { actor:admin, session }; await local.close();
+      }
+    });
     await t.test("audit insertion failure rolls back create, retirement and patch", async () => {
       const before = (await pool.query("SELECT row_to_json(d)::text v FROM documents d WHERE student_id=$1 ORDER BY id", [student.id])).rows;
       await pool.query(`CREATE FUNCTION ${fn}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action IN ('create_document','update_document') THEN RAISE EXCEPTION 'private-sql-SECRET'; END IF; RETURN NEW; END $$; CREATE TRIGGER ${fn} BEFORE INSERT ON audit_logs FOR EACH ROW EXECUTE FUNCTION ${fn}()`);

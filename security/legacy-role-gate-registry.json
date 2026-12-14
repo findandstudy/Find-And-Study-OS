@@ -740,7 +740,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/leads.ts",
-      "sha256": "8e5fa29a62b7de31df7dcbcb3beba6f025ff97e3ab75720579b7ba8f7f9a0ba2",
+      "sha256": "893a44dcbf31adfa4212c836e9de5899d1f1c0dd66211561774dcf1fba7c511b",
       "routeRegistrations": 24,
       "requireAuth": 23,
       "requireRole": 22,

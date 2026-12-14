@@ -1,4 +1,5 @@
-import { lockIntakeActor, handleWriteAuthorityError } from "../lib/writeAuthority";
+import { lockDocumentSubjects } from "../lib/documentWriteScope";
+import { lockActorGrants, WriteAuthorityChanged, lockIntakeActor, handleWriteAuthorityError } from "../lib/writeAuthority";
 import { requireActiveBranch, requireBranchLinks } from "../lib/branchAssignment";
 import { enqueueLegacyApplicationReconcile } from "../lib/legacyNotificationOutbox";
 import { inheritLeadEmbedAttribution } from "../lib/embedAttribution";
@@ -13,8 +14,8 @@ import { publicLeadLimiter } from "../lib/limiters";
 import { STAFF_ROLES, ADMIN_ROLES, AGENT_ROLES, isAgentRole } from "../lib/roles";
 import { getAgentVisibleIds, getAgentRecord } from "../lib/agentVisibility";
 import { isAgentSourcedAndBlockedForStaff } from "../lib/rbac/agentSourceScope";
-import { assertCanAccessStudent } from "../lib/studentAccess";
-import { getAssignmentVisibility, getEffectivePermissionSet, canAccessAssignedRecord, userHasPermission } from "../lib/permissions";
+import { assertCanAccessStudent, documentApplicationScope } from "../lib/studentAccess";
+import { agencyMemberSwitches, limitToRequest, getAssignmentVisibility, getEffectivePermissionSet, canAccessAssignedRecord, userHasPermission } from "../lib/permissions";
 import { getVisibleBranchIds, resolveCreateBranchId, isInBranchScope, visibleRecordBranches } from "../lib/branchScope";
 import { staffLeadReadScope } from "../lib/recordReadScope";
 import { normalizeAndValidateNames, normalizePhoneField, toLatinUpper } from "../lib/textNormalize";
@@ -944,64 +945,65 @@ router.get("/leads/:id", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES
   res.json(leadForViewer(lead, user.role));
 });
 
-// GET /api/leads/:id/documents — list documents tied to a lead.
-// Reuses lead authz (same rules as GET /leads/:id), then returns every active
-// document linked either directly to the lead (documents.leadId), or via the
-// converted student (lead.convertedStudentId → students/applications). This
-// lets staff see the documents a contact uploaded through public/apply or the
-// embed widget even before the lead is converted to a student.
-router.get("/leads/:id/documents", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("leads"), async (req, res): Promise<void> => {
-  const id = parseInt(String(req.params.id), 10);
-  if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
+type LeadOwner = typeof leadsTable.$inferSelect;
+const leadDocumentMetadata = {
+  id: documentsTable.id, name: documentsTable.name, type: documentsTable.type, status: documentsTable.status,
+  mimeType: documentsTable.mimeType, sizeBytes: documentsTable.sizeBytes, studentId: documentsTable.studentId,
+  applicationId: documentsTable.applicationId, leadId: documentsTable.leadId, createdAt: documentsTable.createdAt,
+};
+const leadDocumentFiles = { ...leadDocumentMetadata, fileUrl: documentsTable.fileUrl, fileData: documentsTable.fileData,
+  fileKey: documentsTable.fileKey, sourceAttachmentId: documentsTable.sourceAttachmentId };
+
+// Both the lead and its converted student must still be in scope after the
+// file read. Lock before consuming the single-use grant or replacing a reference.
+async function lockLeadDocuments(tx: LeadConversionTx, req: Request, before: LeadOwner, upload: boolean) {
+  const user = req.user!;
+  if (req.apiTokenAuth) throw new WriteAuthorityChanged();
+  const agency = isAgentRole(user.role);
+  const { actor, permissions } = await lockActorGrants(tx, req, agency ? [] :
+    ["leads.view", upload ? "documents.upload" : "documents.view"]);
+  if (actor.role === "agent_staff") {
+    const switches = limitToRequest(user, agencyMemberSwitches(actor.agentStaffPermissions, actor.permissionOverrides), "switches");
+    if (!switches.has("leads") || !switches.has("documents")) throw new WriteAuthorityChanged();
+  }
+  const [lead] = await tx.select().from(leadsTable).where(and(eq(leadsTable.id, before.id), isNull(leadsTable.deletedAt)))
+    .for(upload ? "update" : "share");
+  if (!lead?.branchId || lead.branchId !== before.branchId || lead.convertedStudentId !== before.convertedStudentId ||
+      lead.assignedToId !== before.assignedToId || lead.agentId !== before.agentId) throw new WriteAuthorityChanged();
+  if (!agency && !ADMIN_ROLES.includes(user.role)) {
+    if ((lead.agentId !== null && !permissions.has("records.view_others")) ||
+        (upload && lead.assignedToId !== null && lead.assignedToId !== user.id) ||
+        !canAccessAssignedRecord(permissions, lead.assignedToId, user.id)) throw new WriteAuthorityChanged();
+  }
+  const subjects = [{ userId: null as number | null, branchId: lead.branchId, agentId: lead.agentId, assignedToId: lead.assignedToId }];
+  if (lead.convertedStudentId !== null) {
+    const [student] = await tx.select({ userId: studentsTable.userId, agentId: studentsTable.agentId,
+      branchId: studentsTable.branchId, assignedToId: studentsTable.assignedToId }).from(studentsTable)
+      .where(and(eq(studentsTable.id, lead.convertedStudentId), isNull(studentsTable.deletedAt))).for("share");
+    if (!student || student.branchId !== lead.branchId) throw new WriteAuthorityChanged();
+    subjects.push({ ...student, branchId: lead.branchId });
+  }
+  await lockDocumentSubjects(tx, req, permissions, subjects, upload);
+  return agency || (permissions.has("documents.view") && permissions.has("documents.download"))
+    ? leadDocumentFiles : leadDocumentMetadata;
+}
+
+router.get("/leads/:id/documents", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("leads", "documents"), async (req, res): Promise<void> => {
+  res.setHeader("Cache-Control", "private, no-store");
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id < 1) { res.status(400).json({ error: "Invalid id" }); return; }
   const [lead] = await db.select().from(leadsTable).where(and(eq(leadsTable.id, id), isNull(leadsTable.deletedAt)));
   if (!lead) { res.status(404).json({ error: "Lead not found" }); return; }
-  const user = req.user!;
-  if (isAgentRole(user.role)) {
-    const visibleIds = await getAgentVisibleIds(user.id, user.role);
-    if (!lead.agentId || !visibleIds.includes(lead.agentId)) {
-      res.status(403).json({ error: "Access denied" });
-      return;
-    }
-  } else if (!(ADMIN_ROLES as readonly string[]).includes(user.role)) {
-    const docPerms = await getEffectivePermissionSet(user);
-    const docViewOthers = docPerms.has("records.view_others");
-    // KURAL 1: non-admin staff cannot access documents of agent-sourced leads
-    // unless they have records.view_others (Task #494) — within branch scope only
-    if (lead.agentId !== null && !docViewOthers) {
-      res.status(404).json({ error: "Lead not found" }); return;
-    }
-    if (docViewOthers && !(await isInBranchScope(user.id, user.role, lead.branchId, user))) {
-      res.status(404).json({ error: "Lead not found" }); return;
-    }
-    if (!docViewOthers && lead.assignedToId !== null && lead.assignedToId !== user.id) {
-      res.status(403).json({ error: "Access denied" });
-      return;
-    }
-  }
-
-  const orConds: any[] = [eq(documentsTable.leadId, id)];
-  if (lead.convertedStudentId) {
-    orConds.push(eq(documentsTable.studentId, lead.convertedStudentId));
-  }
-  const docs = await db.select({
-    id: documentsTable.id,
-    name: documentsTable.name,
-    type: documentsTable.type,
-    status: documentsTable.status,
-    mimeType: documentsTable.mimeType,
-    sizeBytes: documentsTable.sizeBytes,
-    fileUrl: documentsTable.fileUrl,
-    fileData: documentsTable.fileData,
-    fileKey: documentsTable.fileKey,
-    studentId: documentsTable.studentId,
-    applicationId: documentsTable.applicationId,
-    leadId: documentsTable.leadId,
-    createdAt: documentsTable.createdAt,
-    sourceAttachmentId: documentsTable.sourceAttachmentId,
-  })
-    .from(documentsTable)
-    .where(and(isNull(documentsTable.deletedAt), or(...orConds)!))
-    .orderBy(desc(documentsTable.createdAt));
+  const applicationScope = await documentApplicationScope(req);
+  const docs = await db.transaction(async tx => {
+    const fields = await lockLeadDocuments(tx, req, lead, false);
+    const direct = and(eq(documentsTable.leadId, id), isNull(documentsTable.studentId), isNull(documentsTable.applicationId));
+    const converted = lead.convertedStudentId === null ? undefined : and(
+      eq(documentsTable.studentId, lead.convertedStudentId), or(isNull(documentsTable.leadId), eq(documentsTable.leadId, id)),
+      applicationScope);
+    return tx.select(fields).from(documentsTable).where(and(isNull(documentsTable.deletedAt), or(direct, converted)))
+      .orderBy(desc(documentsTable.createdAt));
+  });
   res.json(docs);
 });
 
@@ -1012,12 +1014,22 @@ router.get("/leads/:id/documents", requireAuth, requireRole(...STAFF_ROLES, ...A
 // carries over (see /leads/:id/convert) and counts toward the program's
 // document-requirements checklist. Uses the same fileKey object-storage flow
 // and validation as POST /documents.
-router.post("/leads/:id/documents", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("leads"), async (req, res): Promise<void> => {
-  const id = parseInt(String(req.params.id), 10);
-  if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
+router.post("/leads/:id/documents", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("leads", "documents"), async (req, res): Promise<void> => {
+  res.setHeader("Cache-Control", "private, no-store");
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id < 1) { res.status(400).json({ error: "Invalid id" }); return; }
   const [lead] = await db.select().from(leadsTable).where(and(eq(leadsTable.id, id), isNull(leadsTable.deletedAt)));
   if (!lead) { res.status(404).json({ error: "Lead not found" }); return; }
   const user = req.user!;
+  if (req.apiTokenAuth || !lead.branchId || !await isInBranchScope(user.id, user.role, lead.branchId, user)) {
+    res.status(404).json({ error: "Lead not found" }); return;
+  }
+  if (lead.convertedStudentId !== null) {
+    const student = await assertCanAccessStudent(req, lead.convertedStudentId, "document");
+    if (!student.ok || student.student.branchId !== lead.branchId) {
+      res.status(404).json({ error: "Lead not found" }); return;
+    }
+  }
   if (isAgentRole(user.role)) {
     const agent = await getAgentRecord(user.id, user.role);
     if (!agent || !resolveAgentFeatures(agent.planTier, agent.featureOverrides).lead_document_upload) {
@@ -1029,8 +1041,12 @@ router.post("/leads/:id/documents", requireAuth, requireRole(...STAFF_ROLES, ...
       res.status(403).json({ error: "Access denied" });
       return;
     }
-  } else if (!(ADMIN_ROLES as readonly string[]).includes(user.role)) {
-    if (lead.assignedToId !== null && lead.assignedToId !== user.id) {
+  } else {
+    const grants = await getEffectivePermissionSet(user);
+    if (!grants.has("leads.view") || !grants.has("documents.upload") ||
+        (!ADMIN_ROLES.includes(user.role) && ((lead.agentId !== null && !grants.has("records.view_others")) ||
+          (lead.assignedToId !== null && lead.assignedToId !== user.id) ||
+          !canAccessAssignedRecord(grants, lead.assignedToId, user.id)))) {
       res.status(403).json({ error: "Access denied" });
       return;
     }
@@ -1130,10 +1146,12 @@ router.post("/leads/:id/documents", requireAuth, requireRole(...STAFF_ROLES, ...
     : and(
         eq(documentsTable.leadId, id),
         isNull(documentsTable.studentId),
+        isNull(documentsTable.applicationId),
         eq(documentsTable.type, type),
         isNull(documentsTable.deletedAt),
       );
   const doc = await db.transaction(async (tx) => {
+    const fields = await lockLeadDocuments(tx, req, lead, true);
     if (!await consumeFinalizedUploadGrantInDrizzle(tx, {
       objectPath: fileKey,
       uploadedBy: user.id,
@@ -1153,7 +1171,9 @@ router.post("/leads/:id/documents", requireAuth, requireRole(...STAFF_ROLES, ...
       fileKey,
       mimeType: storedMimeType || null,
       sizeBytes: storedSizeBytes,
-    }).returning();
+    }).returning(fields);
+    await writeAuditInTransaction(tx, user.id, "create_document", "document", inserted.id,
+      { branchId: lead.branchId, leadId: id, studentId: inserted.studentId }, req.ip);
     if (inserted.studentId) await requestStudentEducationReview(tx, inserted.studentId, user.id);
     return inserted;
   }).catch((error) => {
@@ -1164,7 +1184,6 @@ router.post("/leads/:id/documents", requireAuth, requireRole(...STAFF_ROLES, ...
     res.status(409).json({ error: "Upload must be finalized and unused before registration", code: "UPLOAD_GRANT_NOT_FINALIZED" });
     return;
   }
-  await logAudit(user.id, "create_document", "document", doc.id, { name: safeName, type, leadId: id, studentId: lead.convertedStudentId ?? null }, req.ip);
 
   // Converted-lead uploads are student profile documents too. Run the same
   // downstream lifecycle as POST /documents so avatars, education extraction,
