@@ -10,7 +10,9 @@
  *   1 — error (submission not found, profile build threw, etc.)
  */
 
-import { buildStudentProfile, cleanupPortalProfile } from "@workspace/portal-runner";
+import { and, eq, isNull } from "drizzle-orm";
+import { db, pool, portalSubmissionsTable as jobs } from "@workspace/db";
+import { bindDiagnosticDryRun, resolveAdapterKey, getPortalExecutionVerification, buildProfileFromApplication, cleanupPortalProfile } from "@workspace/portal-runner";
 
 const args = process.argv.slice(2);
 const idArg = args.findIndex((a) => a === "--id");
@@ -22,7 +24,14 @@ if (!Number.isSafeInteger(submissionId) || submissionId <= 0 || String(submissio
 }
 
 try {
-  const result = await buildStudentProfile(submissionId);
+  const [job] = await db.select({applicationId:jobs.applicationId, key:jobs.universityKey}).from(jobs)
+    .where(and(eq(jobs.id, submissionId), isNull(jobs.organizationId), isNull(jobs.deletedAt)));
+  if (!job) throw new Error("PORTAL_JOB_UNAVAILABLE");
+  const {adapterKey, routedVia} = await resolveAdapterKey(job.key);
+  const verified = await getPortalExecutionVerification({universityKey:routedVia ?? job.key, adapterKey});
+  if (!verified?.binding) throw new Error("PORTAL_VERIFICATION_REQUIRED");
+  const check = await bindDiagnosticDryRun(job.applicationId, job.key, verified.binding);
+  const result = await buildProfileFromApplication(job.applicationId, check);
   try {
     console.log("[validate-profile]", {
       filled: result.filledSlots.length,
@@ -36,4 +45,6 @@ try {
 } catch {
   console.error("[validate-profile] Validation failed");
   process.exitCode = 1;
+} finally {
+  await pool.end();
 }

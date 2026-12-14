@@ -157,6 +157,13 @@ try{
  const {join}=await import("node:path");
  const scratch=await mkdtemp(join(tmpdir(),"portal-sub-"+job.id+"-"));
  const otherScratch=await mkdtemp(join(tmpdir(),"review-"+tag+"-"));
+ const {buildStudentProfile,buildProfileFromApplication,runSubmission}=await import("@workspace/portal-runner");
+ const emptyCheck=async()=>{};
+ await assert.rejects(buildStudentProfile(job.id,emptyCheck),/PORTAL_EXECUTION_SCOPE_REQUIRED/);
+ await assert.rejects(buildProfileFromApplication(workerApp.id,emptyCheck),/PORTAL_EXECUTION_SCOPE_REQUIRED/);
+ await assert.rejects(runSubmission(claim,{} as any,{},otherScratch,{user:synthetic.username,password:synthetic.password},
+    {adapterKey:destination.adapterKey,revalidateWorker:emptyCheck}),/PORTAL_EXECUTION_SCOPE_REQUIRED/);
+ checks.push("unbound profile and runner entry points fail before file access, login or provider use");
  try {
    await cleanupPortalProfile(otherScratch);
    assert.ok((await stat(otherScratch)).isDirectory());

@@ -526,4 +526,60 @@ test("all four kinds: durable intents, template rendering, mock WA, last-mile ch
     },
   );
   await pool.query("UPDATE users SET is_active=true WHERE id=$1", [maker.id]);
+  const other = (await pool.query("INSERT INTO branches(name) VALUES ($1) RETURNING id",[key+"-other"])).rows[0];
+  await t.test("changing the configurator office after claim stops delivery and retry",async () => {
+    await pool.query("UPDATE students SET status='new' WHERE id=$1",[student.id]);
+    await pool.query("UPDATE students SET status=$2 WHERE id=$1",[student.id,key]);
+    const n = (await intents()).find(r=>r.status==="queued" && r.channel==="whatsapp" && r.entity_kind==="student");
+    assert.ok(n);
+    let entered = 0, sent = 0;
+    try {
+      await processPipelineNotices(async p=>{
+        entered++;
+        await pool.query("UPDATE users SET branch_id=$1 WHERE id=$2",[other.id,maker.id]);
+        await p.beforeSend();
+        sent++;
+        return {externalMessageId:"unexpected"} as any;
+      }, "whatsapp");
+      assert.equal(entered,1);
+      assert.equal(sent,0);
+      const [row] = (await intents()).filter(r=>r.id===n.id);
+      assert.equal(row.status,"skipped");
+      assert.equal(row.error_code,"NOTICE_BINDING_CHANGED");
+    } finally {
+      await pool.query("UPDATE users SET branch_id=$1 WHERE id=$2",[branch.id,maker.id]);
+    }
+  });
+  await t.test("a timed-out lease cannot authorize a delayed send",async () => {
+    await pool.query("UPDATE students SET status='new' WHERE id=$1",[student.id]);
+    await pool.query("UPDATE students SET status=$2 WHERE id=$1",[student.id,key]);
+    const n = (await intents()).find(r=>r.status==="queued" && r.channel==="whatsapp" && r.entity_kind==="student");
+    assert.ok(n);
+    let entered=0,sent=0;
+    await processPipelineNotices(async p=>{
+      entered++;
+      await pool.query("UPDATE pipeline_notice_dispatches SET claimed_at=now()-interval '12 minutes' WHERE id=$1",[n.id]);
+      await p.beforeSend();
+      sent++;
+      return {externalMessageId:"unexpected"} as any;
+    }, "whatsapp");
+    assert.equal(entered,1);
+    assert.equal(sent,0);
+    const row=(await intents()).find(r=>r.id===n.id);
+    assert.equal(row.status,"skipped");
+  });
+  await t.test("another tenant's expired work claim is unchanged even for an elevated test connection",async () => {
+    const item=(await intents()).find(r=>r.entity_kind==="work" && r.channel==="whatsapp");
+    assert.ok(item);
+    await pool.query("UPDATE pipeline_notice_dispatches SET status='processing', claimed_at=now()-interval '12 minutes' WHERE id=$1",[item.id]);
+    process.env.WORK_PIPELINES_TENANT_ID=randomUUID();
+    try {
+      await processPipelineNotices(mock,"whatsapp");
+      assert.equal((await intents()).find(r=>r.id===item.id).status,"processing");
+    } finally {
+      process.env.WORK_PIPELINES_TENANT_ID=tenant;
+    }
+    await processPipelineNotices(mock,"whatsapp");
+    assert.equal((await intents()).find(r=>r.id===item.id).status,"unknown");
+  });
 });

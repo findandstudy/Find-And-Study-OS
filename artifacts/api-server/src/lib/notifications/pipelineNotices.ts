@@ -15,6 +15,10 @@ import { observeQueueCycle } from "../queueObservations";
 import { sendPipelineWhatsAppSnapshot, WhatsAppTemplateSendError } from "../inbox/startWhatsAppTemplate";
 
 type Intent = Notice & { sender_revision: number | null };
+// Explicit worker scope also applies to maintenance/recovery, even when
+// invoked from a privileged migration connection in the disposable suite.
+const dispatchScope = `((entity_kind <> 'work' AND tenant_id IS NULL AND board_id IS NULL)
+  OR (entity_kind = 'work' AND tenant_id::text=current_setting('app.work_pipeline_tenant',true) AND board_id IS NOT NULL))`;
 async function scoped<T>(fn: (c: any) => Promise<T>): Promise<T> {
   let discardConnection = false;
   const c = await pool.connect();
@@ -57,8 +61,9 @@ export async function boundPipelineNotice(c: any, n: Intent) {
     const { rows: related } = await c.query(
       `SELECT * FROM pipeline_notice_dispatches
        WHERE origin_txid=$1 AND journey_key=$2 AND channel=$3
-         AND entity_kind=ANY($4::text[]) ORDER BY id LIMIT 16`,
-      [n.origin_txid, n.journey_key, n.channel, n.entity_kind === "lead" ? ["application", "student"] : ["application"]],
+         AND entity_kind=ANY($4::text[]) AND ${dispatchScope} AND tenant_id IS NOT DISTINCT FROM $5::uuid
+         AND board_id IS NOT DISTINCT FROM $6::uuid ORDER BY id LIMIT 16`,
+      [n.origin_txid, n.journey_key, n.channel, n.entity_kind === "lead" ? ["application", "student"] : ["application"], n.tenant_id, n.board_id],
     );
     for (const higher of related as Notice[]) {
       const recipient = await noticeContext(c, higher);
@@ -139,8 +144,10 @@ export async function processPipelineNotices(
   // Ambiguous/crashed WhatsApp sends are never automatically retried.
   await scoped((c) =>
     c.query(
-      "UPDATE pipeline_notice_dispatches SET status='unknown',error_code='NOTICE_CLAIM_EXPIRED',updated_at=now() WHERE status='processing' AND claimed_at<now()-interval '10 minutes' AND ($1::text IS NULL OR channel=$1)",
-      [channel ?? null],
+      `UPDATE pipeline_notice_dispatches SET status='unknown',error_code='NOTICE_CLAIM_EXPIRED',updated_at=now()
+       WHERE status='processing' AND claimed_at<now()-interval '10 minutes' AND ${dispatchScope}
+         AND ((channel='email' AND $1) OR (channel='whatsapp' AND $2))`,
+      [emailEnabled, whatsappEnabled],
     ),
   );
   let count = 0;
@@ -148,7 +155,8 @@ export async function processPipelineNotices(
     const token = randomUUID();
     const claimed = await scoped(async (c) => {
       const r = await c.query(
-        "SELECT * FROM pipeline_notice_dispatches WHERE status='queued' AND next_attempt_at <= now() AND ((channel='email' AND $1) OR (channel='whatsapp' AND $2)) ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED",
+        `SELECT * FROM pipeline_notice_dispatches WHERE status='queued' AND next_attempt_at <= now() AND ${dispatchScope}
+         AND ((channel='email' AND $1) OR (channel='whatsapp' AND $2)) ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED`,
         [emailEnabled, whatsappEnabled],
       );
       const n = r.rows[0] as Intent | undefined;
@@ -166,7 +174,13 @@ export async function processPipelineNotices(
           throw Error("NOTICE_RENDER_MISSING");
         const q = await c.query(
           `INSERT INTO email_queue(to_email,subject,html_body,text_body,sender_account_id,sender_revision,template_version_id,idempotency_key)
-     VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(idempotency_key) DO UPDATE SET id=email_queue.id RETURNING id`,
+     VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(idempotency_key) DO UPDATE SET id=email_queue.id
+     WHERE (email_queue.to_email,email_queue.subject,email_queue.html_body,email_queue.text_body,
+            email_queue.sender_account_id,email_queue.sender_revision,email_queue.template_version_id)
+       IS NOT DISTINCT FROM
+           (excluded.to_email,excluded.subject,excluded.html_body,excluded.text_body,
+            excluded.sender_account_id,excluded.sender_revision,excluded.template_version_id)
+     RETURNING id`,
           [
             b.email,
             b.rendered.subject,
@@ -178,6 +192,10 @@ export async function processPipelineNotices(
             "pipeline-notice:" + n.id,
           ],
         );
+        if (!q.rows[0]) {
+          await c.query("UPDATE pipeline_notice_dispatches SET status='skipped',error_code='NOTICE_BINDING_CHANGED',updated_at=now() WHERE id=$1", [n.id]);
+          return { skip: true } as const;
+        }
         await c.query(
           "UPDATE pipeline_notice_dispatches SET status='enqueued',email_queue_id=$2,recipient_hash=$3,context_hash=$4,updated_at=now() WHERE id=$1",
           [n.id, q.rows[0].id, fingerprint(b), contextHash(b)],
@@ -200,6 +218,7 @@ export async function processPipelineNotices(
       continue;
     }
     const { n, b } = claimed;
+    let preflightStarted = false;
     let providerStarted = false;
     try {
       const [actor] = await db
@@ -222,17 +241,24 @@ export async function processPipelineNotices(
         channelAccountId: b.policy.channelAccountId!,
         context: b.variables,
         beforeSend: async () => {
+          if (preflightStarted) throw Error("NOTICE_ALREADY_DISPATCHED");
+          preflightStarted = true;
           if (process.env.ALLOW_LIVE_INTEGRATIONS !== "true" && !mockWhatsApp)
             throw Error("NOTICE_RUNTIME_DISABLED");
           await scoped(async (c) => {
             const r = await c.query(
-              "SELECT * FROM pipeline_notice_dispatches WHERE id=$1 AND status='processing' AND claim_token=$2",
+              `SELECT * FROM pipeline_notice_dispatches WHERE id=$1 AND status='processing' AND claim_token=$2
+                 AND channel='whatsapp' AND claimed_at>=now()-interval '10 minutes' AND ${dispatchScope} FOR UPDATE`,
               [n.id, token],
             );
             if (!r.rows[0]) throw Error("NOTICE_CLAIM_LOST");
             const now = await boundPipelineNotice(c, r.rows[0]);
             if (
               "code" in now ||
+              r.rows[0].recipient_hash !== fingerprint(b) || r.rows[0].context_hash !== contextHash(b) ||
+              r.rows[0].event_binding_hash !== n.event_binding_hash ||
+              r.rows[0].tenant_id !== n.tenant_id || r.rows[0].board_id !== n.board_id ||
+              r.rows[0].entity_kind !== n.entity_kind || r.rows[0].entity_id !== n.entity_id ||
               fingerprint(now) !== fingerprint(b) ||
               contextHash(now) !== contextHash(b)
             )
@@ -241,16 +267,19 @@ export async function processPipelineNotices(
           providerStarted = true;
         },
       });
+      if (!providerStarted) throw Error("NOTICE_SEND_UNCONFIRMED");
       await scoped((c) =>
         c.query(
-          "UPDATE pipeline_notice_dispatches SET status='sent',provider_message_id=$3,updated_at=now() WHERE id=$1 AND claim_token=$2 AND status='processing'",
+          `UPDATE pipeline_notice_dispatches SET status='sent',provider_message_id=$3,updated_at=now()
+           WHERE id=$1 AND claim_token=$2 AND status='processing' AND ${dispatchScope}`,
           [n.id, token, result.externalMessageId ?? result.providerBroadcastId],
         ),
       );
       count++;
     } catch (error) {
       const denied = error instanceof WhatsAppTemplateSendError && error.status < 500;
-      const bindingChanged = error instanceof Error && error.message === "NOTICE_BINDING_CHANGED";
+      const bindingChanged = error instanceof Error &&
+        ["NOTICE_BINDING_CHANGED", "NOTICE_CLAIM_LOST", "NOTICE_SEND_UNCONFIRMED"].includes(error.message);
       const retry = !providerStarted && !denied && !bindingChanged && (n.attempts ?? 0) < 2;
       const status = retry ? "queued" : providerStarted ? "unknown" : denied || bindingChanged ? "skipped" : "failed";
       const code = providerStarted ? "NOTICE_DELIVERY_UNCONFIRMED" : denied
@@ -260,7 +289,7 @@ export async function processPipelineNotices(
           `UPDATE pipeline_notice_dispatches
            SET status=$3,error_code=$4,claim_token=NULL,claimed_at=NULL,
              next_attempt_at=CASE WHEN $3='queued' THEN now()+make_interval(secs=>30*attempts) ELSE next_attempt_at END,updated_at=now()
-           WHERE id=$1 AND claim_token=$2 AND status='processing'`,
+           WHERE id=$1 AND claim_token=$2 AND status='processing' AND ${dispatchScope}`,
           [n.id, token, status, code],
         ),
       );

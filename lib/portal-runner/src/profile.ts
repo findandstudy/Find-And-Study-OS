@@ -32,6 +32,7 @@ import {
   educationRecordsTable,
   studentEducationRecordsTable,
 } from "@workspace/db";
+import { verifyPortalOperation } from "./workerScope.js";
 import { approvedPortalDocument } from "./mandatoryDocuments.js";
 import { eq, and, isNull, isNotNull, or, desc } from "drizzle-orm";
 import { buildProfile, mapDocType, REQUIRED_DOCS, extractStudentDocumentRefs, selectPriorSchoolName, buildSignedDocumentPath, validateIdentityFields, formatIdentityErrors, portalPreflightManifest, sitPassportIdentityProofFromDocument } from "@workspace/portal-adapters";
@@ -884,7 +885,9 @@ async function collectDocuments(
  */
 export async function buildStudentProfile(
   submissionId: number,
+  check: () => Promise<void>,
 ): Promise<StudentProfileResult> {
+  await verifyPortalOperation(check, { submissionId });
   // ----- 1. Load submission ------------------------------------------------
   const [sub] = await db
     .select()
@@ -1032,6 +1035,7 @@ export async function buildStudentProfile(
     profile.universityName = meta.targetUniversityName;
   }
 
+  await verifyPortalOperation(check, { submissionId, applicationId: app.id, universityKey: sub.universityKey });
   const dl = await downloadStudentDocuments(
     sub.studentId,
     app.id,
@@ -1070,7 +1074,9 @@ export async function buildStudentProfile(
  */
 export async function buildProfileFromApplication(
   applicationId: number,
+  check: () => Promise<void>,
 ): Promise<StudentProfileResult> {
+  await verifyPortalOperation(check, { applicationId, submissionId: undefined, mode: "dry" });
   const [app] = await db
     .select()
     .from(applicationsTable)
@@ -1117,6 +1123,7 @@ export async function buildProfileFromApplication(
   }
   (profile as any).phoneE164  = student.phoneE164 ?? null;
   (profile as any).phone_e164 = student.phoneE164 ?? null;
+  await verifyPortalOperation(check, { applicationId: app.id, submissionId: undefined, mode: "dry" });
   const dl = await downloadStudentDocuments(
     app.studentId,
     app.id,

@@ -31,6 +31,7 @@ import { portalExecutionAdmissionGate } from "./admission/portalAdmissionEligibi
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { verifyPortalOperation } from "./workerScope.js";
 import { PortalDocumentsPending } from "./mandatoryDocuments.js";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { auditLogsTable, portalSubmissionsTable as queue, db } from "@workspace/db";
@@ -116,6 +117,7 @@ export async function runSubmission(
   creds?: ResolvedCreds,
   opts?: {
     headless?: boolean;
+    diagnosticApplicationId?: number;
     revalidateWorker?: () => Promise<void>;
     adapterKey?: string;
     /** Program-mapping key override (multi-portal account key when routed). */
@@ -125,10 +127,17 @@ export async function runSubmission(
   },
 ): Promise<RunResult> {
   async function requireCurrentAdmission() {
-    await opts?.revalidateWorker?.();
-    if (submission.mode !== "real") return;
-    const gate = await portalExecutionAdmissionGate(submission.id,submission.universityKey,profile);
-    if (!gate.ready) throw new Error(`ADMISSION_REVIEW_REQUIRED: ${gate.code}`);
+    if (submission.mode === "real") {
+      const gate = await portalExecutionAdmissionGate(submission.id,submission.universityKey,profile);
+      if (!gate.ready) throw new Error(`ADMISSION_REVIEW_REQUIRED: ${gate.code}`);
+    }
+    const diagnostic = opts?.diagnosticApplicationId !== undefined;
+    if (!creds?.user || !creds.password || !opts?.adapterKey || (diagnostic && submission.mode !== "dry"))
+      throw new Error("PORTAL_EXECUTION_SCOPE_REQUIRED");
+    await verifyPortalOperation(opts.revalidateWorker, {
+      ...(diagnostic ? {applicationId: opts.diagnosticApplicationId, submissionId: undefined} : {submissionId: submission.id}),
+      mode: submission.mode, universityKey: submission.universityKey, adapterKey: opts.adapterKey,
+    });
   }
   try { await requireCurrentAdmission(); }
   catch (error) { await cleanup(tempDir); throw error; }
@@ -283,15 +292,7 @@ export async function runSubmission(
     }
   }
 
-  // ----- 3. Creds required for real mode; optional for dry (browser dry run) --
   const isDry = submission.mode !== "real";
-
-  if (!isDry && !creds) {
-    await cleanup(tempDir);
-    throw new Error(
-      `MISSING_CREDS: real mode requires resolved credentials for key="${submission.universityKey}"`,
-    );
-  }
 
   // ----- 4. Login + submit -------------------------------------------------
   // doSubmit=true for real mode; doSubmit=false for dry mode (fill form, no click)

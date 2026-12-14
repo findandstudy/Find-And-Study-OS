@@ -79,14 +79,14 @@ async function main(): Promise<void> {
 
   const binding = verification.binding;
   const revalidateWorker = await bindDiagnosticDryRun(applicationId, universityKey, binding);
-  const profile = await buildProfileFromApplication(applicationId);
+  const profile = await buildProfileFromApplication(applicationId, revalidateWorker);
   try {
     await revalidateWorker();
     const creds = await resolveVerifiedPortalCreds(binding);
     const run = await runSubmission({
       id: Date.now(), universityKey,
       universityName: profile.profile.universityName ?? universityKey, mode: "dry",
-    }, profile.profile, profile.files, profile.tempDir, creds, { adapterKey, headless: false, revalidateWorker });
+    }, profile.profile, profile.files, profile.tempDir, creds, { adapterKey, headless: false, revalidateWorker, diagnosticApplicationId: applicationId });
     console.log("[portal:dry] Complete", {
       dry: run.meta["dryRun"] === true,
       missing: profile.missingSlots.length,

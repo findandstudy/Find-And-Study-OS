@@ -82,7 +82,7 @@ async function run(): Promise<void> {
     const binding = verificationBefore?.binding;
     if (!binding) throw new Error("PORTAL_VERIFICATION_REQUIRED");
     const revalidateWorker = await bindPortalExecution(sub, WORKER_ID, binding, sub.mode);
-    const profileResult = await buildStudentProfile(sub.id);
+    const profileResult = await buildStudentProfile(sub.id, revalidateWorker);
     profileDirectory = profileResult.tempDir;
     await revalidateWorker();
     const creds = await resolveVerifiedPortalCreds(binding);

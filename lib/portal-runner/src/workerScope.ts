@@ -7,6 +7,26 @@ import { getPortalExecutionVerification, samePortalPartnerVerificationBinding,
 import { resolveAdapterKey } from "./resolveAdapter.js";
 import { requireApprovedPortalDocuments } from "./mandatoryDocuments.js";
 
+// A check belongs to a single target. It cannot be replaced with an
+// empty callback or reused to promote a diagnostic run to a submission.
+type ScopeCheck = () => Promise<void>;
+interface BoundTarget {
+  applicationId: number;
+  submissionId?: number;
+  universityKey: string;
+  adapterKey: string;
+  mode: "dry" | "real";
+}
+const verified = new WeakMap<ScopeCheck, BoundTarget>();
+
+export async function verifyPortalOperation(check: ScopeCheck | undefined, expected: Partial<BoundTarget>) {
+  const target = check && verified.get(check);
+  if (!check || !target || !Object.keys(expected).length ||
+      (Object.keys(expected) as (keyof BoundTarget)[]).some(key => expected[key] !== target[key]))
+    throw new Error("PORTAL_EXECUTION_SCOPE_REQUIRED");
+  await check();
+}
+
 // Every queue consumer, including a targeted retry, must own the same lease
 // and use the same verified account through profile, login and submit.
 export async function bindPortalExecution(
@@ -28,6 +48,8 @@ export async function bindPortalExecution(
     await requirePortalWorkerScope(claim, workerId, binding, revision);
   }
   await revalidateWorker();
+  verified.set(revalidateWorker, {applicationId:claim.applicationId, submissionId:claim.id,
+    universityKey:claim.universityKey, adapterKey:binding.adapterKey, mode});
   return revalidateWorker;
 }
 
@@ -54,6 +76,7 @@ export async function bindDiagnosticDryRun(applicationId: number, universityKey:
     await validateProfileTarget(applicationId, binding, revision);
   }
   await revalidateWorker();
+  verified.set(revalidateWorker, {applicationId, universityKey, adapterKey:binding.adapterKey, mode:"dry"});
   return revalidateWorker;
 }
 

@@ -84,7 +84,9 @@ export async function noticeContext(
       contact: NoticeContact | null;
     }
 > {
-  if (Date.now() - new Date(n.created_at).getTime() > 86400000)
+  if (n.entity_kind !== "work" && (n.tenant_id != null || n.board_id != null))
+    return { code: "NOTICE_SCOPE_CHANGED" };
+  if (!Number.isFinite(new Date(n.created_at).getTime()) || Date.now() - new Date(n.created_at).getTime() > 86400000)
     return { code: "NOTICE_EXPIRED" };
   let record: any,
     stage: any,
@@ -176,15 +178,21 @@ export async function noticeContext(
     return { code: "NOTICE_POLICY_CHANGED" };
   }
   const actor = await c.query(
-    "SELECT id FROM users WHERE id=$1 AND is_active=true AND deleted_at IS NULL AND role IN ('admin','super_admin')",
+    "SELECT id, role, branch_id FROM users WHERE id=$1 AND is_active=true AND deleted_at IS NULL AND role IN ('admin','super_admin')",
     [policy.configuredById],
   );
   if (!actor.rows.length) return { code: "NOTICE_CONFIGURATOR_INACTIVE" };
+  if (n.entity_kind !== "work" && actor.rows[0].role !== "super_admin" &&
+      actor.rows[0].branch_id !== record.branch_id) return { code: "NOTICE_SCOPE_CHANGED" };
   let agent: any = null;
   if (agentId) {
     const r = await c.query(
       `SELECT a.* FROM agents a JOIN agent_branches ab ON ab.agent_id=a.id AND ab.branch_id=$2
-       WHERE a.id=$1 AND a.deleted_at IS NULL AND a.status='active' AND a.access_tier='full'`,
+       WHERE a.id=$1 AND a.deleted_at IS NULL AND a.status='active' AND a.access_tier='full'
+         AND (a.parent_agent_id IS NULL OR EXISTS (
+           SELECT 1 FROM agents parent JOIN agent_branches pb ON pb.agent_id=parent.id AND pb.branch_id=ab.branch_id
+           WHERE parent.id=a.parent_agent_id AND parent.parent_agent_id IS NULL AND parent.deleted_at IS NULL
+             AND parent.status='active' AND parent.access_tier='full'))`,
       [agentId, record.branch_id],
     );
     agent = r.rows[0];
