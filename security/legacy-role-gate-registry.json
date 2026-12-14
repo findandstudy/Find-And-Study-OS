@@ -1409,9 +1409,9 @@
       "directRoleChecks": 0,
       "authOnlyRouteCandidates": 0,
       "publicRouteCandidates": 7,
-      "enforcement": "legacy_quarantine",
+      "enforcement": "public_reviewed",
       "owner": "Platform Engineering",
-      "note": "Route-local review required before corridor migration."
+      "note": "Seven public callbacks, no user session or role grant. Challenge tokens, signed raw delivery per direct receiver, locked active Zernio identity, authenticated form replay receipts. Staging delivery and access fixtures cover the receiver boundary. Downstream workers remain separately gated."
     },
     {
       "path": "artifacts/api-server/src/routes/website-detail-content.ts",

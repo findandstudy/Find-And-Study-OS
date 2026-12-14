@@ -14,6 +14,7 @@ const sourceRoots = [
   // Monitor the implementations used at runtime as well as the worker tree.
   join(repoRoot, "lib", "portal-runner", "src", "profile.ts"),
   join(repoRoot, "lib", "portal-runner", "src", "runner.ts"),
+  join(repoRoot, "lib", "portal-runner", "src", "stageWriteback.ts"),
 ];
 
 const surfacePatterns = [

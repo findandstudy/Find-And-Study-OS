@@ -140,7 +140,7 @@ try{
  await assert.rejects(requirePortalWorkerScope(claim,tag,binding,rev),/TARGET_CHANGED/);
  checks.push("portal credentials and lease require the verified account, live office, exact job, current version and shared scope");
  const {programDocumentRequirementsTable}=await import("@workspace/db");
- const {claimById,deferPortalDocuments,requireApprovedPortalDocuments,getApplicationMandatoryDocumentStatus,PortalDocumentsPending}=await import("@workspace/portal-runner");
+ const {claimById,writebackResult,deferPortalDocuments,requireApprovedPortalDocuments,getApplicationMandatoryDocumentStatus,PortalDocumentsPending}=await import("@workspace/portal-runner");
  const {checkMandatoryDocsForApplication}=await import("../src/lib/mandatoryDocs");
  const [required]=await db.insert(programDocumentRequirementsTable).values({programId:program.id,documentType:"passport",mandatory:true}).returning();
  const sample={studentId:student.id,name:"TEST ONLY",type:"passport",fileData:Buffer.from("TEST").toString("base64"),mimeType:"application/pdf"};
@@ -159,6 +159,12 @@ try{
  const retry=await claimById(job.id,tag);
  check("the same job is eligible when approved",retry?.id,job.id);
  check("the previous claim cannot release a new attempt",await deferPortalDocuments(claim,tag),false);
+ assert.ok(retry);
+ await assert.rejects(writebackResult(claim,tag,null,"STALE"),/PORTAL_SUBMISSION_LEASE_LOST/);
+ await assert.rejects(writebackResult(retry,tag+"-other",null,"FOREIGN"),/PORTAL_SUBMISSION_LEASE_LOST/);
+ await assert.rejects(writebackResult({...retry,applicationId:otherApp.id},tag,null,"RETARGET"),/PORTAL_SUBMISSION_LEASE_LOST/);
+ await assert.rejects(writebackResult({...retry,mode:"real"},tag,null,"MODE"),/PORTAL_SUBMISSION_LEASE_LOST/);
+ await requirePortalWorkerScope(retry,tag,binding);
  await requireApprovedPortalDocuments(workerApp.id);
  check("optional unapproved photos stay out of the packet",(await getApplicationMandatoryDocumentStatus(workerApp.id))?.uploaded,["passport"]);
  await db.update(documentsTable).set({status:"rejected"}).where(eq(documentsTable.id,packet[0].id));
@@ -168,6 +174,10 @@ try{
  const {mkdtemp,stat,rm}=await import("node:fs/promises");
  const {tmpdir}=await import("node:os");
  const {join}=await import("node:path");
+ await writebackResult(retry,tag,null,"SYNTHETIC_LOCAL_FAILURE");
+ await assert.rejects(writebackResult(retry,tag,null,"REPLAY"),/PORTAL_SUBMISSION_LEASE_LOST/);
+ const [winner]=await db.select().from(portalSubmissionsTable).where(eq(portalSubmissionsTable.id,job.id));
+ check("only the current attempt writes once",[winner.status,winner.lockedBy,winner.error],["failed",null,"SYNTHETIC_LOCAL_FAILURE"]);
  const scratch=await mkdtemp(join(tmpdir(),"portal-sub-"+job.id+"-"));
  const otherScratch=await mkdtemp(join(tmpdir(),"review-"+tag+"-"));
  const {buildStudentProfile,buildProfileFromApplication,runSubmission}=await import("@workspace/portal-runner");

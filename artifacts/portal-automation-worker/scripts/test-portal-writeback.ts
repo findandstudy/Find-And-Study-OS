@@ -22,12 +22,13 @@ import {
   portalSubmissionsTable,
   applicationsTable,
   studentsTable,
+  branchesTable,
   pipelineStagesTable,
   commissionsTable,
   serviceFeesTable,
 } from "@workspace/db";
 import { and, eq } from "drizzle-orm";
-import { writebackResult, type RunResult } from "@workspace/portal-runner";
+import { claimById, writebackResult, type ClaimedSubmission, type RunResult } from "@workspace/portal-runner";
 import type { VerifiedUniversityApplicationNumber } from "@workspace/portal-adapters";
 
 // ---------------------------------------------------------------------------
@@ -36,6 +37,8 @@ import type { VerifiedUniversityApplicationNumber } from "@workspace/portal-adap
 
 const RUN = `tw_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
 
+const owner = `worker-tw-${RUN}`;
+const branches: number[] = [];
 const cleanupSubIds: number[] = [];
 const cleanupAppIds: number[] = [];
 const cleanupStudentIds: number[] = [];
@@ -46,11 +49,15 @@ after(async () => {
   for (const id of cleanupAppIds)     await db.delete(serviceFeesTable).where(eq(serviceFeesTable.applicationId, id)).catch(() => {});
   for (const id of cleanupAppIds)     await db.delete(applicationsTable).where(eq(applicationsTable.id, id)).catch(() => {});
   for (const id of cleanupStudentIds) await db.delete(studentsTable).where(eq(studentsTable.id, id)).catch(() => {});
+  for (const id of branches) await db.delete(branchesTable).where(eq(branchesTable.id, id));
   setImmediate(() => process.exit(process.exitCode ?? 0));
 });
 
-async function seedRunningSubmission(mode: "real" | "dry" = "real"): Promise<{ subId: number; appId: number }> {
+async function seedRunningSubmission(mode: "real" | "dry" = "real"): Promise<{ subId: number; appId: number; claim: ClaimedSubmission }> {
+  const [branch] = await db.insert(branchesTable).values({name:`TW ${RUN} ${branches.length}`}).returning();
+  branches.push(branch.id);
   const [student] = await db.insert(studentsTable).values({
+    branchId: branch.id,
     firstName: "TW",
     lastName:  `Test_${RUN}`,
     email:     `tw_${Date.now()}@test.local`,
@@ -59,6 +66,7 @@ async function seedRunningSubmission(mode: "real" | "dry" = "real"): Promise<{ s
 
   const [app] = await db.insert(applicationsTable).values({
     studentId:     student.id,
+    branchId:      branch.id,
     stage:         "inquiry",
     country:       "Turkey",
     level:         "bachelor",
@@ -76,14 +84,13 @@ async function seedRunningSubmission(mode: "real" | "dry" = "real"): Promise<{ s
     universityKey: `tw_uni_${RUN}`,
     universityName: `TW_Uni_${RUN}`,
     mode,
-    status:        "running",
-    attempts:      1,
-    lockedBy:      `worker-tw-${RUN}`,
-    lockedAt:      new Date(),
+    status:        "queued",
   }).returning({ id: portalSubmissionsTable.id });
   cleanupSubIds.push(sub.id);
 
-  return { subId: sub.id, appId: app.id };
+  const claim = await claimById(sub.id, owner);
+  assert.ok(claim);
+  return { subId: sub.id, appId: app.id, claim };
 }
 
 function makeRunResult(result: {
@@ -141,9 +148,9 @@ async function lookupStageKey(key: string): Promise<string | null> {
 // ---------------------------------------------------------------------------
 
 test("TW1: submitted=true → status=submitted, stage=awaiting_offer (if stage exists)", async () => {
-  const { subId, appId } = await seedRunningSubmission();
+  const { subId, appId, claim } = await seedRunningSubmission();
 
-  await writebackResult(subId, makeRunResult({ submitted: true }));
+  await writebackResult(claim, owner, makeRunResult({ submitted: true }));
 
   const [sub] = await db.select().from(portalSubmissionsTable).where(eq(portalSubmissionsTable.id, subId));
   assert.equal(sub.status, "submitted", "submission status=submitted");
@@ -170,9 +177,9 @@ test("TW1: submitted=true → status=submitted, stage=awaiting_offer (if stage e
 // ---------------------------------------------------------------------------
 
 test("TW2: programMissing=true → status=program_missing, stage=documents_collected (if stage exists)", async () => {
-  const { subId, appId } = await seedRunningSubmission();
+  const { subId, appId, claim } = await seedRunningSubmission();
 
-  await writebackResult(subId, makeRunResult({ programMissing: true }));
+  await writebackResult(claim, owner, makeRunResult({ programMissing: true }));
 
   const [sub] = await db.select().from(portalSubmissionsTable).where(eq(portalSubmissionsTable.id, subId));
   assert.equal(sub.status, "program_missing", "submission status=program_missing");
@@ -191,9 +198,9 @@ test("TW2: programMissing=true → status=program_missing, stage=documents_colle
 // ---------------------------------------------------------------------------
 
 test("TW3: alreadyExists=true → status=already_exists, stage=all_registered (if stage exists)", async () => {
-  const { subId, appId } = await seedRunningSubmission();
+  const { subId, appId, claim } = await seedRunningSubmission();
 
-  await writebackResult(subId, makeRunResult({ alreadyExists: true }));
+  await writebackResult(claim, owner, makeRunResult({ alreadyExists: true }));
 
   const [sub] = await db.select().from(portalSubmissionsTable).where(eq(portalSubmissionsTable.id, subId));
   assert.equal(sub.status, "already_exists", "submission status=already_exists");
@@ -215,9 +222,9 @@ test("TW3: alreadyExists=true → status=already_exists, stage=all_registered (i
 // ---------------------------------------------------------------------------
 
 test("TW4: null result (error) → status=failed, application stage unchanged", async () => {
-  const { subId, appId } = await seedRunningSubmission();
+  const { subId, appId, claim } = await seedRunningSubmission();
 
-  await writebackResult(subId, null, "ADAPTER_CRASH: connection refused");
+  await writebackResult(claim, owner, null, "ADAPTER_CRASH: connection refused");
 
   const [sub] = await db.select().from(portalSubmissionsTable).where(eq(portalSubmissionsTable.id, subId));
   assert.equal(sub.status, "failed",                               "submission status=failed");
@@ -232,10 +239,9 @@ test("TW4: null result (error) → status=failed, application stage unchanged", 
 // ---------------------------------------------------------------------------
 
 test("TW5: programFull=true (dry) → status=program_full, meta written, stage unchanged", async () => {
-  const { subId, appId } = await seedRunningSubmission("dry");
+  const { subId, appId, claim } = await seedRunningSubmission("dry");
 
-  await writebackResult(
-    subId,
+  await writebackResult(claim, owner,
     makeRunResult({
       programFull:      true,
       adapterKey:       "altinbas",
@@ -271,10 +277,9 @@ test("TW5: programFull=true (dry) → status=program_full, meta written, stage u
 });
 
 test("TW6: Altınbaş programFull=true → status=program_full, stage=quota_full (if stage exists)", async () => {
-  const { subId, appId } = await seedRunningSubmission();
+  const { subId, appId, claim } = await seedRunningSubmission();
 
-  await writebackResult(
-    subId,
+  await writebackResult(claim, owner,
     makeRunResult({
       adapterKey: "altinbas",
       programFull: true,
@@ -305,10 +310,9 @@ test("TW6: Altınbaş programFull=true → status=program_full, stage=quota_full
 });
 
 test("TW7: a portal locator never becomes the university application number", async () => {
-  const { subId, appId } = await seedRunningSubmission();
+  const { subId, appId, claim } = await seedRunningSubmission();
 
-  await writebackResult(
-    subId,
+  await writebackResult(claim, owner,
     makeRunResult({
       submitted: true,
       externalRef: "https://portal.example/applications/internal-row-9981",
@@ -329,10 +333,9 @@ test("TW7: a portal locator never becomes the university application number", as
 });
 
 test("TW8: proof-bound official number populates an empty Application field", async () => {
-  const { subId, appId } = await seedRunningSubmission();
+  const { subId, appId, claim } = await seedRunningSubmission();
 
-  await writebackResult(
-    subId,
+  await writebackResult(claim, owner,
     makeRunResult({
       submitted: true,
       externalRef: "internal-row-9982",
@@ -355,14 +358,13 @@ test("TW8: proof-bound official number populates an empty Application field", as
 });
 
 test("TW9: automation preserves a conflicting canonical application number", async () => {
-  const { subId, appId } = await seedRunningSubmission();
+  const { subId, appId, claim } = await seedRunningSubmission();
   await db
     .update(applicationsTable)
     .set({ universityApplicationId: "STAFF-CONFIRMED-42" })
     .where(eq(applicationsTable.id, appId));
 
-  await writebackResult(
-    subId,
+  await writebackResult(claim, owner,
     makeRunResult({
       submitted: true,
       verifiedApplicationNumber: {
@@ -384,8 +386,8 @@ test("TW9: automation preserves a conflicting canonical application number", asy
 });
 
 test("TW10: an unverified session leaves the application stage and provider commitment untouched", async () => {
-  const { subId, appId } = await seedRunningSubmission();
-  await writebackResult(subId, {
+  const { subId, appId, claim } = await seedRunningSubmission();
+  await writebackResult(claim, owner, {
     ...makeRunResult({}),
     result: { submitted: false, alreadyExists: false, programMissing: false, blockedReason: "auth_failed" },
   });
@@ -400,4 +402,21 @@ test("TW10: an unverified session leaves the application stage and provider comm
   assert.match(sub.error ?? "", /^auth_failed:/);
   assert.equal(sub.providerCommittedAt, null);
   assert.equal(app.stage, "inquiry");
+});
+
+test("TW11: an office change retains the provider receipt but blocks local projection and replay", async () => {
+  const { subId, appId, claim } = await seedRunningSubmission();
+  const [other] = await db.insert(branchesTable).values({name:`Other ${RUN}`}).returning();
+  branches.push(other.id);
+  await db.update(applicationsTable).set({branchId:other.id}).where(eq(applicationsTable.id,appId));
+  const result = makeRunResult({submitted:true});
+  await assert.rejects(writebackResult(claim, owner, result), /PORTAL_PROJECTION_RECONCILIATION_REQUIRED/);
+  const [sub] = await db.select().from(portalSubmissionsTable).where(eq(portalSubmissionsTable.id, subId));
+  assert.equal(sub.status, "submitted");
+  assert.ok(sub.providerCommittedAt);
+  const [app] = await db.select().from(applicationsTable).where(eq(applicationsTable.id, appId));
+  assert.equal(app.stage,"inquiry");
+  assert.equal(app.universityApplicationId,null);
+  assert.deepEqual(await db.select({id:commissionsTable.id}).from(commissionsTable).where(eq(commissionsTable.applicationId, appId)),[]);
+  await assert.rejects(writebackResult(claim, owner, result), /PORTAL_SUBMISSION_LEASE_LOST/);
 });

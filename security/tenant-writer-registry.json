@@ -2140,10 +2140,12 @@
     {
       "path": "artifacts/api-server/src/routes/webhooks.ts",
       "ownership": "public_ingress",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Communications",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Direct registration requires a matching verified account per target before any insert. Zernio and form registration recheck locked integration identity and status. Staging synthetic mixed-batch and replay checks. Ingress only, downstream handlers reviewed separately.",
+      "reviewSha256": "91a12a19ad8fbf4dd7bdae887c26f567fbd4d1f9d5fb30e10b49e53c9e86c636"
     },
     {
       "path": "artifacts/api-server/src/routes/website-detail-content.ts",
@@ -2553,6 +2555,15 @@
       "owner": "Admissions Platform",
       "externalPilot": "quarantine",
       "note": "Work board transactions, background capture and interactive session guards. Existing boards may have historical mixed-branch membership. Cross-branch policy review remains open."
+    },
+    {
+      "path": "lib/portal-runner/src/stageWriteback.ts",
+      "ownership": "external_integration",
+      "owner": "Portal Automation",
+      "enforcement": "quarantine_required",
+      "externalPilot": "quarantine",
+      "risk": "critical",
+      "note": "Provider receipt, application projection and finance reconciliation. Require live lease generation and verified target at completion."
     }
   ]
 }

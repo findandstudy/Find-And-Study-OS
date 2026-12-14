@@ -44,7 +44,7 @@ import {
 } from "@workspace/db";
 import portalAutomationRouter from "../src/routes/portalAutomation.js";
 import { mapDocType, REQUIRED_DOCS } from "@workspace/portal-adapters";
-import { claimNext, releaseStale, writebackResult } from "@workspace/portal-runner";
+import { claimById, claimNext, releaseStale, writebackResult } from "@workspace/portal-runner";
 
 // ---------------------------------------------------------------------------
 // Run-specific tag (avoids cross-run pollution)
@@ -414,7 +414,9 @@ test("TSR1: writebackResult stores result.detail in resultJson for program_missi
   const appId        = await seedApp(studentId);
   const submissionId = await seedSubmission(appId, studentId, "queued");
 
-  await writebackResult(submissionId, {
+  const claim = await claimById(submissionId, RUN_ID);
+  assert.ok(claim);
+  await writebackResult(claim, RUN_ID, {
     result: {
       submitted:      false,
       alreadyExists:  false,
@@ -452,7 +454,9 @@ test("TSR2: writebackResult stores filledSlots and missingSlots from meta in res
   const appId        = await seedApp(studentId);
   const submissionId = await seedSubmission(appId, studentId, "queued");
 
-  await writebackResult(submissionId, {
+  const claim = await claimById(submissionId, RUN_ID);
+  assert.ok(claim);
+  await writebackResult(claim, RUN_ID, {
     result: {
       submitted:      false,
       alreadyExists:  false,

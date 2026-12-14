@@ -220,13 +220,13 @@ async function loadQueuePolicy(): Promise<{
   };
 }
 
-async function processClaimedSubmission(sub: ClaimedSubmission): Promise<void> {
+async function processClaimedSubmission(sub: ClaimedSubmission, leaseId: string): Promise<void> {
   console.log(`[portal-worker] Claimed submission #${sub.id} (attempt ${sub.attempts}/${sub.maxAttempts})` + ` app=${sub.applicationId} uni=${sub.universityKey} mode=${sub.mode}`);
 
   let profileDirectory: string | undefined;
   let runResult = null;
   let verificationBefore: Awaited<ReturnType<typeof getPortalExecutionVerification>> = null;
-  let adapterRunStarted = false;
+  let verifyDryRun: (() => Promise<void>) | undefined;
   let executionUniversityKey = sub.universityKey;
   let executionAdapterKey = sub.adapterKey;
   const dryRunRequestKey = sub.mode === "dry"
@@ -263,12 +263,12 @@ async function processClaimedSubmission(sub: ClaimedSubmission): Promise<void> {
         ? "PORTAL_TEST_LOGIN_OR_STRICT_ADAPTER_REQUIRED"
         : "PARTNER_VERIFICATION_REQUIRED: current test-login and strict dry-run receipts are required";
       console.error(`[portal-worker] Submission #${sub.id} blocked before portal access: ${reason}`);
-      await writebackResult(sub.id, null, reason, WORKER_ID);
+      await writebackResult(sub, leaseId, null, reason);
       return;
     }
     const binding = verificationBefore?.binding;
     if (!binding) throw new Error("PORTAL_VERIFICATION_REQUIRED");
-    const revalidateWorker = await bindPortalExecution(sub, WORKER_ID, binding);
+    const revalidateWorker = await bindPortalExecution(sub, leaseId, binding);
     const profileResult = await buildStudentProfile(sub.id, revalidateWorker);
     profileDirectory = profileResult.tempDir;
     await revalidateWorker();
@@ -286,11 +286,11 @@ async function processClaimedSubmission(sub: ClaimedSubmission): Promise<void> {
     if (!isSitFamilyKey(adapterKey) && profileResult.hasContentBearingDocs && profileResult.filledSlots.length === 0) {
       const reason = `document-bearing student has 0 filled upload slots for adapter=${adapterKey}` + ` (uni=${sub.universityKey}) — refusing to submit with empty document fields;` + ` missing=[${profileResult.missingSlots.join(", ")}]`;
       console.error(`[portal-worker] Submission #${sub.id} blocked: ${reason}`);
-      await writebackResult(sub.id, null, reason, WORKER_ID);
+      await writebackResult(sub, leaseId, null, reason);
       return;
     }
 
-    adapterRunStarted = true;
+    if (sub.mode === "dry") verifyDryRun = revalidateWorker;
     runResult = await runSubmission(sub, profileResult.profile, profileResult.files, profileResult.tempDir, creds, { adapterKey, revalidateWorker });
 
     if (sub.mode === "dry" && runResult.meta["dryRun"] === true) {
@@ -307,6 +307,7 @@ async function processClaimedSubmission(sub: ClaimedSubmission): Promise<void> {
       ) {
         throw new Error("STRICT_DRY_RUN_BINDING_CHANGED");
       }
+      await revalidateWorker();
       const dryRunPassed = resolveWritebackTarget(runResult.result, runResult.meta).submissionStatus === "dry_run";
       await recordPortalPartnerVerificationReceipt({
         binding: verificationBefore.binding,
@@ -329,12 +330,13 @@ async function processClaimedSubmission(sub: ClaimedSubmission): Promise<void> {
     console.log(`[portal-worker] Submission #${sub.id} run complete —` + ` submitted=${runResult.result.submitted}` + ` alreadyExists=${runResult.result.alreadyExists}` + ` programMissing=${runResult.result.programMissing}` + ` programFull=${runResult.result.programFull ?? false}`);
   } catch (err) {
     if (err instanceof PortalDocumentsPending) {
-      await deferPortalDocuments(sub, WORKER_ID);
+      await deferPortalDocuments(sub, leaseId);
       return;
     }
     const msg = err instanceof Error && /^(PORTAL_[A-Z_]+|STRICT_DRY_RUN_BINDING_CHANGED)$/.test(err.message)
       ? err.message : "PORTAL_EXECUTION_FAILED";
-    if (sub.mode === "dry" && adapterRunStarted && verificationBefore?.binding) {
+    if (sub.mode === "dry" && verifyDryRun && verificationBefore?.binding &&
+        await verifyDryRun().then(() => true, () => false)) {
       const verificationAfter = await getPortalExecutionVerification({
         universityKey: executionUniversityKey,
         adapterKey: executionAdapterKey,
@@ -362,13 +364,13 @@ async function processClaimedSubmission(sub: ClaimedSubmission): Promise<void> {
       }
     }
     console.error(`[portal-worker] Submission #${sub.id} failed: ${msg}`);
-    await writebackResult(sub.id, null, msg, WORKER_ID, portalEvidenceFromError(err));
+    await writebackResult(sub, leaseId, null, msg, portalEvidenceFromError(err));
     return;
   } finally {
     if (profileDirectory) await cleanupPortalProfile(profileDirectory);
   }
 
-  await writebackResult(sub.id, runResult, undefined, WORKER_ID);
+  await writebackResult(sub, leaseId, runResult);
 
   // Program-fallback orchestrator: when the portal reports the requested
   // programme is full ("Kontenjan Dolu") OR the programme is not found in the
@@ -389,7 +391,8 @@ async function processClaimedSubmission(sub: ClaimedSubmission): Promise<void> {
       });
       if (
         !fallbackVerification?.testLoginPassed ||
-        !fallbackVerification.strictDryRunPassed
+        !fallbackVerification.strictDryRunPassed ||
+        !samePortalPartnerVerificationBinding(verificationBefore?.binding ?? null, fallbackVerification.binding ?? null)
       ) {
         console.error(
           `[portal-worker] Submission #${sub.id} fallback blocked: current partner verification is missing`,
@@ -400,13 +403,12 @@ async function processClaimedSubmission(sub: ClaimedSubmission): Promise<void> {
       const trigger = runResult?.result?.programFull ? "program_full" : "program_missing";
       console.log(`[portal-worker] Submission #${sub.id} ${trigger} → fallback outcome=${outcome.status}`);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      console.error(`[portal-worker] Submission #${sub.id} fallback orchestrator failed (non-fatal): ${msg}`);
+      console.error(`[portal-worker] Submission #${sub.id} fallback orchestration failed`);
     }
   }
 }
 
-async function processLease(lease: ClaimedSubmissionLease): Promise<void> {
+async function processLease(lease: ClaimedSubmissionLease, leaseId: string): Promise<void> {
   let processing = true;
   let heartbeatChain = Promise.resolve();
   const heartbeatTimer = setInterval(() => {
@@ -418,15 +420,14 @@ async function processLease(lease: ClaimedSubmissionLease): Promise<void> {
           console.error(`[portal-worker] Lost claim ownership for submission #${lease.submission.id}` + ` lane=${lease.laneKey} slot=${lease.slot}`);
         }
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        console.error(`[portal-worker] Heartbeat failed for submission #${lease.submission.id}` + ` lane=${lease.laneKey} slot=${lease.slot}: ${message}`);
+        console.error(`[portal-worker] Heartbeat failed for submission #${lease.submission.id}` + ` lane=${lease.laneKey} slot=${lease.slot}`);
       }
     });
   }, LANE_POLICY.heartbeatMs);
   heartbeatTimer.unref?.();
 
   try {
-    await processClaimedSubmission(lease.submission);
+    await processClaimedSubmission(lease.submission, leaseId);
   } finally {
     processing = false;
     clearInterval(heartbeatTimer);
@@ -435,13 +436,12 @@ async function processLease(lease: ClaimedSubmissionLease): Promise<void> {
   }
 }
 
-function startLease(lease: ClaimedSubmissionLease): void {
+function startLease(lease: ClaimedSubmissionLease, leaseId: string): void {
   const submissionId = lease.submission.id;
   console.log(`[portal-worker] Starting lane=${lease.laneKey} slot=${lease.slot}` + ` submission #${submissionId}`);
-  const promise = processLease(lease)
+  const promise = processLease(lease, leaseId)
     .catch((error) => {
-      const message = error instanceof Error ? error.message : String(error);
-      console.error(`[portal-worker] Lane execution failed for submission #${submissionId}` + ` lane=${lease.laneKey} slot=${lease.slot}: ${message}`);
+      console.error(`[portal-worker] Lane execution failed for submission #${submissionId}` + ` lane=${lease.laneKey} slot=${lease.slot}`);
     })
     .finally(() => {
       activeJobs.delete(submissionId);
@@ -504,7 +504,9 @@ async function tick(): Promise<void> {
   if (SUBMISSION_EXECUTION_MODES.length === 0) return;
 
   while (!stopping && activeJobs.size < LANE_POLICY.globalConcurrency) {
-    const lease = await claimNextWithLaneLease(WORKER_ID, {
+    // A dry-run crash recovery can reset attempts, so give each lease its own owner.
+    const leaseId = `${WORKER_ID}-${randomUUID()}`;
+    const lease = await claimNextWithLaneLease(leaseId, {
       universityKeys: claimKeys,
       triggerStages,
       defaultLaneConcurrency: LANE_POLICY.defaultLaneConcurrency,
@@ -514,11 +516,11 @@ async function tick(): Promise<void> {
     });
     if (!lease) break;
     if (stopping) {
-      await requeueStuck(lease.submission.id, WORKER_ID);
+      await requeueStuck(lease.submission.id, leaseId);
       await lease.release();
       break;
     }
-    startLease(lease);
+    startLease(lease, leaseId);
   }
 }
 
@@ -528,7 +530,7 @@ async function loop(): Promise<void> {
       schedulerTick = tick();
       await schedulerTick;
     } catch (err) {
-      console.error("[portal-worker] Unexpected tick error:", err);
+      console.error("[portal-worker] Unexpected tick error");
     } finally {
       schedulerTick = null;
     }
@@ -586,7 +588,7 @@ async function beginShutdown(signal: string, exitCode: number): Promise<void> {
       exitCode = 1;
     }
     await pool.end().catch((error) => {
-      console.error("[portal-worker] PostgreSQL pool shutdown failed:", error);
+      console.error("[portal-worker] PostgreSQL pool shutdown failed");
       exitCode = 1;
     });
     process.exit(exitCode);
@@ -601,15 +603,15 @@ process.once("SIGINT", () => {
   void beginShutdown("SIGINT", 0);
 });
 process.once("unhandledRejection", (reason) => {
-  console.error("[portal-worker] Fatal unhandled promise rejection:", reason);
+  console.error("[portal-worker] Fatal unhandled promise rejection");
   void beginShutdown("unhandledRejection", 1);
 });
 process.once("uncaughtException", (err) => {
-  console.error("[portal-worker] Fatal uncaught exception:", err);
+  console.error("[portal-worker] Fatal uncaught exception");
   void beginShutdown("uncaughtException", 1);
 });
 
 loop().catch((err) => {
-  console.error("[portal-worker] Fatal loop error:", err);
+  console.error("[portal-worker] Fatal loop error");
   void beginShutdown("fatalLoopError", 1);
 });

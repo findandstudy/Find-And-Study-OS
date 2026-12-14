@@ -123,7 +123,7 @@ async function run(): Promise<void> {
     // -----------------------------------------------------------------------
     // Step 8: Write back result to DB + update application stage
     // -----------------------------------------------------------------------
-    await writebackResult(sub.id, runResult, undefined, WORKER_ID);
+    await writebackResult(sub, WORKER_ID, runResult);
 
     const status = runResult.meta["dryRun"]
       ? "dry_run"
@@ -171,7 +171,7 @@ async function run(): Promise<void> {
       }
     }
     console.error(`[force-drain] Adapter threw: ${msg}`);
-    await writebackResult(sub.id, null, msg, WORKER_ID).catch(() => {});
+    await writebackResult(sub, WORKER_ID, null, msg).catch(() => {});
   } finally {
     clearInterval(hbInterval);
     if (profileDirectory) await cleanupPortalProfile(profileDirectory);

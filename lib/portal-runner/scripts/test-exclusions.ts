@@ -40,7 +40,7 @@ import {
   portalUniversityExclusionsTable,
 } from "@workspace/db";
 import { eq } from "drizzle-orm";
-import { resolveNationalityExclusion, writebackResult } from "@workspace/portal-runner";
+import { resolveNationalityExclusion, writebackResult, claimById } from "@workspace/portal-runner";
 import { detectExclusiveRegion } from "@workspace/portal-adapters";
 
 // ---------------------------------------------------------------------------
@@ -221,11 +221,13 @@ test("EX-I1: exclusiveRegion result → status='exclusive_region', terminal, age
     universityKey:  key,
     universityName: uniName,
     mode:           "real",
-    status:         "running",
+    status:         "queued",
   }).returning({ id: portalSubmissionsTable.id });
   cleanupSubIds.push(sub.id);
 
-  await writebackResult(sub.id, {
+  const claim = await claimById(sub.id, RUN);
+  assert.ok(claim);
+  await writebackResult(claim, RUN, {
     result: {
       submitted:       false,
       alreadyExists:   false,

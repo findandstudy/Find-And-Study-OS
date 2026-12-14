@@ -293,7 +293,7 @@ async function drain(): Promise<void> {
         { adapterKey, revalidateWorker },
       );
 
-      await writebackResult(sub.id, runResult, undefined, WORKER_ID);
+      await writebackResult(sub, WORKER_ID, runResult);
 
       const status = runResult.meta["dryRun"]
         ? "dry_run"
@@ -314,11 +314,7 @@ async function drain(): Promise<void> {
       }
       const msg = "PORTAL_EXECUTION_FAILED";
       console.error(`[drain-once] #${sub.id} failed: ${msg}`);
-      await writebackResult(
-        sub.id,
-        null,
-        msg,
-        WORKER_ID,
+      await writebackResult(sub, WORKER_ID, null, msg,
         portalEvidenceFromError(err),
       );
       results.push({ id: sub.id, status: "failed", error: msg });

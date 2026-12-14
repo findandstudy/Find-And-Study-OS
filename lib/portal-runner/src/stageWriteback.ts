@@ -25,7 +25,8 @@ import {
   applicationsTable,
   pipelineStagesTable,
 } from "@workspace/db";
-import { and, eq, sql } from "drizzle-orm";
+import type { ClaimedSubmission } from "./queue.js";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import type { RunResult } from "./runner.js";
 import type { PortalRunEvidence } from "./portalEvidence.js";
 import {
@@ -42,22 +43,29 @@ import { syncApplicationFinance } from "./applicationFinanceSync.js";
 /**
  * Updates portal_submissions and (best-effort) the application stage.
  *
- * @param submissionId  The ID of the portal_submissions row
- * @param runResult     Null when the run threw an error
- * @param errorMessage  Set when runResult is null
- * @param workerId      When provided the UPDATE is guarded with
- *                      `locked_by = workerId` so a stale background write
- *                      (e.g. after an inline timeout + requeue) cannot
- *                      clobber a row that has since been re-claimed by
- *                      drain-once or another worker.
+ * The queue returns the row BEFORE incrementing attempts. A worker id alone
+ * does not distinguish two retries handled by the same process.
  */
 export async function writebackResult(
-  submissionId: number,
+  claim: ClaimedSubmission,
+  workerId: string,
   runResult: RunResult | null,
   errorMessage?: string,
-  workerId?: string,
   failureEvidence?: PortalRunEvidence | null,
 ): Promise<void> {
+  const submissionId = claim.id;
+  if (!workerId || !Number.isSafeInteger(claim.attempts) || claim.attempts < 0) {
+    throw new Error("PORTAL_SUBMISSION_LEASE_LOST");
+  }
+  const job = portalSubmissionsTable;
+  const lease = and(
+    eq(job.id, submissionId), eq(job.applicationId, claim.applicationId), eq(job.studentId, claim.studentId),
+    eq(job.status, "running"), eq(job.lockedBy, workerId), eq(job.attempts, claim.attempts + 1),
+    eq(job.mode, claim.mode), eq(job.universityKey, claim.universityKey),
+    sql`${job.adapterKey} is not distinct from ${claim.adapterKey}`,
+    sql`${job.enqueuedBy} is not distinct from ${claim.enqueuedBy}`,
+    isNull(job.organizationId), isNull(job.deletedAt), isNull(job.providerCommittedAt),
+  );
   const result = runResult?.result ?? null;
   // ----- 1. Load submission to get applicationId --------------------------
   const [sub] = await db
@@ -69,11 +77,10 @@ export async function writebackResult(
       providerCommittedAt: portalSubmissionsTable.providerCommittedAt,
     })
     .from(portalSubmissionsTable)
-    .where(eq(portalSubmissionsTable.id, submissionId));
+    .where(lease);
 
   if (!sub) {
-    console.error(`[writeback] Submission ${submissionId} not found`);
-    return;
+    throw new Error("PORTAL_SUBMISSION_LEASE_LOST");
   }
   const { submissionStatus, stageKey } = resolveWritebackTarget(
     result,
@@ -91,9 +98,7 @@ export async function writebackResult(
     (submissionStatus === "submitted" || submissionStatus === "already_exists");
 
   // ----- 2. Update portal_submissions -------------------------------------
-  // If workerId is provided we guard with locked_by = workerId so that a
-  // stale background write (from an inline process that timed out and was
-  // requeued) cannot clobber a row that has since been re-claimed.
+  // Compare again at the write. Only the winning attempt may project its result.
   const updated = await db
     .update(portalSubmissionsTable)
     .set({
@@ -179,101 +184,67 @@ export async function writebackResult(
       lockedBy:       null,
       updatedAt:      new Date(),
     })
-    .where(
-      workerId !== undefined
-        ? and(
-            eq(portalSubmissionsTable.id, submissionId),
-            eq(portalSubmissionsTable.lockedBy, workerId),
-          )
-        : eq(portalSubmissionsTable.id, submissionId),
-    )
-    .returning({ id: portalSubmissionsTable.id });
+    .where(and(lease, eq(job.submissionAction, sub.submissionAction)))
+    .returning({ revision: sql<string>`xmin::text` });
 
-  if (workerId !== undefined && updated.length === 0) {
-    throw new Error("PORTAL_SUBMISSION_LEASE_LOST");
-  }
+  if (!updated.length) throw new Error("PORTAL_SUBMISSION_LEASE_LOST");
 
-  // ----- 3. Best-effort canonical application reference sync -------------
-  // external_ref is an adapter-defined locator and never becomes the canonical
-  // university number by itself. Only explicit proof-bearing evidence may
-  // populate the Application tab; conflicting values are preserved.
-  if (
-    sub.mode === "real" && sub.applicationId &&
-    (submissionStatus === "submitted" || submissionStatus === "already_exists") &&
-    result?.verifiedApplicationNumber
-  ) {
-    try {
-      const [application] = await db
-        .select({ universityApplicationId: applicationsTable.universityApplicationId })
-        .from(applicationsTable)
-        .where(eq(applicationsTable.id, sub.applicationId));
-      const plan = planUniversityApplicationIdSync(
-        application?.universityApplicationId,
-        result.verifiedApplicationNumber,
-      );
-      if (plan.action === "set") {
-        const updated = await db
-          .update(applicationsTable)
-          .set({ universityApplicationId: plan.value, updatedAt: new Date() })
-          .where(and(
-            eq(applicationsTable.id, sub.applicationId),
-            sql`(${applicationsTable.universityApplicationId} IS NULL OR btrim(${applicationsTable.universityApplicationId}) = '')`,
-          ))
-          .returning({ id: applicationsTable.id });
-        if (updated.length > 0) {
-          console.log(
-            `[writeback] Submission #${submissionId}: canonical university application ID stored for app #${sub.applicationId}`,
-          );
-        } else {
-          console.warn(
-            `[writeback] Submission #${submissionId}: canonical university application ID changed concurrently for app #${sub.applicationId}; preserving current value`,
-          );
+  // Keep the provider receipt even when the local projection cannot proceed.
+  // The application, student, branch and winning queue revision must still
+  // agree. Never start a new provider request to recover a projection failure.
+  if (sub.mode !== "real" || !sub.applicationId || (!stageKey && !result?.verifiedApplicationNumber)) return;
+  const applicationId = sub.applicationId;
+  try {
+    await db.transaction(async tx => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(74021, ${applicationId})`);
+      const linked = await tx.execute(sql`
+        select a.id from applications a
+        join students s on s.id=a.student_id and s.deleted_at is null
+        join branches b on b.id=s.branch_id and b.id=a.branch_id and b.archived_at is null
+        join portal_submissions p on p.application_id=a.id and p.student_id=s.id
+        where p.id=${submissionId} and p.xmin::text=${updated[0].revision}
+          and a.id=${applicationId} and s.id=${claim.studentId} and a.deleted_at is null
+          and a.agent_id is not distinct from s.agent_id
+          and (a.agent_id is null or exists (
+            select 1 from agents ag join agent_branches ab on ab.agent_id=ag.id and ab.branch_id=b.id
+            where ag.id=a.agent_id and ag.deleted_at is null and ag.status='active' and ag.access_tier='full'
+              and (ag.parent_agent_id is null or exists (
+                select 1 from agents parent join agent_branches pb on pb.agent_id=parent.id and pb.branch_id=b.id
+                where parent.id=ag.parent_agent_id and parent.parent_agent_id is null and parent.deleted_at is null
+                  and parent.status='active' and parent.access_tier='full' for share of parent,pb))
+            for share of ag,ab))
+        for update of a for share of s,b,p`);
+      if (linked.rows.length !== 1) throw new Error("PORTAL_TARGET_CHANGED");
+
+      if ((submissionStatus === "submitted" || submissionStatus === "already_exists") &&
+          result?.verifiedApplicationNumber) {
+        const [application] = await tx.select({
+          universityApplicationId: applicationsTable.universityApplicationId,
+        }).from(applicationsTable).where(eq(applicationsTable.id, applicationId));
+        const plan = planUniversityApplicationIdSync(
+          application.universityApplicationId, result.verifiedApplicationNumber,
+        );
+        if (plan.action === "set") {
+          await tx.update(applicationsTable)
+            .set({ universityApplicationId: plan.value, updatedAt: new Date() })
+            .where(and(eq(applicationsTable.id, applicationId),
+              sql`nullif(btrim(${applicationsTable.universityApplicationId}), '') is null`));
         }
-      } else if (plan.action === "conflict") {
-        console.warn(
-          `[writeback] Submission #${submissionId}: university application ID conflict for app #${sub.applicationId}; preserving canonical value`,
-        );
       }
-    } catch (err) {
-      console.error("[writeback] Application reference sync failed (non-fatal):", err);
-    }
-  }
-
-  // ----- 4. Best-effort application stage update --------------------------
-  if (stageKey && sub.applicationId && sub.mode === "real") {
-    try {
-      const [stageRow] = await db
-        .select({ key: pipelineStagesTable.key })
-        .from(pipelineStagesTable)
-        .where(
-          and(
-            eq(pipelineStagesTable.entityType, "application"),
-            eq(pipelineStagesTable.key, stageKey),
-          ),
-        );
-
-      if (stageRow) {
-        await db
-          .update(applicationsTable)
-          .set({ stage: stageKey, updatedAt: new Date() })
-          .where(eq(applicationsTable.id, sub.applicationId));
-
-        await syncApplicationFinance(sub.applicationId);
-
-        console.log(
-          `[writeback] Submission #${submissionId}: status=${submissionStatus} → app #${sub.applicationId} stage=${stageKey}`,
-        );
-      } else {
-        console.warn(
-          `[writeback] Target stage "${stageKey}" not found in pipeline_stages; skipping stage update`,
-        );
+      if (!stageKey) return;
+      const [stage] = await tx.select({ key: pipelineStagesTable.key }).from(pipelineStagesTable)
+        .where(and(eq(pipelineStagesTable.entityType, "application"), eq(pipelineStagesTable.key, stageKey)))
+        .for("share");
+      if (!stage) {
+        console.warn(`[writeback] Submission #${submissionId}: target stage not configured`);
+        return;
       }
-    } catch (err) {
-      console.error("[writeback] Stage update failed (non-fatal):", err);
-    }
-  } else {
-    console.log(
-      `[writeback] Submission #${submissionId}: status=${submissionStatus} (no stage change)`,
-    );
+      await tx.update(applicationsTable).set({ stage: stageKey, updatedAt: new Date() })
+        .where(eq(applicationsTable.id, applicationId));
+      await syncApplicationFinance(applicationId, tx);
+    });
+  } catch {
+    console.error(`[writeback] Submission #${submissionId}: local reconciliation required`);
+    throw new Error("PORTAL_PROJECTION_RECONCILIATION_REQUIRED");
   }
 }

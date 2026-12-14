@@ -227,7 +227,7 @@ async function main(): Promise<void> {
       }
     }
     console.error(`[run-once] Run failed: ${msg}`);
-    await writebackResult(sub.id, null, msg, WORKER_ID);
+    await writebackResult(sub, WORKER_ID, null, msg);
     process.exitCode = 1;
     return;
   } finally {
@@ -235,7 +235,7 @@ async function main(): Promise<void> {
   }
 
   // ----- 4. Write back result ----------------------------------------------
-  await writebackResult(sub.id, runResult, undefined, WORKER_ID);
+  await writebackResult(sub, WORKER_ID, runResult);
   console.log(`[run-once] Writeback complete — submission #${sub.id} done`);
 
 }
