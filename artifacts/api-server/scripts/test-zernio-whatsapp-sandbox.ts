@@ -15,6 +15,14 @@ const staging = {
   BACKGROUND_JOBS_ENABLED: "false",
   AI_EXTERNAL_AUTO_REPLY_KILL_SWITCH: "true",
 };
+// The database pool is not used here. Model an eligible staging runtime
+// only for the lifetime of each isolated transport test with mocked fetch.
+test.beforeEach(t => {
+  const original = process.env;
+  process.env = { ...original, ...staging };
+  t.after(() => { process.env = original; });
+});
+
 const key = "zrk_synthetic_fixture_only";
 const phone = "+12025550152";
 const differentPhone = "+12025550154";
@@ -23,6 +31,24 @@ const number = {
   phoneNumber: "+12025550153", accountId: "shared-123",
   template: { name: "sandbox_start", language: "en" }, isSandbox: true,
 };
+
+test("transport denies requests before fetch outside the isolated setup and checks again before sending", async t => {
+  let calls = 0;
+  t.mock.method(globalThis, "fetch", async (url:string, init:RequestInit) => {
+    calls++;
+    assert.equal(init.method, "GET");
+    return Response.json(url.endsWith("/phone-numbers") ? { sandbox:number } : { sessions:[] });
+  });
+  process.env.BACKGROUND_JOBS_ENABLED = "true";
+  await assert.rejects(readZernioSandbox(key, phone), { code:"sandbox_unavailable" });
+  assert.equal(calls, 0);
+  process.env.BACKGROUND_JOBS_ENABLED = "false";
+  await assert.rejects(activateZernioSandbox(key, phone, async () => {
+    delete process.env.AI_EXTERNAL_AUTO_REPLY_KILL_SWITCH;
+    return true;
+  }), { code:"sandbox_unavailable" });
+  assert.equal(calls,2);
+});
 
 test("the real test path is bound to staging with all general sends disabled", () => {
   assert.equal(zernioSandboxAllowed(staging), true);
@@ -111,6 +137,31 @@ const visibleReply = {
   id: "verified-reply", conversationId: thread.id, accountId: thread.accountId, platform: thread.platform,
   message: "Sandbox hello", direction: "incoming", createdAt: new Date(Date.now() - 5000).toISOString(),
 };
+
+test("partial conversation pages, duplicate message IDs and changed thread bindings never send", async t => {
+  let partial = true;
+  let duplicate = false;
+  let posts = 0;
+  t.mock.method(globalThis, "fetch", async (raw:string, init:RequestInit) => {
+    if (init.method !== "GET") { posts++; return Response.json({}); }
+    const path = new URL(raw).pathname;
+    if (path.endsWith("/phone-numbers")) return Response.json({sandbox:number});
+    if (path.endsWith("/sandbox/sessions")) return Response.json({sessions:[
+      {phoneE164:thread.participantId,status:"active",expiresAt:expiry()},
+    ]});
+    if (path.endsWith("/inbox/conversations")) return Response.json({data:[thread],pagination:{hasMore:partial}});
+    return Response.json({messages:duplicate ? [visibleReply,visibleReply] : [visibleReply]});
+  });
+  const send = () => sendZernioSandboxChat(key, phone, {action:"reply", message:"Test only", requestId:"test"},
+    async () => false, { setupId:"synthetic", identity:"0".repeat(64) });
+  await assert.rejects(send(), {code:"provider_unavailable"});
+  partial = false;
+  duplicate = true;
+  await assert.rejects(send(), {code:"provider_unavailable"});
+  duplicate = false;
+  await assert.rejects(send(), {code:"sandbox_setup_required"});
+  assert.equal(posts,0);
+});
 
 test("the inbox reads only the active phone's exact sandbox account and thread", async t => {
   let responseAccount = thread.accountId;

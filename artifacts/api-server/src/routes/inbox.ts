@@ -908,7 +908,7 @@ router.get(
         return;
       }
       try {
-        const file = await loadSandboxInboxMedia(sandboxSetup, attachment, messageId, index);
+        const file = await loadSandboxInboxMedia(sandboxSetup, attachment);
         if (!await stillVisible()) return;
         const audio = attachment.type === "audio" && /^audio\/(?:ogg|opus|mpeg|aac|amr|webm|mp4|wav)$/.test(file.mimeType);
         res.set({
@@ -5537,7 +5537,7 @@ export async function saveInboxMessageDocument(req: Request, res: ExpressRespons
     let resolvedFilename: string;
     try {
       if (sandboxSetup && sandboxFile) {
-        const file = await loadSandboxInboxMedia(sandboxSetup, sandboxFile, msgId, attachIndex);
+        const file = await loadSandboxInboxMedia(sandboxSetup, sandboxFile);
         fileBuffer = file.bytes;
         resolvedMimeType = file.mimeType;
         resolvedFilename = file.name;
@@ -5738,15 +5738,15 @@ router.post(
       return;
     }
 
-    const { docType } = req.body as { docType?: string };
-
-    const [conv] = await db.select().from(conversationsTable).where(eq(conversationsTable.id, conversationId));
-    if (!conv) { res.status(404).json({ error: "Conversation not found" }); return; }
-
-    const [msg] = await db.select().from(messagesTable).where(
-      and(eq(messagesTable.id, msgId), eq(messagesTable.conversationId, conversationId))
-    );
-    if (!msg) { res.status(404).json({ error: "Message not found" }); return; }
+    res.setHeader("Cache-Control", "private, no-store");
+    const docType = typeof req.body?.docType === "string" ? req.body.docType : undefined;
+    const msg = await inboxMediaSnapshot(req, msgId, true);
+    if (!msg || msg.conversationId !== conversationId) {
+      res.status(404).json({ error: "Message not found" });
+      return;
+    }
+    const conv = { ...msg, metadata: msg.conversationMetadata };
+    const current = async () => (await inboxMediaSnapshot(req, msgId, true))?.revision === msg.revision;
 
     const meta = (msg.metadata ?? {}) as Record<string, any>;
     const zernioAtts: Array<Record<string, any>> = [
@@ -5776,7 +5776,7 @@ router.post(
 
     const sandboxSetup = sandboxInboxSetupId(conv.metadata);
     const sandboxFile = sandboxSetup ? sandboxInboxAttachment(meta, attachIndex) : undefined;
-    if (!attachUrl && !waMediaId && !sandboxFile) {
+    if ((sandboxSetup && !sandboxFile) || (!attachUrl && !waMediaId && !sandboxFile)) {
       res.json({ extracted: {} });
       return;
     }
@@ -5811,12 +5811,16 @@ router.post(
 
     try {
       if (sandboxSetup && sandboxFile) {
-        const file = await loadSandboxInboxMedia(sandboxSetup, sandboxFile, msgId, attachIndex);
+        const file = await loadSandboxInboxMedia(sandboxSetup, sandboxFile);
         const invalid = await validateStudentDocumentBuffer(docType ?? "document", file.name, file.mimeType, file.bytes);
         if (invalid) { res.status(422).json({ error: invalid.message }); return; }
         fileBuffer = file.bytes;
         resolvedMimeType = file.mimeType;
       } else if (waMediaId) {
+        if (conv.channel !== "whatsapp" || !/^[0-9]{1,64}$/.test(waMediaId)) {
+          res.status(404).json({ error: "Unknown attachment" });
+          return;
+        }
         const waConfig = await resolveOutboundConfig<WhatsAppConfig>("whatsapp", conv.channelAccountId, conv.communicationPipelineId);
         const accessToken = (waConfig?.accessToken ?? process.env.WA_ACCESS_TOKEN ?? "").trim();
         if (!accessToken) {
@@ -5825,7 +5829,7 @@ router.post(
         }
         const infoRes = await fetch(
           `https://graph.facebook.com/${META_API_VERSION}/${waMediaId}`,
-          { headers: { Authorization: `Bearer ${accessToken}` } }
+          { headers: { Authorization: `Bearer ${accessToken}` }, redirect: "error", signal: AbortSignal.timeout(15_000) }
         );
         if (!infoRes.ok) {
           console.warn(`[INBOX extract-for-student] WA media info failed ${infoRes.status} for ${waMediaId}`);
@@ -5894,7 +5898,7 @@ router.post(
         res.status(err.httpStatus).json({ error: err.code });
         return;
       }
-      console.warn("[INBOX extract-for-student] media fetch error:", err?.message ?? err);
+      console.warn("[INBOX extract-for-student] media unavailable");
       res.json({ extracted: {} });
       return;
     }
@@ -5934,7 +5938,7 @@ router.post(
             blocks: contentBlocks, maxTokens: 4096, signal: documentAiRequestSignal(req, res),
             authorize: async () => {
               await assertDocumentAiActorCurrent(req, true);
-              if (!canManageZernioSandbox(req)) throw new DocumentAiFailure("POLICY");
+              if (!canManageZernioSandbox(req) || !await current()) throw new DocumentAiFailure("POLICY");
             },
           }),
         );
@@ -5943,11 +5947,14 @@ router.post(
         const { client } = await getDocumentAiConnection("claude", { fallbackToDefault: false });
         const message = await documentAiScheduler.run(
           { laneKey: "inbox-document", connectionKey: "claude" },
-          () => client.messages.create({
-            model: "claude-sonnet-4-6",
-            max_tokens: 4096,
-            messages: [{ role: "user", content: contentBlocks }],
-          }),
+          async () => {
+            if (!await current()) throw new DocumentAiFailure("POLICY");
+            return client.messages.create({
+              model: "claude-sonnet-4-6",
+              max_tokens: 4096,
+              messages: [{ role: "user", content: contentBlocks }],
+            });
+          },
         );
         text = message.content.find((block) => block.type === "text")?.text;
       }
@@ -5961,9 +5968,10 @@ router.post(
         return;
       }
 
+      if (!await current()) { res.status(404).json({ error: "Message not found" }); return; }
       res.json({ extracted: normalizeInboxStudentExtraction(extracted) });
     } catch (err: any) {
-      console.warn("[INBOX extract-for-student] AI extraction error:", err?.message ?? err);
+      console.warn("[INBOX extract-for-student] extraction unavailable");
       res.json({ extracted: {} });
     }
   }

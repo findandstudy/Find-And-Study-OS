@@ -309,9 +309,10 @@ router.post("/chat", limitProviderRequests, readMedia, async (req, res) => {
       const config = parseStoredZernioSandboxConfig(row?.config);
       if (!row || !config || command.data.setupId !== config.setupId) return false;
       const data = command.data;
+      let expected: { setupId: string; identity: string } | undefined;
       if (data.action === "reply") {
         const key = "zernio-sandbox:" + config.setupId;
-        const [target] = await tx.select({ id: conversationsTable.id }).from(conversationsTable)
+        const [target] = await tx.select({ id: conversationsTable.id, metadata: conversationsTable.metadata }).from(conversationsTable)
           .innerJoin(externalContactsTable, eq(externalContactsTable.id, conversationsTable.externalContactId))
           .where(and(eq(conversationsTable.id, data.conversationId), eq(conversationsTable.channel, "whatsapp"),
             eq(conversationsTable.externalThreadId, key), eq(conversationsTable.isArchived, false),
@@ -319,16 +320,18 @@ router.post("/chat", limitProviderRequests, readMedia, async (req, res) => {
             eq(externalContactsTable.externalId, key), eq(externalContactsTable.channel, "whatsapp"),
             sql`${externalContactsTable.metadata}->>'sandboxSetupId' = ${config.setupId}`,
             eq(externalContactsTable.isBlocked, false))).for("update");
-        if (!target) return false;
+        const identity = (target?.metadata as { sandboxThreadIdentity?: unknown } | undefined)?.sandboxThreadIdentity;
+        if (typeof identity !== "string" || !/^[a-f0-9]{64}$/.test(identity)) return false;
+        expected = { setupId: config.setupId, identity };
       }
       const receipt = await sendZernioSandboxChat(config.apiKey, config.phone,
         data.action === "reply" ? { ...data, media } : data, () =>
-          checkAndIncrementRateLimit("zernio-wa-sandbox:chat-start", 1, remoteWindowMs));
+          checkAndIncrementRateLimit("zernio-wa-sandbox:chat-start", 1, remoteWindowMs), expected);
       if (data.action === "reply" && media) {
         const externalMessageId = sandboxSentMediaId(config.setupId, receipt);
-        const [alreadySent] = await tx.select({ id: messagesTable.id }).from(messagesTable)
+        const [alreadySent] = await tx.select({ id: messagesTable.id, thread: messagesTable.conversationId, direction: messagesTable.direction }).from(messagesTable)
           .where(and(eq(messagesTable.channel, "whatsapp"), eq(messagesTable.externalMessageId, externalMessageId)));
-        if (alreadySent) return true;
+        if (alreadySent) return alreadySent.thread === data.conversationId && alreadySent.direction === "outbound";
         const { bytes, mimeType, filename, kind } = media;
         const localKey = await attachmentStorage.uploadBuffer({
           subdir: "inbox/sandbox/" + config.setupId, filename: "attachment", buffer: bytes, contentType: mimeType,

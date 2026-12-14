@@ -15,7 +15,8 @@ for (const [name, value] of Object.entries({
   STAGING_AUDIT_DISPOSABLE: "1", ALLOW_LIVE_INTEGRATIONS: "false", NODE_ENV: "test",
   EMAIL_DELIVERY_DISABLED: "true", BACKGROUND_JOBS_ENABLED: "false",
 })) assert.equal(process.env[name], value);
-const { db, pool, branchesTable, usersTable, conversationsTable, messagesTable, integrationsTable, sessionsTable, adminMfaCredentialsTable } = await import("@workspace/db");
+const { db, pool, branchesTable, usersTable, conversationsTable, messagesTable, integrationsTable, sessionsTable, adminMfaCredentialsTable,
+  studentsTable, externalContactsTable, documentsTable } = await import("@workspace/db");
 assert.deepEqual((await pool.query("select current_database() db, current_user u, inet_server_port() p")).rows[0],
   { db: "fasos_apply_local", u: "fas_migrator", p: 5433 });
 
@@ -24,7 +25,7 @@ test("verified chat stores a single private copy, plays byte ranges and isolates
   const { default: inbox } = await import("../src/routes/inbox");
   const { ZERNIO_SANDBOX_STAGING_ORIGIN: origin, ZERNIO_SANDBOX_KEY } = await import("../src/lib/inbox/zernioWhatsAppSandbox");
   const { encryptString } = await import("../src/lib/encryption");
-  const { presentSandboxInboxAttachments } = await import("../src/lib/inbox/zernioSandboxInbox");
+  const { presentSandboxInboxAttachments, sandboxInboxAttachment } = await import("../src/lib/inbox/zernioSandboxInbox");
   const { handleWriteAuthorityError } = await import("../src/lib/writeAuthority");
   const localFetch = globalThis.fetch;
   const directory = await mkdtemp(join(tmpdir(), "inbox-media-test-"));
@@ -43,6 +44,11 @@ test("verified chat stores a single private copy, plays byte ranges and isolates
   let sent = 0;
   let revokeBeforeSync = false;
   const sid = randomUUID();
+  const { PDFDocument } = await import("pdf-lib");
+  const pdf = await PDFDocument.create();
+  pdf.addPage();
+  const testPdf = new Uint8Array(await pdf.save());
+  let downloads = 0;
   const audio = Buffer.concat([Buffer.from("OggS"), Buffer.alloc(24), Buffer.from("OpusHead"), Buffer.alloc(32)]);
   t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
     const path = new URL(url).pathname;
@@ -56,10 +62,16 @@ test("verified chat stores a single private copy, plays byte ranges and isolates
       if (revokeBeforeSync) await db.delete(sessionsTable).where(eq(sessionsTable.sid, sid));
       return Response.json({ data: [thread], pagination: { hasMore: false } });
     }
-    assert.equal(path, "/api/v1/inbox/conversations/test-chat/messages");
+    if (path.endsWith("/whatsapp/media/test-pdf")) {
+      assert.equal(new URL(url).searchParams.get("accountId"), accountId);
+      downloads++;
+      return new Response(testPdf, { headers: { "content-type": "application/pdf" } });
+    }
+    assert.equal(path, "/api/v1/inbox/conversations/" + thread.id + "/messages");
     if (init.method === "GET") return Response.json({ messages: [
-      { ...baseRow, direction: "incoming", id: "test-in", message: "Hello" },
-      ...(sent ? [{ ...baseRow, direction: "outgoing", id: "test-out", message: null, platformMessageId: "test-receipt" }] : []),
+      { ...baseRow, conversationId:thread.id, direction: "incoming", id: "test-in", message: "Hello",
+        attachments: [{ type: "document", filename: "sample.pdf", mimeType: "application/pdf", payload: { id: "test-pdf" } }] },
+      ...(sent ? [{ ...baseRow, conversationId:thread.id, direction: "outgoing", id: "test-out", message: null, platformMessageId: "test-receipt" }] : []),
     ] });
     assert.ok(init.body instanceof FormData);
     assert.equal(init.body.get("voiceNote"), "true");
@@ -97,6 +109,7 @@ test("verified chat stores a single private copy, plays byte ranges and isolates
     config: { setupId, apiKey: encryptString("zrk_synthetic_fixture_only"), phone: encryptString("+" + participantId) },
   });
   const app = express();
+  app.use(express.json());
   let role = admin.role;
   app.use((req, _res, next) => { req.user = { ...admin, role }; req.cookies = { sid }; next(); });
   app.use("/sandbox", sandbox);
@@ -130,6 +143,31 @@ test("verified chat stores a single private copy, plays byte ranges and isolates
   assert.equal(await sync(), id);
   const rows = await db.select().from(messagesTable).where(eq(messagesTable.conversationId, id));
   assert.equal(rows.length, 2);
+  const incoming = rows.find(row => row.direction === "inbound")!;
+  const docId = sandboxInboxAttachment(incoming.metadata, 0)!.id;
+  const [person] = await db.insert(studentsTable).values({
+    firstName: "Synthetic", lastName: "Media", email: randomUUID() + "@example.invalid", branchId: branch.id,
+  }).returning();
+  const legacyPath = "/sandbox/chat/attachments/" + docId + "/save-as-document";
+  const regularPath = "/api/inbox/conversations/" + id + "/messages/" + incoming.id + "/attachments/0/save-as-document";
+  const save = (path: string, source: string = origin) => localFetch(root + path, {
+    method: "POST", headers: { origin: source, "content-type": "application/json" },
+    body: JSON.stringify({ ownerId: person.id, ownerType: "student", setupId, documentType: "diploma" }),
+  });
+  assert.equal((await save(legacyPath, "https://example.invalid")).status, 403);
+  assert.equal((await save(legacyPath)).status, 403);
+  assert.equal(downloads, 0);
+  await db.update(externalContactsTable).set({ studentId: person.id })
+    .where(eq(externalContactsTable.externalId, "zernio-sandbox:" + setupId));
+  const saved = await save(legacyPath);
+  assert.equal(saved.status, 201);
+  assert.equal((await saved.json()).alreadySaved, false);
+  assert.equal((await save(regularPath)).status, 409);
+  assert.equal(downloads, 1);
+  const documents = await db.select().from(documentsTable).where(eq(documentsTable.studentId, person.id));
+  assert.equal(documents.length, 1);
+  assert.equal(documents[0].status, "pending");
+  assert.equal(documents[0].sourceMessageId, incoming.id);
   const outbound = rows.find(row => row.direction === "outbound")!;
   const view = presentSandboxInboxAttachments(outbound.id, outbound.metadata);
   assert.equal(view.attachments[0].type, "audio");
@@ -143,6 +181,11 @@ test("verified chat stores a single private copy, plays byte ranges and isolates
   assert.equal(await played.text(), "OggS");
   assert.deepEqual(Buffer.from(await (await localFetch(url)).arrayBuffer()), audio);
   assert.equal((await localFetch(url, { headers: { range: "bytes=999-" } })).status, 416);
+  thread.id = "test-other";
+  assert.equal((await post("/sync")).status,409);
+  assert.equal((await post("",body)).status,409);
+  thread.id = "test-chat";
+  assert.equal(sent,1);
   role = "staff";
   assert.equal((await localFetch(url)).status, 404);
   role = admin.role;

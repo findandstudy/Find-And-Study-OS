@@ -95,12 +95,24 @@ async function readProviderBody(response: Response, maxBytes: number, failure: Z
   }
 }
 
+// Enforce the staging boundary at the transport too. Callers include both
+// the interactive inbox and the synthetic passport-renewal driver.
+function requireSandboxTransport(key: string) {
+  if (!zernioSandboxAllowed() || !sandboxApiKey.safeParse(key).success)
+    throw new ZernioSandboxError("sandbox_unavailable", 403);
+}
+
+export function sandboxThreadIdentity(setupId: string, accountId: string, threadId: string) {
+  return createHash("sha256").update(JSON.stringify([setupId, accountId, threadId])).digest("hex");
+}
+
 async function providerJson(
   apiKey: string,
   path: string,
   body?: Record<string, unknown> | FormData,
   idempotencyKey?: string,
 ): Promise<unknown> {
+  requireSandboxTransport(apiKey);
   const activation = path === sessionsPath && !!body;
   const failure = new ZernioSandboxError(
     activation ? "sandbox_activation_unknown" : body ? "sandbox_send_unconfirmed" : "provider_unavailable", 502,
@@ -141,6 +153,7 @@ async function lookupSandbox(apiKey: string, phone: string): Promise<{
   sender: z.infer<typeof sandboxNumber>;
   connection: SandboxStatus;
 }> {
+  if (!sandboxPhone.safeParse(phone).success) throw new ZernioSandboxError("sandbox_phone_invalid", 422);
   const [numbers, sessions] = await Promise.all([
     providerJson(apiKey, numbersPath),
     providerJson(apiKey, sessionsPath),
@@ -270,7 +283,7 @@ async function readConversation(apiKey: string, accountId: string, phone: string
   }
   const matching = result.data.data.filter(row =>
     row.accountId === accountId && row.platform === "whatsapp" && row.participantId.replace(/^\+/, "") === phone.slice(1));
-  if (matching.length > 1 || (!matching.length && result.data.pagination.hasMore)) {
+  if (matching.length > 1 || result.data.pagination.hasMore) {
     throw new ZernioSandboxError("provider_unavailable", 502);
   }
   const thread = matching[0];
@@ -279,11 +292,12 @@ async function readConversation(apiKey: string, accountId: string, phone: string
   const messagePath = conversationsPath + "/" + encodeURIComponent(thread.id) + "/messages";
   const params = new URLSearchParams({ accountId, sortOrder: "desc", limit: "20" });
   const page = messages.safeParse(await providerJson(apiKey, messagePath + "?" + params));
-  if (!page.success || page.data.messages.some(row => row.accountId !== accountId || row.conversationId !== thread.id)) {
+  if (!page.success || page.data.messages.some(row => row.accountId !== accountId || row.conversationId !== thread.id) ||
+      new Set(page.data.messages.map(row => row.id)).size !== page.data.messages.length) {
     throw new ZernioSandboxError("provider_unavailable", 502);
   }
   const newestInbound = Math.max(0, ...page.data.messages
-    .filter(row => row.direction === "incoming")
+    .filter(row => row.direction === "incoming" && !row.contentNotRetained)
     .map(row => Date.parse(row.createdAt)));
   const now = Date.now();
   return {
@@ -291,7 +305,7 @@ async function readConversation(apiKey: string, accountId: string, phone: string
     messagePath,
     replyAllowed: newestInbound <= now && newestInbound > now - 24 * 60 * 60 * 1000,
     messages: page.data.messages.map(row => ({
-      id: row.id, platformMessageId: row.platformMessageId, direction: row.direction, text: row.message, sentAt: row.createdAt,
+      id: row.id, platformMessageId: row.platformMessageId, direction: row.direction, text: row.contentNotRetained ? null : row.message, sentAt: row.createdAt,
       documents: sandboxDocuments(row, accountId),
     })).sort((left, right) => Date.parse(left.sentAt) - Date.parse(right.sentAt)),
   };
@@ -346,6 +360,7 @@ async function downloadSandboxMedia(apiKey: string, accountId: string, document:
   name: string | null;
   mimeType: string | null;
 }) {
+  requireSandboxTransport(apiKey);
   const failure = new ZernioSandboxError("sandbox_attachment_unavailable", 502);
   const tooLarge = new ZernioSandboxError("sandbox_attachment_too_large", 413);
   const query = new URLSearchParams({ accountId });
@@ -399,13 +414,18 @@ export async function sendZernioSandboxChat(
   phone: string,
   command: SandboxChatCommand,
   reserveStart: () => Promise<boolean>,
+  expected?: { setupId: string; identity: string },
 ) {
   const { sender, connection } = await lookupSandbox(apiKey, phone);
   if (connection.status !== "active") throw new ZernioSandboxError("sandbox_session_inactive", 409);
   const thread = await readConversation(apiKey, sender.accountId, phone);
+  const ensureActive = () => {
+    if (Date.parse(connection.expiresAt) <= Date.now()) throw new ZernioSandboxError("sandbox_session_inactive", 409);
+  };
   if (command.action === "start") {
     if (thread) throw new ZernioSandboxError("sandbox_chat_exists", 409);
     if (!await reserveStart()) throw new ZernioSandboxError("sandbox_rate_limited", 429);
+    ensureActive();
     const opened = receiptSchema.safeParse(await providerJson(apiKey, conversationsPath, {
       accountId: sender.accountId, participantId: phone.slice(1),
       templateName: sender.template.name, templateLanguage: sender.template.language, templateParams: [],
@@ -413,6 +433,8 @@ export async function sendZernioSandboxChat(
     if (opened.success) return opened.data.data.messageId;
   } else {
     if (!thread) throw new ZernioSandboxError("sandbox_chat_missing", 409);
+    if (expected && sandboxThreadIdentity(expected.setupId, sender.accountId, thread.id) !== expected.identity)
+      throw new ZernioSandboxError("sandbox_setup_required", 409);
     if (!thread.replyAllowed) throw new ZernioSandboxError("sandbox_reply_window_closed", 409);
     let body: FormData | Record<string, unknown> = { accountId: sender.accountId, message: command.message };
     if (command.media) {
@@ -426,6 +448,7 @@ export async function sendZernioSandboxChat(
       if (command.message) form.set("message", command.message);
       body = form;
     }
+    ensureActive();
     const sent = receiptSchema.safeParse(await providerJson(apiKey, thread.messagePath, body,
       "fas-staging-sandbox-" + command.requestId));
     if (sent.success && sent.data.data.conversationId === thread.id) return sent.data.data.messageId;

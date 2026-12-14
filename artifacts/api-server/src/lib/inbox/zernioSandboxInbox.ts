@@ -1,14 +1,14 @@
 import { createHash } from "node:crypto";
 import type { Request, RequestHandler } from "express";
-import { and, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
-import { conversationsTable, db, documentsTable, externalContactsTable, integrationsTable, messagesTable } from "@workspace/db";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import { conversationsTable, db, externalContactsTable, integrationsTable, messagesTable } from "@workspace/db";
 import { lockWriteActor, WriteAuthorityChanged } from "../writeAuthority";
 import { ObjectStorageService } from "../objectStorage";
 import { ensureAttachmentFilenameExtension } from "../inboxAttachmentMetadata";
 import { z } from "zod";
 import { decryptString, encryptString } from "../encryption";
 import {
-  parseStoredZernioSandboxConfig, readScopedZernioSandboxChat, readStoredZernioSandboxMedia,
+  parseStoredZernioSandboxConfig, readScopedZernioSandboxChat, readStoredZernioSandboxMedia, sandboxThreadIdentity,
   ZernioSandboxError, ZERNIO_SANDBOX_KEY, ZERNIO_SANDBOX_STAGING_ORIGIN, zernioSandboxAllowed,
 } from "./zernioWhatsAppSandbox";
 
@@ -85,6 +85,10 @@ export async function importSandboxInbox(settings: Settings, snapshot: ScopedSna
     return null;
   }
   const chat = snapshot.chat;
+  const identity = sandboxThreadIdentity(settings.setupId, snapshot.sender.accountId, chat.id);
+  const expiresAt = Date.parse(snapshot.connection.expiresAt);
+  const remoteMessageKey = (id: string) => "zernio-sandbox:" + createHash("sha256")
+    .update(JSON.stringify([settings.setupId, chat.id, id])).digest("hex");
   return db.transaction(async tx => {
     await lockSandboxOperator(tx, req);
     const actorId = req.user!.id;
@@ -92,7 +96,9 @@ export async function importSandboxInbox(settings: Settings, snapshot: ScopedSna
     // Serialize imports and recheck that the same setup is active before any write.
     const [integration] = await tx.select({ config: integrationsTable.config }).from(integrationsTable)
       .where(settingsCondition).for("update");
-    if (parseStoredZernioSandboxConfig(integration?.config)?.setupId !== settings.setupId) {
+    const current = parseStoredZernioSandboxConfig(integration?.config);
+    if (!current || current.setupId !== settings.setupId || settings.phone !== current.phone ||
+        settings.apiKey !== current.apiKey || !(expiresAt > Date.now())) {
       throw new ZernioSandboxError("sandbox_setup_required", 409);
     }
     await tx.insert(externalContactsTable).values({
@@ -103,16 +109,33 @@ export async function importSandboxInbox(settings: Settings, snapshot: ScopedSna
       .where(and(eq(externalContactsTable.channel, "whatsapp"), eq(externalContactsTable.externalId, contactKey))).for("share");
     if (!contact || contact.blocked || sandboxInboxSetupId(contact.metadata) !== settings.setupId)
       throw new ZernioSandboxError("sandbox_setup_required", 409);
-    const [existing] = await tx.select().from(conversationsTable).where(and(
+    const matches = await tx.select().from(conversationsTable).where(and(
       eq(conversationsTable.externalContactId, contact.id), eq(conversationsTable.externalThreadId, contactKey),
-    )).limit(1).for("update");
+    )).limit(2).for("update");
+    if (matches.length > 1) throw new ZernioSandboxError("sandbox_setup_required", 409);
+    const [existing] = matches;
     if (existing && (existing.channel !== "whatsapp" || existing.isArchived || existing.type !== "external"))
       throw new ZernioSandboxError("sandbox_setup_required", 409);
+    if (existing) {
+      const metadata = existing.metadata as Record<string, unknown>;
+      if (sandboxInboxSetupId(metadata) !== settings.setupId) throw new ZernioSandboxError("sandbox_setup_required", 409);
+      if (metadata.sandboxThreadIdentity === undefined) {
+        // Bind a legacy thread only on evidence of a shared inbound message.
+        // A new or ambiguous provider thread needs a fresh setup instead.
+        const ids = chat.messages.filter(row => row.direction === "incoming").map(row => remoteMessageKey(row.id));
+        const [prior] = ids.length ? await tx.select({ id: messagesTable.id }).from(messagesTable)
+          .where(and(eq(messagesTable.conversationId, existing.id), eq(messagesTable.channel, "whatsapp"),
+            eq(messagesTable.direction, "inbound"), inArray(messagesTable.externalMessageId, ids))).limit(1).for("share") : [];
+        if (!prior) throw new ZernioSandboxError("sandbox_setup_required", 409);
+        await tx.update(conversationsTable).set({ metadata: { ...metadata, sandboxThreadIdentity: identity } })
+          .where(eq(conversationsTable.id, existing.id));
+      } else if (metadata.sandboxThreadIdentity !== identity) throw new ZernioSandboxError("sandbox_setup_required", 409);
+    }
     const [created] = existing ? [] : await tx.insert(conversationsTable).values({
       type: "external", channel: "whatsapp", title: "WhatsApp Sandbox",
       createdById: actorId, assignedToId: actorId, externalContactId: contact.id, externalThreadId: contactKey,
       unmatched: true, readReceiptsEnabled: false,
-      metadata: { sandboxSetupId: settings.setupId },
+      metadata: { sandboxSetupId: settings.setupId, sandboxThreadIdentity: identity },
     }).returning();
     const conversation = existing ?? created;
     if (!conversation || sandboxInboxSetupId(conversation.metadata) !== settings.setupId) {
@@ -132,8 +155,7 @@ export async function importSandboxInbox(settings: Settings, snapshot: ScopedSna
       .where(and(eq(messagesTable.conversationId, conversation.id), eq(messagesTable.direction, "outbound"),
         inArray(messagesTable.externalMessageId, outgoing)))).map(row => row.key) : []);
     for (const row of chat.messages) {
-      const externalMessageId = "zernio-sandbox:" + createHash("sha256")
-        .update(JSON.stringify([settings.setupId, chat.id, row.id])).digest("hex");
+      const externalMessageId = remoteMessageKey(row.id);
       const incoming = row.direction === "incoming";
       if (!incoming && receipts(row).some(id => sent.has(id))) continue;
       const sentAt = new Date(row.sentAt);
@@ -196,7 +218,7 @@ export function sandboxInboxAttachment(metadata: unknown, index: number): Stored
   return parsed.success ? parsed.data.attachments[index] : undefined;
 }
 
-export async function loadSandboxInboxMedia(setupId: string, attachment: StoredAttachment, messageId: number, index: number) {
+export async function loadSandboxInboxMedia(setupId: string, attachment: StoredAttachment) {
   const settings = await getSandboxInboxSettings();
   if (settings?.setupId !== setupId || !zernioSandboxAllowed()) {
     throw new ZernioSandboxError("sandbox_setup_required", 409);
@@ -222,30 +244,8 @@ export async function loadSandboxInboxMedia(setupId: string, attachment: StoredA
       throw new ZernioSandboxError("sandbox_attachment_unavailable", 502);
     }
   }
-  // A lead or student document already saved from the message can outlive the provider link.
-  const [saved] = await db.select({ key: documentsTable.fileKey, mimeType: documentsTable.mimeType })
-    .from(documentsTable).where(and(
-      or(
-        and(eq(documentsTable.sourceMessageId, messageId), eq(documentsTable.sourceAttachmentId, messageId + ":" + index)),
-        and(eq(documentsTable.source, "whatsapp_sandbox"), eq(documentsTable.sourceAttachmentId, "zernio-sandbox:" + attachment.id)),
-      ),
-      isNotNull(documentsTable.fileKey), isNull(documentsTable.deletedAt),
-    )).limit(1);
-  if (saved?.key) {
-    try {
-      const file = await storage.getObjectEntityFile(saved.key);
-      const [information] = await file.getMetadata();
-      if (Number(information.size) <= 25 * 1024 * 1024) {
-        const [bytes] = await file.download();
-        const mimeType = saved.mimeType || information.contentType || "application/octet-stream";
-        if (bytes.length > 0 && bytes.length <= 25 * 1024 * 1024) {
-          return { bytes, mimeType, name: ensureAttachmentFilenameExtension(attachment.name, mimeType) };
-        }
-      }
-    } catch {
-      // A missing stored object can still be recovered through the active verified provider.
-    }
-  }
+  // Saving a copy to a CRM profile does not grant future access to it via
+  // the message. Only the verified provider may serve the incoming original.
   let ref: z.infer<typeof mediaReference>;
   try {
     ref = mediaReference.parse(decoded);

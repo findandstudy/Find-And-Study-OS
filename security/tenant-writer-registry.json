@@ -2410,20 +2410,22 @@
     {
       "path": "artifacts/api-server/src/lib/inbox/zernioSandboxInbox.ts",
       "ownership": "external_integration",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Communications",
       "externalPilot": "quarantine",
-      "note": "Sandbox sync handles contacts, conversations, messages and attachments. Review isolation before provider use."
+      "reviewSha256": "0755fdc34a575222da162af16250db928c2a0ba17feadcdc4a7c307bb789d1bc",
+      "note": "Staging imports bind one active setup, contact, thread and provider account under an operator session lock. Old CRM copies cannot substitute for media. See test-zernio-sandbox-media-postgres."
     },
     {
       "path": "artifacts/api-server/src/lib/inbox/zernioWhatsAppSandbox.ts",
       "ownership": "external_integration",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Communications",
       "externalPilot": "quarantine",
-      "note": "Provider transport for the sandbox requires independent destination and environment controls."
+      "reviewSha256": "ad5b651844483e19b00667e4fffce544e52d5e6eff153e39149678dbb97c11f5",
+      "note": "Staging-only network sinks recheck the restricted environment, exact phone, one active session and account, thread and reply window. See test-zernio-whatsapp-sandbox with mocked transport."
     },
     {
       "path": "artifacts/api-server/src/lib/passportRenewal.ts",
@@ -2486,11 +2488,12 @@
     {
       "path": "artifacts/api-server/src/routes/zernioWhatsAppSandbox.ts",
       "ownership": "external_integration",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Communications",
       "externalPilot": "quarantine",
-      "note": "Sandbox configuration, provider calls and attachment conversion require administrator, origin and document scope checks."
+      "reviewSha256": "525fc8f862461eb30ef07c4f5e115805a549b8dfc0c4535ea612ccc34bcfb201",
+      "note": "Staging setup, origin, operator session and settings are verified under lock. Replies require the confirmed sandbox thread. Attachment conversion uses the same scoped pending-document writer as inbox. See test-zernio-sandbox-media-postgres."
     },
     {
       "path": "lib/portal-runner/src/admission/publishedProgrammeAdmission.ts",

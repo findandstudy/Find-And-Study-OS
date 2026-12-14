@@ -665,7 +665,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/inbox.ts",
-      "sha256": "de72733882d136b0b4960dede157618147002973b8d89e8c7d062656cf74a200",
+      "sha256": "0003d8a2b5b7aa1f5d8478332237b696611186ead5d06933b265209871ec7a23",
       "routeRegistrations": 62,
       "requireAuth": 63,
       "requireRole": 61,
@@ -1475,7 +1475,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/zernioWhatsAppSandbox.ts",
-      "sha256": "90728aee3558b96f2be510362ddc187ebf797161e093338a31f4c49db87fce75",
+      "sha256": "525fc8f862461eb30ef07c4f5e115805a549b8dfc0c4535ea612ccc34bcfb201",
       "routeRegistrations": 9,
       "requireAuth": 2,
       "requireRole": 1,

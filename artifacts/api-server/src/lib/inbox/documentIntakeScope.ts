@@ -111,13 +111,15 @@ export async function lockInboxDocument(tx: Tx, req: Request, destination: Desti
 
 // The provider media and PDF preview endpoints use message IDs, including
 // when a thumbnail is already cached. Check the live thread before any read.
-export async function inboxMediaSnapshot(req: Request, messageId: number) {
+export async function inboxMediaSnapshot(req: Request, messageId: number, forExtraction = false) {
   return db.transaction(async tx => {
     const [message] = await tx.select().from(messagesTable).where(eq(messagesTable.id, messageId));
     if (!message) return null;
     const actor = req.user!;
     const { thread, contact, grants, assigned, student, lead, setupId } =
       await lockThread(tx, req, message.conversationId, false, message);
+    if (forExtraction && (thread.isArchived || contact.isBlocked || !grants.has("documents.upload") ||
+        (setupId && req.get("origin") !== ZERNIO_SANDBOX_STAGING_ORIGIN))) throw new WriteAuthorityChanged();
     if (contact.agentId && !await visibleMatch(tx, actor, grants, { type: "agent", id: contact.agentId }))
       throw new WriteAuthorityChanged();
     const subject = student ?? lead;
@@ -129,8 +131,10 @@ export async function inboxMediaSnapshot(req: Request, messageId: number) {
         throw new WriteAuthorityChanged();
     }
     const revision = createHash("sha256").update(JSON.stringify([sourceIdentity(message), thread.id,
-      thread.externalThreadId, thread.channelAccountId, contact.id, lead?.id, student?.id, contact.agentId, setupId])).digest("hex");
-    return { metadata: message.metadata, conversationMetadata: thread.metadata, revision };
+      thread.externalThreadId, thread.channelAccountId, thread.communicationPipelineId, assigned, contact.id, lead?.id, student?.id, contact.agentId, setupId])).digest("hex");
+    return { metadata: message.metadata, conversationMetadata: thread.metadata, revision,
+      conversationId: thread.id, channel: thread.channel, channelAccountId: thread.channelAccountId,
+      communicationPipelineId: thread.communicationPipelineId };
   }).catch(error => {
     if (error instanceof WriteAuthorityChanged) return null;
     throw error;
