@@ -15,7 +15,7 @@ test("website translation leases, direct reviewers and atomic publication", asyn
   assert.deepEqual((await pool.query("SELECT current_database() n, current_user u, inet_server_port() p")).rows[0],
     { n: "fasos_apply_local", u: "fas_migrator", p: 5433 });
   const { claimWebsiteTranslation, processWebsiteTranslation } = await import("../src/lib/websiteTranslationQueue");
-  const { detailContentSlug, detailContentDigest, publishDetailContentDraft } = await import("../src/lib/websiteDetailContent");
+  const { detailContentSlug, readDetailContentDraft, publishDetailContentDraft } = await import("../src/lib/websiteDetailContent");
   const { parseDetailContent } = await import("../src/lib/websiteDetailContentContract");
   const run = randomUUID();
   const [branch] = await db.insert(branchesTable).values({ name: "TEST " + run }).returning();
@@ -32,7 +32,12 @@ test("website translation leases, direct reviewers and atomic publication", asyn
     const [page] = await db.insert(pages).values({ slug: detailContentSlug("destination", country.id, "tr"),
       template: "detail-content:destination", locale: "tr", title: "Test", status: "draft", createdBy: author.id, updatedBy: author.id }).returning();
     await db.insert(blocks).values({ pageId: page.id, blockType: "detail_content", content: value, sortOrder: 0 });
-    return { country, page, digest: detailContentDigest(page.id, page.updatedAt.toISOString(), value) };
+    // Bind the same persisted snapshot the reviewer sees. jsonb may
+    // re-order keys when storing the editor input.
+    const review = await readDetailContentDraft("destination", country.id, "tr");
+    assert.equal(review.pageId, page.id);
+    assert.ok(review.digest);
+    return { country, page, digest: review.digest };
   }
   async function queued() {
     const info = await draft();
