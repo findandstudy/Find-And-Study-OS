@@ -1223,6 +1223,11 @@ export async function maybeAutoReply(opts: {
             inboundMessageId,
           });
           applicationIntakeState = executed.state;
+          if (executed.createdStudentId && executed.state.leadId === owner.leadId &&
+              executed.state.studentId === executed.createdStudentId && owner.studentId == null) {
+            owner.studentId = executed.createdStudentId;
+            captureStudentId = executed.createdStudentId;
+          }
         }
       }
     } catch (err) {

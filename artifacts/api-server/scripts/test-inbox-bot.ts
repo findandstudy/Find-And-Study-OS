@@ -20,6 +20,7 @@
  *   pnpm --filter @workspace/api-server run test:inbox-bot
  */
 import test from "node:test";
+import { installIntakeFixture } from "./inbox-intake-fixture";
 import { readStaffInboxTranscript } from "../src/lib/inbox/staffInboxAssist";
 import { signedWhatsAppSender } from "../src/lib/inbox/identityResolver";
 import { processInboundMessage, reconcileOutboundThread } from "../src/lib/inbox/processInbound";
@@ -53,6 +54,7 @@ import {
 } from "../src/lib/inbox/botBrain";
 
 const RUN_ID = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+installIntakeFixture(RUN_ID);
 
 // Keep the engine regression suite independent from the live tenant's master
 // switch and working-hours schedule. The tests exercise those gates separately;
@@ -328,6 +330,26 @@ test("maybeAutoReply: bot OFF → no send", async () => {
   assert.equal(outcome.reason, "bot_disabled");
   assert.equal(sentCalls.length, 0);
   assert.equal(await outboundCount(conversationId), 0);
+});
+
+test("without an intake branch there is no CRM link, reply or outbound message", async () => {
+  resetMocks();
+  const previous = process.env.PUBLIC_INTAKE_BRANCH_ID!;
+  const { conversationId, contactId } = await seedConversation({ botEnabled: true });
+  const inboundMessageId = await seedInbound(conversationId, "What programmes are available?");
+  try {
+    delete process.env.PUBLIC_INTAKE_BRANCH_ID;
+    const result = await maybeAutoReply({ conversationId, inboundMessageId });
+    assert.equal(result.acted, false);
+    assert.equal(sentCalls.length, 0);
+    assert.equal(await outboundCount(conversationId), 0);
+    const [row] = await db.select().from(externalContactsTable).where(eq(externalContactsTable.id, contactId));
+    assert.equal(row.leadId, null);
+    assert.equal(row.studentId, null);
+    assert.equal((await db.select().from(leadsTable).where(eq(leadsTable.phoneE164, row.phoneE164!))).length, 0);
+  } finally {
+    process.env.PUBLIC_INTAKE_BRANCH_ID = previous;
+  }
 });
 
 test("maybeAutoReply: normal inbound → one send, outbound recorded, bot stays ON", async () => {
@@ -841,6 +863,4 @@ test("cleanup seeded rows", async () => {
   __setBotReplyOverrideForTests(null);
   __setBotSendOverrideForTests(null);
   __setAiAgentConfigOverrideForTests(null);
-  // The inboxBus LISTEN client keeps the pool open; exit cleanly after tests.
-  setTimeout(() => process.exit(0), 100);
 });

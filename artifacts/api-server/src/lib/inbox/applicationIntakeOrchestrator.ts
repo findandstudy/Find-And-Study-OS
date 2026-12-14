@@ -1,6 +1,8 @@
 import {
   applicationsTable,
   conversationsTable,
+  externalContactsTable,
+  messagesTable,
   db,
   leadsTable,
   programsTable,
@@ -10,7 +12,7 @@ import {
 import type { DocEquivalenceGroupId } from "@workspace/doc-equivalence";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import {
-  computeMissingDocGroups,
+  intakeEvidence,
   type CaptureResult,
   type StructuredLeadFields,
 } from "./leadCapture";
@@ -185,6 +187,8 @@ async function resolveProgramCandidate(opts: {
     .leftJoin(universitiesTable, eq(programsTable.universityId, universitiesTable.id))
     .where(and(
       eq(programsTable.isActive, true),
+      eq(universitiesTable.isActive, true),
+      eq(universitiesTable.status, "open"),
       sql`lower(trim(${programsTable.name})) = lower(trim(${opts.program}))`,
       sql`lower(trim(${universitiesTable.name})) = lower(trim(${opts.university}))`,
     ))
@@ -310,7 +314,7 @@ export async function syncApplicationIntakeState(opts: {
     "passportNumber", "passportIssueDate", "passportExpiry",
     ...requiredAcademicKeys(level),
   ]);
-  const missingDocumentGroups = await computeMissingDocGroups({
+  const { missing: missingDocumentGroups, approved } = await intakeEvidence({
     leadId: opts.capture.leadId,
     studentId: opts.capture.studentId,
     level,
@@ -323,6 +327,8 @@ export async function syncApplicationIntakeState(opts: {
   const [existingApplication] = student
     ? await db.select({ id: applicationsTable.id }).from(applicationsTable).where(and(
         eq(applicationsTable.studentId, student.id),
+        student.branchId ? eq(applicationsTable.branchId, student.branchId) : sql`false`,
+        sql`${applicationsTable.agentId} is not distinct from ${student.agentId}::integer`,
         resolvedProgram.candidate
           ? eq(applicationsTable.programId, resolvedProgram.candidate.programId)
           : sql`false`,
@@ -350,6 +356,9 @@ export async function syncApplicationIntakeState(opts: {
   } else if (!student) {
     phase = "ready_for_student";
     pendingAction = "create_student";
+  } else if (!approved) {
+    phase = "needs_review";
+    reviewReason = "The required documents must be approved by staff before creating an application.";
   } else {
     phase = "ready_for_application";
     if (resolvedProgram.candidate) pendingAction = "create_application";
@@ -385,9 +394,20 @@ export async function syncApplicationIntakeState(opts: {
     )`,
   }).where(and(
     eq(conversationsTable.id, opts.conversationId),
+    eq(conversationsTable.status, "open"),
+    eq(conversationsTable.isArchived, false),
+    sql`exists (select 1 from ${externalContactsTable} c
+      where c.id = ${conversationsTable.externalContactId} and not c.is_blocked and c.agent_id is null
+      and c.channel = ${conversationsTable.channel}
+      and c.lead_id is not distinct from ${opts.capture.leadId}::integer
+      and c.student_id is not distinct from ${opts.capture.studentId}::integer)`,
+    sql`${opts.inboundMessageId} = (select max(m.id) from ${messagesTable} m
+      where m.conversation_id = ${conversationsTable.id} and m.direction = 'inbound'
+      and m.channel = ${conversationsTable.channel})`,
     opts.expectedState
       ? sql`${conversationsTable.metadata}->'aiApplicationIntake' = ${JSON.stringify(opts.expectedState)}::jsonb`
-      : undefined,
+      : and(eq(conversationsTable.botEnabled, true), eq(conversationsTable.needsHuman, false),
+          eq(conversationsTable.botLastHandledMessageId, opts.inboundMessageId)),
   )).returning({ id: conversationsTable.id });
   if (!updated) throw new Error("Conversation changed during intake");
   return state;

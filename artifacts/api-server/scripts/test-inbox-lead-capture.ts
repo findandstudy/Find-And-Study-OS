@@ -23,7 +23,8 @@
  * Run with:
  *   pnpm --filter @workspace/api-server run test:inbox-lead-capture
  */
-import test, { after } from "node:test";
+import test from "node:test";
+import { installIntakeFixture } from "./inbox-intake-fixture";
 import assert from "node:assert/strict";
 import { __setAiAgentConfigOverrideForTests } from "../src/lib/inbox/aiAgentConfig";
 import {
@@ -43,7 +44,7 @@ import {
   studentsTable,
   universitiesTable,
 } from "@workspace/db";
-import { and, eq, like } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import {
   maybeAutoReply,
   isEligibleInboundBotTrigger,
@@ -65,12 +66,14 @@ import {
 } from "../src/lib/inbox/leadCapture";
 import {
   buildApplicationIntakeInstruction,
+  syncApplicationIntakeState,
   readApplicationIntakeState,
   type ApplicationIntakeState,
 } from "../src/lib/inbox/applicationIntakeOrchestrator";
 import { executeApplicationIntakePendingActions } from "../src/lib/inbox/applicationIntakeActions";
 
 const RUN_ID = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+installIntakeFixture(RUN_ID);
 
 // ---------------------------------------------------------------------------
 // Mocked external seams
@@ -505,6 +508,7 @@ test("guarded intake action creates one Student and one exact Application idempo
     isActive: true,
   }).returning();
   const [lead] = await db.insert(leadsTable).values({
+    branchId: Number(process.env.PUBLIC_INTAKE_BRANCH_ID),
     firstName: "TEST",
     lastName: "STUDENT",
     email: `ai-intake-${RUN_ID}@example.test`,
@@ -574,7 +578,7 @@ test("guarded intake action creates one Student and one exact Application idempo
     updatedAt: new Date().toISOString(),
   };
   await db.update(externalContactsTable).set({ leadId: lead.id }).where(eq(externalContactsTable.id, contactId));
-  await db.update(conversationsTable).set({ metadata: { aiApplicationIntake: initialState } })
+  await db.update(conversationsTable).set({ botLastHandledMessageId: inboundMessageId, metadata: { aiApplicationIntake: initialState } })
     .where(eq(conversationsTable.id, conversationId));
 
   let studentId: number | null = null;
@@ -587,8 +591,11 @@ test("guarded intake action creates one Student and one exact Application idempo
     await db.update(externalContactsTable).set({ isBlocked: true }).where(eq(externalContactsTable.id, contactId));
     await assert.rejects(execute());
     await db.update(externalContactsTable).set({ isBlocked: false }).where(eq(externalContactsTable.id, contactId));
+    await db.update(leadsTable).set({ branchId: null }).where(eq(leadsTable.id, lead.id));
+    await assert.rejects(execute(), { code: "BRANCH_REQUIRED" });
+    await db.update(leadsTable).set({ branchId: lead.branchId }).where(eq(leadsTable.id, lead.id));
     const [existing] = await db.insert(studentsTable).values({
-      firstName: "Prior", lastName: "Student", email: lead.email!.toUpperCase(), phone: "+12025550003",
+      branchId: lead.branchId, firstName: "Prior", lastName: "Student", email: lead.email!.toUpperCase(), phone: "+12025550003",
     }).returning();
     try {
       for (const field of ["email", "passport"]) {
@@ -623,11 +630,34 @@ test("guarded intake action creates one Student and one exact Application idempo
       inboundMessageId,
     });
     studentId = first.createdStudentId;
-    applicationId = first.createdApplicationId;
     assert.ok(studentId, "ready intake must create/link a Student");
-    assert.ok(applicationId, "ready intake must create the exact catalogue Application");
-    assert.equal(first.state.phase, "application_created");
-    assert.equal(first.state.applicationId, applicationId);
+    assert.equal(first.createdApplicationId, null);
+    assert.equal(first.state.phase, "needs_review");
+    assert.equal(first.state.pendingAction, null);
+    const [created] = await db.select().from(studentsTable).where(eq(studentsTable.id, studentId));
+    assert.equal(created.branchId, lead.branchId);
+    const evidence = docs.map(row => row.id);
+    await db.update(documentsTable).set({ status: "approved" }).where(inArray(documentsTable.id, evidence));
+    const ready = await syncApplicationIntakeState({
+      conversationId, inboundMessageId, expectedState: first.state,
+      capture: { leadId: lead.id, studentId, stage: null, created: false, capturedFields: EMPTY, level: "bachelors" },
+    });
+    assert.equal(ready.pendingAction, "create_application");
+    await db.update(documentsTable).set({ status: "pending" }).where(eq(documentsTable.id, evidence[0]));
+    await assert.rejects(execute());
+    await db.update(documentsTable).set({ status: "approved" }).where(eq(documentsTable.id, evidence[0]));
+    await db.update(universitiesTable).set({ status: "closed" }).where(eq(universitiesTable.id, university.id));
+    await assert.rejects(execute());
+    await db.update(universitiesTable).set({ status: "open" }).where(eq(universitiesTable.id, university.id));
+    const beforeApproval = await db.select().from(applicationsTable).where(eq(applicationsTable.studentId, studentId));
+    assert.equal(beforeApproval.length, 0);
+    const confirmed = await execute();
+    applicationId = confirmed.createdApplicationId;
+    assert.ok(applicationId, "approved intake must create the exact catalogue Application");
+    assert.equal(confirmed.state.phase, "application_created");
+    assert.equal(confirmed.state.applicationId, applicationId);
+    const [application] = await db.select().from(applicationsTable).where(eq(applicationsTable.id, applicationId));
+    assert.equal(application.branchId, lead.branchId);
 
     const second = await executeApplicationIntakePendingActions({
       conversationId,
@@ -727,18 +757,10 @@ test("cleanup", async () => {
   for (const id of createdContactIds) {
     await db.delete(externalContactsTable).where(eq(externalContactsTable.id, id));
   }
-  await db.delete(leadsTable).where(like(leadsTable.email, `%${RUN_ID}%`));
   await db.delete(messageTemplatesTable).where(eq(messageTemplatesTable.name, `Re-engage ${RUN_ID}`));
   __setAiAgentConfigOverrideForTests(null);
   __setStructuredExtractionOverrideForTests(null);
   __setBotReplyOverrideForTests(null);
   __setBotSendOverrideForTests(null);
   __setBotTemplateSendOverrideForTests(null);
-});
-
-// Force a clean process exit once all tests finish — lingering db pool / inbox
-// bus handles otherwise keep node:test alive and the chain hangs (matches the
-// teardown pattern in test-inbox-bot.ts / test-meta-dm.ts).
-after(() => {
-  setImmediate(() => process.exit(process.exitCode ?? 0));
 });

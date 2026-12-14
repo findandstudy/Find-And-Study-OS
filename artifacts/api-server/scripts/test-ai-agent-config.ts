@@ -20,6 +20,7 @@
  *   pnpm --filter @workspace/api-server run test:ai-agent
  */
 import test from "node:test";
+import { installIntakeFixture } from "./inbox-intake-fixture";
 import assert from "node:assert/strict";
 import {
   db,
@@ -49,6 +50,7 @@ import {
 } from "../src/lib/inbox/aiAgentConfig";
 
 const RUN_ID = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+installIntakeFixture(RUN_ID);
 
 // ---------------------------------------------------------------------------
 // Mock send / reply seams.
@@ -390,5 +392,4 @@ test("cleanup seeded rows", async () => {
   __setBotReplyOverrideForTests(null);
   __setBotSendOverrideForTests(null);
   __setAiAgentConfigOverrideForTests(null);
-  setTimeout(() => process.exit(0), 100);
 });

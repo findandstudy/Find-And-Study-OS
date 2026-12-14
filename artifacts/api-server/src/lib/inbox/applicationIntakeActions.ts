@@ -8,6 +8,7 @@ import { isAgentSourcedAndBlockedForStaff } from "../rbac/agentSourceScope";
 import {
   applicationsTable,
   conversationsTable,
+  channelAccountsTable,
   db,
   documentsTable,
   messagesTable,
@@ -27,7 +28,8 @@ import {
   syncApplicationIntakeState,
   type ApplicationIntakeState,
 } from "./applicationIntakeOrchestrator";
-import type { CaptureResult, StructuredLeadFields } from "./leadCapture";
+import { intakeEvidence, type CaptureResult, type StructuredLeadFields } from "./leadCapture";
+import { currentAgencyBranches } from "./matchScope";
 
 const ACTION_LOCK_NS = 7314;
 
@@ -105,16 +107,27 @@ async function lockIntake(tx: Tx, opts: IntakeExecution, state: ApplicationIntak
   const [conv] = await tx.select().from(conversationsTable)
     .where(eq(conversationsTable.id, opts.conversationId)).for("update");
   if (!conv?.externalContactId || conv.isArchived || conv.channel === "internal" ||
-      (!req && !conv.botEnabled) || !isDeepStrictEqual(readApplicationIntakeState(conv.metadata), state) ||
+      conv.status !== "open" || (!req && (!conv.botEnabled || conv.needsHuman ||
+        conv.botLastHandledMessageId !== opts.inboundMessageId)) || !isDeepStrictEqual(readApplicationIntakeState(conv.metadata), state) ||
       state.lastProcessedInboundMessageId !== opts.inboundMessageId) throw new WriteAuthorityChanged();
-  const [inbound] = await tx.select({ id: messagesTable.id }).from(messagesTable).where(and(
+  if (conv.channelAccountId != null) {
+    const [account] = await tx.select({ id: channelAccountsTable.id }).from(channelAccountsTable)
+      .where(and(eq(channelAccountsTable.id, conv.channelAccountId), eq(channelAccountsTable.channel, conv.channel),
+        eq(channelAccountsTable.isActive, true), eq(channelAccountsTable.status, "active"))).for("share");
+    if (!account) throw new WriteAuthorityChanged();
+  }
+  const [inbound] = await tx.select({ id: messagesTable.id, channel: messagesTable.channel,
+    status: messagesTable.status, metadata: messagesTable.metadata }).from(messagesTable).where(and(
     eq(messagesTable.conversationId, conv.id), eq(messagesTable.direction, "inbound"),
   )).orderBy(desc(messagesTable.id)).limit(1).for("share");
-  if (inbound?.id !== opts.inboundMessageId) throw new WriteAuthorityChanged();
+  const flags = objectValue(inbound?.metadata);
+  if (inbound?.id !== opts.inboundMessageId || inbound.channel !== conv.channel ||
+      !["received", "read", "sent", "delivered"].includes(inbound.status) ||
+      flags.botSent || flags.simulated || flags.systemEvent || flags.botHandoffNote) throw new WriteAuthorityChanged();
 
   const [contact] = await tx.select().from(externalContactsTable)
     .where(eq(externalContactsTable.id, conv.externalContactId)).for("update");
-  if (!contact || contact.isBlocked || contact.leadId !== state.leadId ||
+  if (!contact || contact.isBlocked || contact.agentId != null || contact.channel !== conv.channel || contact.leadId !== state.leadId ||
       contact.studentId !== state.studentId) throw new WriteAuthorityChanged();
   const [lead] = state.leadId ? await tx.select().from(leadsTable)
     .where(and(eq(leadsTable.id, state.leadId), isNull(leadsTable.deletedAt))).for("update") : [];
@@ -125,7 +138,9 @@ async function lockIntake(tx: Tx, opts: IntakeExecution, state: ApplicationIntak
       (student && lead && (student.agentId !== lead.agentId || student.branchId !== lead.branchId))) {
     throw new WriteAuthorityChanged();
   }
-  await requireActiveBranch(tx, student?.branchId ?? lead?.branchId);
+  const branchId = await requireActiveBranch(tx, student?.branchId ?? lead?.branchId);
+  const agentId = student?.agentId ?? lead?.agentId;
+  if (agentId != null && !(await currentAgencyBranches(tx, agentId)).includes(branchId)) throw new WriteAuthorityChanged();
   if (req) {
     const user = req.user!;
     const owner = student?.assignedToId ?? lead?.assignedToId ?? conv.assignedToId;
@@ -220,7 +235,8 @@ async function createStudentFromReadyLead(opts: IntakeExecution, state: Applicat
     if (!student) throw new Error("Student could not be created");
 
     await tx.update(documentsTable).set({ studentId: student.id })
-      .where(and(eq(documentsTable.leadId, lead.id), isNull(documentsTable.studentId)));
+      .where(and(eq(documentsTable.leadId, lead.id), isNull(documentsTable.studentId),
+        isNull(documentsTable.applicationId), isNull(documentsTable.deletedAt)));
     await tx.update(leadsTable).set({
       status: "converted",
       convertedStudentId: student.id,
@@ -232,30 +248,41 @@ async function createStudentFromReadyLead(opts: IntakeExecution, state: Applicat
 }
 
 async function createApplicationFromReadyIntake(opts: IntakeExecution, state: ApplicationIntakeState): Promise<number> {
-  if (!state.studentId || !state.programCandidate) {
+  const universityName = state.programCandidate?.universityName;
+  if (!state.studentId || !state.programCandidate || !universityName) {
     throw new Error("AI intake does not have a confirmed Student and programme");
   }
-  const applicationId = await db.transaction(async (tx) => {
+  return db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(${ACTION_LOCK_NS}, ${state.studentId})`);
     const { student } = await lockIntake(tx, opts, state);
     if (!student) throw new WriteAuthorityChanged();
     const season = await resolveRecordSeason(undefined, student.season, tx);
-    const [existing] = await tx.select({ id: applicationsTable.id }).from(applicationsTable).where(and(
+    const [existing] = await tx.select({ id: applicationsTable.id, branchId: applicationsTable.branchId,
+      agentId: applicationsTable.agentId, universityId: applicationsTable.universityId }).from(applicationsTable).where(and(
       eq(applicationsTable.studentId, state.studentId!),
       eq(applicationsTable.programId, state.programCandidate!.programId),
       eq(applicationsTable.season, season),
       isNull(applicationsTable.deletedAt),
-    ));
-    if (existing) return existing.id;
+    )).for("share");
+    if (existing) {
+      if (existing.branchId !== student.branchId || existing.agentId !== student.agentId ||
+          existing.universityId !== state.programCandidate!.universityId) throw new WriteAuthorityChanged();
+      return existing.id;
+    }
+    const evidence = await intakeEvidence({ studentId: student.id, leadId: state.leadId, level: state.level }, tx);
+    if (!evidence.approved) throw new WriteAuthorityChanged();
     const [program] = await tx.select().from(programsTable).where(and(
       eq(programsTable.id, state.programCandidate!.programId),
       eq(programsTable.isActive, true),
-    ));
+      eq(programsTable.universityId, state.programCandidate!.universityId),
+      eq(programsTable.name, state.programCandidate!.programName),
+    )).for("share");
     if (!program) throw new Error("Confirmed programme is no longer active");
-    const [university] = await tx.select().from(universitiesTable).where(eq(
-      universitiesTable.id,
-      program.universityId,
-    ));
+    const [university] = await tx.select().from(universitiesTable).where(and(
+      eq(universitiesTable.id, program.universityId), eq(universitiesTable.isActive, true),
+      eq(universitiesTable.name, universityName),
+      eq(universitiesTable.status, "open"),
+    )).for("share");
     if (!university) throw new Error("Confirmed university no longer exists");
 
     const [application] = await tx.insert(applicationsTable).values({
@@ -293,10 +320,9 @@ async function createApplicationFromReadyIntake(opts: IntakeExecution, state: Ap
       originLocked: true,
       originStudentId: student.id,
     }).returning({ id: applicationsTable.id });
+    if (!await syncApplicationFinance(application.id, tx)) throw new WriteAuthorityChanged();
     return application.id;
   });
-  await syncApplicationFinance(applicationId);
-  return applicationId;
 }
 
 /**

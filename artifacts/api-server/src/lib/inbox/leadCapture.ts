@@ -13,8 +13,7 @@ import { intakeBranch, requireActiveBranch } from "../branchAssignment";
 //      can prompt for them. Real inbound files are persisted by
 //      inboundDocumentPersistence.ts after byte-level validation.
 //
-// Everything here is best-effort: callers wrap calls in try/catch so a capture
-// or extraction failure never blocks the auto-reply.
+// Extraction can return empty fields. A failed ownership check stops the turn.
 import {
   db,
   channelAccountsTable,
@@ -864,43 +863,47 @@ const DOC_GROUP_LABEL: Record<DocEquivalenceGroupId, string> = {
  * provided. Returns [] when the level is unknown (no requirements to check) or
  * nothing is linked.
  */
-export async function computeMissingDocGroups(opts: {
+type IntakeEvidenceOwner = {
   leadId: number | null;
   studentId: number | null;
   level: string | null;
-}): Promise<DocEquivalenceGroupId[]> {
-  const { leadId, studentId, level } = opts;
-  if (!level) return [];
-  if (leadId == null && studentId == null) return [];
-  const relevant = getRelevantGroupsForLevel(level);
-  if (!relevant) return [];
+};
 
-  const rows = await db
-    .select({
-      type: documentsTable.type,
-      status: documentsTable.status,
-      mimeType: documentsTable.mimeType,
-      sizeBytes: documentsTable.sizeBytes,
-      fileKey: documentsTable.fileKey,
-      fileUrl: documentsTable.fileUrl,
-      fileData: documentsTable.fileData,
-    })
-    .from(documentsTable)
-    .where(
-      and(
-        leadId != null ? eq(documentsTable.leadId, leadId) : eq(documentsTable.studentId, studentId!),
-        isNull(documentsTable.deletedAt),
-      ),
-    );
+export async function computeMissingDocGroups(opts: IntakeEvidenceOwner): Promise<DocEquivalenceGroupId[]> {
+  return (await intakeEvidence(opts)).missing;
+}
+
+// Uploaded files are useful for guidance. Only approved evidence may advance an
+// application. A transaction rechecks and locks those rows at the actual write.
+export async function intakeEvidence(
+  { leadId, studentId, level }: IntakeEvidenceOwner,
+  tx?: Parameters<Parameters<typeof db.transaction>[0]>[0],
+): Promise<{ missing: DocEquivalenceGroupId[]; approved: boolean }> {
+  const relevant = level && getRelevantGroupsForLevel(level);
+  if (!relevant || (!leadId && !studentId)) return { missing: [], approved: false };
+  const query = (tx ?? db).select({
+    type: documentsTable.type,
+    status: documentsTable.status,
+    mimeType: documentsTable.mimeType,
+    // Keep the file and its URL out of the bot and query result.
+    stored: sql<boolean>`coalesce(nullif(trim(${documentsTable.fileKey}), ''), nullif(trim(${documentsTable.fileUrl}), '')) is not null or length(${documentsTable.fileData}) > 0`,
+    bytes: sql<number>`coalesce(nullif(${documentsTable.sizeBytes}, 0),
+      length(regexp_replace(${documentsTable.fileData}, '[[:space:]]', '', 'g'))::bigint * 3 / 4, 0)`,
+  }).from(documentsTable).where(and(
+    studentId
+      ? eq(documentsTable.studentId, studentId)
+      : and(eq(documentsTable.leadId, leadId!), isNull(documentsTable.studentId)),
+    studentId && leadId ? sql`(${documentsTable.leadId} is null or ${documentsTable.leadId} = ${leadId})` : undefined,
+    isNull(documentsTable.applicationId),
+    isNull(documentsTable.deletedAt),
+  )).orderBy(documentsTable.id);
+  const rows = tx ? await query.for("share") : await query;
+  const approved = new Set<DocEquivalenceGroupId>();
   const uploadedGroups = new Set<DocEquivalenceGroupId>();
   for (const r of rows) {
     if (r.status === "rejected" || !r.mimeType) continue;
-    const hasStoredContent = Boolean(r.fileKey || r.fileUrl || r.fileData);
-    if (!hasStoredContent) continue;
-    const decodedBytes = r.fileData
-      ? Math.max(0, Math.floor((r.fileData.replace(/\s/g, "").length * 3) / 4))
-      : 0;
-    const sizeBytes = Number(r.sizeBytes) || decodedBytes;
+    if (!r.stored) continue;
+    const sizeBytes = Number(r.bytes);
     const ext = r.mimeType === "application/pdf"
       ? ".pdf"
       : r.mimeType === "image/png"
@@ -910,9 +913,15 @@ export async function computeMissingDocGroups(opts: {
           : ".bin";
     if (validateStudentDocumentFile(r.type, `document${ext}`, r.mimeType, sizeBytes)) continue;
     const g = getDocEquivalenceGroup(r.type);
-    if (g) uploadedGroups.add(g);
+    if (g) {
+      uploadedGroups.add(g);
+      if (r.status === "approved") approved.add(g);
+    }
   }
-  return [...relevant].filter((g) => !uploadedGroups.has(g));
+  return {
+    missing: [...relevant].filter((g) => !uploadedGroups.has(g)),
+    approved: [...relevant].every((g) => approved.has(g)),
+  };
 }
 
 /**
