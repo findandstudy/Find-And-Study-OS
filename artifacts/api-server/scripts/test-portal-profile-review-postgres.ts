@@ -105,6 +105,19 @@ try{
  check("a repeat does not invalidate fresh partner verification",await mapping(),{id:university.id,version:unlinked.verificationGeneration+1});
  const links=await db.select().from(auditLogsTable).where(and(eq(auditLogsTable.action,"portal.university_linked"),eq(auditLogsTable.resourceId,unlinked.id)));
  check("per-destination receipt belongs to the acting administrator",links.map(l=>l.userId),[owner.id]);
+ const [empty,twinA,twinB]=await db.insert(universitiesTable).values([
+    {name:"Empty "+tag,country:"Test"},{name:"Twin "+tag,country:"Test"},{name:"Twin "+tag+" University",country:"Test"}
+ ]).returning();
+ await db.insert(programsTable).values({universityId:twinA.id,name:"TEST one candidate with programs"});
+ const pending=await db.insert(portalUniversitiesTable).values([empty,twinB].map((u,i)=>({
+   universityName:u.name,universityKey:"pending"+i+tag,adapterKey:"pending"+i+tag
+ }))).returning();
+ const skipped=await relink({request:ownerReq});
+ check("inactive catalogues and ambiguous identities cannot generate a link",pending.map(p=>skipped.unmatched.find(u=>u.universityKey===p.universityKey)?.reason),["no_match","ambiguous"]);
+ for(const p of pending) {
+   const [row]=await db.select().from(portalUniversitiesTable).where(eq(portalUniversitiesTable.id,p.id));
+   check("no evidence generation on ambiguous or unavailable match "+p.id,[row.crmUniversityId,row.verificationGeneration],[null,p.verificationGeneration]);
+ }
  const [workerApp]=await db.insert(applicationsTable).values({studentId:student.id,branchId:branch.id,universityId:university.id,programId:program.id}).returning();
  const [job]=await db.insert(portalSubmissionsTable).values({studentId:student.id,applicationId:workerApp.id,
    universityKey:destination.universityKey,universityName:destination.universityName,adapterKey:destination.adapterKey,

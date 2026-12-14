@@ -109,6 +109,8 @@ while (!stopping) {
       continue;
     }
     const result = await fetchSocialPerformance({
+      tenantId: claim.tenantId,
+      organizationId: claim.organizationId,
       idempotencyKey: socialPerformanceIdempotencyKey(claim),
       publicationId: claim.publicationId,
       provider: claim.provider,

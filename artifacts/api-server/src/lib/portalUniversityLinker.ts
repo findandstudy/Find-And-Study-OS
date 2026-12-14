@@ -180,7 +180,9 @@ export async function reconcilePortalUniversityCrmLinks(
   }
   return db.transaction(async tx => {
     await lockWriteActor(tx, request, ["settings.view", "settings.edit"]);
-    return reconcile(tx, { request, force: opts.force === true });
+    const result = await reconcile(tx, { request, force: opts.force === true });
+    await lockWriteActor(tx, request, ["settings.view", "settings.edit"]);
+    return result;
   }, { isolationLevel: "serializable" }).catch(error => {
     // Do not replay a forced match against a changed administrator selection.
     if (["40001", "40P01"].includes(error?.cause?.code ?? error?.code)) throw new WriteAuthorityChanged();
@@ -292,7 +294,7 @@ async function reconcile(tx: AuditTransaction, context: {request: Request; force
     }
 
     // --- Resolve match ---
-    const aliasName = ALIAS_MAP[row.universityKey];
+    const aliasName = Object.hasOwn(ALIAS_MAP, row.universityKey) ? ALIAS_MAP[row.universityKey] : undefined;
     const targetName = aliasName ?? row.universityName;
     const targetNorm = normalizeUniName(targetName);
     const via: "exact" | "fuzzy" | "alias" = aliasName ? "alias" : "exact";
@@ -306,10 +308,12 @@ async function reconcile(tx: AuditTransaction, context: {request: Request; force
       continue;
     }
 
-    // (a) Exact normalised equality — prefer eligible (with-programs) candidates.
-    const exactAll = candidates.filter((c) => c.normalized === targetNorm);
-    const exactEligible = exactAll.filter((c) => c.programCount > 0);
-    const exactPool = exactEligible.length > 0 ? exactEligible : exactAll;
+    // Do not break an ambiguous identity tie using the number of active programmes.
+    const exactPool = candidates.filter((c) => c.normalized === targetNorm);
+    if (exactPool.length === 1 && !exactPool[0].programCount) {
+      result.unmatched.push({universityKey: row.universityKey, universityName: row.universityName, reason: "no_match"});
+      continue;
+    }
     const distinctExactIds = new Set(exactPool.map((c) => c.id));
 
     let chosen: CrmCandidate | null = null;

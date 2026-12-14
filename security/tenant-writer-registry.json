@@ -1186,13 +1186,13 @@
     },
     {
       "path": "artifacts/api-server/src/lib/socialOperationsStore.ts",
-      "reviewSha256": "658fa2dd501f5bdca78eed59cc4261410d90f82f54da8bd24bb943786f044f4c",
+      "reviewSha256": "264a14ebfd70f616142f1c339c1348516fc9e169300d0a2c39d2e98ce240d0e4",
       "ownership": "tenant_owned",
       "enforcement": "db_enforced",
       "risk": "high",
       "owner": "Growth & Social",
       "externalPilot": "quarantine",
-      "note": "Tenant and organization scope are transaction-bound and enforced by FORCE RLS; provider effects remain disabled."
+      "note": "FORCE RLS, scoped transaction identity, live interactive permission and actor/action/result-bound receipt replay. Every retry reacquires context, failed rollback discards the client. External pilots remain disabled."
     },
     {
       "path": "artifacts/api-server/src/lib/socialPerformanceQueue.ts",
@@ -1336,11 +1336,12 @@
     {
       "path": "artifacts/api-server/src/lib/visaPreparation/catalog.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Visa Preparation",
       "externalPilot": "quarantine",
-      "note": "In-memory draft/publication transitions and source/version pinning; conservative publish-name detection. Persisted publication requires the existing route/store controls; live use remains quarantined."
+      "note": "Pure catalogue transitions require an intact editor history and a separate positive publisher. Staging test-visa-preparation denies invalid actors, self-approval and incomplete source evidence. No direct storage or delivery.",
+      "reviewSha256": "2a3418bec0d07ee39226c072124e6abdbde77c7f3746c62c402e4500ddef61ac"
     },
     {
       "path": "artifacts/api-server/src/lib/visaPreparation/documentReview.ts",
@@ -1374,20 +1375,22 @@
     {
       "path": "artifacts/api-server/src/lib/visaPreparation/reportBranding.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Visa Preparation",
       "externalPilot": "quarantine",
-      "note": "Resolves account/agency branding through SQL and snapshots bounded logo bytes. Branding and private account reads remain quarantined."
+      "note": "Re-resolve the application, student, agency and active branch inside the transaction. Static public or inline branding and owner-bound local uploads only. Staging tests deny private paths, unrelated applications and invalid agencies. External delivery remains blocked.",
+      "reviewSha256": "3bb060b8cd940f5efb1bca619573aa9a73cdce7b0dddb8628c4ad0e758211d21"
     },
     {
       "path": "artifacts/api-server/src/lib/visaPreparation/stageContext.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Visa Preparation",
       "externalPilot": "quarantine",
-      "note": "Reads application and work-pipeline stage context using the scoped transaction and tenant setting. No independent pipeline activation authority."
+      "note": "Application, student and lead triggers are re-read for live matching student and branch. Work-card lookup is tenant bound and synthetic only. Isolated stage tests reject inconsistent application, student and outdated stage. No independent activation.",
+      "reviewSha256": "0853b991efe3e83b36b048e44f5adb4c0fc78d80235d3f6f723855ff74bd631b"
     },
     {
       "path": "artifacts/api-server/src/lib/visaPreparation/store.ts",
@@ -2139,11 +2142,12 @@
     {
       "path": "artifacts/api-server/src/routes/website-translation-jobs.ts",
       "ownership": "privileged_config",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Content Platform",
       "externalPilot": "quarantine",
-      "note": "Admin translation enqueue/retry/cancel and audit endpoints use legacy role checks; no external pilot or publication authority follows from registration."
+      "note": "Direct interactive website admin only. Batch action, row version, requester and approval evidence are checked under the write lock. Isolated staging website administrator HTTP and editorial tests cover staff, agency, suspended account and altered publication evidence denials.",
+      "reviewSha256": "587c3176fe470ac89f2926e32c197c4c1ba31b3d625789c316fb566231c81965"
     },
     {
       "path": "artifacts/api-server/src/routes/website.ts",
@@ -2217,7 +2221,7 @@
       "owner": "Growth & Social",
       "externalPilot": "quarantine",
       "note": "Worker gate, release heartbeat and publication lease require the current scoped executor. Fresh tenant and organization, maker/checker, approved payload, verified account, attempt and media checks run after storage work. Calls are outside transaction retries and results require the same lease. Isolated test-postgres-social-publication-orchestration and test-social-publisher-adapter cover revocations and exclude internal fields. External pilot stays closed.",
-      "reviewSha256": "4404629ff6bf267c0c1ad0871afa21b4b221a25ca86851f2b9b00f7bfa35fde9"
+      "reviewSha256": "f286a126cffcca7122a58f0e9afd015186687d1ac7647562062673fdee7a1936"
     },
     {
       "path": "artifacts/portal-automation-worker/src/credResolver.ts",
@@ -2519,11 +2523,12 @@
     {
       "path": "artifacts/api-server/src/lib/visaPreparation/requestAuthority.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Visa Preparation",
       "externalPilot": "quarantine",
-      "note": "Interactive actor, manager branch and agency switches are checked on the visa transaction client. Negative branch and identity tests pending."
+      "note": "Rechecks the same session on the tenant transaction client before and after the operation, including admin MFA, role and branch. Negative access tests deny foreign sessions, reassignment, unrelated students and cross-branch simulation. Portal users also need live case access.",
+      "reviewSha256": "4f60f43576f4b0a5e25be94787a6e736a57a32d64d11cc783c303deb47ba274c"
     },
     {
       "path": "artifacts/api-server/src/lib/workPipelines.ts",

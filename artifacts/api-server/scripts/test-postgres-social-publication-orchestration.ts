@@ -571,13 +571,19 @@ test("operation receipts are transactional, replayable, conflict-safe and append
         client,
         context,
         "social-test-receipt",
+        "TEST_SOCIAL_RECEIPT",
         payload,
       ),
   );
   assert.deepEqual(replay, { ...result, replay: true });
+  for (const [who,operation] of [[checkerUserId,"TEST_SOCIAL_RECEIPT"],[makerUserId,"TEST_OTHER_OPERATION"]] as const) {
+    await assert.rejects(withSocialOperationsContext(who, "read", (client,context) =>
+      findSocialOperationReplay(client,context,"social-test-receipt",operation,payload)),
+      /SOCIAL_IDEMPOTENCY_CONFLICT/);
+  }
   await assert.rejects(
     withSocialOperationsContext(makerUserId, "read", (client, context) =>
-      findSocialOperationReplay(client, context, "social-test-receipt", {
+      findSocialOperationReplay(client, context, "social-test-receipt", "TEST_SOCIAL_RECEIPT", {
         action: "tamper",
       }),
     ),

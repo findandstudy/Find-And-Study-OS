@@ -13,7 +13,7 @@ import {
 import {
   appendSocialOperationReceipt,
   findSocialOperationReplay,
-  withSocialOperationsContext,
+  withSocialRequest,
 } from "../lib/socialOperationsStore";
 
 const router: IRouter = Router();
@@ -140,7 +140,7 @@ function failureStatus(error: unknown): number {
   const code = error instanceof Error ? error.message : "SOCIAL_AD_FAILED";
   if (!/^SOCIAL_[A-Z0-9_]{2,96}$/.test(code)) return 500;
   if (code.includes("NOT_FOUND")) return 404;
-  if (code.includes("READ_ONLY")) return 403;
+  if (code.includes("READ_ONLY") || code === "SOCIAL_ACCESS_DENIED") return 403;
   if (code.includes("BUDGET_LIMIT_INVALID")) return 503;
   if (
     code.includes("INVALID") ||
@@ -210,9 +210,7 @@ router.get(
       return;
     }
     try {
-      const data = await withSocialOperationsContext(
-        req.user!.id,
-        "read",
+      const data = await withSocialRequest(req, "social.view",
         async (client, context) =>
           (
             await client.query(
@@ -233,7 +231,7 @@ router.get(
                       latest.created_by_legacy_user_id AS latest_operation_creator
                FROM social_ad_campaigns campaign
                JOIN social_accounts account
-                 ON account.tenant_id=campaign.tenant_id AND account.id=campaign.account_id
+                 ON account.tenant_id=campaign.tenant_id AND account.organization_id=campaign.organization_id AND account.id=campaign.account_id
                LEFT JOIN LATERAL (
                  SELECT operation.id,operation.operation_type,operation.status,
                         operation.created_by_legacy_user_id
@@ -297,9 +295,7 @@ router.post(
       const countryCodes = normalizeSocialAdCountryCodes(
         body.data.countryCodes,
       );
-      const result = await withSocialOperationsContext(
-        req.user!.id,
-        "manage",
+      const result = await withSocialRequest(req, "social.manage",
         async (client, context) => {
           const payload = {
             ...body.data,
@@ -310,6 +306,7 @@ router.post(
             client,
             context,
             body.data.requestKey,
+            "CREATE_SOCIAL_AD_CAMPAIGN",
             payload,
           );
           if (replay) return replay;
@@ -505,15 +502,14 @@ router.post(
           lifetimeBudgetMinor: body.data.lifetimeBudgetMinor!,
           maximumCampaignBudgetMinor: gate.maximumCampaignBudgetMinor,
         });
-      const result = await withSocialOperationsContext(
-        req.user!.id,
-        "manage",
+      const result = await withSocialRequest(req, "social.manage",
         async (client, context) => {
           const payload = { campaignId: id.data, ...body.data };
           const replay = await findSocialOperationReplay(
             client,
             context,
             body.data.requestKey,
+            "CREATE_SOCIAL_AD_ACTION",
             payload,
           );
           if (replay) return replay;
@@ -604,15 +600,14 @@ router.post(
       return;
     }
     try {
-      const result = await withSocialOperationsContext(
-        req.user!.id,
-        "manage",
+      const result = await withSocialRequest(req, "social.approve",
         async (client, context) => {
           const payload = { operationId: id.data, ...body.data };
           const replay = await findSocialOperationReplay(
             client,
             context,
             body.data.requestKey,
+            "REVIEW_SOCIAL_AD_OPERATION",
             payload,
           );
           if (replay) return replay;
@@ -628,7 +623,7 @@ router.post(
                     campaign.status AS campaign_status
              FROM social_ad_operations operation
              JOIN social_ad_campaigns campaign
-               ON campaign.tenant_id=operation.tenant_id AND campaign.id=operation.campaign_id
+               ON campaign.tenant_id=operation.tenant_id AND campaign.organization_id=operation.organization_id AND campaign.id=operation.campaign_id
              WHERE operation.tenant_id=$1 AND operation.organization_id=$2
                AND operation.id=$3 FOR UPDATE OF operation,campaign`,
             [context.tenantId, context.organizationId, id.data],
@@ -747,15 +742,14 @@ router.post(
       return;
     }
     try {
-      const result = await withSocialOperationsContext(
-        req.user!.id,
-        "manage",
+      const result = await withSocialRequest(req, "social.manage",
         async (client, context) => {
           const payload = { operationId: id.data };
           const replay = await findSocialOperationReplay(
             client,
             context,
             body.data.requestKey,
+            "CANCEL_SOCIAL_AD_OPERATION",
             payload,
           );
           if (replay) return replay;
@@ -831,9 +825,7 @@ router.get(
       return;
     }
     try {
-      const data = await withSocialOperationsContext(
-        req.user!.id,
-        "read",
+      const data = await withSocialRequest(req, "social.view",
         async (client, context) =>
           (
             await client.query(

@@ -68,6 +68,43 @@ test("staging access boundaries with disposable organisations and sessions", asy
   const [note]=await db.insert(notesTable).values({
     resourceId:foreign.id,resourceType:"student",content:"branch-only",authorId:manager.id,isInternal:true
   }).returning();
+  await t.test("social requests bind each permission to the current direct actor and roll back a late denial", async () => {
+    const { withSocialRequest } = await import("../src/lib/socialOperationsStore");
+    const env=process.env;
+    const config={SOCIAL_OPERATIONS_TENANT_ID:"0199a200-0000-7000-8000-000000000091",
+      SOCIAL_OPERATIONS_ORGANIZATION_ID:"0199a200-0000-7000-8000-000000000092",SOCIAL_OPERATIONS_V1_MODE:"manage"};
+    const saved=Object.keys(config).map(key=>[key,env[key]] as const);
+    const root=await actor("super_admin");
+    const [user]=await db.select().from(usersTable).where(eq(usersTable.id,root.id));
+    const req={user,cookies:{sid:root.sid},headers:{}} as any;
+    const tid=config.SOCIAL_OPERATIONS_TENANT_ID, oid=config.SOCIAL_OPERATIONS_ORGANIZATION_ID;
+    await pool.query("INSERT INTO tenants(id,slug,legal_name,display_name,status,home_region) VALUES ($1,'test-social-access','Test','Test','ACTIVE','eu-test')",[tid]);
+    await pool.query("INSERT INTO organizations(id,tenant_id,legal_name,display_name,organization_type,status) VALUES ($1,$2,'Test','Test','OPERATING_ENTITY','ACTIVE')",[oid,tid]);
+    Object.assign(env,config);
+    try {
+      assert.equal((await request(root,"/social/accounts")).status,200);
+      assert.equal((await request(root,"/social/ad-campaigns")).status,200);
+      for (const permission of ["social.manage","social.view","social.approve"] as const)
+        assert.equal(await withSocialRequest(req, permission, async (_c,ctx)=>ctx.organizationId),oid);
+      const never=async()=>{throw Error("must not execute");};
+      await assert.rejects(withSocialRequest({...req,impersonatedSession:true},"social.view",never),/ACCESS_DENIED/);
+      await assert.rejects(withSocialRequest({...req,cookies:{sid:staff.sid}},"social.manage",never),/ACCESS_DENIED/);
+      await assert.rejects(withSocialRequest(req,"social.manage",async(c)=>{
+        await c.query("UPDATE users SET permission_overrides=$2 WHERE id=$1",[root.id,{"social.manage":false}]);
+      }),/ACCESS_DENIED/);
+      assert.equal(await withSocialRequest(req,"social.manage",async()=>true),true);
+      await db.update(usersTable).set({permissionOverrides:{"social.approve":false}}).where(eq(usersTable.id,root.id));
+      await assert.rejects(withSocialRequest(req,"social.approve",never),/ACCESS_DENIED/);
+      assert.equal(await withSocialRequest(req,"social.view",async()=>true),true);
+      env.SOCIAL_OPERATIONS_V1_MODE="read";
+      await assert.rejects(withSocialRequest(req,"social.manage",never),/READ_ONLY/);
+      env.SOCIAL_OPERATIONS_ORGANIZATION_ID=tid;
+      await assert.rejects(withSocialRequest(req,"social.view",never),/SCOPE_UNAVAILABLE/);
+    } finally {
+      for(const [key,value] of saved) if(value===undefined) delete env[key]; else env[key]=value;
+    }
+  });
+
   await t.test("translation job reads and writes require a current human website administrator", async () => {
     const websiteAdmin = await actor("admin");
     const root = await actor("super_admin");

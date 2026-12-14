@@ -1,3 +1,5 @@
+import { drizzle } from "drizzle-orm/node-postgres";
+import { readBoundedDocumentStream } from "../lib/documentByteLimits";
 import { Router, type IRouter, type Response } from "express";
 import { z } from "zod";
 import * as nodePath from "node:path";
@@ -15,7 +17,7 @@ import {
   nextSocialId,
   socialHash,
   socialOperationsConfiguration,
-  withSocialOperationsContext,
+  withSocialRequest,
 } from "../lib/socialOperationsStore";
 import {
   assertSocialCreativeOutputCompatible,
@@ -336,7 +338,7 @@ function failureStatus(error: unknown): number {
     code.includes("SCOPE_UNAVAILABLE")
   )
     return 503;
-  if (code.includes("READ_ONLY")) return 403;
+  if (code.includes("READ_ONLY") || code === "SOCIAL_ACCESS_DENIED") return 403;
   if (code.includes("MEDIA_NOT_OWNED")) return 403;
   if (code.includes("NOT_FOUND")) return 404;
   if (
@@ -390,9 +392,7 @@ router.get(
       return;
     }
     try {
-      const context = await withSocialOperationsContext(
-        req.user!.id,
-        "read",
+      const context = await withSocialRequest(req, "social.view",
         async (_client, value) => value,
       );
       res.json({
@@ -419,9 +419,7 @@ router.get(
   requirePermission("social.view"),
   async (req, res) => {
     try {
-      const result = await withSocialOperationsContext(
-        req.user!.id,
-        "read",
+      const result = await withSocialRequest(req, "social.view",
         async (client, context) => {
           const [briefs, accounts, intents, recent, workers] =
             await Promise.all([
@@ -532,9 +530,7 @@ router.get(
   requirePermission("social.view"),
   async (req, res) => {
     try {
-      const data = await withSocialOperationsContext(
-        req.user!.id,
-        "read",
+      const data = await withSocialRequest(req, "social.view",
         async (client) =>
           (
             await client.query<{ key: string; name: string; category: string }>(
@@ -562,9 +558,7 @@ router.get(
   requirePermission("social.view"),
   async (req, res) => {
     try {
-      const data = await withSocialOperationsContext(
-        req.user!.id,
-        "read",
+      const data = await withSocialRequest(req, "social.view",
         async (client) =>
           (
             await client.query<{ key: string; name: string; category: string }>(
@@ -596,9 +590,7 @@ router.get(
       return;
     }
     try {
-      const data = await withSocialOperationsContext(
-        req.user!.id,
-        "read",
+      const data = await withSocialRequest(req, "social.view",
         async (client, context) =>
           (
             await client.query(
@@ -617,9 +609,9 @@ router.get(
                       request.created_at,request.updated_at
                FROM social_creative_requests request
                JOIN social_content_briefs brief
-                 ON brief.tenant_id=request.tenant_id AND brief.id=request.brief_id
+                 ON brief.tenant_id=request.tenant_id AND brief.organization_id=request.organization_id AND brief.id=request.brief_id
                LEFT JOIN social_media_assets asset
-                 ON asset.tenant_id=request.tenant_id AND asset.id=request.generated_asset_id
+                 ON asset.tenant_id=request.tenant_id AND asset.organization_id=request.organization_id AND asset.id=request.generated_asset_id
                WHERE request.tenant_id=$1 AND request.organization_id=$2
                ORDER BY request.created_at DESC,request.id DESC LIMIT $3`,
               [context.tenantId, context.organizationId, query.data.limit],
@@ -648,14 +640,13 @@ router.post(
       return;
     }
     try {
-      const result = await withSocialOperationsContext(
-        req.user!.id,
-        "manage",
+      const result = await withSocialRequest(req, "social.manage",
         async (client, context) => {
           const replay = await findSocialOperationReplay(
             client,
             context,
             body.data.requestKey,
+            "CREATE_SOCIAL_CREATIVE_REQUEST",
             body.data,
           );
           if (replay) return replay;
@@ -768,15 +759,14 @@ router.post(
       return;
     }
     try {
-      const result = await withSocialOperationsContext(
-        req.user!.id,
-        "manage",
+      const result = await withSocialRequest(req, "social.approve",
         async (client, context) => {
           const payload = { creativeRequestId: id.data, ...body.data };
           const replay = await findSocialOperationReplay(
             client,
             context,
             body.data.requestKey,
+            "REVIEW_SOCIAL_CREATIVE_REQUEST",
             payload,
           );
           if (replay) return replay;
@@ -862,9 +852,7 @@ router.get(
       return;
     }
     try {
-      const result = await withSocialOperationsContext(
-        req.user!.id,
-        "read",
+      const result = await withSocialRequest(req, "social.view",
         async (client, context) => {
           const parameters = [
             context.tenantId,
@@ -972,7 +960,7 @@ router.get(
                         COALESCE(sum(COALESCE((latest.metrics->>'conversions')::numeric,0)),0)::text AS provider_conversions
                  FROM latest
                  JOIN social_publication_intents intent
-                   ON intent.tenant_id=$1 AND intent.id=latest.publication_intent_id
+                   ON intent.tenant_id=$1 AND intent.organization_id=$2 AND intent.id=latest.publication_intent_id
                  WHERE intent.organization_id=$2
                    AND intent.published_at >= $3 AND intent.published_at < $4`,
                 parameters,
@@ -990,9 +978,9 @@ router.get(
                         sum((latest.metrics->>'spendMinor')::numeric)::text AS spend_minor
                  FROM latest
                  JOIN social_publication_intents intent
-                   ON intent.tenant_id=$1 AND intent.id=latest.publication_intent_id
+                   ON intent.tenant_id=$1 AND intent.organization_id=$2 AND intent.id=latest.publication_intent_id
                  JOIN social_accounts account
-                   ON account.tenant_id=intent.tenant_id AND account.id=intent.account_id
+                   ON account.tenant_id=intent.tenant_id AND account.organization_id=intent.organization_id AND account.id=intent.account_id
                  WHERE intent.organization_id=$2
                    AND intent.published_at >= $3 AND intent.published_at < $4
                    AND account.account_kind='AD_ACCOUNT'
@@ -1040,9 +1028,7 @@ router.get(
   requirePermission("social.view"),
   async (req, res) => {
     try {
-      const rows = await withSocialOperationsContext(
-        req.user!.id,
-        "read",
+      const rows = await withSocialRequest(req, "social.view",
         async (client, context) =>
           (
             await client.query(
@@ -1077,14 +1063,13 @@ router.post(
     }
     const payload = { accountId: id.data };
     try {
-      const source = await withSocialOperationsContext(
-        req.user!.id,
-        "read",
+      const source = await withSocialRequest(req, "social.manage",
         async (client, context) => {
           const replay = await findSocialOperationReplay(
             client,
             context,
             body.data.requestKey,
+            "VERIFY_SOCIAL_ACCOUNT",
             payload,
           );
           if (replay) return { replay } as const;
@@ -1105,7 +1090,7 @@ router.post(
             throw new Error("SOCIAL_ACCOUNT_DISABLED");
           if (!account.rows[0].integration_key)
             throw new Error("SOCIAL_ACCOUNT_INTEGRATION_MISSING");
-          return { account: account.rows[0] } as const;
+          return { account: account.rows[0], tenantId:context.tenantId, organizationId:context.organizationId } as const;
         },
       );
       if ("replay" in source) {
@@ -1113,19 +1098,20 @@ router.post(
         return;
       }
       const verification = await verifySocialAccount({
+        tenantId: source.tenantId,
+        organizationId: source.organizationId,
         requestKey: body.data.requestKey,
         provider: source.account.provider,
         accountKey: source.account.account_key,
         integrationKey: source.account.integration_key!,
       });
-      const result = await withSocialOperationsContext(
-        req.user!.id,
-        "manage",
+      const result = await withSocialRequest(req, "social.manage",
         async (client, context) => {
           const replay = await findSocialOperationReplay(
             client,
             context,
             body.data.requestKey,
+            "VERIFY_SOCIAL_ACCOUNT",
             payload,
           );
           if (replay) return replay;
@@ -1144,6 +1130,7 @@ router.post(
             throw new Error("SOCIAL_ACCOUNT_NOT_FOUND");
           const current = account.rows[0];
           if (
+            context.tenantId !== source.tenantId || context.organizationId !== source.organizationId ||
             current.status === "DISABLED" ||
             current.provider !== source.account.provider ||
             current.account_key !== source.account.account_key ||
@@ -1287,14 +1274,13 @@ router.post(
       return;
     }
     try {
-      const row = await withSocialOperationsContext(
-        req.user!.id,
-        "manage",
+      const row = await withSocialRequest(req, "social.manage",
         async (client, context) => {
           const replay = await findSocialOperationReplay(
             client,
             context,
             parsed.data.requestKey,
+            "CREATE_SOCIAL_ACCOUNT",
             parsed.data,
           );
           if (replay) return replay;
@@ -1393,23 +1379,19 @@ router.post(
         res.status(429).json({ error: "SOCIAL_MEDIA_UPLOAD_RATE_LIMITED" });
         return;
       }
+      await withSocialRequest(req, "social.manage", async () => undefined);
       const uploadURL = await objectStorage.getObjectEntityUploadURL(
         "social-media/staging",
       );
       const objectPath = objectStorage.normalizeObjectEntityPath(uploadURL);
-      if (!(await recordObjectOwner(objectPath, req.user!.id))) {
-        res.status(503).json({ error: "SOCIAL_MEDIA_UPLOAD_AUTH_UNAVAILABLE" });
-        return;
-      }
-      if (!(await issueUploadGrant({
-        objectPath,
-        uploadedBy: req.user!.id,
-        expectedSize: parsed.data.size,
-        expectedContentType: parsed.data.contentType,
-      }))) {
-        res.status(503).json({ error: "SOCIAL_MEDIA_UPLOAD_GRANT_UNAVAILABLE" });
-        return;
-      }
+      await withSocialRequest(req, "social.manage", async (client, context) => {
+        const tx = drizzle(client);
+        if (!(await recordObjectOwner(objectPath, context.legacyUserId, tx)) ||
+            !(await issueUploadGrant({
+              objectPath, uploadedBy: context.legacyUserId, expectedSize: parsed.data.size,
+              expectedContentType: parsed.data.contentType,
+            }, tx))) throw new Error("SOCIAL_MEDIA_GRANT_SCOPE_UNAVAILABLE");
+      });
       res.setHeader("Cache-Control", "private, no-store");
       res.json({
         uploadURL,
@@ -1438,14 +1420,13 @@ router.post(
     }
     const payload = parsed.data;
     try {
-      const initial = await withSocialOperationsContext(
-        req.user!.id,
-        "manage",
+      const initial = await withSocialRequest(req, "social.manage",
         async (client, context) => ({
           replay: await findSocialOperationReplay(
             client,
             context,
             payload.requestKey,
+            "REGISTER_SOCIAL_MEDIA_ASSET",
             payload,
           ),
           tenantId: context.tenantId,
@@ -1459,7 +1440,7 @@ router.post(
       if (!(await callerOwnsObject(req.user!.id, payload.objectPath)))
         throw new Error("SOCIAL_MEDIA_NOT_OWNED");
       const source = await objectStorage.getObjectEntityFile(
-        payload.objectPath,
+        payload.objectPath, { requireCancellableRead:true },
       );
       const [storedMetadata] = await source.getMetadata();
       const storedSize = Number(storedMetadata.size);
@@ -1471,13 +1452,19 @@ router.post(
         storedMimeType !== payload.mimeType.trim().toLowerCase()
       )
         throw new Error("SOCIAL_MEDIA_METADATA_MISMATCH");
-      const [buffer] = await source.download();
+      const buffer = await readBoundedDocumentStream(source.createReadStream(), {
+        maxBytes: payload.sizeBytes, readTimeoutMs: 15000,
+      });
       if (buffer.byteLength !== storedSize)
         throw new Error("SOCIAL_MEDIA_SIZE_MISMATCH");
       const verified = await validateSocialMediaBuffer({
         fileName: payload.originalFileName,
         mimeType: storedMimeType,
         buffer,
+      });
+      await withSocialRequest(req, "social.manage", async (_client, context) => {
+        if (initial.tenantId !== context.tenantId || initial.organizationId !== context.organizationId)
+          throw new Error("SOCIAL_ACCESS_DENIED");
       });
       const objectPath = await objectStorage.uploadContentAddressedBuffer({
         subdir: `social-media/assets/${initial.tenantId}/${initial.organizationId}`,
@@ -1486,17 +1473,18 @@ router.post(
         contentType: verified.mimeType,
         extension: verified.permanentExtension,
       });
-      const asset = await withSocialOperationsContext(
-        req.user!.id,
-        "manage",
+      const asset = await withSocialRequest(req, "social.manage",
         async (client, context) => {
           const replay = await findSocialOperationReplay(
             client,
             context,
             payload.requestKey,
+            "REGISTER_SOCIAL_MEDIA_ASSET",
             payload,
           );
           if (replay) return replay;
+          if (initial.tenantId !== context.tenantId || initial.organizationId !== context.organizationId)
+            throw new Error("SOCIAL_ACCESS_DENIED");
           if (!(await consumeFinalizedUploadGrant(client, {
             objectPath: payload.objectPath,
             uploadedBy: context.legacyUserId,
@@ -1589,9 +1577,7 @@ router.get(
       return;
     }
     try {
-      const asset = await withSocialOperationsContext(
-        req.user!.id,
-        "read",
+      const asset = await withSocialRequest(req, "social.view",
         async (client, context) => {
           const result = await client.query<{
             object_path: string;
@@ -1605,7 +1591,11 @@ router.get(
           );
           if (result.rowCount !== 1)
             throw new Error("SOCIAL_MEDIA_ASSET_NOT_FOUND");
-          return result.rows[0];
+          const row = result.rows[0];
+          const prefix = `/objects/social-media/assets/${context.tenantId}/${context.organizationId}/`;
+          if (!row.object_path.startsWith(prefix) || !/^[a-f0-9]{64}\.(?:jpg|png|webp|mp4)$/.test(row.object_path.slice(prefix.length)))
+            throw new Error("SOCIAL_MEDIA_ASSET_NOT_FOUND");
+          return row;
         },
       );
       const object = await objectStorage.getObjectEntityFile(asset.object_path);
@@ -1642,14 +1632,13 @@ router.post(
       return;
     }
     try {
-      const row = await withSocialOperationsContext(
-        req.user!.id,
-        "manage",
+      const row = await withSocialRequest(req, "social.manage",
         async (client, context) => {
           const replay = await findSocialOperationReplay(
             client,
             context,
             parsed.data.requestKey,
+            "CREATE_SOCIAL_BRIEF",
             parsed.data,
           );
           if (replay) return replay;
@@ -1745,15 +1734,14 @@ router.post(
       return;
     }
     try {
-      const row = await withSocialOperationsContext(
-        req.user!.id,
-        "manage",
+      const row = await withSocialRequest(req, "social.manage",
         async (client, context) => {
           const payload = { briefId: id.data };
           const replay = await findSocialOperationReplay(
             client,
             context,
             body.data.requestKey,
+            "SUBMIT_SOCIAL_BRIEF",
             payload,
           );
           if (replay) return replay;
@@ -1817,9 +1805,7 @@ router.post(
       return;
     }
     try {
-      const result = await withSocialOperationsContext(
-        req.user!.id,
-        "manage",
+      const result = await withSocialRequest(req, "social.approve",
         async (client, context) => {
           const brief = await client.query<{
             version: string;
@@ -1831,6 +1817,9 @@ router.post(
           );
           if (brief.rowCount !== 1) throw new Error("SOCIAL_BRIEF_NOT_FOUND");
           const current = brief.rows[0];
+          const previous = await findSocialOperationReplay(client, context, body.data.requestKey,
+            "REVIEW_SOCIAL_BRIEF", { briefId: id.data, ...body.data });
+          if (previous) return previous;
           const evidence = socialHash({
             briefId: id.data,
             briefVersion: current.version,
@@ -1841,8 +1830,8 @@ router.post(
             evidence_sha256: string;
             decision: string;
           }>(
-            `SELECT evidence_sha256,decision FROM social_content_reviews WHERE tenant_id=$1 AND request_key=$2`,
-            [context.tenantId, body.data.requestKey],
+            `SELECT evidence_sha256,decision FROM social_content_reviews WHERE tenant_id=$1 AND request_key=$2 AND organization_id=$3 AND reviewer_legacy_user_id=$4`,
+            [context.tenantId, body.data.requestKey, context.organizationId, context.legacyUserId],
           );
           if (replay.rowCount === 1) {
             if (replay.rows[0].evidence_sha256 !== evidence)
@@ -1938,9 +1927,7 @@ router.get(
       return;
     }
     try {
-      const rows = await withSocialOperationsContext(
-        req.user!.id,
-        "read",
+      const rows = await withSocialRequest(req, "social.view",
         async (client, context) =>
           (
             await client.query(
@@ -1950,8 +1937,8 @@ router.get(
                       intent.approved_by_legacy_user_id,intent.created_at,intent.updated_at,
                       brief.title,brief.content_kind,account.provider,account.display_name AS account_name
                FROM social_publication_intents intent
-               JOIN social_content_briefs brief ON brief.tenant_id=intent.tenant_id AND brief.id=intent.brief_id
-               JOIN social_accounts account ON account.tenant_id=intent.tenant_id AND account.id=intent.account_id
+               JOIN social_content_briefs brief ON brief.tenant_id=intent.tenant_id AND brief.organization_id=intent.organization_id AND brief.id=intent.brief_id
+               JOIN social_accounts account ON account.tenant_id=intent.tenant_id AND account.organization_id=intent.organization_id AND account.id=intent.account_id
                WHERE intent.tenant_id=$1 AND intent.organization_id=$2
                  AND ($3::text IS NULL OR intent.status=$3)
                ORDER BY intent.created_at DESC,intent.id DESC LIMIT $4`,
@@ -1986,14 +1973,13 @@ router.post(
       return;
     }
     try {
-      const row = await withSocialOperationsContext(
-        req.user!.id,
-        "manage",
+      const row = await withSocialRequest(req, "social.manage",
         async (client, context) => {
           const replay = await findSocialOperationReplay(
             client,
             context,
             body.data.requestKey,
+            "CREATE_SOCIAL_PUBLICATION",
             body.data,
           );
           if (replay) return replay;
@@ -2089,15 +2075,14 @@ router.post(
       return;
     }
     try {
-      const row = await withSocialOperationsContext(
-        req.user!.id,
-        "manage",
+      const row = await withSocialRequest(req, "social.manage",
         async (client, context) => {
           const payload = { publicationId: id.data };
           const replay = await findSocialOperationReplay(
             client,
             context,
             body.data.requestKey,
+            "SUBMIT_SOCIAL_PUBLICATION",
             payload,
           );
           if (replay) return replay;
@@ -2148,9 +2133,7 @@ router.post(
       return;
     }
     try {
-      const result = await withSocialOperationsContext(
-        req.user!.id,
-        "manage",
+      const result = await withSocialRequest(req, "social.approve",
         async (client, context) => {
           const intent = await client.query<{
             status: string;
@@ -2165,6 +2148,9 @@ router.post(
           if (intent.rowCount !== 1)
             throw new Error("SOCIAL_PUBLICATION_NOT_FOUND");
           const current = intent.rows[0];
+          const previous = await findSocialOperationReplay(client, context, body.data.requestKey,
+            "REVIEW_SOCIAL_PUBLICATION", { publicationId: id.data, ...body.data });
+          if (previous) return previous;
           const evidence = socialHash({
             publicationId: id.data,
             reviewerId: context.legacyUserId,
@@ -2175,8 +2161,8 @@ router.post(
             decision: string;
           }>(
             `SELECT evidence_sha256,decision FROM social_publication_reviews
-             WHERE tenant_id=$1 AND request_key=$2`,
-            [context.tenantId, body.data.requestKey],
+             WHERE tenant_id=$1 AND request_key=$2 AND organization_id=$3 AND reviewer_legacy_user_id=$4`,
+            [context.tenantId, body.data.requestKey, context.organizationId, context.legacyUserId],
           );
           if (replay.rowCount === 1) {
             if (replay.rows[0].evidence_sha256 !== evidence)
@@ -2271,9 +2257,7 @@ router.get(
       return;
     }
     try {
-      const rows = await withSocialOperationsContext(
-        req.user!.id,
-        "read",
+      const rows = await withSocialRequest(req, "social.view",
         async (client, context) =>
           (
             await client.query(
@@ -2306,15 +2290,14 @@ router.post(
       return;
     }
     try {
-      const row = await withSocialOperationsContext(
-        req.user!.id,
-        "manage",
+      const row = await withSocialRequest(req, "social.manage",
         async (client, context) => {
           const payload = { publicationId: id.data, action: "CANCEL" };
           const replay = await findSocialOperationReplay(
             client,
             context,
             body.data.requestKey,
+            "CANCEL_SOCIAL_PUBLICATION",
             payload,
           );
           if (replay) return replay;
@@ -2368,9 +2351,7 @@ router.get(
       return;
     }
     try {
-      const rows = await withSocialOperationsContext(
-        req.user!.id,
-        "read",
+      const rows = await withSocialRequest(req, "social.view",
         async (client, context) =>
           (
             await client.query(
@@ -2388,11 +2369,11 @@ router.get(
                       latest.metrics,latest.observed_at
                FROM social_publication_intents intent
                JOIN social_content_briefs brief
-                 ON brief.tenant_id=intent.tenant_id AND brief.id=intent.brief_id
+                 ON brief.tenant_id=intent.tenant_id AND brief.organization_id=intent.organization_id AND brief.id=intent.brief_id
                JOIN social_accounts account
-                 ON account.tenant_id=intent.tenant_id AND account.id=intent.account_id
+                 ON account.tenant_id=intent.tenant_id AND account.organization_id=intent.organization_id AND account.id=intent.account_id
                LEFT JOIN social_performance_sync_state state
-                 ON state.tenant_id=intent.tenant_id AND state.publication_intent_id=intent.id
+                 ON state.tenant_id=intent.tenant_id AND state.organization_id=intent.organization_id AND state.publication_intent_id=intent.id
                LEFT JOIN latest ON latest.publication_intent_id=intent.id
                WHERE intent.tenant_id=$1 AND intent.organization_id=$2
                  AND intent.status='PUBLISHED'
@@ -2428,14 +2409,13 @@ router.post(
     }
     const payload = { publicationId: id.data, action: "REQUEST_SYNC" };
     try {
-      const result = await withSocialOperationsContext(
-        req.user!.id,
-        "manage",
+      const result = await withSocialRequest(req, "social.manage",
         async (client, context) => {
           const replay = await findSocialOperationReplay(
             client,
             context,
             body.data.requestKey,
+            "REQUEST_SOCIAL_PERFORMANCE_SYNC",
             payload,
           );
           if (replay) return replay;

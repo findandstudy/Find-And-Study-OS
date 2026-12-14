@@ -3,6 +3,7 @@ import {
   assertSocialAdvertisingBudget,
   assertSocialProviderAllowed,
   normalizeSocialErrorCode,
+  normalizeSocialAdDestinationUrl,
   resolveSocialAdvertisingGate,
   resolveSocialProviderConnectionGate,
   resolveSocialPublicationGate,
@@ -154,8 +155,11 @@ function configuration(): { url: URL; token: string; allowedHost: string } {
     process.env.SOCIAL_PUBLISHER_ALLOWED_HOST?.trim().toLowerCase();
   if (!rawUrl || !token || !allowedHost)
     throw new Error("SOCIAL_PUBLISHER_CONFIGURATION_MISSING");
-  const url = new URL(rawUrl);
+  let url: URL;
+  try { url = new URL(normalizeSocialAdDestinationUrl(rawUrl)); }
+  catch { throw new Error("SOCIAL_PUBLISHER_ENDPOINT_INVALID"); }
   if (
+    /[\\\s?#]/.test(rawUrl) || /[\r\n]/.test(token) ||
     url.protocol !== "https:" ||
     url.username ||
     url.password ||
@@ -184,8 +188,10 @@ async function boundedText(
       const item = await reader.read();
       if (item.done) break;
       size += item.value.byteLength;
-      if (size > maximumBytes)
+      if (size > maximumBytes) {
+        await reader.cancel().catch(() => undefined);
         throw new Error("SOCIAL_PROVIDER_RESPONSE_TOO_LARGE");
+      }
       chunks.push(item.value);
     }
   } finally {
@@ -206,12 +212,15 @@ async function providerPost<T>(input: {
   body: unknown;
   schema: z.ZodType<T>;
 }): Promise<{ ok: true; data: T } | SocialPublisherFailure> {
+  if (!/^[A-Za-z0-9._:-]{8,160}$/.test(input.idempotencyKey))
+    throw new Error("SOCIAL_REQUEST_KEY_INVALID");
   const config = configuration();
   const endpoint = new URL(
     input.path,
     config.url.href.endsWith("/") ? config.url : new URL(`${config.url.href}/`),
   );
   if (
+    endpoint.origin !== config.url.origin ||
     endpoint.protocol !== "https:" ||
     endpoint.hostname.toLowerCase() !== config.allowedHost ||
     endpoint.username ||
@@ -248,10 +257,7 @@ async function providerPost<T>(input: {
       };
     }
     if (
-      !response.headers
-        .get("content-type")
-        ?.toLowerCase()
-        .includes("application/json")
+      response.headers.get("content-type")?.split(";",1)[0].trim().toLowerCase() !== "application/json"
     )
       return {
         ok: false,
@@ -299,8 +305,9 @@ export async function verifySocialAccount(input: {
   provider: string;
   accountKey: string;
   integrationKey: string;
-}): Promise<SocialAccountVerificationResult> {
+} & ProviderScope): Promise<SocialAccountVerificationResult> {
   assertProviderConnectivity(input.provider);
+  assertProviderScope(input);
   const response = await providerPost({
     path: "v1/accounts/verify",
     idempotencyKey: input.requestKey,
@@ -321,10 +328,32 @@ export async function verifySocialAccount(input: {
     : response;
 }
 
-export async function publishSocialJob(
-  job: SocialPublicationJob,
-): Promise<SocialPublisherResult> {
+type ProviderScope = { tenantId: string; organizationId: string };
+type PublicationClaim = SocialPublicationJob & ProviderScope;
+
+// Check before opening any blob and again immediately before serializing the public payload.
+function assertProviderScope(job: ProviderScope) {
+  const tenant = process.env.SOCIAL_OPERATIONS_TENANT_ID?.toLowerCase();
+  const organization = process.env.SOCIAL_OPERATIONS_ORGANIZATION_ID?.toLowerCase();
+  if (!z.uuid().safeParse(tenant).success || !z.uuid().safeParse(organization).success ||
+      job.tenantId !== tenant || job.organizationId !== organization)
+    throw new Error("SOCIAL_PUBLICATION_SCOPE_CHANGED");
+  return { tenant, organization };
+}
+
+export function assertPublicationMediaScope(job: PublicationClaim) {
+  const {tenant, organization} = assertProviderScope(job);
   assertSocialContentMedia(job.contentKind, job.mediaRefs);
+  const prefix = `/objects/social-media/assets/${tenant}/${organization}/`;
+  for (const {kind,ref} of job.mediaRefs) {
+    if (!ref.startsWith(prefix) || (kind === "video") !== ref.endsWith(".mp4"))
+      throw new Error("SOCIAL_MEDIA_SCOPE_INVALID");
+  }
+}
+
+export async function publishSocialJob(
+  job: PublicationClaim,
+): Promise<SocialPublisherResult> {
   const gate = resolveSocialPublicationGate({
     workerEnabled: process.env.SOCIAL_PUBLICATION_WORKER_ENABLED,
     connectivityEnabled: process.env.SOCIAL_PROVIDER_CONNECTIVITY_ENABLED,
@@ -333,6 +362,7 @@ export async function publishSocialJob(
     providerAllowlist: process.env.SOCIAL_PUBLICATION_PROVIDER_ALLOWLIST,
   });
   assertSocialProviderAllowed(gate, job.provider);
+  assertPublicationMediaScope(job);
   const response = await providerPost({
     path: "v1/publications",
     idempotencyKey: job.id,
@@ -375,8 +405,9 @@ export async function fetchSocialPerformance(input: {
   provider: string;
   accountKey: string;
   integrationKey: string;
-}): Promise<SocialPerformanceResult> {
+} & ProviderScope): Promise<SocialPerformanceResult> {
   assertProviderConnectivity(input.provider);
+  assertProviderScope(input);
   const response = await providerPost({
     path: "v1/performance",
     idempotencyKey: input.idempotencyKey,
@@ -399,7 +430,7 @@ export async function fetchSocialPerformance(input: {
 }
 
 export async function executeSocialAdOperation(
-  job: SocialAdOperationJob,
+  job: SocialAdOperationJob & ProviderScope,
 ): Promise<SocialAdOperationResult> {
   const gate = resolveSocialAdvertisingGate({
     workerEnabled: process.env.SOCIAL_AD_WORKER_ENABLED,
@@ -410,13 +441,22 @@ export async function executeSocialAdOperation(
     maximumCampaignBudgetMinor: process.env.SOCIAL_AD_MAX_CAMPAIGN_BUDGET_MINOR,
   });
   assertSocialProviderAllowed(gate, job.provider);
+  assertProviderScope(job);
+  if (!["CREATE", "PAUSE", "RESUME", "END", "UPDATE_BUDGET"].includes(job.operationType) ||
+      (job.operationType === "CREATE" ? job.expectedProviderCampaignRefHash !== null :
+        !/^[0-9a-f]{64}$/.test(job.expectedProviderCampaignRefHash ?? "")))
+    throw new Error("SOCIAL_AD_CAMPAIGN_SCOPE_INVALID");
   if (job.operationType === "CREATE" || job.operationType === "UPDATE_BUDGET") {
+    normalizeSocialAdDestinationUrl(job.destinationUrl);
     assertSocialAdvertisingBudget({
       dailyBudgetMinor: job.dailyBudgetMinor ?? 0,
       lifetimeBudgetMinor: job.lifetimeBudgetMinor ?? 0,
       maximumCampaignBudgetMinor: gate.maximumCampaignBudgetMinor,
     });
   }
+  if (!["CREATE", "UPDATE_BUDGET"].includes(job.operationType) &&
+      (job.dailyBudgetMinor !== null || job.lifetimeBudgetMinor !== null))
+    throw new Error("SOCIAL_AD_BUDGET_INVALID");
   const response = await providerPost({
     path: "v1/ads/campaigns/mutate",
     idempotencyKey: job.operationId,

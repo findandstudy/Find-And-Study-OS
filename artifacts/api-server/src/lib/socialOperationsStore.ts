@@ -1,3 +1,5 @@
+import type { Request } from "express";
+import { discardAfterRollback } from "./rollbackConnection";
 import type { PoolClient } from "pg";
 import { pool } from "@workspace/db";
 import {
@@ -23,18 +25,24 @@ export async function findSocialOperationReplay(
   client: PoolClient,
   context: SocialOperationsContext,
   requestKey: string,
+  operation: string,
   payload: unknown,
 ): Promise<SocialReceiptResult | null> {
   const receipt = await client.query<{
     payload_sha256: string;
+    actor_legacy_user_id: number;
+    operation: string;
+    result_sha256: string;
     result: SocialReceiptResult;
   }>(
-    `SELECT payload_sha256,result FROM social_operation_receipts
+    `SELECT actor_legacy_user_id,operation,payload_sha256,result,result_sha256 FROM social_operation_receipts
      WHERE tenant_id=$1 AND organization_id=$2 AND request_key=$3`,
     [context.tenantId, context.organizationId, requestKey],
   );
   if (receipt.rowCount !== 1) return null;
-  if (receipt.rows[0].payload_sha256 !== socialHash(payload))
+  const proof = receipt.rows[0];
+  if (proof.actor_legacy_user_id !== context.legacyUserId || !operation || proof.operation !== operation ||
+      proof.payload_sha256 !== socialHash(payload) || proof.result_sha256 !== socialHash(proof.result))
     throw new Error("SOCIAL_IDEMPOTENCY_CONFLICT");
   return { ...receipt.rows[0].result, replay: true };
 }
@@ -87,10 +95,36 @@ export function socialOperationsConfiguration(): {
   });
 }
 
-async function rollback(client: PoolClient): Promise<void> {
-  try {
-    await client.query("ROLLBACK");
-  } catch {}
+type SocialPermission = "social.view" | "social.manage" | "social.approve";
+
+// The DB context binds the organization. The interactive caller must also
+// hold the live route permission and the same direct session at commit.
+export async function withSocialRequest<T>(req: Request, permission: SocialPermission,
+  operation: (client: PoolClient, context: SocialOperationsContext) => Promise<T>,
+) {
+  const user = req.user;
+  if (!user || req.impersonatedSession || req.apiTokenAuth || req.headers.authorization !== undefined)
+    throw new Error("SOCIAL_ACCESS_DENIED");
+  const { lockInteractiveActor, WriteAuthorityChanged } = await import("./writeAuthority");
+  const { crmRequired, tenant, organization } = await import("./crmCeiling");
+  return withSocialOperationsContext(user.id, permission === "social.view" ? "read" : "manage", async (client, context) => {
+    const check = async () => {
+      if (req.aborted || req.user !== user || context.legacyUserId !== user.id ||
+          (crmRequired() && (context.tenantId !== tenant || context.organizationId !== organization)))
+        throw new Error("SOCIAL_ACCESS_DENIED");
+      try {
+        const { permissions } = await lockInteractiveActor(client, req);
+        if (!permissions.has(permission)) throw new WriteAuthorityChanged();
+      } catch (error) {
+        if (error instanceof WriteAuthorityChanged) throw new Error("SOCIAL_ACCESS_DENIED");
+        throw error;
+      }
+    };
+    await check();
+    const result = await operation(client, context);
+    await check();
+    return result;
+  });
 }
 
 async function runSocialOperationsContext<T>(
@@ -112,6 +146,7 @@ async function runSocialOperationsContext<T>(
   const organizationId =
     process.env.SOCIAL_OPERATIONS_ORGANIZATION_ID!.toLowerCase();
   const client = await pool.connect();
+  let discard = false;
   try {
     await client.query("BEGIN ISOLATION LEVEL SERIALIZABLE");
     await client.query("SET LOCAL statement_timeout = '8000ms'");
@@ -167,6 +202,7 @@ async function runSocialOperationsContext<T>(
       JOIN users actor ON actor.id = $3 AND actor.is_active = true AND actor.deleted_at IS NULL
       WHERE organization.tenant_id = $1 AND organization.id = $2
         AND organization.status = 'ACTIVE' AND tenant.status = 'ACTIVE'
+      FOR SHARE OF actor,organization,tenant
     `,
       [tenantId, organizationId, legacyUserId],
     );
@@ -182,10 +218,10 @@ async function runSocialOperationsContext<T>(
     await client.query("COMMIT");
     return result;
   } catch (error) {
-    await rollback(client);
+    discard = await discardAfterRollback(client);
     throw error;
   } finally {
-    client.release();
+    client.release(discard);
   }
 }
 

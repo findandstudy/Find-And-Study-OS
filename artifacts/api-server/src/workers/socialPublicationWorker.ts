@@ -14,6 +14,7 @@ import {
 } from "../lib/socialPublicationQueue";
 import {
   assertSocialPublisherConfiguration,
+  assertPublicationMediaScope,
   publishSocialJob,
   socialPublisherFailureFromThrown,
 } from "../lib/socialPublisherAdapter";
@@ -103,6 +104,7 @@ while (!stopping) {
       continue;
     }
     const result = await (async () => {
+      assertPublicationMediaScope(claim);
       await verifyStoredSocialMediaRefs(claim.mediaRefs);
       // Media verification can outlive the lease. Re-read scope after it,
       // and keep the external request out of retryable DB transactions.
