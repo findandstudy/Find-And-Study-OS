@@ -4,6 +4,8 @@ import { sql } from "drizzle-orm";
 import { buildNotificationEmail, getAppBaseUrl, sendEmail } from "../email";
 import { emailDeliveryAllowed } from "../emailDeliveryPolicy";
 import { inboxEffectiveAssignedToSql, inboxStaffWaitingSinceSql } from "../inboxConversationIndicators";
+import { getEffectivePermissionSet } from "../permissions";
+import { taskScope } from "../taskScope";
 import { isValidTimeZone } from "./botSchedule";
 import { STAFF_INBOX_TEST_DIGEST_EMAIL, staffInboxFeatures, staffInboxWorkflowUatEnabled } from "./staffInboxFeatures";
 import { staffInboxUrgencySql } from "./staffInboxUrgency";
@@ -97,6 +99,8 @@ async function makeDigest(person: StaffMember, now = new Date()) {
   const unrestricted = person.role === "super_admin";
   const seesAgentRecords = ADMIN_ROLES.includes(person.role);
   const urgent = staffInboxFeatures().urgency ? sql`${staffInboxUrgencySql()} IS NOT NULL` : sql`false`;
+  const viewer = { id:person.id, role:person.role, branchId:person.branch_id };
+  const scopedTasks = taskScope(viewer,await getEffectivePermissionSet(viewer));
   const [inbox, documents, tasks] = await Promise.all([
     db.execute<{ owner: number; waiting: number; urgent: number; oldest: string | null; oldest_id: number | null }>(sql`
       WITH scoped AS (
@@ -132,7 +136,7 @@ async function makeDigest(person: StaffMember, now = new Date()) {
         WHERE assigned_to_id IN (${ids}) AND NOT completed
           AND scheduled_at < ((${day}::date + 1)::timestamp AT TIME ZONE ${timezone}) GROUP BY assigned_to_id
         UNION ALL
-        SELECT assigned_to AS owner,count(*) AS total FROM tasks WHERE assigned_to IN (${ids})
+        SELECT assigned_to AS owner,count(*) AS total FROM tasks WHERE assigned_to IN (${ids}) AND ${scopedTasks}
         AND archived_at IS NULL AND completed_at IS NULL AND status NOT IN ('done','completed','cancelled')
         AND due_date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}' AND left(due_date, 10) <= ${day} GROUP BY assigned_to
       ) AS pending GROUP BY owner`),

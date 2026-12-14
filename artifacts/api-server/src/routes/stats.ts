@@ -21,6 +21,7 @@ import { validate, getValidated } from "../middlewares/validate";
 import { readDashboardRevenue } from "../lib/dashboardRevenue";
 import { dashboardGrowthQuery, dashboardGrowthQuerySchema, type DashboardGrowthRow } from "../lib/dashboardGrowthTrends";
 import { getVisibleBranchIds, visibleRecordBranches } from "../lib/branchScope";
+import { taskScope } from "../lib/taskScope";
 import { currentMemberSwitches, getAssignmentVisibility, getEffectivePermissionSet, userHasPermission } from "../lib/permissions";
 import { getAgencyMemberAgentIds } from "../lib/agencyStaff";
 import { applicationInStaffBranchScope, GLOBAL_APPLICATION_STAFF_ROLES, staffLeadReadScope, staffStudentReadScope } from "../lib/recordReadScope";
@@ -504,6 +505,7 @@ router.get("/stats/kommo-summary", requireAuth, requireRole(...STAFF_ROLES, ...A
     : isAgent
       ? visibleMessageUserIds
       : [];
+  const visibleTasks = taskScope(user, await getEffectivePermissionSet(user));
   const taskOwnerSql = workOwnerIds.length > 0
     ? sql`AND t.assigned_to IN (${sql.join(workOwnerIds.map((id) => sql`${id}`), sql`, `)})`
     : isAgent
@@ -526,6 +528,7 @@ router.get("/stats/kommo-summary", requireAuth, requireRole(...STAFF_ROLES, ...A
           END AS due_on
         FROM tasks t
         WHERE t.archived_at IS NULL
+          AND t.id IN (SELECT tasks.id FROM tasks WHERE ${visibleTasks})
           ${taskOwnerSql}
       )
       SELECT

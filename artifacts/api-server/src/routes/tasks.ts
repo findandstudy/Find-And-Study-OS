@@ -1,8 +1,11 @@
 import { Router, type IRouter, type Request } from "express";
-import { db, tasksTable, usersTable, auditLogsTable, type TaskNote } from "@workspace/db";
+import { db, tasksTable, usersTable, auditLogsTable, applicationPassportRenewalsTable, type TaskNote } from "@workspace/db";
 import { eq, and, desc, isNull, isNotNull, or, sql, inArray } from "drizzle-orm";
 import { requireAuth, requireRole, requireAgentStaffPermission } from "../lib/auth";
 import { ADMIN_ROLES, STAFF_ROLES } from "../lib/roles";
+import { taskScope } from "../lib/taskScope";
+import { getEffectivePermissionSet } from "../lib/permissions";
+import { lockWriteActor, WriteAuthorityChanged } from "../lib/writeAuthority";
 import { dispatchNotification } from "../lib/notificationDispatcher";
 
 const router: IRouter = Router();
@@ -24,8 +27,29 @@ function isAdmin(role: string): boolean {
   return (ADMIN_ROLES as readonly string[]).includes(role);
 }
 
-function isStaff(role: string): boolean {
-  return (STAFF_ROLES as readonly string[]).includes(role);
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+type Actor = NonNullable<Request["user"]>;
+
+function assignable(actor: Actor) {
+  return and(inArray(usersTable.role, [...STAFF_ROLES]), eq(usersTable.isActive,true), isNull(usersTable.deletedAt),
+    actor.role==="super_admin" ? undefined : eq(usersTable.branchId, actor.branchId ?? -1));
+}
+
+async function lockAssignee(tx: Tx, actor: Actor, id:number) {
+  const [person] = await tx.select().from(usersTable).where(and(eq(usersTable.id,id), assignable(actor))).for("share");
+  if (!person) throw new WriteAuthorityChanged();
+  return `${person.firstName ?? ""} ${person.lastName ?? ""}`.trim() || person.email || "Unknown";
+}
+
+// Check the whole set before archiving any row. A stale owner, a changed
+// session or an unresolvable office invalidates the entire command.
+async function lockTasks(tx:Tx, req:Request, ids:number[], archived=false) {
+  const grants = await lockWriteActor(tx,req,[]);
+  const locked = await tx.select().from(tasksTable).where(and(inArray(tasksTable.id,ids),
+    archived ? isNotNull(tasksTable.archivedAt) : isNull(tasksTable.archivedAt),
+    taskScope(req.user!,grants,true))).orderBy(tasksTable.id).for("update");
+  if (locked.length!==ids.length) throw new WriteAuthorityChanged();
+  return locked;
 }
 
 async function writeTaskAudit(
@@ -62,7 +86,8 @@ router.get("/tasks", requireAuth, requireRole(...STAFF_ROLES, "agent_staff"), re
   const assignedToMe = String(req.query.assignedTo ?? "") === "me";
   const me = req.user!;
 
-  const conditions = [];
+  res.setHeader("Cache-Control","private, no-store");
+  const conditions = [taskScope(me,await getEffectivePermissionSet(me))];
   conditions.push(archived ? isNotNull(tasksTable.archivedAt) : isNull(tasksTable.archivedAt));
   if (assignedToMe || me.role === "agent_staff") {
     // Explicitly request only tasks assigned to the current user (any role).
@@ -82,7 +107,8 @@ router.get("/tasks", requireAuth, requireRole(...STAFF_ROLES, "agent_staff"), re
   res.json({ data });
 });
 
-router.get("/tasks/assignees", requireAuth, requireRole(...STAFF_ROLES), async (_req, res): Promise<void> => {
+router.get("/tasks/assignees", requireAuth, requireRole(...STAFF_ROLES), async (req, res): Promise<void> => {
+  res.setHeader("Cache-Control","private, no-store");
   const data = await db
     .select({
       id: usersTable.id,
@@ -92,16 +118,12 @@ router.get("/tasks/assignees", requireAuth, requireRole(...STAFF_ROLES), async (
       role: usersTable.role,
     })
     .from(usersTable)
-    .where(and(
-      eq(usersTable.isActive, true),
-      isNull(usersTable.deletedAt),
-      inArray(usersTable.role, [...STAFF_ROLES]),
-    ));
+    .where(assignable(req.user!));
   res.json({ data });
 });
 
 router.post("/tasks", requireAuth, requireRole(...ADMIN_ROLES), async (req, res): Promise<void> => {
-  const { title, description, assignedTo, assignedToName, dueDate, priority, status } = req.body ?? {};
+  const { title, description, assignedTo, dueDate, priority, status } = req.body ?? {};
   if (!title || typeof title !== "string" || !title.trim()) {
     res.status(400).json({ error: "Title is required" });
     return;
@@ -115,29 +137,20 @@ router.post("/tasks", requireAuth, requireRole(...ADMIN_ROLES), async (req, res)
     return;
   }
 
-  let resolvedAssignedToName: string | null = assignedToName ?? null;
-  if (assignedTo !== undefined && assignedTo !== null) {
-    const assigneeId = Number(assignedTo);
-    if (!Number.isSafeInteger(assigneeId) || assigneeId <= 0) {
-      res.status(400).json({ error: "Invalid assignedTo" });
-      return;
-    }
-    const [u] = await db.select().from(usersTable).where(eq(usersTable.id, assigneeId));
-    if (!u || !u.isActive) {
-      res.status(400).json({ error: "Assigned user not found or inactive" });
-      return;
-    }
-    if (!resolvedAssignedToName) {
-      resolvedAssignedToName = `${u.firstName ?? ""} ${u.lastName ?? ""}`.trim() || u.email || "Unknown";
-    }
+  const target = assignedTo == null ? null : Number(assignedTo);
+  if (target !== null && (!Number.isSafeInteger(target) || target<=0)) {
+    res.status(400).json({ error: "Invalid assignedTo" });
+    return;
   }
 
   const initialStatus = (status as Status) || "todo";
   const created = await db.transaction(async tx => {
+    await lockWriteActor(tx,req,[]);
+    const resolvedAssignedToName = target == null ? null : await lockAssignee(tx,req.user!,target);
     const [row] = await tx.insert(tasksTable).values({
       title: title.trim(),
       description: description?.toString().trim() || null,
-      assignedTo: assignedTo === undefined || assignedTo === null ? null : Number(assignedTo),
+      assignedTo: target,
       assignedToName: resolvedAssignedToName,
       dueDate: dueDate || null,
       priority: (priority as Priority) || "medium",
@@ -174,7 +187,7 @@ router.put("/tasks/:id", requireAuth, requireRole(...STAFF_ROLES), async (req, r
   const id = parseInt(String(req.params.id), 10);
   if (!Number.isFinite(id)) { res.status(400).json({ error: "Invalid id" }); return; }
   const me = req.user!;
-  const [existing] = await db.select().from(tasksTable).where(eq(tasksTable.id, id));
+  const [existing] = await db.select().from(tasksTable).where(and(eq(tasksTable.id,id),taskScope(me,await getEffectivePermissionSet(me))));
   if (!existing || existing.archivedAt) { res.status(404).json({ error: "Task not found" }); return; }
 
   if (!isAdmin(me.role)) {
@@ -184,7 +197,7 @@ router.put("/tasks/:id", requireAuth, requireRole(...STAFF_ROLES), async (req, r
     }
   }
 
-  const { title, description, assignedTo, assignedToName, dueDate, priority, status } = req.body ?? {};
+  const { title, description, assignedTo, dueDate, priority, status } = req.body ?? {};
   const updates: Record<string, unknown> = {};
 
   if (title !== undefined) {
@@ -231,16 +244,8 @@ router.put("/tasks/:id", requireAuth, requireRole(...STAFF_ROLES), async (req, r
         res.status(400).json({ error: "Invalid assignedTo" });
         return;
       }
-      const [u] = await db.select().from(usersTable).where(eq(usersTable.id, assigneeId));
-      if (!u || !u.isActive) {
-        res.status(400).json({ error: "Assigned user not found or inactive" });
-        return;
-      }
       updates.assignedTo = assigneeId;
-      updates.assignedToName = assignedToName ?? (`${u.firstName ?? ""} ${u.lastName ?? ""}`.trim() || u.email || "Unknown");
     }
-  } else if (assignedToName !== undefined && isAdmin(me.role)) {
-    updates.assignedToName = assignedToName;
   }
 
   if (Object.keys(updates).length === 0) {
@@ -251,6 +256,17 @@ router.put("/tasks/:id", requireAuth, requireRole(...STAFF_ROLES), async (req, r
   updates.updatedAt = new Date();
 
   const updated = await db.transaction(async tx => {
+    const [current]=await lockTasks(tx,req,[id]);
+    if (current.assignedTo!==existing.assignedTo || (!isAdmin(me.role) && current.assignedTo!==me.id))
+      throw new WriteAuthorityChanged();
+    if (assignedTo !== undefined) {
+      if (updates.assignedTo!==current.assignedTo) {
+        const [renewal] = await tx.select({ id:applicationPassportRenewalsTable.applicationId })
+          .from(applicationPassportRenewalsTable).where(eq(applicationPassportRenewalsTable.taskId,id)).for("share");
+        if (renewal) throw new WriteAuthorityChanged();
+      }
+      if (typeof updates.assignedTo === "number") updates.assignedToName=await lockAssignee(tx,me,updates.assignedTo);
+    }
     const [row] = await tx.update(tasksTable).set(updates).where(eq(tasksTable.id, id)).returning();
     if (!row) return null;
     await writeTaskAudit(tx, req, "task.update", id, { changedFields: Object.keys(updates).filter(key => key !== "updatedAt").sort() });
@@ -287,6 +303,7 @@ router.delete("/tasks/:id", requireAuth, requireRole(...ADMIN_ROLES), async (req
   if (!Number.isFinite(id)) { res.status(400).json({ error: "Invalid id" }); return; }
   const now = new Date();
   const updated = await db.transaction(async tx => {
+    await lockTasks(tx,req,[id]);
     const [row] = await tx.update(tasksTable)
       .set({ archivedAt: now, updatedAt: now })
       .where(and(eq(tasksTable.id, id), isNull(tasksTable.archivedAt)))
@@ -307,7 +324,7 @@ router.post("/tasks/bulk-archive", requireAuth, requireRole(...ADMIN_ROLES), asy
       .filter((value: number) => Number.isInteger(value) && value > 0),
   ));
 
-  if (ids.length === 0) {
+  if (ids.length === 0 || rawIds.some((v:unknown)=>!Number.isSafeInteger(v) || Number(v)<1 || Number(v)>2147483647)) {
     res.status(400).json({ error: "At least one valid task id is required" });
     return;
   }
@@ -318,6 +335,7 @@ router.post("/tasks/bulk-archive", requireAuth, requireRole(...ADMIN_ROLES), asy
 
   const now = new Date();
   const updated = await db.transaction(async tx => {
+    await lockTasks(tx,req,ids);
     const rows = await tx.update(tasksTable)
       .set({ archivedAt: now, updatedAt: now })
       .where(and(inArray(tasksTable.id, ids), isNull(tasksTable.archivedAt)))
@@ -342,6 +360,7 @@ router.post("/tasks/restore/:id", requireAuth, requireRole(...ADMIN_ROLES), asyn
   const id = parseInt(String(req.params.id), 10);
   if (!Number.isFinite(id)) { res.status(400).json({ error: "Invalid id" }); return; }
   const updated = await db.transaction(async tx => {
+    await lockTasks(tx,req,[id],true);
     const [row] = await tx.update(tasksTable)
       .set({ archivedAt: null, updatedAt: new Date() })
       .where(and(eq(tasksTable.id, id), isNotNull(tasksTable.archivedAt)))
@@ -361,7 +380,7 @@ router.post("/tasks/:id/notes", requireAuth, requireRole(...STAFF_ROLES, "agent_
   if (!text) { res.status(400).json({ error: "Note text is required" }); return; }
 
   const me = req.user!;
-  const [task] = await db.select().from(tasksTable).where(and(eq(tasksTable.id, id), isNull(tasksTable.archivedAt)));
+  const [task] = await db.select().from(tasksTable).where(and(eq(tasksTable.id, id), isNull(tasksTable.archivedAt),taskScope(me,await getEffectivePermissionSet(me))));
   if (!task) { res.status(404).json({ error: "Task not found" }); return; }
 
   if (!isAdmin(me.role)) {
@@ -374,20 +393,20 @@ router.post("/tasks/:id/notes", requireAuth, requireRole(...STAFF_ROLES, "agent_
   const requestedIds = Array.from(new Set(
     rawMentions
       .map((v: unknown) => Number(v))
-      .filter((n: number) => Number.isFinite(n) && n !== me.id)
+      .filter((n: number) => Number.isSafeInteger(n) && n > 0 && n <= 2147483647 && n !== me.id)
   )) as number[];
 
-  let validMentions: number[] = [];
+  if (requestedIds.length>30) { res.status(400).json({error:"Too many mentions"});return; }
+  const validMentions: number[] = [];
   if (requestedIds.length > 0) {
     const validUsers = await db
-      .select({ id: usersTable.id })
-      .from(usersTable)
-      .where(and(
-        inArray(usersTable.id, requestedIds),
-        eq(usersTable.isActive, true),
-        isNull(usersTable.deletedAt),
-      ));
-    validMentions = validUsers.map(u => u.id);
+      .select({ id:usersTable.id,role:usersTable.role,branchId:usersTable.branchId })
+      .from(usersTable).where(and(inArray(usersTable.id,requestedIds),assignable(me)));
+    for (const viewer of validUsers) {
+      const [permitted]=await db.select({id:tasksTable.id}).from(tasksTable)
+        .where(and(eq(tasksTable.id,id),taskScope(viewer,await getEffectivePermissionSet(viewer))));
+      if (permitted) validMentions.push(viewer.id);
+    }
   }
 
   const authorName = await getUserDisplayName(me.id);
@@ -401,15 +420,21 @@ router.post("/tasks/:id/notes", requireAuth, requireRole(...STAFF_ROLES, "agent_
   // Atomic JSONB append to avoid races where two concurrent appends
   // both read the same baseline and one overwrites the other.
   const noteJson = JSON.stringify([note]);
-  const [updated] = await db
-    .update(tasksTable)
-    .set({
-      taskNotes: sql`COALESCE(${tasksTable.taskNotes}, '[]'::jsonb) || ${noteJson}::jsonb`,
-      updatedAt: new Date(),
-    })
-    .where(and(eq(tasksTable.id, id), isNull(tasksTable.archivedAt),
-      task.assignedTo == null ? isNull(tasksTable.assignedTo) : eq(tasksTable.assignedTo, task.assignedTo)))
-    .returning();
+  const updated=await db.transaction(async tx=>{
+    const [current]=await lockTasks(tx,req,[id]);
+    if (current.assignedTo!==task.assignedTo) throw new WriteAuthorityChanged();
+    const [row] = await tx
+      .update(tasksTable)
+      .set({
+        taskNotes: sql`COALESCE(${tasksTable.taskNotes}, '[]'::jsonb) || ${noteJson}::jsonb`,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(tasksTable.id, id), isNull(tasksTable.archivedAt),
+        task.assignedTo == null ? isNull(tasksTable.assignedTo) : eq(tasksTable.assignedTo, task.assignedTo)))
+      .returning();
+    if (row) await writeTaskAudit(tx,req,"task.note.create",id,{noteId:note.id});
+    return row;
+  });
   if (!updated) { res.status(409).json({error:"Task assignment changed"}); return; }
 
   if (validMentions.length > 0) {
@@ -418,6 +443,7 @@ router.post("/tasks/:id/notes", requireAuth, requireRole(...STAFF_ROLES, "agent_
       await dispatchNotification({
         actorUserId: me.id,
         event: "task.mention",
+        data: {resourceType:"task",taskId:id},
         title: `${authorName} mentioned you in a task`,
         body: `${authorName} mentioned you in a note on "${task.title}": ${snippet}`,
         actionUrl: `/staff/tasks?taskId=${task.id}&noteId=${note.id}`,
@@ -439,15 +465,16 @@ router.delete("/tasks/:id/notes/:noteId", requireAuth, requireRole(...ADMIN_ROLE
   const id = parseInt(String(req.params.id), 10);
   const noteId = req.params.noteId;
   if (!Number.isFinite(id) || !noteId) { res.status(400).json({ error: "Invalid id" }); return; }
-  const [task] = await db.select().from(tasksTable).where(eq(tasksTable.id, id));
-  if (!task) { res.status(404).json({ error: "Task not found" }); return; }
-  const existingNotes = Array.isArray(task.taskNotes) ? (task.taskNotes as TaskNote[]) : [];
-  const newNotes = existingNotes.filter(n => n.id !== noteId);
-  const [updated] = await db
-    .update(tasksTable)
-    .set({ taskNotes: newNotes, updatedAt: new Date() })
-    .where(eq(tasksTable.id, id))
-    .returning();
+  const updated=await db.transaction(async tx=>{
+    const [task]=await lockTasks(tx,req,[id]);
+    const notes=Array.isArray(task.taskNotes) ? task.taskNotes as TaskNote[] : [];
+    if (!notes.some(n=>n.id===noteId)) return null;
+    const [row]=await tx.update(tasksTable).set({taskNotes:notes.filter(n=>n.id!==noteId),updatedAt:new Date()})
+      .where(eq(tasksTable.id,id)).returning();
+    if (row) await writeTaskAudit(tx,req,"task.note.delete",id,{noteId});
+    return row;
+  });
+  if (!updated) { res.status(404).json({ error:"Note not found" });return; }
   res.json(updated);
 });
 

@@ -20,10 +20,16 @@ let nextId = 10;
 
 const chain = (read: () => Row[]) => {
   const result: any = { then: (resolve: any, reject: any) => Promise.resolve().then(read).then(resolve, reject) };
-  for (const method of ["where", "orderBy", "limit", "offset"]) result[method] = () => result;
+  for (const method of ["where", "orderBy", "limit", "offset", "for"]) result[method] = () => result;
   return result;
 };
-mock.method(db, "select", () => ({ from: (table: unknown) => chain(() => table === schema.tasksTable ? rows : []) }));
+const acting = { id:7, role:"super_admin", isActive:true, email:"admin@example.test", deletedAt:null, branchId:null, managingAgentId:null };
+mock.method(db, "select", () => ({ from: (table: unknown) => chain(() => {
+  if (table===schema.tasksTable) return rows;
+  if (table===schema.usersTable) return [acting];
+  if (table===schema.sessionsTable) return [{ userId:acting.id, expire:new Date(Date.now()+60_000), sess:{ user:acting, issued_at:Date.now()-100 } }];
+  return [];
+}) }));
 mock.method(db, "insert", (table: unknown) => ({ values: (values: Row | Row[]) => {
   if (table === schema.auditLogsTable) {
     if (failAudit) return Promise.reject(new Error("SYNTHETIC_AUDIT_FAILURE"));
@@ -47,7 +53,7 @@ mock.method(db, "transaction", async (callback: (tx: typeof db) => Promise<unkno
 
 const app = express();
 app.use(express.json());
-app.use((req, _res, next) => { req.user = { id: 7, role: "super_admin", isActive: true, email: "admin@example.test" } as any; next(); });
+app.use((req, _res, next) => { req.cookies={sid:"synthetic-task"};req.user = acting as any; next(); });
 const router = (await import("../src/routes/tasks")).default;
 app.use("/api", router);
 app.use((_error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => res.status(500).json({ error: "fixture_failure" }));

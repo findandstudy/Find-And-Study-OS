@@ -182,6 +182,57 @@ test("staging access boundaries with disposable organisations and sessions", asy
     assert.ok(other.id && broken.id && orphan.id);
   });
 
+  await t.test("task commands, notes, recipients and queue share the original record boundary",async()=>{
+    const { tasksTable, applicationPassportRenewalsTable }=await import("@workspace/db");
+    const { scopedNotificationRecipients }=await import("../src/lib/notifications/notificationScope");
+    const admin=await actor("admin"), outsider=await actor("staff"), peer=await actor("staff");
+    const mark="testtask"+randomUUID().slice(0,8);
+    await db.update(usersTable).set({branchId:away.id}).where(eq(usersTable.id,outsider.id));
+    await db.update(usersTable).set({permissionOverrides:{"applications.view":true,"documents.view":true,
+      "records.view_unassigned":true,"records.view_others":true}}).where(eq(usersTable.id,admin.id));
+    const [s]=await db.insert(studentsTable).values({...person(),branchId:local.id,assignedToId:peer.id}).returning();
+    const [mineApp,awayApp]=await db.insert(applicationsTable).values([
+      {studentId:s.id,branchId:local.id,assignedToId:peer.id},
+      {studentId:foreign.id,branchId:away.id,agentId:first.id,assignedToId:outsider.id}
+    ]).returning();
+    const [localTask,remoteTask,unknown]=await db.insert(tasksTable).values([peer.id,null,null].map(assignedTo=>({
+      assignedTo,dueDate:"2000-01-01",title:mark
+    }))).returning();
+    await db.insert(applicationPassportRenewalsTable).values([mineApp,awayApp].map((app,i)=>({
+      applicationId:app.id,taskId:[localTask,remoteTask][i].id,reason:"expired" as const,resumeStage:"inquiry"
+    })));
+    const list=async(who=admin)=>(await request(who,"/tasks")).data.data.filter((row:any)=>row.title===mark).map((row:any)=>row.id);
+    const counts=async()=>(await request(admin,"/operations/work-items?source=task&search="+mark)).data.meta.total;
+    assert.deepEqual(await list(),[localTask.id]);
+    assert.equal(await counts(),1);
+    assert.equal((await request(admin,"/tasks/assignees")).data.data.some((u:any)=>u.id===outsider.id),false);
+    const assigned={event:"task.assigned",data:{taskId:localTask.id}};
+    assert.deepEqual((await scopedNotificationRecipients(assigned,[admin.id,outsider.id,peer.id])).map(u=>u.id),[peer.id]);
+    assert.equal((await request(admin,"/tasks","POST",{title:mark,assignedTo:outsider.id})).status,403);
+    assert.equal((await request(admin,"/tasks/"+remoteTask.id,"PUT",{title:"hidden"})).status,404);
+    assert.equal((await request(admin,"/tasks/"+remoteTask.id+"/notes","POST",{text:"hidden"})).status,404);
+    assert.equal((await request(admin,"/tasks/"+unknown.id,"DELETE")).status,403);
+    assert.equal((await request(admin,"/tasks/bulk-archive","POST",{ids:[localTask.id,remoteTask.id]})).status,403);
+    assert.deepEqual(await list(),[localTask.id]);
+    assert.equal((await request(admin,"/tasks/"+localTask.id,"PUT",{assignedTo:admin.id})).status,403);
+    const note=await request(admin,"/tasks/"+localTask.id+"/notes","POST",{text:"TEST scope",mentions:[outsider.id]});
+    assert.equal(note.status,201);
+    assert.equal(note.data.taskNotes[0].mentions,undefined);
+    assert.equal((await request(admin,"/tasks/"+localTask.id+"/notes/"+note.data.taskNotes[0].id,"DELETE")).status,200);
+    assert.equal((await pool.query("SELECT count(*)::int AS n FROM audit_logs WHERE resource='task' AND resource_id=$1 AND action in ('task.note.create','task.note.delete')",[localTask.id])).rows[0].n,2);
+    await db.update(usersTable).set({permissionOverrides:{"documents.view":false}}).where(eq(usersTable.id,admin.id));
+    assert.deepEqual(await list(),[]);
+    assert.equal(await counts(),0);
+    await db.update(studentsTable).set({branchId:away.id}).where(eq(studentsTable.id,s.id));
+    assert.deepEqual(await scopedNotificationRecipients(assigned,[peer.id]),[]);
+    const create=await request(admin,"/tasks","POST",{title:mark});
+    assert.equal(create.status,201);
+    assert.deepEqual(await list(),[create.data.id]);
+    assert.equal((await request(admin,"/tasks/"+create.data.id,"DELETE")).status,200);
+    assert.equal((await request(admin,"/tasks/restore/"+create.data.id,"POST",{})).status,200);
+    assert.equal((await request(admin,"/tasks/bulk-archive","POST",{ids:[create.data.id]})).status,200);
+  });
+
   await t.test("bound visa cases check the current agency chain and document switch under lock",async()=>{
     const { readVisaStageContext } = await import("../src/lib/visaPreparation/stageContext");
     const { resolveVisaPortalActor } = await import("../src/lib/visaPreparation/portalIdentity");

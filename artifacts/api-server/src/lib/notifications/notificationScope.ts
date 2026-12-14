@@ -1,5 +1,6 @@
 import { isAgentSourcedAndBlockedForStaff } from "../rbac/agentSourceScope";
-import { db, pool, usersTable } from "@workspace/db";
+import { taskScope } from "../taskScope";
+import { db, pool, usersTable, tasksTable } from "@workspace/db";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { notificationResource } from "@workspace/api-zod";
 import { getAgentNotificationRecipientIds } from "../agentVisibility";
@@ -52,24 +53,19 @@ export async function notificationScope(
       data.taskId ?? /[?&]taskId=([0-9]+)/.exec(row.actionUrl ?? "")?.[1],
     );
     if (!Number.isSafeInteger(id) || id < 1) return async () => false;
-    const {
-      rows: [task],
-    } = await pool.query(
-      "SELECT assigned_to,created_by,task_notes FROM tasks WHERE id=$1 AND archived_at IS NULL",
-      [id],
-    );
-    return async (user) =>
-      Boolean(
-        task &&
-        STAFF_ROLES.includes(user.role) &&
-        (["super_admin", "admin", "manager"].includes(user.role) ||
-          task.assigned_to === user.id ||
-          task.created_by === user.id ||
-          (Array.isArray(task.task_notes) &&
-            task.task_notes.some((note: { mentions?: number[] }) =>
-              note.mentions?.includes(user.id),
-            ))),
-      );
+    const urlId = /[?&]taskId=([0-9]+)/.exec(row.actionUrl ?? "")?.[1];
+    if (urlId && Number(urlId) !== id) return async () => false;
+    const noteId = /[?&]noteId=([^&#]+)/.exec(row.actionUrl ?? "")?.[1];
+    return async user => {
+      if (!STAFF_ROLES.includes(user.role)) return false;
+      const [task] = await db.select({owner:tasksTable.assignedTo,notes:tasksTable.taskNotes})
+        .from(tasksTable).where(and(eq(tasksTable.id,id),isNull(tasksTable.archivedAt),
+          taskScope(user,await getEffectivePermissionSet(user))));
+      if (!task) return false;
+      if (event === "task.assigned") return task.owner === user.id;
+      return event === "task.mention" && !!noteId && Array.isArray(task.notes) &&
+        task.notes.some(note=>note.id===noteId && note.mentions?.includes(user.id));
+    };
   }
   if (resource) {
     const query =

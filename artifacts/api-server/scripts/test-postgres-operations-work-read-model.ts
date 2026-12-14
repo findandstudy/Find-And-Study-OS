@@ -102,7 +102,7 @@ try {
     assert.equal(
       previous.score > current.score ||
         (previous.score === current.score &&
-          previous.id.localeCompare(current.id) < 0),
+          Buffer.compare(Buffer.from(previous.id), Buffer.from(current.id)) < 0),
       true,
     );
   }
@@ -125,6 +125,12 @@ try {
       false,
     );
     assert.equal(second.asOf, first.asOf);
+    const throughBoundary = [...first.items, ...second.items];
+    const expected = [...throughBoundary].sort((a,b) =>
+      b.score - a.score || Buffer.compare(Buffer.from(a.id), Buffer.from(b.id)));
+    assert.deepEqual(throughBoundary.map(item=>item.id), expected.map(item=>item.id));
+    assert.equal(new Set(throughBoundary.map(item=>item.id)).size, throughBoundary.length);
+    assert.equal(throughBoundary.length, Math.min(20,first.meta.total));
   }
 
   const staffScoped = await readOperationsWorkPage(

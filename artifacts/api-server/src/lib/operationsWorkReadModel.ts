@@ -1,3 +1,4 @@
+import { taskVisibleSql } from "./taskScope";
 import { createHash } from "crypto";
 import type { PoolClient } from "pg";
 
@@ -354,11 +355,7 @@ base_items AS (
     AND task.status <> 'done'
     AND task.due_date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
     AND task.due_date <= (scope.as_of::date + 3)::text
-    AND (
-      scope.actor_role IN ('super_admin', 'admin', 'manager')
-      OR task.assigned_to = scope.actor_id
-      OR task.assigned_to IS NULL
-    )
+    AND ${taskVisibleSql()}
 
   UNION ALL
 
@@ -606,7 +603,9 @@ base_items AS (
 ),
 ranked_items AS MATERIALIZED (
   SELECT
-    item_key,
+    -- ASCII resource keys must have the same order on every database
+    -- for both the comparison against the cursor and ORDER BY.
+    item_key COLLATE "C" AS item_key,
     source,
     severity,
     reason_code,

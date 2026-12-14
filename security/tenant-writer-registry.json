@@ -630,7 +630,7 @@
       "risk": "high",
       "owner": "Platform Engineering",
       "externalPilot": "quarantine",
-      "reviewSha256": "4885b93d41eb22c734d6b15cc19271d5d83be4d649e94b112821143c16a7d1f3",
+      "reviewSha256": "e53272bbf696a282f52b59d22cb7d324a7d1a1f034bef785badf69a29c343725",
       "note": "Read-only recipient policy. Authoritative record, role, active agency and branch checks and event-specific decision reuse. Staging agency boundaries cover mixed document/profile grants in both orders and immediate revocation. No external pilot."
     },
     {
