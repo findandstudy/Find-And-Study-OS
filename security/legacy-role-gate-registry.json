@@ -665,7 +665,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/inbox.ts",
-      "sha256": "cb25300d5b304f76520ae05c1bc641b40e2612dbfd31470a7d68155cf99795dc",
+      "sha256": "081b38b37796e05d077c94ed7c9a0e9c4ed87e013927b7e5a90b708a7c263379",
       "routeRegistrations": 62,
       "requireAuth": 63,
       "requireRole": 61,

@@ -1,6 +1,8 @@
 import { intakeBranch, requireActiveBranch } from "../lib/branchAssignment";
 import { getEffectivePermissionSet } from "../lib/permissions";
-import { WriteAuthorityChanged } from "../lib/writeAuthority";
+import { lockWriteActor, WriteAuthorityChanged } from "../lib/writeAuthority";
+import { createHash } from "node:crypto";
+import { readInboxAiHistory } from "../lib/inbox/aiHistory";
 import { getCurrentSeason } from "../lib/season";
 import { writeAuditInTransaction } from "../lib/transactionAudit";
 import { workConversationState, assignWorkConversation } from "../lib/workPipelineInbox";
@@ -414,10 +416,34 @@ function isAiSummary(value: unknown): value is ConversationAiSummary {
   );
 }
 
-function readAiSummary(metadata: unknown): ConversationAiSummary | null {
+// A cached summary is also a disclosure. Check the same current staff scope
+// on hits as on misses and never reuse a pre-filtering or re-linked summary.
+async function inboxAiScope(req: Request, id: number) {
+  const scope = await loadStaffAssistScope(req, id).catch(error => {
+    if (error instanceof WorkError && [403, 404].includes(error.status)) return null;
+    throw error;
+  });
+  if (!scope || scope.record.archived || scope.record.blocked || !scope.record.contactId) return null;
+  if (scope.lead && !(await getEffectivePermissionSet(req.user!)).has("leads.view")) return null;
+  const { channel, contactId, accountId, threadId, assignedTo } = scope.record;
+  return { channel, contactId, key: JSON.stringify([
+    id, channel, accountId, threadId, contactId, assignedTo, scope.lead?.id, scope.student?.id,
+  ]) };
+}
+
+type AiScope = NonNullable<Awaited<ReturnType<typeof inboxAiScope>>>;
+
+async function summaryInput(id: number, scope: AiScope, executor?: Parameters<Parameters<typeof db.transaction>[0]>[0]) {
+  const rows = await readInboxAiHistory(id, 50, { ...scope, executor });
+  const key = createHash("sha256").update(JSON.stringify([scope.key, rows])).digest("hex");
+  const messages = rows.map(({ direction, content, createdAt }) => ({ direction, content, createdAt }));
+  return { messages, key };
+}
+
+function readAiSummary(metadata: unknown, key: string): ConversationAiSummary | null {
   if (!metadata || typeof metadata !== "object") return null;
   const md = metadata as Record<string, unknown>;
-  return isAiSummary(md.aiSummary) ? md.aiSummary : null;
+  return md.aiHistoryKey === key && isAiSummary(md.aiSummary) ? md.aiSummary : null;
 }
 
 // Injection seam: the AI summarize endpoint calls `generateConversationSummary`,
@@ -614,19 +640,25 @@ async function loadStaffAssistScope(req: Request, id: number) {
     archived: conversationsTable.isArchived,
     aiBotId: conversationsTable.aiBotId,
     assignedTo: inboxEffectiveAssignedToSql(),
+    contactId: conversationsTable.externalContactId,
+    accountId: conversationsTable.channelAccountId,
+    threadId: conversationsTable.externalThreadId,
+    linkedLead: externalContactsTable.leadId,
+    linkedStudent: externalContactsTable.studentId,
     contactName: externalContactsTable.displayName,
     email: externalContactsTable.email,
     blocked: externalContactsTable.isBlocked,
   }).from(conversationsTable).leftJoin(externalContactsTable, eq(externalContactsTable.id, conversationsTable.externalContactId))
     .where(eq(conversationsTable.id, id));
-  if (!record || record.channel === "internal") return null;
+  if (!record || record.channel === "internal" || (record.contactId != null && record.blocked == null)) return null;
   if (!ADMIN_ROLES.includes(actor.role) && record.assignedTo !== actor.id) return null;
 
   // Both pipeline visibility and the linked CRM profile must authorize this
   // feature before any transcript or application evidence is loaded.
   await workConversationState(actor, id);
   const link = await loadConversationLink(id);
-  if (!link) return null;
+  if (!link || (record.linkedLead && link.leadId !== record.linkedLead)
+    || (record.linkedStudent && link.studentId !== record.linkedStudent)) return null;
   const access = link.studentId ? await assertCanAccessStudent(req, link.studentId) : null;
   if (access && (!access.ok || isAgentSourcedAndBlockedForStaff(actor, access.student.agentId))) return null;
   const [lead] = link.leadId
@@ -640,15 +672,14 @@ async function loadStaffAssistScope(req: Request, id: number) {
     }).from(leadsTable).where(and(eq(leadsTable.id, link.leadId), isNull(leadsTable.deletedAt))) : [];
   if (lead && (
     isAgentSourcedAndBlockedForStaff(actor, lead.agentId)
-    || (!ADMIN_ROLES.includes(actor.role) && !await isInBranchScope(actor.id, actor.role, lead.branchId, actor))
+    || !await isInBranchScope(actor.id, actor.role, lead.branchId, actor)
     || (lead.convertedStudentId && access?.ok && lead.convertedStudentId !== access.student.id)
   )) return null;
   return { record, lead: lead ?? null, student: access?.ok ? access.student : null };
 }
 
 function staffAssistApplicationBranches(actor: NonNullable<Request["user"]>) {
-  return actor.role === "super_admin" || actor.role === "admin"
-    ? Promise.resolve(null) : getVisibleBranchIds(actor.id, actor.role, actor);
+  return getVisibleBranchIds(actor.id, actor.role, actor);
 }
 
 function staffAssistId(raw: unknown): number | null {
@@ -1796,7 +1827,11 @@ router.get(
       stage = row ?? null;
     }
 
-    const aiSummary = readAiSummary(conv.metadata);
+    const metadata = { ...(conv.metadata as Record<string, unknown> | null) };
+    const summaryScope = metadata.aiHistoryKey ? await inboxAiScope(req, id) : null;
+    const aiSummary = summaryScope ? readAiSummary(metadata, (await summaryInput(id, summaryScope)).key) : null;
+    delete metadata.aiHistoryKey;
+    delete metadata.aiSummary;
     const providerBlock = !sandboxSetup && conv.channel === "whatsapp" && channelAccount && externalContact
       && (channelAccount.provider === "direct" || channelAccount.provider === "zernio")
       ? latestWhatsAppBlockConfirmation(
@@ -1811,6 +1846,7 @@ router.get(
     res.json({
       conversation: {
         ...conv,
+        metadata,
         assignedTo: assignedTo ?? null,
         channelAccount: channelAccount ?? null,
       },
@@ -2511,15 +2547,13 @@ router.get(
     const { params } = getValidated<{ params: typeof conversationIdParamSchema }>(req);
     const id = params.id;
 
-    const [conv] = await db
-      .select({ id: conversationsTable.id, externalContactId: conversationsTable.externalContactId })
-      .from(conversationsTable)
-      .where(eq(conversationsTable.id, id));
-    if (!conv) {
+    res.setHeader("Cache-Control", "private, no-store");
+    const scope = await inboxAiScope(req, id);
+    if (!scope) {
       res.status(404).json({ error: "Not found" });
       return;
     }
-
+    const conv = { externalContactId: scope.contactId };
     const suggestion: Record<string, unknown> = {};
 
     if (conv.externalContactId) {
@@ -2539,12 +2573,7 @@ router.get(
 
     // AI extraction from transcript — never throws (errors silently fold to empty suggestion)
     try {
-      const transcript = await db
-        .select({ direction: messagesTable.direction, content: messagesTable.content })
-        .from(messagesTable)
-        .where(eq(messagesTable.conversationId, id))
-        .orderBy(asc(messagesTable.createdAt))
-        .limit(30);
+      const transcript = await readInboxAiHistory(id, 30, scope);
 
       if (transcript.length > 0) {
         const text = transcript
@@ -2565,6 +2594,7 @@ router.get(
       // Swallow all AI / parse errors — return partial suggestion
     }
 
+    if ((await inboxAiScope(req, id))?.key !== scope.key) throw new WriteAuthorityChanged();
     res.json({ suggestion });
   },
 );
@@ -4479,122 +4509,62 @@ router.post(
     const conversationId = params.id;
     const userId = req.user!.id;
 
-    // First, count messages — needed both to short-circuit empty conversations
-    // and to key the cache. Then probe the cache *before* consuming any rate-
-    // limit quota or acquiring a lock so repeated reads of a stable summary
-    // stay cheap.
-    const [conv] = await db
-      .select({ id: conversationsTable.id, metadata: conversationsTable.metadata })
-      .from(conversationsTable)
-      .where(eq(conversationsTable.id, conversationId));
-    if (!conv) {
+    res.setHeader("Cache-Control", "private, no-store");
+    const scope = await inboxAiScope(req, conversationId);
+    if (!scope) {
       res.status(404).json({ error: "Conversation not found" });
       return;
     }
-
-    const [{ count: rawCount } = { count: 0 }] = await db
-      .select({ count: sql<number>`count(*)::int` })
-      .from(messagesTable)
-      .where(eq(messagesTable.conversationId, conversationId));
-    const messageCount = Number(rawCount) || 0;
-    if (messageCount === 0) {
-      res.status(400).json({ error: "No messages to summarize" });
-      return;
-    }
-
-    const cached = readAiSummary(conv.metadata);
-    if (cached && cached.messageCount === messageCount) {
-      await logAudit(userId, "conversation_summarize", "conversation", conversationId, {
-        messageCount,
-        fromCache: true,
-      }, req.ip);
-      res.json({ data: cached, fromCache: true });
-      return;
-    }
-
-    // Cache miss — now charge a token against the per-user rate limit so the
-    // expensive path is the only one that costs quota.
-    try {
-      await summarizeRateLimiter.consume(String(userId));
-    } catch (rlErr) {
-      const ms = (rlErr as { msBeforeNext?: number })?.msBeforeNext ?? 60000;
-      res.setHeader("Retry-After", String(Math.ceil(ms / 1000)));
-      res.status(429).json({ error: "Too many summarize requests. Please wait a moment." });
-      return;
-    }
-
-    // Per-conversation advisory lock so two concurrent summarize requests for
-    // the same conversation don't both call Anthropic. We use the
-    // `pg_advisory_xact_lock` variant inside a transaction — it's released
-    // automatically on COMMIT/ROLLBACK and survives if the request errors
-    // out. After acquiring the lock we re-read metadata and re-check the
-    // cache; the second caller will then hit the freshly-written summary.
-    let summary: ConversationAiSummary;
     let fromCache = false;
+    let summary: ConversationAiSummary;
     try {
       summary = await db.transaction(async (tx) => {
-        // First key is a fixed namespace constant for "inbox.summarize"
-        // (chosen arbitrarily — picked from task #216) so this lock cannot
-        // collide with other advisory locks the app might add later.
+        // Serialize cache misses for this thread without locking customer
+        // messages or access grants for the duration of an AI request.
         await tx.execute(sql`select pg_advisory_xact_lock(7216, ${conversationId})`);
-
-        const [fresh] = await tx
-          .select({ metadata: conversationsTable.metadata })
-          .from(conversationsTable)
-          .where(eq(conversationsTable.id, conversationId));
-        const reCached = readAiSummary(fresh?.metadata);
-        if (reCached && reCached.messageCount === messageCount) {
-          fromCache = true;
-          return reCached;
+        const [fresh] = await tx.select({ metadata: conversationsTable.metadata })
+          .from(conversationsTable).where(eq(conversationsTable.id, conversationId));
+        if (!fresh || (await inboxAiScope(req, conversationId))?.key !== scope.key) throw new WriteAuthorityChanged();
+        const input = await summaryInput(conversationId, scope, tx);
+        const messageCount = input.messages.length;
+        if (!messageCount) throw new WorkError(400, "No messages to summarize");
+        let next = readAiSummary(fresh.metadata, input.key);
+        fromCache = !!next;
+        if (!next) {
+          try {
+            await summarizeRateLimiter.consume(String(userId));
+          } catch (rateError) {
+            const ms = (rateError as { msBeforeNext?: number })?.msBeforeNext ?? 60000;
+            res.setHeader("Retry-After", String(Math.ceil(ms / 1000)));
+            throw new WorkError(429, "Too many summarize requests. Please wait a moment.");
+          }
+          const { content, model } = await generateConversationSummary({ messages: input.messages });
+          next = { content, model, generatedAt: new Date().toISOString(), messageCount, generatedByUserId: userId };
         }
-
-        const transcript = await tx
-          .select({
-            direction: messagesTable.direction,
-            content: messagesTable.content,
-            createdAt: messagesTable.createdAt,
-          })
-          .from(messagesTable)
-          .where(eq(messagesTable.conversationId, conversationId))
-          .orderBy(asc(messagesTable.createdAt))
-          .limit(50);
-
-        const { content, model } = await generateConversationSummary({ messages: transcript });
-        const next: ConversationAiSummary = {
-          content,
-          generatedAt: new Date().toISOString(),
-          messageCount,
-          model,
-          generatedByUserId: userId,
-        };
-
-        // Atomic JSONB merge done in-database so a parallel writer that
-        // updates a different metadata key (e.g. channel state) is preserved
-        // instead of being clobbered by a stale read-modify-write.
-        await tx
-          .update(conversationsTable)
-          .set({
-            metadata: sql`coalesce(${conversationsTable.metadata}, '{}'::jsonb) || jsonb_build_object('aiSummary', ${JSON.stringify(next)}::jsonb)`,
-          })
-          .where(eq(conversationsTable.id, conversationId));
-
+        const [locked] = await tx.select({ id: conversationsTable.id }).from(conversationsTable)
+          .where(eq(conversationsTable.id, conversationId)).for("update");
+        if (!locked || (await inboxAiScope(req, conversationId))?.key !== scope.key ||
+            (await summaryInput(conversationId, scope, tx)).key !== input.key) throw new WriteAuthorityChanged();
+        await lockWriteActor(tx, req, []);
+        if (!fromCache) {
+          await tx.update(conversationsTable).set({
+            metadata: sql`coalesce(${conversationsTable.metadata}, '{}'::jsonb) || jsonb_build_object('aiSummary', ${JSON.stringify(next)}::jsonb, 'aiHistoryKey', ${input.key}::text)`,
+          }).where(eq(conversationsTable.id, conversationId));
+        }
+        await writeAuditInTransaction(tx, userId, "conversation_summarize", "conversation", conversationId, {
+          messageCount, fromCache, model: next.model,
+        }, req.ip);
         return next;
       });
-    } catch (err) {
-      const message = err instanceof Error ? err.message : "AI service not configured";
-      const isConfigError = /not configured|API key/i.test(message);
-      res
-        .status(502)
-        .json({ error: isConfigError ? "AI service not configured" : `AI request failed: ${message}` });
+    } catch (error) {
+      if (error instanceof WriteAuthorityChanged) throw error;
+      if (error instanceof WorkError && [400, 429].includes(error.status)) {
+        res.status(error.status).json({ error: error.message });
+        return;
+      }
+      res.status(502).json({ error: "AI request failed" });
       return;
     }
-
-    await logAudit(userId, "conversation_summarize", "conversation", conversationId, {
-      messageCount,
-      fromCache,
-      model: summary.model,
-    }, req.ip);
-
     res.json({ data: summary, fromCache });
   },
 );

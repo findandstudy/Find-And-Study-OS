@@ -20,6 +20,8 @@
  *   pnpm --filter @workspace/api-server run test:inbox-bot
  */
 import test from "node:test";
+import { readStaffInboxTranscript } from "../src/lib/inbox/staffInboxAssist";
+import { __setStructuredExtractionOverrideForTests } from "../src/lib/inbox/leadCapture";
 import assert from "node:assert/strict";
 import {
   db,
@@ -68,7 +70,8 @@ __setBotSendOverrideForTests(async (input) => {
   // (channel, external_message_id), so a per-test-reset counter would collide.
   return { ok: true, externalMessageId: `mock_${RUN_ID}_${sendSeq++}` };
 });
-// Mock reply: deterministic canned text, no Anthropic call.
+// All extraction and replies in this suite stay offline.
+__setStructuredExtractionOverrideForTests(async () => { throw new Error("synthetic empty extraction"); });
 __setBotReplyOverrideForTests(async () => "Mock intake reply");
 
 function resetMocks(): void {
@@ -472,6 +475,124 @@ test("maybeAutoReply: internal human message gets one internal AI reply without 
 // ---------------------------------------------------------------------------
 // Teardown
 // ---------------------------------------------------------------------------
+test("AI history belongs to one thread, excludes private/unsent messages and is ordered and bounded", async () => {
+  resetMocks();
+  const a = await seedConversation({ botEnabled: true });
+  const b = await seedConversation({ botEnabled: true });
+  const c = await seedConversation({ botEnabled: true });
+  const email = RUN_ID + "@example.invalid";
+  for (const { contactId } of [a, b]) {
+    await db.update(externalContactsTable).set({ email }).where(eq(externalContactsTable.id, contactId));
+  }
+  await db.update(conversationsTable).set({ externalContactId: a.contactId })
+    .where(eq(conversationsTable.id, c.conversationId));
+  const { conversationId } = a;
+  const turns = Array.from({ length: 44 }, (_, i) => ({
+    conversationId, channel: "whatsapp", direction: "inbound", status: "received",
+    content: "visible-" + i, createdAt: new Date(Date.now() - 30_000),
+  }));
+  await db.insert(messagesTable).values(turns);
+  await seedInbound(b.conversationId, "secret-same-email");
+  await seedInbound(c.conversationId, "secret-same-contact");
+  await seedInternalMessage(conversationId, "secret-private-note");
+  const draft = { conversationId, channel: "whatsapp", direction: "outbound", status: "sent" };
+  await db.insert(messagesTable).values([
+    { ...draft, content: "secret-failed", status: "failed" },
+    { ...draft, content: "secret-template", status: "pending" },
+    { ...draft, content: "secret-simulated", metadata: { simulated: true } },
+    { ...draft, content: "secret-event", metadata: { systemEvent: true } },
+    { ...draft, content: "secret-channel", channel: "web_chat" },
+    { ...draft, content: "secret-internal", direction: "internal" },
+    { ...draft, content: "delivered", status: "delivered" },
+  ]);
+  const inboundMessageId = await seedInbound(conversationId, "I would like to study music");
+  let turnsSeen: string[] = [];
+  let transcriptSeen = "";
+  __setBotReplyOverrideForTests(async ({ messages }) => {
+    turnsSeen = messages.map(m => m.content);
+    return "Mock intake reply";
+  });
+  __setStructuredExtractionOverrideForTests(async ({ transcript }) => {
+    transcriptSeen = transcript;
+    throw new Error("synthetic empty extraction");
+  });
+  try {
+    const result = await maybeAutoReply({ conversationId, inboundMessageId });
+    assert.equal(result.reason, "sent");
+    assert.equal(sentCalls.length, 1);
+    assert.deepEqual(turnsSeen, [...turns.slice(-18).map(row => row.content), "delivered", "I would like to study music"]);
+    assert.equal(transcriptSeen.split("\n").length, 40);
+    assert.doesNotMatch(transcriptSeen, /secret-/);
+    const staff = await readStaffInboxTranscript(conversationId);
+    assert.ok(staff.length > 0 && staff.length <= 18);
+    assert.doesNotMatch(JSON.stringify(staff), /secret-/);
+  } finally {
+    __setStructuredExtractionOverrideForTests(async () => { throw new Error("synthetic empty extraction"); });
+    __setBotReplyOverrideForTests(async () => "Mock intake reply");
+  }
+});
+
+for (const [why, invalidate] of [
+  ["contact block", async (id: number, contactId: number) => {
+    await db.update(externalContactsTable).set({ isBlocked: true }).where(eq(externalContactsTable.id, contactId));
+  }],
+  ["new recipient", async (id: number, contactId: number) => {
+    await db.update(externalContactsTable).set({ phoneE164: "+15550010000" }).where(eq(externalContactsTable.id, contactId));
+  }],
+  ["staff takeover", async (id: number) => {
+    await db.update(conversationsTable).set({ botEnabled: false, needsHuman: true }).where(eq(conversationsTable.id, id));
+  }],
+  ["newer turn", async (id: number) => {
+    const next = await seedInbound(id, "next");
+    await db.update(conversationsTable).set({botLastHandledMessageId: next}).where(eq(conversationsTable.id, id));
+  }],
+  ["changed channel thread", async (id: number) => {
+    await db.update(conversationsTable).set({ externalThreadId: "moved-" + id }).where(eq(conversationsTable.id, id));
+  }],
+  ["global approval revoked", async () => {
+    __setAiAgentConfigOverrideForTests({ enabled: true, externalAutoReplyEnabled: false, scheduleEnabled: false });
+  }],
+] as const) {
+  test("reply is discarded after generation on " + why, async () => {
+    resetMocks();
+    const { conversationId, contactId } = await seedConversation({ botEnabled: true });
+    const inboundMessageId = await seedInbound(conversationId, "What are the study options?");
+    let generated = 0;
+    __setBotReplyOverrideForTests(async () => {
+      generated++;
+      await invalidate(conversationId, contactId);
+      return "must not leave the process";
+    });
+    try {
+      const result = await maybeAutoReply({ conversationId, inboundMessageId });
+      assert.equal(generated, 1);
+      assert.equal(result.acted, false);
+      assert.equal(sentCalls.length, 0);
+      assert.equal(await outboundCount(conversationId), 0);
+    } finally {
+      __setBotReplyOverrideForTests(async () => "Mock intake reply");
+      __setAiAgentConfigOverrideForTests({ enabled: true, externalAutoReplyEnabled: true, scheduleEnabled: false, maxConsecutiveReplies: 6 });
+    }
+  });
+}
+
+test("a private or wrong-channel trigger cannot start an external reply", async () => {
+  resetMocks();
+  const { conversationId } = await seedConversation({ botEnabled: true });
+  for (const values of [
+    { channel: "internal", metadata: {} },
+    { channel: "whatsapp", metadata: { systemEvent: true } },
+    { channel: "whatsapp", metadata: { simulated: true } },
+  ]) {
+    const [message] = await db.insert(messagesTable).values({
+      ...values, conversationId, content: "private", direction: "inbound", status: "received",
+    }).returning();
+    assert.equal((await maybeAutoReply({ conversationId, inboundMessageId: message.id })).acted, false);
+  }
+  assert.equal(sentCalls.length, 0);
+  assert.equal(await outboundCount(conversationId), 0);
+});
+
 test("cleanup seeded rows", async () => {
   for (const id of createdConvIds) {
     await db.delete(conversationsTable).where(eq(conversationsTable.id, id)).catch(() => {});

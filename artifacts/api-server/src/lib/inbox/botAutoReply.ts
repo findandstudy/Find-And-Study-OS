@@ -3,13 +3,16 @@ import {
   conversationsTable,
   messagesTable,
   externalContactsTable,
+  channelAccountsTable,
   leadsTable,
   countriesTable,
   universitiesTable,
   canonicalCountry,
 } from "@workspace/db";
 import crypto from "node:crypto";
-import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import { readInboxAiHistory } from "./aiHistory";
+import { logOperationalError } from "../operationalLog";
 import { getAnthropicClient } from "@workspace/integrations-anthropic-ai";
 import {
   sendWhatsAppText,
@@ -317,38 +320,64 @@ export function classifyNonStudentContact(contact: {
   return null;
 }
 
-async function loadUnifiedContactHistory(
-  contact: typeof externalContactsTable.$inferSelect | null,
-  currentConversationId: number,
-): Promise<Array<{ id: number; direction: string; content: string; metadata: unknown }>> {
-  let conversationIds = [currentConversationId];
-  if (contact) {
-    const email = contact.email?.trim().toLowerCase() ?? "";
-    const matches = await db.select({ id: externalContactsTable.id })
-      .from(externalContactsTable)
-      .where(or(
-        contact.phoneE164 ? eq(externalContactsTable.phoneE164, contact.phoneE164) : sql`false`,
-        email ? eq(sql`lower(${externalContactsTable.email})`, email) : sql`false`,
-        eq(externalContactsTable.id, contact.id),
-      ));
-    const contactIds = matches.map((row) => row.id);
-    if (contactIds.length > 0) {
-      const rows = await db.select({ id: conversationsTable.id })
-        .from(conversationsTable)
-        .where(inArray(conversationsTable.externalContactId, contactIds));
-      conversationIds = [...new Set([...conversationIds, ...rows.map((row) => row.id)])];
-    }
-  }
-  return db.select({
-    id: messagesTable.id,
-    direction: messagesTable.direction,
-    content: messagesTable.content,
-    metadata: messagesTable.metadata,
-  })
-    .from(messagesTable)
-    .where(inArray(messagesTable.conversationId, conversationIds))
-    .orderBy(asc(messagesTable.createdAt))
-    .then((rows) => rows.slice(-BOT_HISTORY_LIMIT));
+// The model can take seconds. Bind both the prompt and its eventual reply to
+// the same inbound turn and destination, including a late human takeover.
+type ReplyFence = (phase?: "generation" | "handoff") => Promise<boolean>;
+
+async function createReplyFence(
+  conv: typeof conversationsTable.$inferSelect,
+  contact: typeof externalContactsTable.$inferSelect | null | undefined,
+  messageId: number,
+): Promise<ReplyFence> {
+  const account = conv.channelAccountId === null ? null : (await db.select({
+    provider: channelAccountsTable.provider,
+    key: channelAccountsTable.externalAccountId,
+  }).from(channelAccountsTable).where(eq(channelAccountsTable.id, conv.channelAccountId)))[0];
+
+  return async (phase = "generation") => {
+    const internal = conv.channel === "internal";
+    const live = await getAiAgentConfig(conv.aiBotId);
+    if (!live.enabled || !isAiAgentWithinWorkingHours(live)
+      || (!internal && getExternalAiDeliveryBlockReason(live.externalAutoReplyEnabled))) return false;
+    if (!internal && (!contact || contact.id !== conv.externalContactId)) return false;
+    if (conv.channelAccountId !== null && !account) return false;
+    const [current] = await db.select({ id: conversationsTable.id }).from(conversationsTable)
+      .innerJoin(messagesTable, eq(messagesTable.conversationId, conversationsTable.id))
+      .leftJoin(externalContactsTable, eq(externalContactsTable.id, conversationsTable.externalContactId))
+      .leftJoin(channelAccountsTable, eq(channelAccountsTable.id, conversationsTable.channelAccountId))
+      .where(and(
+        eq(conversationsTable.id, conv.id),
+        eq(conversationsTable.channel, conv.channel),
+        eq(conversationsTable.botEnabled, phase === "generation"),
+        eq(conversationsTable.needsHuman, phase === "handoff"),
+        eq(conversationsTable.botLastHandledMessageId, messageId),
+        eq(conversationsTable.isArchived, false),
+        eq(messagesTable.id, messageId),
+        eq(messagesTable.channel, conv.channel),
+        eq(messagesTable.direction, internal ? "internal" : "inbound"),
+        sql`${conversationsTable.externalContactId} is not distinct from ${conv.externalContactId}::integer`,
+        sql`${conversationsTable.channelAccountId} is not distinct from ${conv.channelAccountId}::integer`,
+        sql`${conversationsTable.communicationPipelineId} is not distinct from ${conv.communicationPipelineId}::integer`,
+        sql`${conversationsTable.aiBotId} is not distinct from ${conv.aiBotId}::integer`,
+        sql`${conversationsTable.externalThreadId} is not distinct from ${conv.externalThreadId}::text`,
+        sql`${conversationsTable.metadata}->'chatbotScope' is not distinct from ${JSON.stringify((conv.metadata as Record<string, unknown> | null)?.chatbotScope) ?? null}::jsonb`,
+        contact ? and(
+          eq(externalContactsTable.isBlocked, false),
+          eq(externalContactsTable.externalId, contact.externalId),
+          eq(externalContactsTable.channel, contact.channel),
+          sql`${externalContactsTable.phoneE164} is not distinct from ${contact.phoneE164}::text`,
+          sql`${externalContactsTable.phone} is not distinct from ${contact.phone}::text`,
+        ) : undefined,
+        account ? and(
+          eq(channelAccountsTable.isActive, true),
+          eq(channelAccountsTable.status, "active"),
+          eq(channelAccountsTable.channel, conv.channel),
+          eq(channelAccountsTable.provider, account.provider),
+          sql`${channelAccountsTable.externalAccountId} is not distinct from ${account.key}::text`,
+        ) : undefined,
+      )).limit(1);
+    return !!current;
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -694,6 +723,7 @@ function localizedHandoff(config: AiAgentConfig, language: BotLanguage): string 
 }
 
 async function handoffConversation(input: {
+  current: ReplyFence;
   conv: typeof conversationsTable.$inferSelect;
   config: AiAgentConfig;
   language: BotLanguage;
@@ -702,6 +732,7 @@ async function handoffConversation(input: {
   inboundMessageId: number;
   topic: EscalationTopic | "reply_limit" | "supplier_profile" | "output_validation";
 }): Promise<AutoReplyOutcome> {
+  if (!await input.current()) return { acted: false, reason: "bot_disabled" };
   // Close the runtime gate before any provider call. This makes human takeover
   // visible to every concurrent inbound worker before the hand-off message is
   // sent, so no second AI generation can race and talk over staff.
@@ -711,13 +742,15 @@ async function handoffConversation(input: {
     botLastHandledMessageId: input.inboundMessageId,
   }).where(and(
     eq(conversationsTable.id, input.conv.id),
+    eq(conversationsTable.botLastHandledMessageId, input.inboundMessageId),
+    eq(conversationsTable.needsHuman, false),
     eq(conversationsTable.botEnabled, true),
   )).returning({ id: conversationsTable.id });
   if (!handoffClaim) return { acted: false, reason: "bot_disabled" };
 
   const handoffText = localizedHandoff(input.config, input.language);
   let sendOk = true;
-  if (handoffText) {
+  if (handoffText && await input.current("handoff")) {
     const [pending] = await db.insert(messagesTable).values({
       conversationId: input.conv.id,
       senderId: null,
@@ -727,7 +760,7 @@ async function handoffConversation(input: {
       status: "pending",
       metadata: { botSent: true, botHandoff: true, language: input.language, topic: input.topic },
     }).returning();
-    const result = await sendBotReply({
+    const result: BotSendResult = !await input.current("handoff") ? { ok: false, error: "delivery_revoked" } : await sendBotReply({
       channel: input.conv.channel,
       recipient: input.recipient,
       text: handoffText,
@@ -899,6 +932,7 @@ export function isEligibleInboundBotTrigger(input: {
   content: string | null | undefined;
   metadata: Record<string, unknown>;
 }): boolean {
+  if (input.metadata.systemEvent || input.metadata.botHandoffNote || input.metadata.simulated || input.metadata.botSent) return false;
   const isInternal = input.conversationChannel === "internal";
   const eligibleDirection = isInternal
     ? input.messageDirection === "internal" && input.metadata.botSent !== true
@@ -967,7 +1001,8 @@ export async function maybeAutoReply(opts: {
   }
 
   // Human takeover / per-conversation opt-in gate.
-  if (!conv.botEnabled) return { acted: false, reason: "bot_disabled" };
+  if (!conv.botEnabled || conv.needsHuman || conv.isArchived) return { acted: false, reason: "bot_disabled" };
+  const current = await createReplyFence(conv, contact, inboundMessageId);
 
   const zernioAcct = await resolveZernioAccount(conv.channelAccountId);
   const provider = zernioAcct ? "zernio" : null;
@@ -982,7 +1017,8 @@ export async function maybeAutoReply(opts: {
     .select()
     .from(messagesTable)
     .where(eq(messagesTable.id, inboundMessageId));
-  if (!msg || msg.conversationId !== conversationId) {
+  if (!msg || msg.conversationId !== conversationId || msg.channel !== conv.channel ||
+      !["received", "sent", "delivered", "read"].includes(msg.status)) {
     return { acted: false, reason: "not_found" };
   }
   const messageMetadata = msg.metadata && typeof msg.metadata === "object"
@@ -1031,12 +1067,15 @@ export async function maybeAutoReply(opts: {
     .where(
       and(
         eq(conversationsTable.id, conversationId),
+        eq(conversationsTable.botEnabled, true), eq(conversationsTable.needsHuman, false),
+        eq(conversationsTable.isArchived, false),
         sql`(${conversationsTable.botLastHandledMessageId} IS NULL OR ${conversationsTable.botLastHandledMessageId} < ${inboundMessageId})`,
       ),
     )
     .returning({ id: conversationsTable.id });
   if (claimed.length === 0) return { acted: false, reason: "already_handled" };
 
+  if (!await current()) return { acted: false, reason: "bot_disabled" };
   const toPhone = contact?.phoneE164 || contact?.phone || null;
   const isMetaChannel = conv.channel === "messenger" || conv.channel === "instagram";
   const recipient = conv.channel === "whatsapp"
@@ -1058,7 +1097,7 @@ export async function maybeAutoReply(opts: {
       await db.update(leadsTable).set({ contactType: nonStudentType }).where(eq(leadsTable.id, contact!.leadId));
     }
     return handoffConversation({
-      conv,
+      current, conv,
       config,
       language,
       recipient: recipient || "",
@@ -1077,7 +1116,7 @@ export async function maybeAutoReply(opts: {
   // request correctly.
   if (!isInternal && hasEmbedChatbotScope && requestsEmbedHumanHandoff(msg.content)) {
     return handoffConversation({
-      conv, config, language, recipient: recipient || "", zernio: zernioRoute,
+      current, conv, config, language, recipient: recipient || "", zernio: zernioRoute,
       inboundMessageId, topic: "human_request",
     });
   }
@@ -1093,7 +1132,7 @@ export async function maybeAutoReply(opts: {
       : detectEscalation(msg.content, config.escalationKeywords);
   if (topic) {
     return handoffConversation({
-      conv, config, language, recipient: recipient || "", zernio: zernioRoute,
+      current, conv, config, language, recipient: recipient || "", zernio: zernioRoute,
       inboundMessageId, topic,
     });
   }
@@ -1107,7 +1146,7 @@ export async function maybeAutoReply(opts: {
   let applicationIntakeState: ApplicationIntakeState | null = null;
   if (!isInternal) {
     try {
-      const capture = await captureLeadFromConversation({ conversationId });
+      const capture = await captureLeadFromConversation({ conversationId, throughId: inboundMessageId, expectedContactId: conv.externalContactId });
       captureLeadId = capture.leadId;
       captureStudentId = capture.studentId;
       captureLevel = capture.level;
@@ -1142,10 +1181,7 @@ export async function maybeAutoReply(opts: {
                 documentType,
               });
             } catch (error) {
-              console.error(
-                `[bot] inbound document persistence failed conversation=${conversationId} message=${inboundMessageId} attachment=${attachmentIndex}:`,
-                error,
-              );
+              logOperationalError("inbox.document_failed", error);
             }
           }
         }
@@ -1166,7 +1202,7 @@ export async function maybeAutoReply(opts: {
         }
       }
     } catch (err) {
-      console.error("[bot] lead capture failed:", err);
+      logOperationalError("inbox.capture_failed", err);
     }
   }
 
@@ -1187,6 +1223,7 @@ export async function maybeAutoReply(opts: {
     const template = await resolveReengagementTemplate();
     if (!template) return { acted: false, reason: "outside_window" };
 
+    if (!await current()) return { acted: false, reason: "bot_disabled" };
     const [pendingTemplate] = await db
       .insert(messagesTable)
       .values({
@@ -1199,7 +1236,7 @@ export async function maybeAutoReply(opts: {
         metadata: { botSent: true, botTemplate: true, templateName: template.externalTemplateName },
       })
       .returning();
-    const templateResult = await sendBotTemplate({
+    const templateResult: BotSendResult = !await current() ? { ok: false, error: "delivery_revoked" } : await sendBotTemplate({
       channel: conv.channel,
       toPhoneE164: toPhone,
       templateName: template.externalTemplateName,
@@ -1264,7 +1301,10 @@ export async function maybeAutoReply(opts: {
   // intervening inbound.
 
   // Build context from the last N messages (oldest → newest for the model).
-  const history = await loadUnifiedContactHistory(contact, conversationId);
+  const history = await readInboxAiHistory(conversationId, BOT_HISTORY_LIMIT, {
+    channel: conv.channel, contactId: conv.externalContactId, throughId: inboundMessageId, internal: isInternal,
+  });
+  if (!history.some(row => row.id === inboundMessageId)) return { acted: false, reason: "not_found" };
 
   // University-scoped embedded assistants are deliberately narrower than the
   // global inbox agent. The scope is server-owned conversation metadata set
@@ -1459,21 +1499,14 @@ export async function maybeAutoReply(opts: {
         }
       }
     } catch (err) {
-      console.error("[bot] missing-doc computation failed:", err);
+      logOperationalError("inbox.documents_failed", err);
     }
   }
 
   // Re-check the human-takeover gate immediately before generation. Context
   // retrieval and lead capture can take long enough for a parallel hand-off or
   // explicit staff takeover to happen after the initial conversation read.
-  const [generationGate] = await db
-    .select({ botEnabled: conversationsTable.botEnabled, needsHuman: conversationsTable.needsHuman })
-    .from(conversationsTable)
-    .where(eq(conversationsTable.id, conversationId))
-    .limit(1);
-  if (!isInternal && (!generationGate?.botEnabled || generationGate.needsHuman)) {
-    return { acted: false, reason: "bot_disabled" };
-  }
+  if (!await current()) return { acted: false, reason: "bot_disabled" };
 
   const generationUsage: BotGenerationUsage[] = [];
   const catalogNames = new Set<string>();
@@ -1484,11 +1517,8 @@ export async function maybeAutoReply(opts: {
         : m.content;
       return { direction: m.direction, content };
     }
-    const metadata = m.metadata && typeof m.metadata === "object"
-      ? m.metadata as Record<string, unknown>
-      : {};
     return {
-      direction: metadata.botSent === true ? "outbound" : "inbound",
+      direction: m.botSent === true ? "outbound" : "inbound",
       content: m.content,
     };
   });
@@ -1526,6 +1556,7 @@ export async function maybeAutoReply(opts: {
         aiBotId: conv.aiBotId ?? null,
         rules: validation.rules,
       }));
+      if (!await current()) return { acted: false, reason: "bot_disabled" };
       rawReplyText = await generateOnce([
         "## Mandatory output correction",
         `Your previous draft was rejected by these deterministic rules: ${validation.rules.join(", ")}.`,
@@ -1546,7 +1577,7 @@ export async function maybeAutoReply(opts: {
           finalRules: validation.rules,
         }));
         return handoffConversation({
-          conv,
+          current, conv,
           config,
           language: scopedReplyLanguage,
           recipient: recipient || "",
@@ -1561,6 +1592,7 @@ export async function maybeAutoReply(opts: {
   // Strip any Markdown that WhatsApp renders as literal characters (**, ##, ---, etc.)
   const replyText = sanitizeWhatsAppText(rawReplyText);
 
+  if (!await current()) return { acted: false, reason: "bot_disabled" };
   // Persist a pending outbound row first so the lifecycle is observable.
   const [pending] = await db
     .insert(messagesTable)
@@ -1582,7 +1614,7 @@ export async function maybeAutoReply(opts: {
     })
     .returning();
 
-  const sendResult = await sendBotReply({
+  const sendResult: BotSendResult = !await current() ? { ok: false, error: "delivery_revoked" } : await sendBotReply({
     channel: conv.channel,
     recipient: recipient || "",
     text: replyText,

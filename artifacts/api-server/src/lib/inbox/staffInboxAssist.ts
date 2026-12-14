@@ -2,7 +2,6 @@ import {
   applicationStageDocumentsTable,
   applicationsTable,
   db,
-  messagesTable,
   programsTable,
   universitiesTable,
 } from "@workspace/db";
@@ -16,6 +15,7 @@ import { buildStaffDraftSystemPrompt, sanitizeWhatsAppText } from "./botBrain";
 import { retrieveKnowledgeChunks } from "./knowledgeRetrieval";
 import { executeSearchProgramsTool } from "./programSearchTool";
 import { maskPii } from "./qualityScoring";
+import { readInboxAiHistory } from "./aiHistory";
 
 const text = (max: number) => z.string().trim().min(1).max(max);
 const draftResponse = z.object({ draft: text(2200), checks: z.array(text(160)).max(5) }).strict();
@@ -34,20 +34,8 @@ type Turn = { direction: string; content: string; senderId: number | null; statu
 type ApplicationFact = { universityId: number | null; university: string | null; program: string | null; stage: string; intake: string | null };
 
 export async function readStaffInboxTranscript(conversationId: number): Promise<Turn[]> {
-  const rows = await db.select({
-    direction: messagesTable.direction,
-    content: messagesTable.content,
-    senderId: messagesTable.senderId,
-    status: messagesTable.status,
-  }).from(messagesTable).where(and(
-    eq(messagesTable.conversationId, conversationId),
-    or(eq(messagesTable.direction, "inbound"), and(
-      eq(messagesTable.direction, "outbound"),
-      inArray(messagesTable.status, ["sent", "delivered", "read"]),
-      sql`coalesce(${messagesTable.metadata}->>'simulated', 'false') <> 'true'`,
-    )),
-  )).orderBy(desc(messagesTable.createdAt), desc(messagesTable.id)).limit(18);
-  return rows.reverse();
+  const rows = await readInboxAiHistory(conversationId, 18);
+  return rows.map(({ direction, content, senderId, status }) => ({ direction, content, senderId, status }));
 }
 
 export function unansweredInbound(turns: Turn[]) {

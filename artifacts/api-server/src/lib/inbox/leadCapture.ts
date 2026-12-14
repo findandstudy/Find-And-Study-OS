@@ -19,13 +19,13 @@ import {
   db,
   conversationsTable,
   externalContactsTable,
-  messagesTable,
   leadsTable,
   studentsTable,
   documentsTable,
 } from "@workspace/db";
 import { getCurrentSeason } from "../season";
-import { and, asc, eq, isNull, or, sql } from "drizzle-orm";
+import { and, eq, isNull, or, sql } from "drizzle-orm";
+import { readInboxAiHistory } from "./aiHistory";
 import { z } from "zod";
 import { getAnthropicClient } from "@workspace/integrations-anthropic-ai";
 import {
@@ -438,13 +438,10 @@ const NO_CAPTURE: CaptureResult = {
   capturedFields: { ...EMPTY_FIELDS },
 };
 
-async function buildTranscript(conversationId: number): Promise<string> {
-  const rows = await db
-    .select({ direction: messagesTable.direction, content: messagesTable.content })
-    .from(messagesTable)
-    .where(eq(messagesTable.conversationId, conversationId))
-    .orderBy(asc(messagesTable.createdAt))
-    .limit(EXTRACTION_HISTORY_LIMIT);
+async function buildTranscript(conv: typeof conversationsTable.$inferSelect, throughId?: number): Promise<string> {
+  const rows = await readInboxAiHistory(conv.id, EXTRACTION_HISTORY_LIMIT, {
+    channel: conv.channel, contactId: conv.externalContactId, throughId,
+  });
   return rows
     .map((m) => `[${m.direction === "inbound" ? "Customer" : "Agent"}] ${m.content}`)
     .join("\n");
@@ -461,6 +458,8 @@ async function buildTranscript(conversationId: number): Promise<string> {
  */
 export async function captureLeadFromConversation(opts: {
   conversationId: number;
+  throughId?: number;
+  expectedContactId?: number | null;
 }): Promise<CaptureResult> {
   const { conversationId } = opts;
 
@@ -468,18 +467,19 @@ export async function captureLeadFromConversation(opts: {
     .select()
     .from(conversationsTable)
     .where(eq(conversationsTable.id, conversationId));
-  if (!conv || !conv.externalContactId) return NO_CAPTURE;
+  if (!conv || !conv.externalContactId || conv.channel === "internal" ||
+      (opts.expectedContactId !== undefined && conv.externalContactId !== opts.expectedContactId)) return NO_CAPTURE;
 
   const [contact] = await db
     .select()
     .from(externalContactsTable)
     .where(eq(externalContactsTable.id, conv.externalContactId));
-  if (!contact) return NO_CAPTURE;
+  if (!contact || contact.isBlocked) return NO_CAPTURE;
 
   // Extract before resolving Lead vs Student. The old early-return for an
   // already-linked student meant that useful facts supplied later in chat
   // (email, parents' names, level, passport/profile fields) were discarded.
-  const transcript = await buildTranscript(conversationId);
+  const transcript = await buildTranscript(conv, opts.throughId);
   let fields: StructuredLeadFields = { ...EMPTY_FIELDS };
   if (transcript.trim()) {
     try {

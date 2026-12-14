@@ -68,6 +68,70 @@ test("staging access boundaries with disposable organisations and sessions", asy
   const [note]=await db.insert(notesTable).values({
     resourceId:foreign.id,resourceType:"student",content:"branch-only",authorId:manager.id,isInternal:true
   }).returning();
+  await t.test("AI suggestions, summaries and cache hits require the current assigned thread and branch", async () => {
+    const { externalContactsTable, conversationsTable, messagesTable } = await import("@workspace/db");
+    const { __setAiSummaryOverrideForTests, __setAiLeadSuggestionOverrideForTests } = await import("../src/routes/inbox");
+    const reviewer = await actor("staff"), other = await actor("staff"), admin = await actor("admin");
+    const [student] = await db.insert(studentsTable).values({ ...person(), branchId:local.id, assignedToId:reviewer.id }).returning();
+    const [contact] = await db.insert(externalContactsTable).values({
+      channel:"whatsapp", externalId:randomUUID(), studentId:student.id,
+    }).returning();
+    const [thread] = await db.insert(conversationsTable).values({
+      channel:"whatsapp", externalContactId:contact.id, assignedToId:reviewer.id, type:"inbox",
+      metadata:{aiSummary:{ content:"legacy-private", generatedAt:new Date().toISOString(),
+        model:"test", generatedByUserId:reviewer.id, messageCount:1 }},
+    }).returning();
+    const subject = {conversationId:thread.id, channel:"whatsapp"};
+    const [turn] = await db.insert(messagesTable).values([
+      {...subject,direction:"inbound",content:"hello",status:"received"},
+      {...subject,direction:"outbound",content:"failed-private",status:"failed"},
+      {...subject,direction:"internal",channel:"internal",content:"staff-private",status:"sent"},
+    ]).returning();
+    const path = "/inbox/conversations/" + thread.id;
+    const summarize = (who = reviewer) => request(who, path + "/summarize", "POST", {});
+    const suggest = (who = reviewer) => request(who, path + "/lead-suggestion");
+    const seen: string[] = [];
+    __setAiLeadSuggestionOverrideForTests(async ({transcript}) => {
+      seen.push(transcript);
+      return {fullName:"Test Contact", email:null, fullNameConfidence:"high", emailConfidence:"low"};
+    });
+    __setAiSummaryOverrideForTests(async ({messages}) => {
+      seen.push(messages.map(row => row.content).join(","));
+      return {content:"summary", model:"test"};
+    });
+    try {
+      assert.equal((await suggest(other)).status,404);
+      assert.equal((await summarize(other)).status,404);
+      assert.equal((await suggest()).status,200);
+      const first = await summarize();
+      assert.equal(first.status,200);
+      assert.equal(first.data.fromCache,false);
+      assert.equal((await summarize()).data.fromCache,true);
+      assert.deepEqual(seen,["[Customer] hello","hello"]);
+      await db.update(messagesTable).set({content:"changed"}).where(eq(messagesTable.id,turn.id));
+      assert.equal((await summarize()).data.fromCache,false);
+      assert.equal(seen.at(-1),"changed");
+      await db.update(studentsTable).set({branchId:away.id}).where(eq(studentsTable.id,student.id));
+      assert.equal((await summarize()).status,404);
+      assert.equal((await summarize(admin)).status,404);
+      assert.equal((await suggest(admin)).status,404);
+      assert.equal(seen.length,3);
+      await db.update(studentsTable).set({branchId:local.id}).where(eq(studentsTable.id,student.id));
+      await db.update(messagesTable).set({content:"revision3"}).where(eq(messagesTable.id,turn.id));
+      __setAiSummaryOverrideForTests(async () => {
+        await db.update(studentsTable).set({assignedToId:other.id}).where(eq(studentsTable.id,student.id));
+        return {content:"discarded", model:"test"};
+      });
+      const interrupted = await summarize();
+      assert.equal(interrupted.status,403);
+      assert.doesNotMatch(JSON.stringify(interrupted.data), /discarded/);
+      const [after] = await db.select().from(conversationsTable).where(eq(conversationsTable.id,thread.id));
+      assert.doesNotMatch(JSON.stringify(after.metadata), /discarded/);
+    } finally {
+      __setAiLeadSuggestionOverrideForTests(null);
+      __setAiSummaryOverrideForTests(null);
+    }
+  });
   await t.test("synthetic merge rechecks branch, links, independent reviewer and active maker before applying",async()=>{
     const {previewStudentMergeReview,startStudentMergeReview,decideStudentMergeReview}=await import("../src/lib/studentMergeReview");
     const saved=process.env;
