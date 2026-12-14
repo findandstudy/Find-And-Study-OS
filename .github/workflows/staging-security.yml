@@ -1,0 +1,101 @@
+name: Staging security evidence
+
+# No deploy step, customer data, server credentials or persistent signing keys.
+on:
+  push:
+    branches: [codex/staging-inbox-lead-copy-20261213]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: staging-security-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  ALLOW_LIVE_INTEGRATIONS: "false"
+  EMAIL_DELIVERY_DISABLED: "true"
+  BACKGROUND_JOBS_ENABLED: "false"
+  NODE_ENV: test
+  STAGING_AUDIT_DISPOSABLE: "1"
+
+jobs:
+  inventory:
+    name: Staging strict ${{ matrix.check }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [tenant-writers, legacy-role-gates]
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          persist-credentials: false
+      - name: Verify inventory and enforce all outstanding reviews
+        run: |
+          node scripts/audit-${{ matrix.check }}.mjs
+          node scripts/audit-${{ matrix.check }}.mjs --strict
+
+  boundaries:
+    name: Staging disposable access tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - name: Install locked workspace
+        run: |
+          corepack enable
+          corepack prepare pnpm@10.33.2 --activate
+          test "$(pnpm --version)" = "10.33.2"
+          pnpm install --frozen-lockfile
+          pnpm run typecheck:libs
+          pnpm --filter @workspace/api-server run typecheck
+      - name: Start isolated staging fixture database on loopback
+        run: |
+          docker run -d --rm --name staging-evidence -p 127.0.0.1:5433:5433 \
+            -e POSTGRES_HOST_AUTH_METHOD=trust \
+            postgres:16.15@sha256:e17e86066e5ef83e0952a9347f5c792b7ece00972e2aa787a6986f471b3dd3d5 \
+            postgres -p 5433
+          for i in {1..45}; do
+            if docker exec staging-evidence pg_isready -h 127.0.0.1 -p 5433 -U postgres; then break; fi
+            sleep 1
+          done
+          docker exec staging-evidence pg_isready -h 127.0.0.1 -p 5433 -U postgres
+      - name: Prepare the disposable database
+        env:
+          ALLOW_DISPOSABLE_DATABASE_RESET: "true"
+          PG_DISPOSABLE_ADMIN_URL: postgresql://postgres@127.0.0.1:5433/postgres
+        run: node lib/db/prepare-disposable-migration-database.mjs
+
+      - name: Apply the complete reviewed ledger to a fresh database
+        env:
+          ALLOW_REVIEWED_MIGRATIONS: "true"
+          DATABASE_URL: postgresql://fas_migrator@127.0.0.1:5433/fasos_apply_local
+          MIGRATION_CONFIRMED_DATABASE: fasos_apply_local
+          MIGRATION_CONFIRMED_HOST: 127.0.0.1
+          MIGRATION_CONFIRMED_PORT: "5433"
+          MIGRATION_CONFIRMED_USER: fas_migrator
+          MIGRATION_TARGET_ENV: local
+        working-directory: lib/db
+        run: node ./run-migrations.mjs
+
+      - name: Exercise direct sessions, branch and agency boundaries, and queue commands
+        working-directory: artifacts/api-server
+        env:
+          DATABASE_URL: postgresql://fas_migrator@127.0.0.1:5433/fasos_apply_local
+        run: |
+          pnpm exec tsx --test --test-force-exit --test-concurrency=1 \
+            scripts/test-admin-mfa-postgres.ts \
+            scripts/test-staging-agency-boundaries-postgres.ts \
+            scripts/test-legacy-outbox-operator-postgres.ts
+      - name: Stop fixture database
+        if: always()
+        run: |
+          if docker container inspect staging-evidence >/dev/null 2>&1; then docker stop staging-evidence; fi
