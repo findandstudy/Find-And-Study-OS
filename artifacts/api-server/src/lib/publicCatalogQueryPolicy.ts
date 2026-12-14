@@ -7,6 +7,7 @@ import {
 } from "./publicCatalogPolicy";
 
 const PUBLIC_CATALOG_POLICY_TTL_MS = 30_000;
+let policyGeneration = 0;
 let cachedPolicy:
   | { expiresAt: number; value: PublicCatalogPolicy }
   | undefined;
@@ -20,6 +21,19 @@ export async function getPublicCatalogPolicy(): Promise<PublicCatalogPolicy> {
   if (cachedPolicy && cachedPolicy.expiresAt > Date.now()) {
     return cachedPolicy.value;
   }
+  // An in-flight read can finish after a tighter visibility rule commits.
+  // A stale result must neither refill the cache nor reach the anonymous caller.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const generation = policyGeneration;
+    const value = await loadPublicCatalogPolicy();
+    if (generation !== policyGeneration) continue;
+    cachedPolicy = { expiresAt: Date.now() + PUBLIC_CATALOG_POLICY_TTL_MS, value };
+    return value;
+  }
+  throw new Error("PUBLIC_CATALOG_POLICY_CHANGED");
+}
+
+async function loadPublicCatalogPolicy(): Promise<PublicCatalogPolicy> {
   const [[row], optionRows] = await Promise.all([
     db
       .select({
@@ -52,14 +66,11 @@ export async function getPublicCatalogPolicy(): Promise<PublicCatalogPolicy> {
   if (value.allowedUniversityTypes.length === 0) {
     value.allowedUniversityTypes = ["Private"];
   }
-  cachedPolicy = {
-    expiresAt: Date.now() + PUBLIC_CATALOG_POLICY_TTL_MS,
-    value,
-  };
   return value;
 }
 
 export function clearPublicCatalogPolicyCache(): void {
+  policyGeneration++;
   cachedPolicy = undefined;
 }
 

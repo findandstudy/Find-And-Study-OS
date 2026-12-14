@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { branchesTable, db } from "@workspace/db";
 import { readFileSync } from "node:fs";
 
 import {
@@ -97,22 +98,21 @@ test("record visibility grants remain independent", () => {
   );
 });
 
-test("request branch context avoids re-reading the user row", async () => {
-  assert.deepEqual(
-    await getVisibleBranchIds(42, "staff", {
-      branchId: 7,
-      managingAgentId: null,
-    }),
-    [7],
-  );
-  assert.deepEqual(
-    await getVisibleBranchIds(42, "staff", {
-      branchId: null,
-      managingAgentId: null,
-    }),
-    [],
-  );
+test("request branch context skips the user lookup but checks current branch status", async t => {
+  let reads = 0;
+  let active = true;
+  t.mock.method(db, "select", () => ({ from(table: unknown) {
+    assert.equal(table, branchesTable);
+    reads++;
+    return { where: async () => active ? [{ id:7 }] : [] };
+  }}));
+  const actor = { branchId: 7, managingAgentId: null };
+  assert.deepEqual(await getVisibleBranchIds(42, "staff", actor), [7]);
+  active = false;
+  assert.deepEqual(await getVisibleBranchIds(42, "staff", actor), []);
+  assert.deepEqual(await getVisibleBranchIds(42, "staff", {...actor, branchId:null}), []);
   assert.equal(await getVisibleBranchIds(1, "super_admin"), null);
+  assert.equal(reads, 2);
 });
 
 test("application pipeline uses one grouped summary and skips repeated totals", () => {
