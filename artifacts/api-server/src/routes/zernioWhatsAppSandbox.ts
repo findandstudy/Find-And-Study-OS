@@ -1,6 +1,6 @@
-import { Router, type IRouter, type Request, type Response } from "express";
+import { raw, Router, type IRouter, type Request, type Response } from "express";
 import { createHash, randomUUID } from "node:crypto";
-import { db, auditLogsTable, documentsTable, integrationsTable, leadsTable, studentsTable } from "@workspace/db";
+import { db, auditLogsTable, conversationsTable, externalContactsTable, messagesTable, documentsTable, integrationsTable, leadsTable, studentsTable } from "@workspace/db";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { requireAuth, requireRole } from "../lib/auth";
@@ -13,11 +13,12 @@ import { contentDispositionWithFilename } from "../lib/inboxAttachmentMetadata";
 import { ObjectStorageService } from "../lib/objectStorage";
 import {
   activateZernioSandbox, parseStoredZernioSandboxConfig, readZernioSandbox, readZernioSandboxAttachment, readZernioSandboxChat, readScopedZernioSandboxChat, sandboxApiKey, sandboxPhone,
-  sendZernioSandboxChat, ZernioSandboxError,
+  sendZernioSandboxChat, validateSandboxUpload, ZernioSandboxError,
   ZERNIO_SANDBOX_KEY, ZERNIO_SANDBOX_STAGING_ORIGIN,
 } from "../lib/inbox/zernioWhatsAppSandbox";
 
-import { canManageZernioSandbox, getSandboxInboxSettings, importSandboxInbox } from "../lib/inbox/zernioSandboxInbox";
+import { WEB_CHAT_MEDIA_MAX_BYTES, WebChatMediaValidationError } from "../lib/inbox/webChatMedia";
+import { canManageZernioSandbox, getSandboxInboxSettings, importSandboxInbox, sandboxSentMediaId } from "../lib/inbox/zernioSandboxInbox";
 
 export { canManageZernioSandbox };
 
@@ -29,7 +30,7 @@ const activationSchema = z.object({ setupId: setupIdSchema }).strict();
 const chatCommand = z.discriminatedUnion("action", [
   z.object({ action: z.literal("start"), setupId: setupIdSchema }).strict(),
   z.object({ action: z.literal("reply"), setupId: setupIdSchema, requestId: z.string().uuid(),
-    message: z.string().trim().min(1).max(4096) }).strict(),
+    conversationId: z.number().int().positive().max(2147483647), message: z.string().trim().max(4096) }).strict(),
 ]);
 const remoteWindowMs = 60_000;
 const attachmentIdSchema = z.string().regex(/^[a-f0-9]{64}$/);
@@ -318,9 +319,36 @@ router.post("/chat/attachments/:id/save-as-document", limitProviderRequests, asy
   }
 });
 
-router.post("/chat", limitProviderRequests, async (req, res) => {
-  const command = chatCommand.safeParse(req.body);
-  if (!command.success) {
+const readMedia = raw({ type: "multipart/form-data", limit: WEB_CHAT_MEDIA_MAX_BYTES + 16_384, inflate: false });
+
+router.post("/chat", limitProviderRequests, readMedia, async (req, res) => {
+  let input: unknown = req.body;
+  let media: Awaited<ReturnType<typeof validateSandboxUpload>> | undefined;
+  if (req.is("multipart/form-data")) {
+    try {
+      if (!Buffer.isBuffer(req.body)) throw new Error();
+      const form = await new Response(new Uint8Array(req.body), {
+        headers: { "Content-Type": req.get("content-type")! },
+      }).formData();
+      const file = form.get("attachment");
+      const fields = ["attachment", "setupId", "conversationId", "message", "requestId"];
+      let fieldCount = 0;
+      form.forEach(() => fieldCount++);
+      if (!file || typeof file === "string" || fieldCount !== fields.length
+        || fields.some(key => form.getAll(key).length !== 1) || !/^\d+$/.test(String(form.get("conversationId")))) throw new Error();
+      input = { action: "reply", setupId: form.get("setupId"), conversationId: Number(form.get("conversationId")),
+        message: form.get("message"), requestId: form.get("requestId") };
+      media = await validateSandboxUpload(file);
+    } catch (error) {
+      res.status(error instanceof WebChatMediaValidationError ? error.statusCode : 400)
+        .json({ error: "sandbox_attachment_invalid" });
+      return;
+    }
+  }
+  const command = chatCommand.safeParse(input);
+  if (!command.success || (command.data.action === "reply" && (
+    (!media && !command.data.message) || (media && command.data.message.length > (media.kind === "audio" ? 0 : 1024))
+  ))) {
     res.status(400).json({ error: "sandbox_chat_input_invalid" });
     return;
   }
@@ -330,8 +358,41 @@ router.post("/chat", limitProviderRequests, async (req, res) => {
       const [row] = await tx.select().from(integrationsTable).where(condition).for("update");
       const config = parseStoredZernioSandboxConfig(row?.config);
       if (!row || !config || command.data.setupId !== config.setupId) return false;
-      await sendZernioSandboxChat(config.apiKey, config.phone, command.data, () =>
-        checkAndIncrementRateLimit("zernio-wa-sandbox:chat-start", 1, remoteWindowMs));
+      const data = command.data;
+      if (data.action === "reply") {
+        const key = "zernio-sandbox:" + config.setupId;
+        const [target] = await tx.select({ id: conversationsTable.id }).from(conversationsTable)
+          .innerJoin(externalContactsTable, eq(externalContactsTable.id, conversationsTable.externalContactId))
+          .where(and(eq(conversationsTable.id, data.conversationId), eq(conversationsTable.channel, "whatsapp"),
+            eq(conversationsTable.externalThreadId, key), eq(conversationsTable.isArchived, false),
+            sql`${conversationsTable.metadata}->>'sandboxSetupId' = ${config.setupId}`,
+            eq(externalContactsTable.externalId, key), eq(externalContactsTable.channel, "whatsapp"),
+            eq(externalContactsTable.isBlocked, false))).for("update");
+        if (!target) return false;
+      }
+      const receipt = await sendZernioSandboxChat(config.apiKey, config.phone,
+        data.action === "reply" ? { ...data, media } : data, () =>
+          checkAndIncrementRateLimit("zernio-wa-sandbox:chat-start", 1, remoteWindowMs));
+      if (data.action === "reply" && media) {
+        const externalMessageId = sandboxSentMediaId(config.setupId, receipt);
+        const [alreadySent] = await tx.select({ id: messagesTable.id }).from(messagesTable)
+          .where(and(eq(messagesTable.channel, "whatsapp"), eq(messagesTable.externalMessageId, externalMessageId)));
+        if (alreadySent) return true;
+        const { bytes, mimeType, filename, kind } = media;
+        const localKey = await attachmentStorage.uploadBuffer({
+          subdir: "inbox/sandbox/" + config.setupId, filename: "attachment", buffer: bytes, contentType: mimeType,
+        });
+        const sentAt = new Date();
+        await tx.insert(messagesTable).values({
+          conversationId: data.conversationId, content: data.message, channel: "whatsapp", direction: "outbound",
+          status: "sent", externalMessageId, sentAt, metadata: { attachments: [{
+            id: createHash("sha256").update(externalMessageId).digest("hex"), type: kind, name: filename, mimeType,
+            encryptedMedia: encryptString(JSON.stringify({ localKey, setupId: config.setupId })),
+          }] },
+        });
+        await tx.update(conversationsTable).set({ lastMessageAt: sentAt, lastMessagePreview: data.message || filename })
+          .where(eq(conversationsTable.id, data.conversationId));
+      }
       await tx.insert(auditLogsTable).values({
         userId: req.user!.id,
         action: command.data.action === "start" ? "zernio_sandbox_chat_start" : "zernio_sandbox_chat_reply",

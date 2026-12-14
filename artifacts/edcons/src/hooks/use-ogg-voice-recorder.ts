@@ -31,6 +31,7 @@ export function useOggVoiceRecorder(
   const chunksRef = useRef<Blob[]>([]);
   const timerRef = useRef<number | null>(null);
   const cancelledRef = useRef(false);
+  const permission = useRef<symbol | null>(null);
   const startedAtRef = useRef(0);
   const onRecordedRef = useRef(onRecorded);
   const onErrorRef = useRef(onError);
@@ -80,12 +81,13 @@ export function useOggVoiceRecorder(
   }, [clearTimer, finish]);
 
   const cancel = useCallback(() => {
+    permission.current = null;
     cancelledRef.current = true;
     stop();
   }, [stop]);
 
   const start = useCallback(async () => {
-    if (recorderRef.current) return;
+    if (recorderRef.current || permission.current) return;
     if (
       typeof MediaRecorder === "undefined" ||
       !navigator.mediaDevices?.getUserMedia
@@ -95,13 +97,22 @@ export function useOggVoiceRecorder(
     }
 
     cancelledRef.current = false;
+    const attempt = Symbol();
+    permission.current = attempt;
     let stream: MediaStream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({
         audio: MICROPHONE_CONSTRAINTS,
       });
+      if (permission.current !== attempt) {
+        stream.getTracks().forEach(track => track.stop());
+        return;
+      }
+      permission.current = null;
       streamRef.current = stream;
     } catch (error) {
+      if (permission.current !== attempt) return;
+      permission.current = null;
       releaseMicrophone();
       onErrorRef.current(voiceRecorderStartError(error, "permission"));
       return;
@@ -155,6 +166,7 @@ export function useOggVoiceRecorder(
 
   useEffect(
     () => () => {
+      permission.current = null;
       cancelledRef.current = true;
       clearTimer();
       const recorder = recorderRef.current;

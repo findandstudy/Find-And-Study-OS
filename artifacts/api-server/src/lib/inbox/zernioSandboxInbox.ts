@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Request, RequestHandler } from "express";
-import { and, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { conversationsTable, db, documentsTable, externalContactsTable, integrationsTable, messagesTable } from "@workspace/db";
 import { ObjectStorageService } from "../objectStorage";
 import { ensureAttachmentFilenameExtension } from "../inboxAttachmentMetadata";
@@ -29,11 +29,15 @@ const storedAttachment = z.object({
   id: z.string().regex(/^[a-f0-9]{64}$/),
   name: z.string().nullable(),
   mimeType: z.string().nullable(),
-  type: z.enum(["file", "image"]),
+  type: z.enum(["file", "image", "audio"]),
   encryptedMedia: z.string().min(1),
 });
 const storedAttachments = z.object({ attachments: z.array(storedAttachment).max(32) });
 type StoredAttachment = z.infer<typeof storedAttachment>;
+
+export function sandboxSentMediaId(setupId: string, receipt: string) {
+  return "zernio-sandbox-sent:" + createHash("sha256").update(JSON.stringify([setupId, receipt])).digest("hex");
+}
 
 export function sandboxInboxSetupId(metadata: unknown) {
   const parsed = sandboxMetadata.safeParse(metadata);
@@ -92,10 +96,19 @@ export async function importSandboxInbox(settings: Settings, snapshot: ScopedSna
     let lastInboundAt = conversation.lastInboundAt;
     let lastMessagePreview = conversation.lastMessagePreview;
     let changed = false;
+    // A sent attachment has a private copy keyed to the provider receipt.
+    // A later sync can carry that receipt in either ID field.
+    const receipts = (row: typeof chat.messages[number]) => [row.id, row.platformMessageId]
+      .filter((id): id is string => !!id).map(id => sandboxSentMediaId(settings.setupId, id));
+    const outgoing = chat.messages.filter(row => row.direction === "outgoing").flatMap(receipts);
+    const sent = new Set(outgoing.length ? (await tx.select({ key: messagesTable.externalMessageId }).from(messagesTable)
+      .where(and(eq(messagesTable.conversationId, conversation.id), eq(messagesTable.direction, "outbound"),
+        inArray(messagesTable.externalMessageId, outgoing)))).map(row => row.key) : []);
     for (const row of chat.messages) {
       const externalMessageId = "zernio-sandbox:" + createHash("sha256")
         .update(JSON.stringify([settings.setupId, chat.id, row.id])).digest("hex");
       const incoming = row.direction === "incoming";
+      if (!incoming && receipts(row).some(id => sent.has(id))) continue;
       const sentAt = new Date(row.sentAt);
       const [prior] = await tx.select({ id: messagesTable.id, metadata: messagesTable.metadata }).from(messagesTable)
         .where(and(eq(messagesTable.channel, "whatsapp"), eq(messagesTable.externalMessageId, externalMessageId)));
@@ -154,6 +167,31 @@ export function sandboxInboxAttachment(metadata: unknown, index: number): Stored
 }
 
 export async function loadSandboxInboxMedia(setupId: string, attachment: StoredAttachment, messageId: number, index: number) {
+  const settings = await getSandboxInboxSettings();
+  if (settings?.setupId !== setupId || !zernioSandboxAllowed()) {
+    throw new ZernioSandboxError("sandbox_setup_required", 409);
+  }
+  let decoded: unknown;
+  try {
+    decoded = JSON.parse(decryptString(attachment.encryptedMedia));
+  } catch {
+    throw new ZernioSandboxError("sandbox_attachment_missing", 404);
+  }
+  const sent = z.object({ localKey: z.string(), setupId: z.literal(setupId) }).safeParse(decoded);
+  if (sent.success) {
+    const key = sent.data.localKey;
+    if (!key.startsWith("/objects/inbox/sandbox/" + setupId + "/") || key.includes("..")) {
+      throw new ZernioSandboxError("sandbox_attachment_missing", 404);
+    }
+    try {
+      const file = await storage.getObjectEntityFile(key);
+      const [bytes] = await file.download();
+      const mimeType = attachment.mimeType || "application/octet-stream";
+      return { bytes, mimeType, name: ensureAttachmentFilenameExtension(attachment.name, mimeType) };
+    } catch {
+      throw new ZernioSandboxError("sandbox_attachment_unavailable", 502);
+    }
+  }
   // A lead or student document already saved from the message can outlive the provider link.
   const [saved] = await db.select({ key: documentsTable.fileKey, mimeType: documentsTable.mimeType })
     .from(documentsTable).where(and(
@@ -178,13 +216,9 @@ export async function loadSandboxInboxMedia(setupId: string, attachment: StoredA
       // A missing stored object can still be recovered through the active verified provider.
     }
   }
-  const settings = await getSandboxInboxSettings();
-  if (settings?.setupId !== setupId || !zernioSandboxAllowed()) {
-    throw new ZernioSandboxError("sandbox_setup_required", 409);
-  }
   let ref: z.infer<typeof mediaReference>;
   try {
-    ref = mediaReference.parse(JSON.parse(decryptString(attachment.encryptedMedia)));
+    ref = mediaReference.parse(decoded);
   } catch {
     throw new ZernioSandboxError("sandbox_attachment_missing", 404);
   }

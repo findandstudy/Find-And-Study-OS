@@ -1,12 +1,10 @@
 import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ApiError, customFetch } from "@workspace/api-client-react";
-import { ArrowLeft, Loader2, MessageCircle, RefreshCw, Send } from "lucide-react";
+import { ArrowLeft, Loader2, MessageCircle, RefreshCw } from "lucide-react";
 import { zernioSandboxPath, type ZernioSandboxConnection } from "@/components/ZernioWhatsAppSandbox";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import { useI18n } from "@/hooks/use-i18n";
 import { cn } from "@/lib/utils";
 
@@ -49,7 +47,7 @@ export function useZernioWhatsAppSandboxInbox(userId: number | undefined) {
   const [notice, setNotice] = useState("");
   const [startedSetup, setStartedSetup] = useState<string>();
   const inFlight = useRef(false);
-  const request = useRef<{ setupId: string; text: string; id: string } | null>(null);
+  const request = useRef<{ setupId: string; text: string; id: string; file?: File } | null>(null);
 
   const chat = available ? chatQuery.data : undefined;
   const active = chat?.configured && chat.status === "active";
@@ -59,10 +57,10 @@ export function useZernioWhatsAppSandboxInbox(userId: number | undefined) {
   const readError = chatQuery.isError
     ? copy("The test conversation could not be refreshed.", "Test sohbeti yenilenemedi.") : "";
 
-  async function send(action: "start" | "reply", draft = "") {
+  async function send(action: "start" | "reply", draft = "", file?: File) {
     if (inFlight.current || !chat?.configured || !active || chatQuery.isError) return false;
     const text = draft.trim();
-    if (action === "reply" && (!text || !conversation?.replyAllowed)) return false;
+    if (action === "reply" && ((!text && !file) || !conversation?.replyAllowed || !chat.inbox)) return false;
     if (action === "start" && (conversation || startedSetup === chat.setupId)) return false;
     inFlight.current = true;
     setSending(true);
@@ -70,14 +68,21 @@ export function useZernioWhatsAppSandboxInbox(userId: number | undefined) {
     setNotice("");
     try {
       const previous = request.current;
-      if (action === "reply") {
-        request.current = previous?.setupId === chat.setupId && previous.text === text
-          ? previous : { setupId: chat.setupId, text, id: crypto.randomUUID() };
+      let body: string | FormData = JSON.stringify({ action, setupId: chat.setupId });
+      if (action === "reply" && chat.inbox) {
+        const pending = previous?.setupId === chat.setupId && previous.text === text && previous.file === file
+          ? previous : { setupId: chat.setupId, text, file, id: crypto.randomUUID() };
+        request.current = pending;
+        const fields = { setupId: chat.setupId, conversationId: chat.inbox.id, message: text, requestId: pending.id };
+        if (file) {
+          body = new FormData();
+          for (const [name, value] of Object.entries(fields)) body.set(name, String(value));
+          body.set("attachment", file);
+        } else {
+          body = JSON.stringify({ action, ...fields });
+        }
       }
-      await customFetch(chatPath, { method: "POST", body: JSON.stringify({
-        action, setupId: chat.setupId,
-        ...(action === "reply" ? { message: text, requestId: request.current?.id } : {}),
-      }) });
+      await customFetch(chatPath, { method: "POST", body });
       if (action === "start") setStartedSetup(chat.setupId);
       request.current = null;
       setNotice(copy("Zernio accepted the test message.", "Zernio test mesajını kabul etti."));
@@ -92,6 +97,7 @@ export function useZernioWhatsAppSandboxInbox(userId: number | undefined) {
         sandbox_session_inactive: copy("Verify the test phone in Integrations.", "Test telefonunu Entegrasyonlar’da doğrula."),
         sandbox_chat_exists: copy("The test conversation already exists. Refresh to open it.", "Test sohbeti zaten var. Açmak için yenile."),
         sandbox_reply_window_closed: copy("Reply on the test phone to reopen the 24-hour window.", "24 saatlik pencereyi yeniden açmak için test telefonundan yanıt ver."),
+        sandbox_attachment_invalid: copy("Check the file type and size (5 MB max).", "Dosya türünü ve boyutunu kontrol et (en fazla 5 MB)."),
         sandbox_rate_limited: copy("Wait a minute, then refresh.", "Bir dakika bekleyip yenile."),
         sandbox_send_unconfirmed: copy("Zernio hasn’t confirmed the send. Refresh or check the test phone.", "Zernio gönderimi doğrulamadı. Sohbeti yenile veya test telefonunu kontrol et."),
       };
@@ -164,39 +170,21 @@ export function ZernioSandboxInboxStarter({ sandbox, onBack }: { sandbox: Sandbo
   );
 }
 
-export function ZernioSandboxReply({ sandbox, conversationId, blocked }: {
+export function ZernioSandboxStatus({ sandbox, conversationId, blocked }: {
   sandbox: SandboxInbox;
   conversationId: number;
   blocked: boolean;
 }) {
   const { copy } = sandbox;
-  const [draft, setDraft] = useState("");
   const active = sandbox.inbox?.id === conversationId;
-  const canReply = active && !blocked && sandbox.canReply;
-  return (
-    <div className="space-y-2 p-3" data-testid="inbox-sandbox-reply">
-      {active && sandbox.notice && <p role="status" className="text-xs text-primary">{sandbox.notice}</p>}
-      {sandbox.error && <p role="alert" className="text-xs text-destructive">{sandbox.error}</p>}
-      {canReply ? (
-        <form className="flex items-end gap-2" onSubmit={async event => {
-          event.preventDefault();
-          if (await sandbox.send("reply", draft)) setDraft("");
-        }}>
-          <Label htmlFor="inbox-sandbox-reply" className="sr-only">{copy("Test reply", "Test yanıtı")}</Label>
-          <Textarea id="inbox-sandbox-reply" rows={2} value={draft} maxLength={4096}
-            className="min-h-10 flex-1 resize-none" placeholder={copy("Write a reply", "Yanıt yaz")}
-            onChange={event => setDraft(event.currentTarget.value)} />
-          <Button disabled={sandbox.busy || !draft.trim()} type="submit" className="shrink-0 gap-1.5">
-            <Send aria-hidden="true" className="h-3.5 w-3.5" /> {copy("Send reply", "Yanıt gönder")}
-          </Button>
-        </form>
-      ) : (
-        <p className="text-xs text-muted-foreground">
-          {active && !blocked
-            ? copy("Reply on the test phone to open the 24-hour reply window.", "24 saatlik yanıt penceresini açmak için test telefonundan yanıt ver.")
-            : copy("Verify the test phone in Integrations.", "Test telefonunu Entegrasyonlar’da doğrula.")}
-        </p>
-      )}
-    </div>
+  if (blocked) return null;
+  if (sandbox.error) return <p role="alert" className="text-xs text-destructive">{sandbox.error}</p>;
+  if (!active || !sandbox.canReply) return (
+    <p className="text-xs text-muted-foreground">
+      {active
+        ? copy("Reply on the test phone to open the 24-hour reply window.", "24 saatlik yanıt penceresini açmak için test telefonundan yanıt ver.")
+        : copy("Verify the test phone in Integrations.", "Test telefonunu Entegrasyonlar’da doğrula.")}
+    </p>
   );
+  return sandbox.notice ? <p role="status" className="text-xs text-primary">{sandbox.notice}</p> : null;
 }

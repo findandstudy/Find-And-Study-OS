@@ -1,7 +1,7 @@
 import { TemplateLibraryTools, TemplateRowSelection, useTemplateLibraryTools } from "@/components/TemplateLibraryTools";
 import { EmailAutomationManager } from "@/components/notifications/EmailAutomationManager";
 import { NotificationRulesManager } from "@/components/NotificationRulesManager";
-import { useZernioWhatsAppSandboxInbox, ZernioSandboxInboxRow, ZernioSandboxInboxStarter, ZernioSandboxReply } from "@/components/inbox/ZernioWhatsAppSandboxInbox";
+import { useZernioWhatsAppSandboxInbox, ZernioSandboxInboxRow, ZernioSandboxInboxStarter, ZernioSandboxStatus } from "@/components/inbox/ZernioWhatsAppSandboxInbox";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import { WorkPipelineInboxSidebar, type WorkConversationState } from "@/components/inbox/WorkPipelineInboxSidebar";
 import { pollWhileVisible, whilePageVisible } from "@/lib/visibleSubscription";
@@ -72,7 +72,7 @@ import {
   FileText, Edit, Trash2, Copy, Check, CheckCheck, X, Loader2, Eye, EyeOff, Globe, Download,
   Inbox as InboxIcon, AlertTriangle, UserCheck, Link2, Clock, FormInput, RefreshCw, Info, Filter, Bot,
   Facebook, Instagram, Archive, ArchiveRestore, ArrowDown, ArrowUpDown, ListChecks, MoreHorizontal, SlidersHorizontal,
-  UserPlus, UserRound, Unlink, FilePlus2, SmilePlus, CornerUpLeft, Pin, Forward, Mic, Square, Ban, ShieldCheck,
+  UserPlus, UserRound, Unlink, FilePlus2, SmilePlus, CornerUpLeft, Pin, Forward, Mic, Square, ImagePlus, Ban, ShieldCheck,
   type LucideIcon,
 } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -88,6 +88,7 @@ import {
   normalizeInboxDownloadFilename,
   shouldProxyInboxAttachment,
 } from "@/components/inbox/attachmentMediaUrl";
+import { InboxAttachmentPreview, InboxReplyField } from "@/components/inbox/InboxReplyField";
 import { WhatsAppTemplatePicker } from "@/components/inbox/WhatsAppTemplatePicker";
 import { SYSTEM_LANGUAGE_OPTIONS } from "@/lib/i18n";
 import { useInboxViewport } from "./useInboxViewport";
@@ -208,18 +209,7 @@ interface UserResult {
   avatarUrl: string | null;
 }
 
-interface ComposerTemplate {
-  id: number;
-  name: string;
-  category: string;
-  content: string;
-  channel: string;
-  language: string;
-  isActive: boolean;
-  isVersionedEmail?: boolean;
-  externalTemplateName?: string | null;
-  approvalStatus?: string | null;
-}
+const SANDBOX_MEDIA_ACCEPT = "image/jpeg,image/png,audio/mpeg,audio/ogg,audio/aac,audio/mp4,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx";
 
 const INBOX_MEDIA_ACCEPT = [
   "image/jpeg", "image/png", "image/webp",
@@ -672,8 +662,8 @@ function InboxTab() {
   const [tplOpen, setTplOpen] = useState(false);
   const [tplSending, setTplSending] = useState(false);
   const [tplInitialId, setTplInitialId] = useState<number | null>(null);
-  const [composerTemplates, setComposerTemplates] = useState<ComposerTemplate[]>([]);
-  const [slashActiveIndex, setSlashActiveIndex] = useState(0);
+  const [manualTemplates, setManualTemplates] = useState(false);
+  const [templateMenuOpen, setTemplateMenuOpen] = useState(false);
   const [newWaConvOpen, setNewWaConvOpen] = useState(false);
   const [newWaConvSearch, setNewWaConvSearch] = useState("");
   const [newWaConvResults, setNewWaConvResults] = useState<{ entityType: string; entityId: number; name: string; phone: string }[]>([]);
@@ -700,6 +690,7 @@ function InboxTab() {
   const [isDragging, setIsDragging] = useState(false);
   const [attachPreview, setAttachPreview] = useState<{ url: string; name: string; isImage: boolean; isPdf: boolean } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const photoInputRef = useRef<HTMLInputElement>(null);
   const dragCounterRef = useRef(0);
   const [replyToMsg, setReplyToMsg] = useState<{ id: number; snippet: string; senderName: string } | null>(null);
   const composer = useRef({ selectedId, reply, pendingFiles, replyToMsg, blocked: false, windowClosed: false });
@@ -708,10 +699,18 @@ function InboxTab() {
   const emojiPaletteRef = useRef<HTMLDivElement>(null);
 
   const addPendingFiles = useCallback((incoming: File[]) => {
+    if (composer.current.blocked || composer.current.windowClosed || sendLock.current) return;
+    if (isSandboxConversation && (incoming.length !== 1 || composer.current.pendingFiles.length)) {
+      toast({ title: sandbox.copy("Attach one file per test message.", "Test mesajına tek dosya ekleyebilirsin."), variant: "destructive" });
+      return;
+    }
     const accepted: File[] = [];
     const errors: string[] = [];
     for (const file of incoming) {
-      const error = inboxMediaValidationError(file, detail?.conversation.channel === "web_chat");
+      const error = inboxMediaValidationError(file, detail?.conversation.channel === "web_chat" || isSandboxConversation)
+        || (isSandboxConversation && (file.type.startsWith("video/") || ["audio/wav", "image/webp"].includes(file.type)
+          || (file.type === "audio/webm" && !file.name.startsWith("voice-note-")))
+          ? sandbox.copy("Unsupported test attachment", "Test hattında bu dosya türü desteklenmiyor") : null);
       if (error) errors.push(error);
       else accepted.push(file);
     }
@@ -725,7 +724,7 @@ function InboxTab() {
         variant: "destructive",
       });
     }
-  }, [detail?.conversation.channel, toast]);
+  }, [detail?.conversation.channel, isSandboxConversation, toast, uiLanguage]);
 
   const voiceRecorder = useOggVoiceRecorder(
     useCallback((file: File) => addPendingFiles([file]), [addPendingFiles]),
@@ -733,38 +732,6 @@ function InboxTab() {
       toast({ title: translateUi(uiLanguage, "Voice message unavailable"), description: message, variant: "destructive" });
     }, [toast]),
   );
-
-  const slashQuery = /^\/([^\n]*)$/.exec(reply)?.[1]?.trim().toLowerCase() ?? null;
-  const freeFormWindowOpen = !detail || !(
-    (detail.conversation.channel === "whatsapp" ||
-      detail.conversation.channel === "messenger" ||
-      detail.conversation.channel === "instagram") &&
-    !detail.withinWindow
-  );
-  const slashTemplates = useMemo(() => {
-    if (slashQuery === null) return [];
-    return composerTemplates
-      .filter((template) => {
-        const isApprovedExternal =
-          Boolean(template.externalTemplateName) &&
-          String(template.approvalStatus || "").toLowerCase() === "approved";
-        const isLocal = !template.externalTemplateName;
-        if (!template.isActive || (!isLocal && !isApprovedExternal)) return false;
-        if (isLocal && !freeFormWindowOpen) return false;
-        if (!slashQuery) return true;
-        return [
-          template.name,
-          template.externalTemplateName || "",
-          template.category,
-          template.content,
-        ].some((value) => value.toLowerCase().includes(slashQuery));
-      })
-      .slice(0, 8);
-  }, [composerTemplates, freeFormWindowOpen, slashQuery]);
-
-  useEffect(() => {
-    setSlashActiveIndex(0);
-  }, [slashQuery]);
 
   function handleChatDragEnter(e: React.DragEvent) {
     e.preventDefault();
@@ -1067,6 +1034,9 @@ function InboxTab() {
     // Reset compose drafts when switching conversations so a half-written
     // note/task/reply doesn't leak across tickets.
     setComposeTab("chat");
+    setManualTemplates(false);
+    setTplOpen(false);
+    setTplInitialId(null);
     setReply("");
     setReplyReview(null);
     setReplyToMsg(null);
@@ -1081,24 +1051,6 @@ function InboxTab() {
     atBottomRef.current = true;
     prevLastMsgIdRef.current = null;
   }, [selectedId, fetchDetail]);
-
-  useEffect(() => {
-    if (!selectedId) {
-      setComposerTemplates([]);
-      return;
-    }
-    let cancelled = false;
-    void customFetch("/api/message-templates?channel=whatsapp&activeOnly=true")
-      .then((response: any) => {
-        if (!cancelled) setComposerTemplates(response?.data || []);
-      })
-      .catch(() => {
-        if (!cancelled) setComposerTemplates([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedId]);
 
   // Live updates via Server-Sent Events. Refs let the long-lived EventSource
   // see the freshest selection / fetchers without churning the connection
@@ -1622,6 +1574,18 @@ function InboxTab() {
     setReplyReview(null);
     setSending(true);
     try {
+      if (isSandboxConversation) {
+        if (!isCurrent() || sandboxInputError || sandboxConversationId !== conversationId) return;
+        if (await sandbox.send("reply", text, pendingFiles[0])) {
+          if (isCurrent()) {
+            setReply("");
+            setPendingFiles([]);
+            setReplyToMsg(null);
+          }
+          if (selectedIdRef.current === conversationId) void fetchDetail(conversationId);
+        }
+        return;
+      }
       if (!skipReview && staffAssist?.review && text && text.length <= 2200 && pendingFiles.length === 0) {
         const controller = new AbortController();
         replyReviewRequest.current = controller;
@@ -1906,37 +1870,8 @@ function InboxTab() {
     setTplOpen(true);
   }
 
-  async function chooseComposerTemplate(template: ComposerTemplate) {
-    if (template.externalTemplateName) {
-      setReply("");
-      setTplInitialId(template.id);
-      setTplOpen(true);
-    } else {
-      if (!selectedId) return;
-      try {
-        const rendered: any = await customFetch(
-          `/api/inbox/conversations/${selectedId}/template-preview`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ content: template.content }),
-          },
-        );
-        setReply(rendered.content);
-      } catch (err: any) {
-        const body = err?.body ?? err?.data;
-        toast({
-          title: t("messagesPage.failedToSendTemplate"),
-          description: body?.message || body?.missingVariables?.join(", "),
-          variant: "destructive",
-        });
-      }
-    }
-    setSlashActiveIndex(0);
-  }
-
   async function sendTemplate(templateId: number, parameters: string[]) {
-    if (!selectedId) return;
+    if (!selectedId || contactBlocked || isSandboxConversation || selectedId !== detail?.conversation.id) return;
     setTplSending(true);
     try {
       const res: any = await customFetch(`/api/inbox/conversations/${selectedId}/templates`, {
@@ -2312,7 +2247,15 @@ function InboxTab() {
     conv?.channel,
     conv?.channelAccount,
   );
-  const metaReplyWindowClosed = Boolean(
+  const sandboxInputError = !isSandboxConversation ? "" : reply.trim().length > 4096
+    ? sandbox.copy("Maximum 4,096 characters.", "En fazla 4.096 karakter.")
+    : pendingFiles.length && reply.trim() && pendingFiles[0].type.startsWith("audio/")
+      ? sandbox.copy("Send audio separately from text.", "Ses ve metni ayrı ayrı gönder.")
+      : pendingFiles.length && reply.trim().length > 1024
+        ? sandbox.copy("Captions can contain up to 1,024 characters.", "Ek açıklaması en fazla 1.024 karakter olabilir.") : "";
+  const metaReplyWindowClosed = isSandboxConversation ? !sandbox.canReply
+    || sandboxConversationId !== selectedId || !sandbox.chat?.configured
+    || sandbox.chat.setupId !== conv?.metadata?.sandboxSetupId || !!conv?.isArchived : Boolean(
     detail &&
     (conv?.channel === "whatsapp" || conv?.channel === "messenger" || conv?.channel === "instagram") &&
     !detail.withinWindow
@@ -2325,6 +2268,10 @@ function InboxTab() {
   const providerContactBlocked = conv?.channel === "whatsapp" && detail?.providerBlock?.blocked === true;
   const localContactBlocked = Boolean((ext as { isBlocked?: boolean } | null | undefined)?.isBlocked);
   const contactBlocked = localContactBlocked || providerContactBlocked;
+  const voiceLabel = voiceRecorder.isRecording
+    ? sandbox.copy("Stop voice recording", "Ses kaydını durdur") : sandbox.copy("Record voice message", "Sesli mesaj kaydet");
+  const mediaDisabled = contactBlocked || metaReplyWindowClosed || sending || uploading || voiceRecorder.isRecording
+    || (isSandboxConversation && pendingFiles.length > 0);
   const blockBusy = blockingContact || bulkBusy;
   const blockOnWhatsApp = blockConfirmation?.scope === "whatsapp";
 
@@ -3266,10 +3213,10 @@ function InboxTab() {
 
               <div
                 className="relative flex-1 min-h-0 flex flex-col overflow-hidden"
-                onDragEnter={isSandboxConversation ? undefined : handleChatDragEnter}
-                onDragOver={isSandboxConversation ? undefined : handleChatDragOver}
-                onDragLeave={isSandboxConversation ? undefined : handleChatDragLeave}
-                onDrop={isSandboxConversation ? undefined : handleChatDrop}
+                onDragEnter={handleChatDragEnter}
+                onDragOver={handleChatDragOver}
+                onDragLeave={handleChatDragLeave}
+                onDrop={handleChatDrop}
               >
               {isDragging && (
                 <div className="absolute inset-0 z-20 flex items-center justify-center bg-primary/10 border-2 border-dashed border-primary rounded-lg pointer-events-none">
@@ -3503,7 +3450,8 @@ function InboxTab() {
                                 );
                                 if (previewKind === "audio") return (
                                   <div key={i} className="space-y-1">
-                                    <audio src={url} controls className="w-full" />
+                                    <audio src={url} controls preload="none" aria-label={name}
+                                      className="h-11 w-[min(17rem,56vw)] max-w-full" />
                                     {actionRow}
                                   </div>
                                 );
@@ -3625,14 +3573,17 @@ function InboxTab() {
 
               <ChatNoteTaskTabs
                 activeTab={composeTab}
-                onTabChange={setComposeTab}
-                compact={compact}
-                chatSlot={isSandboxConversation ? (
-                  <ZernioSandboxReply key={conv.id} sandbox={sandbox} conversationId={conv.id} blocked={contactBlocked} />
-                ) : (
-                  <div className={cn("flex flex-col gap-2", compact ? "p-2" : "p-2.5 sm:p-3")}>
+                onTabChange={tab => {
+                  if (tab !== "chat") { voiceRecorder.cancel(); setManualTemplates(false); }
+                  setComposeTab(tab);
+                }}
+                chatSlot={(
+                  <div data-testid={isSandboxConversation ? "inbox-sandbox-reply" : undefined}
+                    className={cn("flex min-w-0 flex-col gap-2", compact ? "p-2" : "p-2.5 sm:p-3")}>
+                    {isSandboxConversation && <ZernioSandboxStatus sandbox={sandbox} conversationId={conv.id} blocked={contactBlocked} />}
+                    {sandboxInputError && <p role="alert" className="text-xs text-destructive">{sandboxInputError}</p>}
                     <div className={compact ? "inbox-compose-extras max-h-32 space-y-2 overflow-y-auto empty:hidden" : "contents"}>
-                      {selectedId != null && selectedId === conv.id && staffAssist && (
+                      {!isSandboxConversation && selectedId != null && selectedId === conv.id && staffAssist && (
                         <StaffInboxDraftTools key={selectedId} id={selectedId} details={staffAssist} reply={reply}
                           onDraft={(value) => { setReply(value); setReplyReview(null); }}
                           blocked={contactBlocked} windowClosed={metaReplyWindowClosed}
@@ -3660,13 +3611,8 @@ function InboxTab() {
                       {pendingFiles.length > 0 && (
                         <div className="flex flex-wrap gap-1.5">
                           {pendingFiles.map((f, i) => (
-                            <div key={i} className="flex items-center gap-1 rounded-md bg-muted px-2 py-1 text-xs max-w-[180px]">
-                              <Paperclip className="w-3 h-3 shrink-0" />
-                              <span className="truncate flex-1">{f.name}</span>
-                              <button type="button" onClick={() => setPendingFiles(prev => prev.filter((_, j) => j !== i))} className="rounded hover:text-destructive shrink-0">
-                                <X className="w-3 h-3" />
-                              </button>
-                            </div>
+                            <InboxAttachmentPreview file={f} key={f.name + f.lastModified + i} disabled={sending || uploading}
+                              remove={() => setPendingFiles(prev => prev.filter((_, j) => j !== i))} />
                           ))}
                         </div>
                       )}
@@ -3675,139 +3621,65 @@ function InboxTab() {
                       ref={fileInputRef}
                       type="file"
                       className="hidden"
-                      multiple
-                      accept={INBOX_MEDIA_ACCEPT}
+                      multiple={!isSandboxConversation}
+                      accept={isSandboxConversation ? SANDBOX_MEDIA_ACCEPT : INBOX_MEDIA_ACCEPT}
                       onChange={(e) => {
                         const files = Array.from(e.target.files ?? []);
                         if (files.length > 0) addPendingFiles(files);
                         e.target.value = "";
                       }}
                     />
+                    <input type="file" ref={photoInputRef} className="hidden" accept="image/jpeg,image/png"
+                      multiple={!isSandboxConversation} onChange={e => {
+                        if (e.target.files?.length) addPendingFiles(Array.from(e.target.files));
+                        e.target.value = "";
+                      }} />
                     <div className={cn("items-end gap-1.5", compact ? "grid grid-cols-[minmax(0,1fr)_auto]" : "flex sm:gap-2")}>
-                      <div className="relative min-w-0 flex-1">
-                        {slashQuery !== null && (
-                          <div className="absolute bottom-[calc(100%+0.4rem)] left-0 right-0 z-30 max-h-72 overflow-y-auto rounded-xl border border-border bg-popover p-1.5 shadow-xl">
-                            {slashTemplates.length === 0 ? (
-                              <p className="px-3 py-2 text-xs text-muted-foreground"> {translateUi(uiLanguage, "No matching active template")} </p>
-                            ) : (
-                              slashTemplates.map((template, index) => (
-                                <button
-                                  key={template.id}
-                                  type="button"
-                                  onMouseDown={(event) => event.preventDefault()}
-                                  onClick={() => chooseComposerTemplate(template)}
-                                  className={cn(
-                                    "flex w-full items-start gap-2 rounded-lg px-3 py-2 text-left transition-colors",
-                                    index === slashActiveIndex ? "bg-primary/10" : "hover:bg-muted",
-                                  )}
-                                >
-                                  <FileText className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-                                  <span className="min-w-0 flex-1">
-                                    <span className="flex items-center gap-2">
-                                      <span className="truncate text-sm font-medium">
-                                        /{template.externalTemplateName || template.name}
-                                      </span>
-                                      <Badge variant="outline" className="h-4 shrink-0 px-1.5 text-[9px]">
-                                        {template.externalTemplateName ? translateUi(uiLanguage, "Approved") : translateUi(uiLanguage, "Quick reply")}
-                                      </Badge>
-                                    </span>
-                                    <span className="block truncate text-xs text-muted-foreground">
-                                      {template.content}
-                                    </span>
-                                  </span>
-                                </button>
-                              ))
-                            )}
-                          </div>
-                        )}
-                        <Textarea
-                          aria-label={t("messagesPage.replyPlaceholder")}
-                          data-testid="inbox-reply"
-                          value={reply}
-                          disabled={contactBlocked}
-                          onChange={(e) => { setReply(e.target.value); setReplyReview(null); }}
-                          onPaste={(e) => {
-                            const pastedFiles = Array.from(e.clipboardData.items)
-                              .filter((item) => item.kind === "file")
-                              .map((item) => item.getAsFile())
-                              .filter((file): file is File => file !== null);
-                            if (pastedFiles.length > 0) {
-                              e.preventDefault();
-                              addPendingFiles(pastedFiles);
-                            }
-                          }}
-                          onKeyDown={(e) => {
-                            if (e.nativeEvent.isComposing) return;
-                            if (slashQuery !== null && slashTemplates.length > 0) {
-                              if (e.key === "ArrowDown") {
-                                e.preventDefault();
-                                setSlashActiveIndex((prev) => (prev + 1) % slashTemplates.length);
-                                return;
-                              }
-                              if (e.key === "ArrowUp") {
-                                e.preventDefault();
-                                setSlashActiveIndex((prev) => (prev - 1 + slashTemplates.length) % slashTemplates.length);
-                                return;
-                              }
-                              if (e.key === "Escape") {
-                                e.preventDefault();
-                                setReply("");
-                                return;
-                              }
-                              if (e.key === "Enter" && !e.shiftKey) {
-                                e.preventDefault();
-                                chooseComposerTemplate(slashTemplates[slashActiveIndex] || slashTemplates[0]);
-                                return;
-                              }
-                            }
-                            if (e.key === "Enter" && !e.shiftKey) {
-                              e.preventDefault();
-                              if (!metaReplyWindowClosed) sendReply();
-                            }
-                          }}
-                          placeholder={contactBlocked ? t("messagesPage.blockedReplyPlaceholder") : metaReplyWindowClosed ? (conv.channel === "whatsapp" ? t("messagesPage.outside24hUseTemplate") : t("messagesPage.outside24hReplyWindowMeta")) : t("messagesPage.replyPlaceholder")}
-                          rows={compact ? 1 : 2}
-                          className={cn("w-full rounded-lg", compact ? "min-h-11 resize-none" : "text-sm")}
-                        />
-                      </div>
-                      <div className={cn("flex gap-1", compact ? "col-span-2 row-start-2" : "flex-col")}>
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          className="h-8 w-8 shrink-0"
-                          title={t("inbox.compose.attach")}
-                          aria-label={t("inbox.compose.attach")}
-                          onClick={() => fileInputRef.current?.click()}
-                          disabled={contactBlocked || metaReplyWindowClosed || voiceRecorder.isRecording}
-                        >
-                          <Paperclip className="w-4 h-4" />
+                      <InboxReplyField key={conv.id} conversationId={conv.id} actorId={user?.id}
+                        whatsapp={conv.channel === "whatsapp"} sandbox={isSandboxConversation} compact={compact}
+                        disabled={contactBlocked || sending || uploading || voiceRecorder.isRecording || conv.id !== selectedId || (isSandboxConversation && metaReplyWindowClosed)}
+                        windowClosed={metaReplyWindowClosed} value={reply}
+                        setValue={text => { setReply(text); setReplyReview(null); }}
+                        manual={manualTemplates} setManual={setManualTemplates} onMenu={setTemplateMenuOpen}
+                        onApproved={id => { setTplInitialId(id); setTplOpen(true); }}
+                        onFiles={addPendingFiles} onSend={() => void sendReply()}
+                        placeholder={contactBlocked ? t("messagesPage.blockedReplyPlaceholder") : metaReplyWindowClosed
+                          ? (conv.channel === "whatsapp" && !isSandboxConversation ? t("messagesPage.outside24hUseTemplate") : t("messagesPage.outside24hReplyWindowMeta"))
+                          : t("messagesPage.replyPlaceholder")} />
+                      <div className={cn("gap-1", compact ? "col-span-2 row-start-2 flex" : "grid grid-cols-2")}>
+                        <Button type="button" size="icon" variant="ghost" className={compact ? "size-10" : "size-8"}
+                          title={t("inbox.compose.attach")} aria-label={t("inbox.compose.attach")} data-testid="inbox-attach"
+                          onClick={() => fileInputRef.current?.click()} disabled={mediaDisabled}>
+                          <Paperclip className="size-4" />
                         </Button>
-                        {(conv.channel === "whatsapp" || conv.channel === "web_chat") && voiceRecorder.isSupported && (
-                          <Button
-                            size="icon"
-                            variant={voiceRecorder.isRecording ? "destructive" : "ghost"}
-                            className="h-8 w-8 shrink-0"
+                        <Button type="button" size="icon" variant="ghost" className={compact ? "size-10" : "size-8"}
+                          title={sandbox.copy("Attach photo", "Fotoğraf ekle")} aria-label={sandbox.copy("Attach photo", "Fotoğraf ekle")}
+                          data-testid="inbox-photo" onClick={() => photoInputRef.current?.click()} disabled={mediaDisabled}>
+                          <ImagePlus className="size-4" />
+                        </Button>
+                        {(conv.channel === "whatsapp" || conv.channel === "web_chat") && (
+                          <Button type="button" size="icon" data-testid="inbox-voice"
+                            variant={voiceRecorder.isRecording ? "destructive" : "ghost"} className={compact ? "size-10" : "size-8"}
                             onClick={voiceRecorder.isRecording ? voiceRecorder.stop : voiceRecorder.start}
-                            disabled={contactBlocked || metaReplyWindowClosed || sending || uploading}
-                            title={voiceRecorder.isRecording ? "Stop voice recording" : "Record voice message"}
-                          >
-                            {voiceRecorder.isRecording
-                              ? <Square className="w-3.5 h-3.5 fill-current" />
-                              : <Mic className="w-4 h-4" />}
+                            disabled={!voiceRecorder.isRecording && mediaDisabled}
+                            title={voiceLabel} aria-label={voiceLabel}>
+                            {voiceRecorder.isRecording ? <Square className="size-3.5 fill-current" /> : <Mic className="size-4" />}
                           </Button>
                         )}
-                        {conv.channel === "whatsapp" && (
-                          <Button size="icon" variant="ghost" className="h-8 w-8 shrink-0" onClick={openTemplateDialog} title={t("messagesPage.template")}>
-                            <FileText className="w-4 h-4" />
-                          </Button>
-                        )}
+                        <Button type="button" size="icon" variant={templateMenuOpen ? "secondary" : "ghost"}
+                          className={compact ? "size-10" : "size-8"} data-inbox-templates="" data-testid="inbox-templates"
+                          aria-expanded={templateMenuOpen} title={t("messagesPage.template")} aria-label={t("messagesPage.template")}
+                          disabled={contactBlocked || sending || uploading || voiceRecorder.isRecording || (metaReplyWindowClosed && (isSandboxConversation || conv.channel !== "whatsapp"))}
+                          onClick={() => setManualTemplates(open => !open)}>
+                          <FileText className="size-4" />
+                        </Button>
                       </div>
                       <Button
                         size="sm"
                         onClick={() => void sendReply()}
-                        disabled={contactBlocked || sending || uploading || voiceRecorder.isRecording || Boolean(activeReplyReview) || (reply.trim() === "" && pendingFiles.length === 0) || metaReplyWindowClosed}
+                        disabled={templateMenuOpen || !!sandboxInputError || contactBlocked || sending || uploading || voiceRecorder.isRecording || Boolean(activeReplyReview) || (reply.trim() === "" && pendingFiles.length === 0) || metaReplyWindowClosed}
                         className={cn("shrink-0 gap-1 px-3", compact ? "col-start-2 row-start-1 size-11" : "h-9")}
-                        aria-label={t("inbox.send")}
+                        aria-label={isSandboxConversation ? sandbox.copy("Send reply", "Yanıt gönder") : t("inbox.send")}
                         data-testid="inbox-send"
                       >
                         {(sending || uploading)

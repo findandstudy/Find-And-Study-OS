@@ -849,13 +849,29 @@ router.get(
       }
       try {
         const file = await loadSandboxInboxMedia(sandboxSetup, attachment, messageId, index);
+        const audio = attachment.type === "audio" && /^audio\/(?:ogg|opus|mpeg|aac|amr|webm|mp4|wav)$/.test(file.mimeType);
         res.set({
-          "Content-Type": /^(application\/pdf|image\/(?:jpeg|png|gif|webp))$/.test(file.mimeType)
+          "Content-Type": audio || /^(application\/pdf|image\/(?:jpeg|png|gif|webp))$/.test(file.mimeType)
             ? file.mimeType : "application/octet-stream",
-          "Content-Disposition": contentDispositionWithFilename("attachment", file.name),
+          "Content-Disposition": contentDispositionWithFilename(audio ? "inline" : "attachment", file.name),
           "Cache-Control": "private, no-store",
           "X-Content-Type-Options": "nosniff",
         });
+        if (audio) {
+          res.setHeader("Accept-Ranges", "bytes");
+          const range = req.range(file.bytes.length);
+          if (range === -1) {
+            res.setHeader("Content-Range", "bytes */" + file.bytes.length);
+            res.sendStatus(416);
+            return;
+          }
+          if (Array.isArray(range) && range.type === "bytes" && range.length === 1) {
+            const { start, end } = range[0];
+            res.setHeader("Content-Range", `bytes ${start}-${end}/${file.bytes.length}`);
+            res.status(206).send(file.bytes.subarray(start, end + 1));
+            return;
+          }
+        }
         res.send(file.bytes);
       } catch (error) {
         if (!(error instanceof ZernioSandboxError)) throw error;

@@ -53,9 +53,10 @@ const apiPaths = new Set();
 try {
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
-  browser = await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE
-    ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE }
-    : { channel: "chrome" });
+  browser = await chromium.launch({
+    ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE } : { channel: "chrome" }),
+    args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"],
+  });
   page = await browser.newPage();
   page.setDefaultTimeout(12_000);
   page.on("pageerror", error => pageErrors.push(error.message));
@@ -241,6 +242,13 @@ try {
   const sandboxPath = "/api/integrations/zernio/whatsapp-sandbox/chat";
   const setupId = "40adfdec-90ed-4fe2-a45c-793a14b068e3";
   const threadId = 701;
+  const mediaReplies = [];
+  const templateSamples = [
+    { id: 901, name: "greeting", content: "Hello there", channel: "whatsapp", isActive: true },
+    { id: 902, name: "offer", externalTemplateName: "offer_follow_up", content: "Welcome {{1}}", variables: ["firstName"], approvalStatus: "approved", channel: "whatsapp", isActive: true },
+    { id: 903, name: "hold", externalTemplateName: "pending", content: "Pending review", approvalStatus: "pending", channel: "whatsapp", isActive: true },
+    { id: 904, name: "off", content: "Inactive", channel: "whatsapp", isActive: false },
+  ];
   const lead = {
     id: 321, firstName: "Synthetic", lastName: "Lead", email: "sandbox@example.invalid",
     phone: "+12025550167", interestedLevel: "Bachelor", interestedCountry: "Turkey",
@@ -346,6 +354,28 @@ try {
         configured: true, setupId, phoneEnding: "0152", status: "active", senderNumber: "+12025550153",
         inbox: { id: threadId, revision: String(messages.length) }, conversation: { replyAllowed: true },
       };
+    } else if (pathname === "/api/message-templates") {
+      json = { data: templateSamples };
+    } else if (pathname === "/api/inbox/whatsapp-templates/available") {
+      assert.equal(url.searchParams.get("conversationId"), "9");
+      json = { data: [templateSamples[1]] };
+    } else if (pathname === thread + "/template-preview") {
+      json = { content: request.postDataJSON().content };
+    } else if (pathname === sandboxPath && posting && request.headers()["content-type"]?.startsWith("multipart/form-data")) {
+      const form = await new Response(request.postDataBuffer(), { headers: request.headers() }).formData();
+      assert.equal(form.get("conversationId"), String(threadId));
+      assert.equal(form.get("setupId"), setupId);
+      assert.match(form.get("requestId"), /^[a-f0-9-]{36}$/);
+      const file = form.get("attachment");
+      const id = 910 + mediaReplies.length;
+      const url = "/api/inbox/media/" + id + "/0";
+      const type = file.type.startsWith("audio/") ? "audio" : file.type.startsWith("image/") ? "image" : "file";
+      mediaReplies.push({ type, file, url, text: form.get("message") });
+      addMessage(id, form.get("message"), { attachments: [{ name: file.name, mimeType: file.type, type, url }] }, "outbound");
+      json = { ok: true };
+    } else if (mediaReplies.some(row => row.url === pathname)) {
+      const { file } = mediaReplies.find(row => row.url === pathname);
+      return route.fulfill({ contentType: file.type, body: Buffer.from(await file.arrayBuffer()) });
     } else if (pathname === sandboxPath && posting) {
       const payload = request.postDataJSON();
       calls.replies.push(payload);
@@ -775,13 +805,69 @@ try {
   assert.equal(await emailInput.count(), 0);
   assert.equal([...apiPaths].some(path => /^sandbox PATCH \/api\/(leads|students)\/\d+$/.test(path)), false);
   const reply = sandboxPage.getByTestId("inbox-sandbox-reply");
-  await reply.getByRole("textbox", { name: "Test reply" }).fill("Synthetic reply from Inbox");
+  const testInput = reply.getByRole("textbox", { name: "Test reply" });
+  const testSend = reply.getByRole("button", { name: "Send reply" });
+  const list = reply.getByTestId("inbox-reply-templates");
+  await testInput.fill("Draft /");
+  await list.getByText("/greeting", { exact: true }).waitFor();
+  assert.equal(await list.getByRole("option").count(), 2);
+  await testInput.press("ArrowDown");
+  await testInput.press("Enter");
+  await sandboxPage.waitForFunction(() => document.querySelector('[data-testid="inbox-reply"]').value === "Draft Hello there");
+  await testInput.fill("/unknown");
+  await testInput.press("Enter");
+  assert.equal(calls.replies.length, 0);
+  await testInput.press("Escape");
+  await list.waitFor({ state: "hidden" });
+  assert.equal(await testInput.inputValue(), "/unknown");
+  await testInput.fill("");
+  await reply.getByTestId("inbox-templates").click();
+  await list.getByText("/offer_follow_up", { exact: true }).click();
+  const draftDialog = sandboxPage.getByRole("dialog");
+  await draftDialog.getByPlaceholder("{{1}}").fill("Test");
+  await draftDialog.getByRole("button", { name: "Insert as text" }).click();
+  assert.equal(await testInput.inputValue(), "Welcome Test");
+  assert.equal(calls.replies.length, 0);
+  await testInput.fill("Synthetic reply from Inbox");
   await reply.getByRole("button", { name: "Send reply" }).click();
   await sandboxRow.getByText("Synthetic reply from Inbox", { exact: true }).waitFor();
   assert.equal(calls.replies.length, 1);
   assert.equal(calls.replies[0].setupId, setupId);
   assert.match(calls.replies[0].requestId, /^[a-f0-9-]{36}$/);
+  assert.equal(calls.replies[0].conversationId, threadId);
+  await sandboxPage.waitForFunction(() => !document.querySelector('[data-testid="inbox-reply"]').value);
+  const selectAttachment = async (button, file) => {
+    const chooser = sandboxPage.waitForEvent("filechooser");
+    await reply.getByTestId(button).click();
+    await (await chooser).setFiles(file);
+  };
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLztAAAAABJRU5ErkJggg==", "base64");
+  await selectAttachment("inbox-photo", { name: "photo.png", mimeType: "image/png", buffer: png });
+  await reply.locator('img[src^="blob:"]').waitFor();
+  await testInput.fill("A photo");
+  await testSend.click();
+  await sandboxPage.locator('img[src="/api/inbox/media/910/0"]').waitFor();
+  await selectAttachment("inbox-attach", { name: "sample.pdf", mimeType: "application/pdf", buffer: pdfBytes });
+  await reply.getByText("sample.pdf", { exact: true }).waitFor();
+  await testSend.click();
+  await sandboxPage.locator('a[download][href="/api/inbox/media/911/0"]').first().waitFor({ state: "attached" });
+  await reply.getByTestId("inbox-voice").click();
+  const stop = reply.getByRole("button", { name: "Stop voice recording" });
+  await stop.waitFor();
+  await sandboxPage.waitForTimeout(1300);
+  await stop.click();
+  const audioPreview = reply.locator("audio");
+  await audioPreview.waitFor();
+  await audioPreview.evaluate(async node => { await node.play(); node.pause(); });
+  await testSend.click();
+  const sentAudio = sandboxPage.locator('audio[src="/api/inbox/media/912/0"]');
+  await sentAudio.waitFor();
+  await sentAudio.evaluate(async node => { await node.play(); node.pause(); });
+  assert.deepEqual(mediaReplies.map(row => row.type), ["image", "file", "audio"]);
+  assert.deepEqual(mediaReplies.map(row => row.text), ["A photo", "", ""]);
+  assert.ok(mediaReplies[2].file.size > 0);
   assert.deepEqual(calls.generalMessages, []);
+  console.log("Inbox sandbox quick replies, approved drafts, photo, PDF, microphone, preview and playback passed.");
   failedSync = true;
   await sandboxPage.clock.runFor(30_500);
   await reply.getByRole("alert").waitFor();
@@ -964,6 +1050,13 @@ try {
   await threadActions.waitFor();
   await sandboxPage.getByTestId("inbox-thread-action-sheet").getByRole("button", { name: "Close", exact: true }).tap();
 
+  await mobileReply.fill("/offer");
+  const approvedOption = sandboxPage.getByTestId("inbox-reply-templates").getByText("/offer_follow_up", { exact: true });
+  await approvedOption.waitFor();
+  await approvedOption.tap();
+  await sandboxPage.getByRole("dialog").getByPlaceholder("{{1}}").waitFor();
+  await sandboxPage.keyboard.press("Escape");
+  await sandboxPage.getByRole("dialog").waitFor({ state: "hidden" });
   await mobileReply.fill("Responsive inbox test draft");
   for (const visibleHeight of [440, 315]) {
     await sandboxPage.evaluate(height => {

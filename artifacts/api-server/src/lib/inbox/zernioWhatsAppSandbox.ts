@@ -3,6 +3,7 @@ import { decryptString, isEncrypted } from "../encryption";
 import { detectUploadedFileType } from "../fileUploadValidation";
 import { ensureAttachmentFilenameExtension, normalizeJpegDownloadFilename } from "../inboxAttachmentMetadata";
 import { z } from "zod";
+import { validateWebChatMedia, WebChatMediaValidationError } from "./webChatMedia";
 
 export const ZERNIO_SANDBOX_KEY = "zernio_whatsapp_sandbox";
 export const ZERNIO_SANDBOX_STAGING_ORIGIN = "https://staging.findandstudy.com";
@@ -97,14 +98,15 @@ async function readProviderBody(response: Response, maxBytes: number, failure: Z
 async function providerJson(
   apiKey: string,
   path: string,
-  body?: Record<string, unknown>,
+  body?: Record<string, unknown> | FormData,
   idempotencyKey?: string,
 ): Promise<unknown> {
   const activation = path === sessionsPath && !!body;
   const failure = new ZernioSandboxError(
     activation ? "sandbox_activation_unknown" : body ? "sandbox_send_unconfirmed" : "provider_unavailable", 502,
   );
-  const signal = AbortSignal.timeout(5_000);
+  const multipart = body instanceof FormData;
+  const signal = AbortSignal.timeout(multipart ? 30_000 : 5_000);
   let response: Response | undefined;
   try {
     response = await fetch(base + path, {
@@ -112,10 +114,10 @@ async function providerJson(
       headers: {
         Authorization: "Bearer " + apiKey,
         Accept: "application/json",
-        ...(body ? { "Content-Type": "application/json" } : {}),
+        ...(body && !multipart ? { "Content-Type": "application/json" } : {}),
         ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
       },
-      body: body ? JSON.stringify(body) : undefined,
+      body: multipart ? body : body ? JSON.stringify(body) : undefined,
       redirect: "error",
       signal,
     });
@@ -199,6 +201,7 @@ const conversations = z.object({
 const messages = z.object({
   messages: z.array(z.object({
     id: z.string().min(1).max(300),
+    platformMessageId: z.string().max(512).nullish(),
     accountId: z.string(),
     conversationId,
     platform: z.literal("whatsapp"),
@@ -211,7 +214,7 @@ const messages = z.object({
 });
 const mediaIdentifier = z.string().regex(/^[A-Za-z0-9_-]{1,160}$/);
 const providerAttachment = z.object({
-  type: z.enum(["file", "document", "image"]),
+  type: z.enum(["file", "document", "image", "audio", "voice", "voice_note"]),
   url: z.string().max(2048).nullish(),
   filename: z.string().max(512).nullish(),
   mimeType: z.string().max(150).nullish(),
@@ -239,7 +242,7 @@ function scopedMediaId(raw: z.infer<typeof providerAttachment>, accountId: strin
 
 function sandboxDocuments(row: z.infer<typeof messages>["messages"][number], accountId: string) {
   if (row.direction !== "incoming" || row.contentNotRetained) return [];
-  const documents = new Map<string, { id: string; mediaId: string; name: string | null; mimeType: string | null; kind: "file" | "image" }>();
+  const documents = new Map<string, { id: string; mediaId: string; name: string | null; mimeType: string | null; kind: "file" | "image" | "audio" }>();
   for (const raw of row.attachments ?? []) {
     const parsed = providerAttachment.safeParse(raw);
     if (!parsed.success) continue;
@@ -249,7 +252,8 @@ function sandboxDocuments(row: z.infer<typeof messages>["messages"][number], acc
     const id = createHash("sha256").update(JSON.stringify([accountId, row.id, mediaId])).digest("hex");
     const name = normalizeJpegDownloadFilename(attachment.filename || attachment.payload?.filename);
     const mimeType = (attachment.mimeType || attachment.payload?.mime_type)?.split(";", 1)[0].trim().toLowerCase() || null;
-    documents.set(id, { id, mediaId, name, mimeType, kind: attachment.type === "image" ? "image" : "file" });
+    const audio = ["audio", "voice", "voice_note"].includes(attachment.type) || mimeType?.startsWith("audio/");
+    documents.set(id, { id, mediaId, name, mimeType, kind: audio ? "audio" : attachment.type === "image" ? "image" : "file" });
   }
   return [...documents.values()];
 }
@@ -287,7 +291,7 @@ async function readConversation(apiKey: string, accountId: string, phone: string
     messagePath,
     replyAllowed: newestInbound <= now && newestInbound > now - 24 * 60 * 60 * 1000,
     messages: page.data.messages.map(row => ({
-      id: row.id, direction: row.direction, text: row.message, sentAt: row.createdAt,
+      id: row.id, platformMessageId: row.platformMessageId, direction: row.direction, text: row.message, sentAt: row.createdAt,
       documents: sandboxDocuments(row, accountId),
     })).sort((left, right) => Date.parse(left.sentAt) - Date.parse(right.sentAt)),
   };
@@ -304,7 +308,7 @@ export async function readZernioSandboxChat(apiKey: string, phone: string) {
   return {
     ...connection, senderNumber: sender.phoneNumber,
     conversation: chat ? {
-      messages: chat.messages.map(({ documents, ...message }) => ({
+      messages: chat.messages.map(({ documents, platformMessageId: _privateId, ...message }) => ({
         ...message,
         ...(documents.length ? { attachments: documents.map(({ id, name, mimeType, kind }) => ({ id, name, mimeType, kind })) } : {}),
       })),
@@ -373,7 +377,21 @@ async function downloadSandboxMedia(apiKey: string, accountId: string, document:
   }
 }
 
-export type SandboxChatCommand = { action: "start" } | { action: "reply"; message: string; requestId: string };
+export async function validateSandboxUpload(file: Blob & { name: string }) {
+  const bytes = Buffer.from(await file.arrayBuffer());
+  const validated = await validateWebChatMedia(bytes, file.name, file.type);
+  const { mimeType, kind, filename } = validated;
+  const voiceNote = kind === "audio" && /^voice-note-.*\.(webm|ogg|m4a)$/i.test(filename);
+  if (kind === "video" || mimeType === "image/webp"
+    || (kind === "audio" && !voiceNote && !["audio/mpeg", "audio/ogg", "audio/mp4", "audio/aac"].includes(mimeType))) {
+    throw new WebChatMediaValidationError("Unsupported WhatsApp attachment.");
+  }
+  return { bytes, filename, mimeType, kind, voiceNote };
+}
+
+export type SandboxChatCommand = { action: "start" } | {
+  action: "reply"; message: string; requestId: string; media?: Awaited<ReturnType<typeof validateSandboxUpload>>;
+};
 
 export async function sendZernioSandboxChat(
   apiKey: string,
@@ -395,9 +413,20 @@ export async function sendZernioSandboxChat(
   } else {
     if (!thread) throw new ZernioSandboxError("sandbox_chat_missing", 409);
     if (!thread.replyAllowed) throw new ZernioSandboxError("sandbox_reply_window_closed", 409);
-    const sent = receiptSchema.safeParse(await providerJson(apiKey, thread.messagePath, {
-      accountId: sender.accountId, message: command.message,
-    }, "fas-staging-sandbox-" + command.requestId));
+    let body: FormData | Record<string, unknown> = { accountId: sender.accountId, message: command.message };
+    if (command.media) {
+      const { bytes, filename, mimeType, kind, voiceNote } = command.media;
+      // Binary delivery to this verified thread only. Never publish a storage URL.
+      const form = new FormData();
+      form.set("accountId", sender.accountId);
+      form.set("attachment", new Blob([new Uint8Array(bytes)], { type: mimeType }), filename);
+      form.set("attachmentType", kind);
+      if (voiceNote) form.set("voiceNote", "true");
+      if (command.message) form.set("message", command.message);
+      body = form;
+    }
+    const sent = receiptSchema.safeParse(await providerJson(apiKey, thread.messagePath, body,
+      "fas-staging-sandbox-" + command.requestId));
     if (sent.success && sent.data.data.conversationId === thread.id) return sent.data.data.messageId;
   }
   throw new ZernioSandboxError("sandbox_send_unconfirmed", 502);

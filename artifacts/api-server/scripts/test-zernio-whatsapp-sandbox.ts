@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  activateZernioSandbox, readZernioSandbox, readZernioSandboxAttachment, readZernioSandboxChat, sendZernioSandboxChat, zernioSandboxAllowed,
+  activateZernioSandbox, readZernioSandbox, readZernioSandboxAttachment, readZernioSandboxChat, sendZernioSandboxChat, validateSandboxUpload, zernioSandboxAllowed,
 } from "../src/lib/inbox/zernioWhatsAppSandbox";
 
 const staging = {
@@ -255,4 +255,68 @@ test("replies require a current inbound message and pass a stable provider idemp
   inboundAt = visibleReply.createdAt;
   await reply();
   assert.equal(posts, 1);
+});
+
+test("test media stays on the verified thread with binary uploads and only a current window", async t => {
+  const image = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLztAAAAABJRU5ErkJggg==", "base64");
+  const pdf = Buffer.from("%PDF-1.4\n" + "0".repeat(64) + "\n%%EOF");
+  const voice = Buffer.concat([Buffer.from("OggS"), Buffer.alloc(24), Buffer.from("OpusHead"), Buffer.alloc(32)]);
+  const upload = (bytes: Buffer, name: string, type: string) =>
+    validateSandboxUpload(new File([new Uint8Array(bytes)], name, { type }));
+  await assert.rejects(upload(pdf, "spoof.png", "image/png"));
+  await assert.rejects(upload(Buffer.alloc(0), "empty.pdf", "application/pdf"));
+  await assert.rejects(upload(Buffer.alloc(5 * 1024 * 1024 + 1), "large.pdf", "application/pdf"), { statusCode: 413 });
+  const uploads = [
+    await upload(image, "photo.png", "image/png"),
+    await upload(pdf, "document.pdf", "application/pdf"),
+    await upload(voice, "voice-note-1.ogg", "audio/ogg"),
+  ];
+  let inboundAt = "2020-01-01T00:00:00Z";
+  const sent: FormData[] = [];
+  t.mock.method(globalThis, "fetch", async (raw: string, init: RequestInit) => {
+    const url = new URL(raw);
+    if (url.pathname.endsWith("/phone-numbers")) return Response.json({ sandbox: number });
+    if (url.pathname.endsWith("/sandbox/sessions")) {
+      return Response.json({ sessions: [{ phoneE164: thread.participantId, status: "active", expiresAt: expiry() }] });
+    }
+    if (url.pathname.endsWith("/inbox/conversations")) {
+      return Response.json({ data: [thread], pagination: { hasMore: false } });
+    }
+    assert.equal(url.pathname, "/api/v1/inbox/conversations/sandbox-chat/messages");
+    if (init.method === "GET") return Response.json({ messages: [{
+      ...visibleReply, createdAt: inboundAt, message: null, attachments: [
+        { type: "audio", payload: { id: "voice123", mime_type: "audio/ogg; codecs=opus" } },
+        { type: "audio", url: "https://example.invalid/untrusted" },
+      ],
+    }] });
+    assert.equal(init.redirect, "error");
+    assert.equal(new Headers(init.headers).get("Idempotency-Key"), "fas-staging-sandbox-media-" + sent.length);
+    assert.ok(init.body instanceof FormData);
+    sent.push(init.body);
+    return Response.json({ success: true, data: { messageId: "receipt", conversationId: thread.id } });
+  });
+  const reply = (i: number) => sendZernioSandboxChat(key, phone, {
+    action: "reply", message: i === 0 ? "Photo" : "", requestId: "media-" + i, media: uploads[i],
+  }, async () => assert.fail("Media must not open a window"));
+  await assert.rejects(reply(0), { code: "sandbox_reply_window_closed" });
+  assert.equal(sent.length, 0);
+  inboundAt = visibleReply.createdAt;
+  const chat = await readZernioSandboxChat(key, phone);
+  const inbound = chat.conversation?.messages[0].attachments;
+  assert.equal(inbound?.length, 1);
+  assert.equal(inbound?.[0].kind, "audio");
+  assert.equal(inbound?.[0].mimeType, "audio/ogg");
+  assert.ok(!JSON.stringify(inbound).includes("voice123"));
+  for (const [i, original] of [image, pdf, voice].entries()) {
+    await reply(i);
+    const body = sent[i];
+    assert.equal(body.get("accountId"), number.accountId);
+    assert.equal(body.has("attachmentUrl"), false);
+    assert.equal(body.get("attachmentType"), ["image", "file", "audio"][i]);
+    assert.equal(body.get("message"), i === 0 ? "Photo" : null);
+    assert.equal(body.get("voiceNote"), i === 2 ? "true" : null);
+    const part = body.get("attachment");
+    assert.ok(part && typeof part !== "string");
+    assert.deepEqual(Buffer.from(await part.arrayBuffer()), original);
+  }
 });

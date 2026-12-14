@@ -43,7 +43,8 @@ interface WhatsAppTemplatePickerProps {
    * the `sending` prop — the caller should set it to true while the API call
    * is in flight, then call onClose() on success.
    */
-  onSend: (templateId: number, parameters: string[]) => Promise<void>;
+  onSend?: (templateId: number, parameters: string[]) => Promise<void>;
+  onInsertDraft?: (text: string) => void;
   sending?: boolean;
 }
 
@@ -55,6 +56,7 @@ export function WhatsAppTemplatePicker({
   entityId,
   initialTemplateId,
   onSend,
+  onInsertDraft,
   sending,
 }: WhatsAppTemplatePickerProps) {
   const { lang: uiLanguage } = useUiLanguage();
@@ -72,6 +74,7 @@ export function WhatsAppTemplatePicker({
     setTplId("");
     setTplVars([]);
     setTemplateQuery("");
+    setTemplates([]);
     setTplLoading(true);
     try {
       let endpoint = `/api/message-templates?channel=whatsapp&activeOnly=true`;
@@ -138,7 +141,8 @@ export function WhatsAppTemplatePicker({
     const selectedTpl = templates.find(tpl => String(tpl.id) === tplId);
     if (!selectedTpl) return;
     try {
-      await onSend(parseInt(tplId, 10), tplVars.map(v => v.trim()));
+      if (onInsertDraft) onInsertDraft(preview);
+      else if (onSend) await onSend(parseInt(tplId, 10), tplVars.map(v => v.trim()));
     } catch (err: any) {
       const realErr = err?.data?.detail || err?.body?.detail || err?.data?.error || err?.body?.error || err?.message;
       toast({
@@ -174,13 +178,14 @@ export function WhatsAppTemplatePicker({
   });
 
   const sendDisabled =
-    !tplId ||
+    !tplId || tplLoading || !selectedTpl || (!onSend && !onInsertDraft) ||
+    (onInsertDraft && (!preview.trim() || /\{\{[^}]*\}\}/.test(preview))) ||
     sending ||
     (varCount > 0 && tplVars.some(v => !v.trim()));
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <FileText className="w-4 h-4" />
@@ -188,6 +193,10 @@ export function WhatsAppTemplatePicker({
           </DialogTitle>
         </DialogHeader>
 
+        {onInsertDraft && <p className="rounded-lg bg-primary/5 p-3 text-xs text-muted-foreground">
+          {uiLanguage === "tr" ? "Test hattında şablon, düzenleyebileceğin bir metin olarak eklenir."
+            : "In the sandbox this template will be inserted as editable text."}
+        </p>}
         <div className="space-y-4 py-2">
           <div className="relative">
             <Search className="absolute left-2.5 top-2.5 w-4 h-4 text-muted-foreground pointer-events-none" />
@@ -320,6 +329,7 @@ export function WhatsAppTemplatePicker({
           <Button onClick={handleSend} disabled={sendDisabled} className="gap-1">
             {sending
               ? <><Loader2 className="w-3 h-3 animate-spin" /> {t("messagesPage.sending")}</>
+              : onInsertDraft ? (uiLanguage === "tr" ? "Metin olarak ekle" : "Insert as text")
               : <><Send className="w-3 h-3" /> {t("messagesPage.send")}</>
             }
           </Button>
