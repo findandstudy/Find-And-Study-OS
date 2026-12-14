@@ -836,6 +836,18 @@ try {
   await testInput.press("Escape");
   await list.waitFor({ state: "hidden" });
   assert.equal(await testInput.inputValue(), "/unknown");
+  // Moving the caret hides the inline picker. That must not turn a command
+  // into an outbound message, even after Escape on an earlier draft.
+  await testInput.fill("/unmatched");
+  await list.getByRole("status").waitFor();
+  await testInput.press("Home");
+  await list.waitFor({ state: "hidden" });
+  await testInput.press("Enter");
+  await testInput.press("End");
+  await list.getByRole("status").waitFor();
+  await testInput.press("Escape");
+  assert.equal(await testInput.inputValue(), "/unmatched");
+  assert.equal(calls.replies.length, 0);
   await testInput.fill("");
   async function verifyTemplateSearch(compact) {
     const menu = sandboxPage.getByTestId("inbox-reply-templates");

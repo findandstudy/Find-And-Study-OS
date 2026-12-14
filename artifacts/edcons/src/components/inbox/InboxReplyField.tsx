@@ -22,6 +22,10 @@ interface ReplyTemplate {
 const library = "/api/message-templates?channel=whatsapp&activeOnly=true";
 const approved = (tpl: ReplyTemplate) => tpl.externalTemplateName && tpl.approvalStatus?.toLowerCase() === "approved";
 
+function shortcutAt(text: string, position: number) {
+  return /(?:^|\s)\/([^/\n]*)$/.exec(text.slice(0, position))?.[1];
+}
+
 function templateSearchText(text: string) {
   return text.toLowerCase().replace(/^\//, "").replace(/[\s_-]+/g, " ").trim();
 }
@@ -71,8 +75,8 @@ export function InboxReplyField({
   const [draftTemplate, setDraftTemplate] = useState<number | null>(null);
   const previewRequest = useRef<AbortController | null>(null);
   const listId = useId();
-  const match = /(?:^|\s)\/([^/\n]*)$/.exec(value.slice(0, cursor));
-  const shortcut = match?.[1];
+  const literalDraft = useRef<string | null>(null);
+  const shortcut = shortcutAt(value, cursor);
   const open = !disabled && !(sandbox && windowClosed) && (manual || (!dismissed && shortcut !== undefined));
   const search = templateSearchText(manual ? query : shortcut ?? "");
   const local = useQuery({
@@ -184,13 +188,31 @@ export function InboxReplyField({
     } else if (open && event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
+      if (!manual) literalDraft.current = value;
       close();
       input.current?.focus();
     } else if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
+      if (event.repeat) return;
+      const field = input.current;
+      if (field && event.currentTarget === field) {
+        // Selection events and the async template preview can lag behind a paste or keypress.
+        // Never send a stale draft, or treat a pending slash command as a message.
+        if (field.value !== value) return;
+        const live = shortcutAt(value, field.selectionStart);
+        if (!manual && live !== shortcut) {
+          setCursor(field.selectionStart);
+          return;
+        }
+        if (!open && literalDraft.current !== value &&
+            (live !== undefined || shortcutAt(value, value.length) !== undefined)) {
+          setDismissed(false);
+          return;
+        }
+      }
       if (open) {
         if (options[selected]) void choose(options[selected]);
-      } else if (!windowClosed && !disabled) onSend();
+      } else if (event.currentTarget === field && !windowClosed && !disabled) onSend();
     }
   }
 
@@ -279,6 +301,7 @@ export function InboxReplyField({
         onSelect={e => setCursor(e.currentTarget.selectionStart)}
         onChange={e => {
           previewRequest.current?.abort();
+          literalDraft.current = null;
           setValue(e.target.value);
           setCursor(e.target.selectionStart);
           setDismissed(false);
