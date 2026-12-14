@@ -9,6 +9,7 @@ import { canonicalJson } from "../src/lib/jsonCanonical";
 import { adminMfaStagingAvailable } from "../src/lib/adminMfaPolicy";
 import {
   tenant,organization,crmKeys,packageKey,packageBytes,packageCapabilities,packageDigest,
+  bindCrmCeiling,revalidateCrmCeiling,crmRequired,
   signedPackage,readCrmCeiling,currentCrmScope,type CrmCeiling,
 } from "../src/lib/crmCeiling";
 
@@ -33,7 +34,7 @@ async function main() {
     assert.equal(process.env.NODE_ENV,"test");
     assert.equal(process.env.STAGING_AUDIT_DISPOSABLE,"1");
     assert.equal(process.env.DATABASE_URL,"postgresql://fas_migrator@127.0.0.1:5433/fasos_apply_local");
-  } else assert.ok(adminMfaStagingAvailable());
+  } else { assert.ok(adminMfaStagingAvailable()); assert.ok(crmRequired()); }
   const key=action==="--verify" ? null : createPrivateKey(readFileSync(0));
   await db.transaction(async tx=>{
     await tx.execute(sql`set local statement_timeout='8s'`);
@@ -153,6 +154,18 @@ async function main() {
       assert.deepEqual(actual.grants,permissions.grants);
       assert.deepEqual(actual.switches,permissions.switches);
       assert.equal(!!actual.membership,internal);
+      if (action==="--verify") {
+        phase="request-"+scope.kind;
+        const actor = {};
+        const live = new Set([...permissions.grants,"unapproved"]);
+        const enabled = new Set([...permissions.switches,"unapproved"]);
+        assert.equal(await bindCrmCeiling(actor,user,live,enabled),true);
+        assert.deepEqual([...live],permissions.grants);
+        assert.deepEqual([...enabled],permissions.switches);
+        assert.ok(await revalidateCrmCeiling(tx,actor,user));
+        assert.equal(await revalidateCrmCeiling(tx,{},user),false);
+        assert.equal(await revalidateCrmCeiling(tx,actor,{...user,branchId:-1}),false);
+      }
       if (fixture) {
         phase="negative-"+scope.kind;
         if (user.role==="agent_staff") assert.deepEqual(actual.switches,["students"]);

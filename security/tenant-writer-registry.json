@@ -168,11 +168,12 @@
     {
       "path": "artifacts/api-server/src/lib/crmCeiling.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Platform Security",
       "externalPilot": "quarantine",
-      "note": "Staging-only signed ceiling. Pending disposable membership, capability and revocation checks."
+      "note": "Staging-only CRM read guard. Signed principal and exact version constrained by live branch, self or partner joins under transaction-local RLS. Disposable enrollment checks tampered capabilities, revoked assignments, suspended principals and changed subjects. No enrollment endpoint.",
+      "reviewSha256": "6ef783367b0866598c691283e00504b156229cdd28aad63b1660a37bf6269ca5"
     },
     {
       "path": "artifacts/api-server/src/lib/crmExcelExport.ts",
@@ -2404,29 +2405,32 @@
     {
       "path": "artifacts/api-server/src/lib/passportRenewal.ts",
       "ownership": "mixed_legacy",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Student Documents",
       "externalPilot": "quarantine",
-      "note": "Passport replacement touches holds, tasks, student records and notifications. Check document ownership and approval."
+      "note": "Subject/office-signed link, active application/student joins, locked reviewer and pending file. Staging agency tests exercise branch moves, replay, changed permission and mismatching student.",
+      "reviewSha256": "bc1c7566b2b9bf7d8117715e6a5a470d434bca5b0795d8935bcfbb96ff036d57"
     },
     {
       "path": "artifacts/api-server/src/lib/passportRenewalAi.ts",
       "ownership": "external_integration",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "AI Platform",
       "externalPilot": "quarantine",
-      "note": "AI job claims and provider processing produce proposals and audit records. Retain manual verification."
+      "note": "Claim and result require the same attempt, policy hash, open renewal and student/application/active branch and file hash. Staging agency fixture checks changed branch, wrong bytes and closed request. No external pilot.",
+      "reviewSha256": "4a6cb3320b173031d37e5923bdc1b95f714f375c790459805aae09f78cd00b57"
     },
     {
       "path": "artifacts/api-server/src/lib/passportRenewalStagingDelivery.ts",
       "ownership": "external_integration",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Communications",
       "externalPilot": "quarantine",
-      "note": "Staging delivery claims and sandbox receipts require environment and recipient checks."
+      "note": "Staging-only synthetic recipient constraints and consent rechecked on queued operation claim. Application/student/active branch and mailbox must match. Staging agency tests exercise subject mismatch, closure and denied transport. No live deliveries.",
+      "reviewSha256": "5e3e38f93bd9eea242d5b305017515a8c9011523c1785db6b39fa076a2cd8d4b"
     },
     {
       "path": "artifacts/api-server/src/lib/studentMergeReview.ts",

@@ -81,11 +81,12 @@ export async function currentCrmScope(tx:Tx, user:User):Promise<CrmScope|null> {
   return {kind:"AGENCY",subject:first.id,parent:first.parent,branches:agencies.rows.map(r=>r.branch)};
 }
 
-export function crmRequired() {
-  return process.env.NODE_ENV==="production" && (process.env.APP_BASE_URL===ADMIN_MFA_ORIGIN ||
-    process.env.BASE_URL===ADMIN_MFA_ORIGIN || process.env.RELEASE_ID?.startsWith("staging-")===true ||
-    /\/fasos_staging(?:$|\?)/.test(process.env.DATABASE_URL??""));
-}
+// Pin the target at startup alongside the DB pool. A later environment
+// mutation cannot disable checks or redirect a pool to another tenant.
+const stagingDatabase = new URL(process.env.DATABASE_URL!).pathname === "/fasos_staging";
+const enforce = stagingDatabase || process.env.APP_BASE_URL === ADMIN_MFA_ORIGIN ||
+  process.env.BASE_URL === ADMIN_MFA_ORIGIN || process.env.RELEASE_ID?.startsWith("staging-") === true;
+export function crmRequired() { return enforce; }
 
 export async function readCrmCeiling(tx:Tx,user:User) {
   const result=await tx.execute<{context:string|null}>(sql`select current_setting('app.tenant_id',true) as context`);
