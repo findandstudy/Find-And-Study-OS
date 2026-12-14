@@ -2,7 +2,7 @@ import type { Request } from "express";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { db, applicationsTable, studentsTable, usersTable, rolesTable, DEFAULT_ROLE_PERMISSIONS, getAllPermissions } from "@workspace/db";
 import { STAFF_ROLES, AGENT_ROLES, isAgentRole } from "./roles";
-import { agencyMemberSwitches, applyPermissionOverrides, canAccessAssignedRecord } from "./permissions";
+import { agencyMemberSwitches, applyPermissionOverrides, canAccessAssignedRecord, limitToRequest, matchesRequestPackage } from "./permissions";
 import { assertCanAccessStudent } from "./studentAccess";
 import { currentApplicationAgencyAuthority } from "./applicationAgencyAuthority";
 import { ApplicationEligibilityError } from "./applicationEligibilityErrors";
@@ -16,7 +16,7 @@ const boundedPolicy = (column: import("drizzle-orm/pg-core").AnyPgColumn) => sql
  * This legacy boundary grants no Institution/Journey or provider authority.
  */
 export async function lockApplicationAlternativeAccess(req: Request, applicationId: number, executor: Reader, mode: "read" | "prepare" | "student_decision") {
-  if (!req.user || !req.user.isActive) return denied();
+  if (!req.user || !req.user.isActive || !matchesRequestPackage(req.user)) return denied();
   const [actor] = await executor.select({ id: usersTable.id, role: usersTable.role, isActive: usersTable.isActive,
     deletedAt: usersTable.deletedAt, branchId: usersTable.branchId, managingAgentId: usersTable.managingAgentId,
     permissionOverrides: boundedPolicy(usersTable.permissionOverrides), agentStaffPermissions: boundedPolicy(usersTable.agentStaffPermissions) })
@@ -28,7 +28,7 @@ export async function lockApplicationAlternativeAccess(req: Request, application
   if (!isStudent && (actor.branchId !== (req.user.branchId ?? null) ||
       actor.managingAgentId !== (req.user.managingAgentId ?? null))) return denied();
   if (actor.role === "agent_staff") {
-    const switches = agencyMemberSwitches(actor.agentStaffPermissions, actor.permissionOverrides);
+    const switches = limitToRequest(req.user, agencyMemberSwitches(actor.agentStaffPermissions, actor.permissionOverrides), "switches");
     if (!switches.has("applications") || !switches.has("students")) return denied();
   }
   const [role] = await executor.select({ permissions: boundedPolicy(rolesTable.permissions) }).from(rolesTable).where(eq(rolesTable.name, actor.role)).for("share");
@@ -37,7 +37,7 @@ export async function lockApplicationAlternativeAccess(req: Request, application
   if (!Array.isArray(base) || base.length > 500 || base.some(value => typeof value !== "string" || value.length > 120 || !/^[a-z][a-z0-9_.]*$/.test(value))) return denied();
   if (actor.permissionOverrides !== null && (typeof actor.permissionOverrides !== "object" || Array.isArray(actor.permissionOverrides)
     || Object.keys(actor.permissionOverrides).length > 500 || Object.entries(actor.permissionOverrides).some(([key, value]) => key.length > 120 || !/^[a-z][a-z0-9_.]*$/.test(key) || typeof value !== "boolean"))) return denied();
-  const permissions = applyPermissionOverrides(base, actor.permissionOverrides as Record<string, boolean> | null);
+  const permissions = limitToRequest(req.user, applyPermissionOverrides(base, actor.permissionOverrides as Record<string, boolean> | null));
   if (!isStudent && (!permissions.has("applications.view") || mode === "prepare" && !permissions.has("applications.create"))) return denied();
   const [application] = await executor.select({ id: applicationsTable.id, studentId: applicationsTable.studentId,
     programId: applicationsTable.programId, universityId: applicationsTable.universityId, stage: applicationsTable.stage,

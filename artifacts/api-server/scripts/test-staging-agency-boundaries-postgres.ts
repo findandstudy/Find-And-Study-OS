@@ -68,6 +68,59 @@ test("staging access boundaries with disposable organisations and sessions", asy
   const [note]=await db.insert(notesTable).values({
     resourceId:foreign.id,resourceType:"student",content:"branch-only",authorId:manager.id,isInternal:true
   }).returning();
+  await t.test("the initial package is a ceiling, never a source of new grants during a write", async () => {
+    const { bindRequestPackage, getEffectivePermissionSet, currentMemberSwitches, userHasPermission } = await import("../src/lib/permissions");
+    const { lockWriteActor, WriteAuthorityChanged } = await import("../src/lib/writeAuthority");
+    const clerk = await actor("staff");
+    const issue = (keys: string[]) => {
+      const user = { ...clerk, isActive: true, branchId: local.id, managingAgentId: null };
+      const raw = new Set(keys);
+      const view = bindRequestPackage(user, raw, new Set(["students"]));
+      assert.deepEqual(view.switches, []);
+      raw.add("documents.download");
+      view.grants.push("documents.download");
+      return { user, cookies: { sid: clerk.sid }, headers: {} } as any;
+    };
+    const before = issue(["students.view","unknown.permission"]);
+    assert.deepEqual([...(await getEffectivePermissionSet(before.user))], ["students.view"]);
+    assert.equal(await userHasPermission(before.user, "unknown.permission"), false);
+    assert.throws(() => bindRequestPackage(before.user, new Set(["documents.download"]), new Set()), /already_bound/);
+    const authorize = (req: any, key: string) => db.transaction(tx => lockWriteActor(tx, req, [key]));
+    await authorize(before,"students.view");
+    await assert.rejects(authorize(before,"documents.download"), WriteAuthorityChanged);
+    const fresh = issue(["documents.download"]);
+    await authorize(fresh,"documents.download");
+    await db.update(usersTable).set({ permissionOverrides: { "documents.download": false } }).where(eq(usersTable.id,clerk.id));
+    await assert.rejects(authorize(fresh,"documents.download"), WriteAuthorityChanged);
+    before.user.role = "super_admin";
+    assert.equal((await getEffectivePermissionSet(before.user)).size, 0);
+    await assert.rejects(authorize(before,"students.view"), WriteAuthorityChanged);
+    const member = await actor("agent_staff", first.id, ["students","documents"]);
+    const context = { ...member, branchId: local.id, managingAgentId: first.id };
+    bindRequestPackage(context, new Set(), new Set(["students"]));
+    assert.deepEqual([...(await currentMemberSwitches(context))], ["students"]);
+    await db.update(usersTable).set({ agentStaffPermissions: ["documents"] }).where(eq(usersTable.id, member.id));
+    assert.equal((await currentMemberSwitches(context)).size, 0);
+  });
+  await t.test("sub-agency authority requires a common active office, including after a partial unlink", async () => {
+    const { currentMemberSwitches } = await import("../src/lib/permissions");
+    const { getVisibleBranchIds } = await import("../src/lib/branchScope");
+    const parent = await agency("agent"), sub = await agency("sub_agent",parent.id);
+    const member = { ...sub.member, branchId:local.id, managingAgentId:sub.id };
+    await db.insert(agentBranchesTable).values({agentId:sub.id, branchId:away.id});
+    assert.deepEqual(await getVisibleBranchIds(member.id,member.role,member), [local.id]);
+    assert.equal((await getAgentNotificationRecipientIds(sub.id,{branchId:away.id,permission:"applications"})).length,0);
+    await db.update(agentBranchesTable).set({branchId:away.id}).where(eq(agentBranchesTable.agentId,parent.id));
+    assert.deepEqual(await getVisibleBranchIds(member.id,member.role,member), [away.id]);
+    await db.delete(agentBranchesTable).where(eq(agentBranchesTable.agentId,parent.id));
+    await db.insert(agentBranchesTable).values({agentId:parent.id,branchId:local.id});
+    await db.delete(agentBranchesTable).where(eq(agentBranchesTable.agentId,sub.id));
+    await db.insert(agentBranchesTable).values({agentId:sub.id,branchId:away.id});
+    assert.deepEqual(await getAgentVisibleIds(parent.owner.id,"agent"),[parent.id]);
+    assert.deepEqual(await getAgentVisibleIds(sub.owner.id,"sub_agent"),[]);
+    assert.deepEqual(await getAgentNotificationRecipientIds(sub.id),[]);
+    assert.equal((await currentMemberSwitches(member)).size,0);
+  });
   await t.test("document labels and extensions never inherit object properties or bidi overrides",async()=>{
     const { getDocLabel, normalizeDocumentTypeKey, buildDocName } = await import("../src/lib/docNaming");
     for (const key of ["__proto__","constructor","toString"]) {

@@ -41,7 +41,15 @@ export async function getVisibleBranchIds(
         agency.id !== context.managingAgentId)) return [];
     const rows = await db.select({ id: branchesTable.id }).from(agentBranchesTable)
       .innerJoin(branchesTable, eq(agentBranchesTable.branchId, branchesTable.id))
-      .where(and(eq(agentBranchesTable.agentId, agency.id), isNull(branchesTable.archivedAt)));
+      .where(and(eq(agentBranchesTable.agentId, agency.id), isNull(branchesTable.archivedAt),
+        sql`exists (select 1 from agents child where child.id=${agency.id}
+          and child.deleted_at is null and child.status='active' and child.access_tier='full'
+          and child.parent_agent_id is not distinct from ${agency.parentAgentId}::integer
+          and (child.parent_agent_id is null or exists (
+            select 1 from agents parent join agent_branches pl on pl.agent_id=parent.id
+            where parent.id=child.parent_agent_id and parent.parent_agent_id is null
+              and parent.status='active' and parent.deleted_at is null and parent.access_tier='full'
+              and pl.branch_id=${branchesTable.id})))`));
     return rows.map(row => row.id);
   }
 

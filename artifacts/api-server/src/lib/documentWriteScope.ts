@@ -1,7 +1,7 @@
 import type { Request } from "express";
 import { agencyAssignedStaffTable, agentBranchesTable, branchesTable, agentsTable, usersTable, type db } from "@workspace/db";
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
-import { applyPermissionOverrides, canAccessAssignedRecord } from "./permissions";
+import { agencyMemberSwitches, limitToRequest, canAccessAssignedRecord } from "./permissions";
 import { resolveAgentFeatures } from "./agentFeatures";
 import { isAdminRole, isAgentRole, isStaffRole } from "./roles";
 import { lockTokenGrant, lockActorGrants, lockWriteActor, WriteAuthorityChanged } from "./writeAuthority";
@@ -67,7 +67,7 @@ export async function lockDocumentSubjects(tx: Tx, req: Request, grants: Readonl
     const [staff] = await tx.select({ permissions: usersTable.agentStaffPermissions, overrides: usersTable.permissionOverrides })
       .from(usersTable).where(eq(usersTable.id, user.id)).for("share");
     if (!user.managingAgentId || !Array.isArray(staff?.permissions) || !staff.permissions.includes("documents") ||
-        !applyPermissionOverrides(staff.permissions as string[], staff.overrides as Record<string, boolean> | null).has("documents")) throw new WriteAuthorityChanged();
+        !limitToRequest(user, agencyMemberSwitches(staff.permissions, staff.overrides), "switches").has("documents")) throw new WriteAuthorityChanged();
   }
   const agencies = await tx.select({ id: agentsTable.id, parent: agentsTable.parentAgentId,
     plan: agentsTable.planTier, flags: agentsTable.featureOverrides }).from(agentsTable)

@@ -1,12 +1,12 @@
 import type { ErrorRequestHandler, Request } from "express";
 import {
-  db, usersTable, apiTokensTable, rolesTable, sessionsTable, DEFAULT_ROLE_PERMISSIONS, getAllPermissions,
+  db, usersTable, apiTokensTable, rolesTable, sessionsTable, branchesTable, DEFAULT_ROLE_PERMISSIONS, getAllPermissions,
 } from "@workspace/db";
 import { and, eq, isNull } from "drizzle-orm";
 import { hashToken, isScopeList, SCOPE_PERMISSIONS } from "./apiToken";
 import { extractBearerToken } from "./apiTokenAuth";
-import { isAdminRole } from "./roles";
-import { agencyMemberSwitches, applyPermissionOverrides } from "./permissions";
+import { isAdminRole, requiresDirectBranch } from "./roles";
+import { agencyMemberSwitches, applyPermissionOverrides, defaultRoleGrants, limitToRequest, matchesRequestPackage } from "./permissions";
 import { SESSION_COOKIE, sameSessionAuthority, type SessionData } from "./replitAuth";
 import { isAbsoluteSessionExpired } from "./sessionLifetime";
 import { adminMfaSessionAllowed } from "./adminMfa";
@@ -26,22 +26,32 @@ export const handleWriteAuthorityError: ErrorRequestHandler = (err, _req, res, n
  * when an administrator revoked access after the initial request check. */
 export async function lockActorGrants(tx: Tx, req: Request, required: readonly string[]) {
   const user = req.user;
-  if (!user || !user.isActive) throw new WriteAuthorityChanged();
+  if (!user || !user.isActive || !matchesRequestPackage(user)) throw new WriteAuthorityChanged();
   const [actor] = await tx.select().from(usersTable).where(eq(usersTable.id, user.id)).for("share");
   if (!actor || actor.isActive !== true || actor.deletedAt !== null || actor.role !== user.role ||
       actor.branchId !== (user.branchId ?? null) || actor.managingAgentId !== (user.managingAgentId ?? null)) {
     throw new WriteAuthorityChanged();
   }
 
-  const permissions = new Set<string>();
+  if (requiresDirectBranch(actor.role)) {
+    if (!actor.branchId) throw new WriteAuthorityChanged();
+    const [branch] = await tx.select({ id: branchesTable.id }).from(branchesTable)
+      .where(and(eq(branchesTable.id, actor.branchId), isNull(branchesTable.archivedAt))).for("share");
+    if (!branch) throw new WriteAuthorityChanged();
+  }
+  const live = new Set<string>();
   if (actor.role === "super_admin") {
-    for (const permission of getAllPermissions()) permissions.add(permission);
+    for (const permission of getAllPermissions()) live.add(permission);
   } else {
     const [role] = await tx.select({ permissions: rolesTable.permissions }).from(rolesTable)
       .where(eq(rolesTable.name, actor.role)).for("share");
-    const grants = role ? ((role.permissions as string[] | null) ?? []) : (DEFAULT_ROLE_PERMISSIONS[actor.role] ?? []);
-    for (const permission of applyPermissionOverrides(grants, actor.permissionOverrides as Record<string, boolean> | null)) permissions.add(permission);
+    if ((!role && !Object.hasOwn(DEFAULT_ROLE_PERMISSIONS, actor.role)) || (role && !Array.isArray(role.permissions))) {
+      throw new WriteAuthorityChanged();
+    }
+    const grants = role ? role.permissions as string[] : defaultRoleGrants(actor.role);
+    for (const permission of applyPermissionOverrides(grants, actor.permissionOverrides as Record<string, boolean> | null)) live.add(permission);
   }
+  const permissions = limitToRequest(user, live);
   if (!required.every(permission => permissions.has(permission))) throw new WriteAuthorityChanged();
 
   if (!req.apiTokenAuth || adminMfaRequired(actor)) await lockDirectSession(tx, req, actor);
@@ -59,7 +69,7 @@ export async function lockIntakeActor(tx: Tx, req: Request, action: "application
     await lockTokenGrant(tx, req, "applications:write");
   }
   if (actor.role === "agent_staff") {
-    const enabled = agencyMemberSwitches(actor.agentStaffPermissions, actor.permissionOverrides);
+    const enabled = limitToRequest(req.user!, agencyMemberSwitches(actor.agentStaffPermissions, actor.permissionOverrides), "switches");
     if (!enabled.has(action) || (action === "course_finder" &&
         (!enabled.has("students") || !enabled.has("applications")))) throw new WriteAuthorityChanged();
   }

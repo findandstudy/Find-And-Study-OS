@@ -1,7 +1,7 @@
 import { Request, Response, NextFunction } from "express";
 import { db, auditLogsTable } from "@workspace/db";
 import { isScopeList } from "./apiToken";
-import { currentMemberSwitches, getEffectivePermissionSet } from "./permissions";
+import { currentMemberSwitches, getEffectivePermissionSet, matchesRequestPackage } from "./permissions";
 import { logOperationalError } from "./operationalLog";
 
 export type AuthUser = {
@@ -21,7 +21,7 @@ function activeActor(req: Request, res: Response): req is Request & { user: NonN
     res.status(401).json({ error: "Authentication required" });
     return false;
   }
-  if (req.user.isActive !== true || !Number.isSafeInteger(req.user.id) || req.user.id <= 0) {
+  if (!matchesRequestPackage(req.user) || req.user.isActive !== true || !Number.isSafeInteger(req.user.id) || req.user.id <= 0) {
     res.status(403).json({ error: "Account is pending activation. Contact your administrator." });
     return false;
   }

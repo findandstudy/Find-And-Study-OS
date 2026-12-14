@@ -11,6 +11,15 @@ const active = (a: typeof agentsTable | typeof owner | typeof parent) =>
     sql`exists (select 1 from agent_branches ab join branches b on b.id = ab.branch_id
       where ab.agent_id = ${a.id} and b.archived_at is null)`);
 
+// An active branch on each side alone is insufficient. The two active
+// links must refer to the same office, including when a notice has no ID.
+const sharedBranch = (a: typeof agentsTable | typeof owner | typeof parent, other: import("drizzle-orm/pg-core").AnyPgColumn,
+  branchId?: number | null) =>
+  sql`exists (select 1 from agent_branches child_link join agent_branches parent_link
+    on parent_link.branch_id=child_link.branch_id join branches b on b.id=child_link.branch_id
+    where child_link.agent_id=${a.id} and parent_link.agent_id=${other} and b.archived_at is null
+      ${branchId == null ? sql`` : sql`and b.id=${branchId}`})`;
+
 // Resolve membership and the two supported levels in one statement. A cached
 // parent/child list would survive reassignment or suspension on another worker.
 function currentAgency(userId: number, role: string) {
@@ -24,7 +33,7 @@ function currentAgency(userId: number, role: string) {
       member ? undefined : role === "agent" ? isNull(owner.parentAgentId) : isNotNull(owner.parentAgentId),
       member ? undefined : sql`not exists (select 1 from agents duplicate where duplicate.user_id = ${usersTable.id}
         and duplicate.deleted_at is null and duplicate.id <> ${owner.id})`,
-      or(isNull(owner.parentAgentId), and(isNotNull(parent.id), active(parent), isNull(parent.parentAgentId))),
+      or(isNull(owner.parentAgentId), and(isNotNull(parent.id), active(parent), isNull(parent.parentAgentId), sharedBranch(owner, parent.id))),
     ));
 }
 
@@ -34,7 +43,7 @@ export async function getAgentVisibleIds(userId: number, userRole: string): Prom
   const rows = await db.select({ id: agentsTable.id, own: mine.id }).from(mine)
     .innerJoin(agentsTable, and(active(agentsTable), or(
       eq(agentsTable.id, mine.id),
-      and(isNull(mine.parentAgentId), eq(agentsTable.parentAgentId, mine.id)),
+      and(isNull(mine.parentAgentId), eq(agentsTable.parentAgentId, mine.id), sharedBranch(agentsTable, mine.id)),
     )));
   if (!rows.length) return [];
   return [rows[0].own, ...rows.filter(r => r.id !== r.own).map(r => r.id)];
@@ -78,7 +87,7 @@ export async function getAgentNotificationRecipientIds(
         where origin_link.agent_id=${owner.id} and target_link.agent_id=${agentsTable.id}
           and b.id=${resource.branchId} and b.archived_at is null)`,
       eq(owner.id, agentId), active(owner), eq(usersTable.isActive, true), isNull(usersTable.deletedAt),
-      or(isNull(owner.parentAgentId), and(isNotNull(parent.id), active(parent), isNull(parent.parentAgentId))),
+      or(isNull(owner.parentAgentId), and(isNotNull(parent.id), active(parent), isNull(parent.parentAgentId), sharedBranch(owner, parent.id, resource?.branchId))),
     ));
   return [...new Set(rows.filter(row => {
     const overrides = row.overrides as Record<string, boolean> | null;

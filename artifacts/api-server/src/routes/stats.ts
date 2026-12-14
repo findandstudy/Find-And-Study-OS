@@ -21,7 +21,7 @@ import { validate, getValidated } from "../middlewares/validate";
 import { readDashboardRevenue } from "../lib/dashboardRevenue";
 import { dashboardGrowthQuery, dashboardGrowthQuerySchema, type DashboardGrowthRow } from "../lib/dashboardGrowthTrends";
 import { getVisibleBranchIds, visibleRecordBranches } from "../lib/branchScope";
-import { applyPermissionOverrides, getAssignmentVisibility, getEffectivePermissionSet, userHasPermission } from "../lib/permissions";
+import { currentMemberSwitches, getAssignmentVisibility, getEffectivePermissionSet, userHasPermission } from "../lib/permissions";
 import { getAgencyMemberAgentIds } from "../lib/agencyStaff";
 import { applicationInStaffBranchScope, GLOBAL_APPLICATION_STAFF_ROLES, staffLeadReadScope, staffStudentReadScope } from "../lib/recordReadScope";
 import type { SessionUser } from "../lib/replitAuth";
@@ -35,15 +35,8 @@ async function dashboardRecordScope(user: SessionUser) {
 
   if (isAgentRole(user.role)) {
     const agentIds = await getAgentVisibleIds(user.id, user.role);
-    const [agentStaff] = user.role === "agent_staff"
-      ? await db.select({ permissions: usersTable.agentStaffPermissions, overrides: usersTable.permissionOverrides })
-        .from(usersTable).where(and(eq(usersTable.id, user.id), eq(usersTable.role, "agent_staff"),
-          eq(usersTable.isActive, true), isNull(usersTable.deletedAt)))
-      : [];
-    const staffPermissions = Array.isArray(agentStaff?.permissions) ? agentStaff.permissions : [];
-    const enabled = applyPermissionOverrides(staffPermissions, agentStaff?.overrides as Record<string, boolean> | null);
-    const allowed = (permission: string) => user.role !== "agent_staff" ||
-      (staffPermissions.includes(permission) && enabled.has(permission));
+    const enabled = user.role === "agent_staff" ? await currentMemberSwitches(user) : null;
+    const allowed = (permission: string) => !enabled || enabled.has(permission);
     return {
       leads: and(leadBranch, allowed("leads") ? inArray(leadsTable.agentId, agentIds) : sql`false`),
       students: and(studentBranch, allowed("students") ? inArray(studentsTable.agentId, agentIds) : sql`false`),

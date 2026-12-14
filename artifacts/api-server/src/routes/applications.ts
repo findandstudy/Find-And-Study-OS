@@ -23,7 +23,7 @@ import { assertCanAccessStudent } from "../lib/studentAccess";
 import { exportApplications } from "../lib/crmExcelExport";
 import { getAgentVisibleIds, getAgentRecord, getAgentNotificationRecipientIds } from "../lib/agentVisibility";
 import { isAgentSourcedAndBlockedForStaff } from "../lib/rbac/agentSourceScope";
-import { agencyMemberSwitches, getEffectivePermissionSet, canAccessAssignedRecord, userHasPermission } from "../lib/permissions";
+import { agencyMemberSwitches, limitToRequest, getEffectivePermissionSet, canAccessAssignedRecord, userHasPermission } from "../lib/permissions";
 import { cascadeApplicationAssignment } from "../lib/leadAssignment";
 import { getVisibleBranchIds, isInBranchScope } from "../lib/branchScope";
 import { applicationAssignedTo, applicationInStaffBranchScope, GLOBAL_APPLICATION_STAFF_ROLES } from "../lib/recordReadScope";
@@ -2407,7 +2407,7 @@ async function lockNoteApplication(tx: DbTx, req: Request, id: number) {
   if (user.role === "agent_staff") {
     const [member] = await tx.select({ switches: usersTable.agentStaffPermissions, overrides: usersTable.permissionOverrides })
       .from(usersTable).where(eq(usersTable.id, user.id));
-    if (!agencyMemberSwitches(member?.switches, member?.overrides).has("applications")) throw new WriteAuthorityChanged();
+    if (!limitToRequest(req.user!, agencyMemberSwitches(member?.switches, member?.overrides), "switches").has("applications")) throw new WriteAuthorityChanged();
   }
   const [app] = await tx.select({
     id: applicationsTable.id, assignedToId: applicationsTable.assignedToId, branchId: applicationsTable.branchId,

@@ -1,5 +1,5 @@
 import { type Request, type Response, type NextFunction } from "express";
-import { db, usersTable, rolesTable, DEFAULT_ROLE_PERMISSIONS } from "@workspace/db";
+import { db, usersTable, rolesTable, DEFAULT_ROLE_PERMISSIONS, getAllPermissions } from "@workspace/db";
 import { eq } from "drizzle-orm";
 import {
   clearSession,
@@ -13,7 +13,7 @@ import {
 } from "../lib/replitAuth";
 import { getSessionCookieOptions } from "../lib/cookieOptions";
 import { extractBearerToken, lookupApiToken } from "../lib/apiTokenAuth";
-import { agencyMemberSwitches, applyPermissionOverrides } from "../lib/permissions";
+import { agencyMemberSwitches, applyPermissionOverrides, bindRequestPackage, defaultRoleGrants } from "../lib/permissions";
 import { verifyStudentPhotoSignature } from "@workspace/portal-adapters";
 import { studentPhotoSignatureInput } from "../lib/studentPhoto";
 import { getRemainingSessionCookieTtl, resolveSessionIssuedAt } from "../lib/sessionLifetime";
@@ -46,80 +46,40 @@ declare global {
 // receive the same effective permission projection as every other role.
 const ADMINISH_ROLES = new Set(["super_admin"]);
 
-async function resolveRolePerms(
-  role: string,
-  permissionsFromAuthQuery?: unknown,
-): Promise<string[]> {
-  if (permissionsFromAuthQuery !== undefined) {
-    return permissionsFromAuthQuery === null
-      ? ((DEFAULT_ROLE_PERMISSIONS as Record<string, string[]>)[role] ?? [])
-      : ((permissionsFromAuthQuery as string[] | null) ?? []);
-  }
-
+async function resolveRolePerms(role: string, fromRequest?: unknown): Promise<unknown> {
+  if (fromRequest !== undefined) return fromRequest === null ? defaultRoleGrants(role) : fromRequest;
   const [row] = await db.select({ permissions: rolesTable.permissions })
-    .from(rolesTable)
-    .where(eq(rolesTable.name, role));
-  return row
-    ? ((row.permissions as string[] | null) ?? [])
-    : ((DEFAULT_ROLE_PERMISSIONS as Record<string, string[]>)[role] ?? []);
+    .from(rolesTable).where(eq(rolesTable.name, role));
+  return row ? row.permissions : Object.hasOwn(DEFAULT_ROLE_PERMISSIONS, role) ? defaultRoleGrants(role) : undefined;
 }
 
-/**
- * Populate `user.agentStaffPermissions` with the effective permission set for
- * the user's role (sourced from the request's fresh auth query) unioned with any
- * per-user agent_staff permissions already stored on the DB row.
- *
- * This is what the frontend `canSee(perm)` check consults for sidebar menu
- * visibility — without this, staff/consultant/accountant roles would always
- * see an empty set and therefore no gated menu items.
- *
- * Skipped only for super_admin (the sole all-permission short-circuit).
- * Resolution errors discard any grants carried over from the session.
- */
+// Do not serialize the request's authority or import permissions from the
+// session payload. The same ceiling applies to interactive and API requests.
 async function enrichWithEffectivePerms(
   user: SessionUser,
   dbUser: typeof usersTable.$inferSelect,
   permissionsFromAuthQuery?: unknown,
 ): Promise<void> {
-  // Reuse authorization fields from the users row that fetchDbUser already
-  // loaded for this request. Keeping them non-enumerable prevents accidental
-  // expansion of the public session/auth response contract.
   Object.defineProperties(user, {
-    branchId: { value: dbUser.branchId, enumerable: false, configurable: true },
-    managingAgentId: { value: dbUser.managingAgentId, enumerable: false, configurable: true },
+    branchId: { value: dbUser.branchId, enumerable: false },
+    managingAgentId: { value: dbUser.managingAgentId, enumerable: false },
   });
-
-  if (ADMINISH_ROLES.has(user.role)) return;
-  try {
-    const rolePerms = await resolveRolePerms(user.role, permissionsFromAuthQuery);
-    const effective = applyPermissionOverrides(
-      rolePerms,
-      dbUser.permissionOverrides as Record<string, boolean> | null,
-    );
-    Object.defineProperty(user, "effectivePermissions", {
-      value: Array.from(effective),
-      enumerable: false,
-      configurable: true,
-    });
-
-    // Use the override-aware projection for every role. Agent staff also have
-    // their portal-specific switches in the legacy column until that surface
-    // is migrated to the versioned package model.
-    if (user.role === "agent_staff") {
-      const switches = agencyMemberSwitches(dbUser.agentStaffPermissions, dbUser.permissionOverrides);
-      // Dotted package keys and non-dotted member switches have distinct owners.
-      user.agentStaffPermissions = [...Array.from(effective).filter(key => key.includes(".")), ...switches];
-    } else {
-      user.agentStaffPermissions = Array.from(effective);
-    }
-  } catch {
-    // Drop all previously projected grants if the authority cannot be resolved.
-    user.agentStaffPermissions = [];
-    Object.defineProperty(user, "effectivePermissions", { value: [], enumerable: false, configurable: true });
+  if (ADMINISH_ROLES.has(user.role)) {
+    bindRequestPackage(user, new Set(getAllPermissions()), new Set());
+    return;
   }
+  const rolePerms = await resolveRolePerms(user.role, permissionsFromAuthQuery);
+  const recognized = permissionsFromAuthQuery !== null || Object.hasOwn(DEFAULT_ROLE_PERMISSIONS, user.role);
+  const effective = !recognized || !Array.isArray(rolePerms) ? new Set<string>() :
+    applyPermissionOverrides(rolePerms, dbUser.permissionOverrides as Record<string, boolean> | null);
+  const member = user.role === "agent_staff" && !!dbUser.managingAgentId;
+  const current = bindRequestPackage(user, effective, member
+    ? agencyMemberSwitches(dbUser.agentStaffPermissions, dbUser.permissionOverrides) : new Set());
+  Object.defineProperty(user, "effectivePermissions", {
+    value: Object.freeze(current.grants), enumerable: false,
+  });
+  user.agentStaffPermissions = [...current.grants, ...current.switches];
 }
-
-// ─────────────────────────────────────────────────────────────────────────────
 
 async function fetchDbUser(id: number): Promise<{
   dbUser: typeof usersTable.$inferSelect;
