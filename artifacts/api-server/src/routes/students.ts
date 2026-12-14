@@ -402,7 +402,7 @@ async function photoScope(req: Request, res: Response, studentId: number) {
     await documentApplicationScope(req));
 }
 
-router.get("/students/:id/photo", photoAccessGuard, async (req, res): Promise<void> => {
+router.get("/students/:id/photo", photoAccessGuard, async (req: Request, res: Response): Promise<void> => {
   const studentId = parseInt(String(req.params.id), 10);
   const [photoDoc] = await db.select({
       id: documentsTable.id,
@@ -456,7 +456,7 @@ function redirectToStudentPhotoSource(req: Request, res: Response, studentId: nu
   res.redirect(302, req.baseUrl + "/students/" + studentId + "/photo" + (query.size ? "?" + query.toString() : ""));
 }
 
-router.get("/students/:id/photo/thumbnail", photoAccessGuard, async (req, res): Promise<void> => {
+router.get("/students/:id/photo/thumbnail", photoAccessGuard, async (req: Request, res: Response): Promise<void> => {
   const studentId = parseInt(String(req.params.id), 10);
   const [photoDoc] = await db.select({
       id: documentsTable.id,
