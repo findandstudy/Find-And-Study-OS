@@ -5,8 +5,9 @@ import { maybeReconcileVisaApplication } from "../lib/visaPreparation/lifecycle"
 import { Router, type IRouter, type Request, type RequestHandler } from "express";
 import express from "express";
 import { db, agencyAssignedStaffTable, applicationStageDocumentsTable, applicationsTable, studentsTable, usersTable, pipelineStagesTable, universitiesTable, programsTable, documentsTable, auditLogsTable } from "@workspace/db";
-import { handleMissingDocFulfillment } from "../lib/missingDocsFulfillment";
-import { checkMandatoryDocsForApplication, reEvaluateMandatoryDocs } from "../lib/mandatoryDocs.js";
+import { enqueueLegacyDocumentReconcile } from "../lib/legacyNotificationOutbox";
+import { handleMissingDocFulfillment, releaseOpenDocumentResponses } from "../lib/missingDocsFulfillment";
+import { checkMandatoryDocsForApplication } from "../lib/mandatoryDocs.js";
 import { eq, and, sql, desc, isNull, getTableColumns, inArray, or } from "drizzle-orm";
 import { requireAuth, requireAgentStaffPermission, requirePermission, logAudit } from "../lib/auth";
 import { STAFF_ROLES, ADMIN_ROLES, isAgentRole, isStaffRole } from "../lib/roles";
@@ -375,26 +376,23 @@ router.post("/applications/:id/stage-documents", requireAuth, requireAgentStaffP
     }).returning(stageMetadata);
 
     const mirrorStatus = isStaffRole(user.role) && appRow.grants.has("documents.verify") ? "approved" : "pending";
-    const [existingMirror] = await tx
-      .select({ id: documentsTable.id })
-      .from(documentsTable)
-      .where(and(
-        eq(documentsTable.sourceStageDocumentId, inserted.id),
-        isNull(documentsTable.deletedAt),
-      ));
-    if (!existingMirror) {
-      await tx.insert(documentsTable).values({
-        studentId: appRow.studentId,
-        applicationId,
-        name: safeName,
-        type: docType,
-        status: mirrorStatus,
-        fileData: fileData || null,
-        fileUrl: fileUrl || null,
-        mimeType: mimeType || null,
-        sizeBytes,
-        sourceStageDocumentId: inserted.id,
-      });
+    const [mirror] = await tx.insert(documentsTable).values({
+      studentId: appRow.studentId, applicationId, name: safeName, type: docType, status: mirrorStatus,
+      reviewedBy: mirrorStatus === "approved" ? user.id : null,
+      fileData: fileData || null, fileUrl: fileUrl || null, mimeType: mimeType || null,
+      sizeBytes, sourceStageDocumentId: inserted.id,
+    }).returning({ id: documentsTable.id });
+    if (parsedRespondingToNoteId !== undefined) {
+      // Record receipt against the reviewable document. The request is
+      // still open until a verifier approves this exact response.
+      await tx.update(applicationStageDocumentsTable)
+        .set({ respondedAt: new Date(), respondedDocumentId: mirror.id })
+        .where(and(eq(applicationStageDocumentsTable.id, parsedRespondingToNoteId),
+          eq(applicationStageDocumentsTable.applicationId, applicationId)));
+    }
+    if (mirrorStatus === "approved") {
+      await handleMissingDocFulfillment(tx, applicationId, appRow.studentId, mirror.id, user.id);
+      await enqueueLegacyDocumentReconcile(tx, mirror.id, appRow.studentId, applicationId, docType, user.id, parsedRespondingToNoteId ?? null);
     }
     await tx.insert(auditLogsTable).values({
       userId: user.id,
@@ -405,30 +403,12 @@ router.post("/applications/:id/stage-documents", requireAuth, requireAgentStaffP
       ipAddress: req.ip || null,
     });
     await recordApplicationNotice(tx,{applicationId,actorId:user.id,event:"document.received",key:"stage-document:"+inserted.id,title:"Document uploaded",body:"A document is available for this application.",data:{documentId:inserted.id,stage}});
-    return inserted;
+    return { result: inserted, approved: mirrorStatus === "approved" };
   });
 
-  // Task #187 — stage uploads may fulfil an open missing-doc request.
-  // Use the override name (admin-configured Document Name) when present,
-  // otherwise the stage key as the document-type signal.
-  const fulfilmentSignal = (typeof documentNameOverride === "string" && documentNameOverride.trim())
-    ? documentNameOverride.trim()
-    : stage;
-  await handleMissingDocFulfillment(
-    applicationId,
-    fulfilmentSignal,
-    user.id,
-    doc.id,
-    parsedRespondingToNoteId,
-  );
-
-  // Re-evaluate mandatory doc gate AFTER the mirror insert above so the
-  // just-uploaded document is already visible in documentsTable when the
-  // check runs. If all mandatory docs are now present, advance to "inquiry".
-  void reEvaluateMandatoryDocs(applicationId);
-
-  await maybeReconcileVisaApplication(applicationId, user.id);
-  res.status(201).json(doc);
+  // A receipt alone cannot trigger downstream application processing.
+  if (doc.approved) await maybeReconcileVisaApplication(applicationId, user.id);
+  res.status(201).json(doc.result);
 });
 
 router.patch("/applications/:id/stage-documents/:docId", requireAuth, requireAgentStaffPermission("documents"), staffStageGrant(...editGrants), async (req, res): Promise<void> => {
@@ -530,14 +510,15 @@ router.delete("/applications/:id/stage-documents/:docId", requireAuth, requireAg
         isAdmin ? undefined : eq(applicationStageDocumentsTable.uploadedBy, user.id)))
       .returning({ id: applicationStageDocumentsTable.id });
     if (!removed) throw new WriteAuthorityChanged();
-    await tx.update(documentsTable)
+    const deletedMirrors = await tx.update(documentsTable)
       .set({ deletedAt: new Date() })
       .where(and(
         eq(documentsTable.sourceStageDocumentId, docId),
         eq(documentsTable.applicationId, applicationId),
         eq(documentsTable.studentId, locked.studentId),
         isNull(documentsTable.deletedAt),
-      ));
+      )).returning({ id: documentsTable.id });
+    await releaseOpenDocumentResponses(tx, applicationId, deletedMirrors.map(d => d.id));
     await tx.insert(auditLogsTable).values({
       userId: user.id,
       action: "delete_stage_document",
@@ -787,11 +768,8 @@ router.post("/applications/:id/missing-doc-notes", requireAuth, (req, res, next)
   res.json(result);
 });
 
-// Task #187 — manual close (admin / staff) for a single missing-doc request
-// row, used to mark custom requests fulfilled. Catalog rows are normally
-// closed automatically by the upload hook but can also be closed manually.
-// Explicit role gate: only staff/admin/agent_staff (with `documents` perm)
-// may mutate — never students, even on their own application.
+// Only a verifier may close a request manually. An uploaded response
+// must be reviewed in Documents, not bypassed via the note checkbox.
 const STAFF_AGENT_ROLES = new Set([...STAFF_ROLES, ...ADMIN_ROLES, "agent", "agent_staff"]);
 function requireStaffOrAdmin(req: any, res: any, next: any) {
   if (!req.user) { res.status(401).json({ error: "Authentication required" }); return; }
@@ -820,10 +798,20 @@ router.patch("/applications/:id/missing-doc-notes/:noteId", requireAuth, require
 
   const fulfilled = req.body?.fulfilled;
   if (typeof fulfilled !== "boolean") { res.status(400).json({ error: "fulfilled must be boolean" }); return; }
+  if (fulfilled && !isStaffRole(user.role)) {
+    res.status(403).json({ error: "A document reviewer is required" }); return;
+  }
   const [updated] = await db.transaction(async (tx) => {
-    const locked = await lockStageWrite(tx, req, applicationId, editGrants);
+    const locked = await lockStageWrite(tx, req, applicationId, fulfilled ? [...editGrants, "documents.verify"] : editGrants);
+    const [current] = await tx.select(stageMetadata).from(applicationStageDocumentsTable)
+      .where(and(eq(applicationStageDocumentsTable.id, noteId),
+        eq(applicationStageDocumentsTable.applicationId, applicationId),
+        eq(applicationStageDocumentsTable.isMissingDocNote, true))).for("update");
+    if (!current) throw new WriteAuthorityChanged();
+    if (fulfilled && !current.fulfilledAt && current.respondedAt) return [];
+    if (!fulfilled && !current.fulfilledAt) return [current];
     const [updated] = await tx.update(applicationStageDocumentsTable)
-    .set({ fulfilledAt: fulfilled ? new Date() : null })
+    .set(fulfilled ? { fulfilledAt: new Date() } : { fulfilledAt: null, respondedAt: null, respondedDocumentId: null })
     .where(and(eq(applicationStageDocumentsTable.id, noteId),
       eq(applicationStageDocumentsTable.applicationId, applicationId),
       eq(applicationStageDocumentsTable.isMissingDocNote, true)))
@@ -832,6 +820,7 @@ router.patch("/applications/:id/missing-doc-notes/:noteId", requireAuth, require
     await writeAuditInTransaction(tx, user.id, "update_missing_doc_note_fulfilled", "application", applicationId, { ...locked.audit, noteId, fulfilled }, req.ip);
     return [updated];
   });
+  if (!updated) { res.status(409).json({ error: "Review the submitted document before closing this request", code: "DOCUMENT_REVIEW_REQUIRED" }); return; }
   res.json(updated);
 });
 

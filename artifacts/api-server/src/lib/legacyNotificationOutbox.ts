@@ -85,10 +85,12 @@ async function actorCanContinue(job: Job): Promise<boolean> {
   return job.kind === "notification";
 }
 
-async function documentBindingCurrent(data: Record<string,unknown> | undefined): Promise<boolean> {
+async function documentBindingCurrent(data: Record<string,unknown> | undefined, reviewer?: number | null): Promise<boolean> {
   if (!Number.isSafeInteger(data?.documentId) || !Number.isSafeInteger(data?.studentId)) return false;
   const result=await pool.query(`SELECT d.id FROM documents d JOIN students s ON s.id=d.student_id WHERE d.id=$1 AND d.student_id=$2
-    AND d.application_id IS NOT DISTINCT FROM $3::integer AND d.deleted_at IS NULL AND s.deleted_at IS NULL`,[data!.documentId,data!.studentId,data!.applicationId??null]);
+    AND d.application_id IS NOT DISTINCT FROM $3::integer AND d.deleted_at IS NULL AND s.deleted_at IS NULL
+    AND ($4::boolean = false OR (d.status='approved' AND d.reviewed_by=$5 AND d.type=$6))`,
+    [data!.documentId,data!.studentId,data!.applicationId??null,reviewer !== undefined,reviewer??null,data!.type??null]);
   return !!result.rowCount;
 }
 
@@ -170,12 +172,12 @@ export function drainLegacyNotificationOutbox(options?: { dispatch?: typeof impo
         }
         if (job.kind === "document_reconcile") {
           const data=job.payload.data;
-          if (await documentBindingCurrent(data)) {
+          // Old upload jobs cannot approve evidence or fulfill a newly created request.
+          // Explicit requests were handled inside the review transaction.
+          if (await documentBindingCurrent(data,job.actor_user_id)) {
             const {reEvaluateMandatoryDocs,reEvaluateMandatoryDocsForStudent}=await import("./mandatoryDocs");
-            const {handleMissingDocFulfillment}=await import("./missingDocsFulfillment");
             if (data!.applicationId) {
               await reEvaluateMandatoryDocs(data!.applicationId as number,job.actor_user_id);
-              await handleMissingDocFulfillment(data!.applicationId as number,String(data!.type),job.actor_user_id!,data!.documentId as number,data!.respondingToNoteId as number|null,true);
             } else await reEvaluateMandatoryDocsForStudent(data!.studentId as number,job.actor_user_id);
           }
         } else if (job.kind === "student_reconcile") {

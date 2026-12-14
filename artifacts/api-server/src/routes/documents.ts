@@ -21,8 +21,8 @@ import { streamDocumentToResponse, recompressStoredObjectIfNeeded } from "../lib
 import { UploadTooLargeError } from "../lib/uploads/processUpload";
 import { verifyDocumentSignature } from "@workspace/portal-adapters";
 import { ObjectStorageService, ObjectNotFoundError } from "../lib/objectStorage";
-import { handleMissingDocFulfillment } from "../lib/missingDocsFulfillment";
-import { reEvaluateMandatoryDocs, reEvaluateMandatoryDocsForStudent } from "../lib/mandatoryDocs";
+import { handleMissingDocFulfillment, releaseOpenDocumentResponses } from "../lib/missingDocsFulfillment";
+import { maybeReconcileVisaApplication } from "../lib/visaPreparation/lifecycle";
 import { recomputeStudentPhoto } from "../lib/studentPhoto";
 import { requestDocumentProfileReview } from "../lib/documentProfileReview";
 import { isEducationTriggerDocType } from "../lib/educationExtraction";
@@ -138,7 +138,7 @@ async function lockDocumentStudentBindings(tx: Pick<typeof db, "select">, expect
 
 type DocTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 async function lockDocumentTargets(tx: DocTx, req: Request, grants: ReadonlySet<string>,
-  students: Map<number, StudentBinding>, targets: Pick<DocumentBinding, "applicationId" | "studentId">[], upload = false) {
+  students: Map<number, StudentBinding>, targets: Pick<DocumentBinding, "applicationId" | "studentId">[], upload = false, review = false) {
   // Super admins can delete across branches. Resolve and lock those owners
   // as well so the audit always refers to the record's branch, not the actor's.
   const missing = [...new Set(targets.flatMap(d => d.studentId != null && !students.has(d.studentId) ? [d.studentId] : []))];
@@ -157,7 +157,7 @@ async function lockDocumentTargets(tx: DocTx, req: Request, grants: ReadonlySet<
     const apps = await tx.select({ id: applicationsTable.id, studentId: applicationsTable.studentId,
       agentId: applicationsTable.agentId, branchId: applicationsTable.branchId, assigned: applicationsTable.assignedToId })
       .from(applicationsTable).where(and(inArray(applicationsTable.id, ids), isNull(applicationsTable.deletedAt)))
-      .orderBy(asc(applicationsTable.id)).for("share");
+      .orderBy(asc(applicationsTable.id)).for(review ? "update" : "share");
     const byId = new Map(apps.map(a => [a.id, a]));
     if (apps.length !== ids.length || targets.some(d => d.applicationId != null &&
         byId.get(d.applicationId)?.studentId !== d.studentId)) throw new DocumentBindingChanged();
@@ -520,6 +520,9 @@ router.post("/documents", requireAuth, requireAgentStaffPermission("documents"),
   }
 
   const effectiveStatus = isStaff ? status : "pending";
+  if (req.apiTokenAuth && effectiveStatus !== "pending") {
+    res.status(403).json({ error: "An upload token cannot review documents" }); return;
+  }
 
   // Preserve the authorized explicit application scope for every uploader.
   // Uploads without an application remain profile-level.
@@ -545,7 +548,7 @@ router.post("/documents", requireAuth, requireAgentStaffPermission("documents"),
     const fields: typeof metadata = isStaff ? documentFields(permissions) : fullDocument;
     const owners = new Map<number, StudentBinding>();
     if (binding.student) owners.set(binding.student.id, binding.student);
-    await lockDocumentTargets(tx, req, permissions, owners, [binding], true);
+    await lockDocumentTargets(tx, req, permissions, owners, [binding], true, effectiveStatus === "approved");
     let responseIsCustom = false;
     if (responseNoteId !== null) {
       await tx.execute(sql`SELECT id FROM application_stage_documents WHERE id=${responseNoteId} AND application_id=${applicationId} FOR UPDATE`);
@@ -571,7 +574,7 @@ router.post("/documents", requireAuth, requireAgentStaffPermission("documents"),
       ));
     }
     const [inserted] = await tx.insert(documentsTable).values({
-      name: safeName, type, status: effectiveStatus,
+      name: safeName, type, status: effectiveStatus, reviewedBy: effectiveStatus === "approved" ? user.id : null,
       studentId: resolvedStudentId, applicationId: targetApplicationId,
       fileUrl: fileUrl || null, fileKey: fileKey || null,
       mimeType: mimeType || null, sizeBytes: sizeBytes ? Number(sizeBytes) : null,
@@ -579,6 +582,9 @@ router.post("/documents", requireAuth, requireAgentStaffPermission("documents"),
     }).returning(fields);
 
     if (responseNoteId !== null) await tx.update(applicationStageDocumentsTable).set({respondedAt:new Date(),respondedDocumentId:inserted.id}).where(eq(applicationStageDocumentsTable.id,responseNoteId));
+    if (targetApplicationId && inserted.studentId && effectiveStatus === "approved") {
+      await handleMissingDocFulfillment(tx, targetApplicationId, inserted.studentId, inserted.id, user.id);
+    }
     if (targetApplicationId && inserted.studentId && type) {
       const existingProfile = await tx.select({ id: documentsTable.id }).from(documentsTable).where(and(
         eq(documentsTable.studentId, inserted.studentId), eq(documentsTable.type, type),
@@ -904,7 +910,7 @@ router.patch("/documents/:id", requireAuth, requireRole(...STAFF_ROLES), readDoc
     res.status(400).json({ error: "No valid fields to update" });
     return;
   }
-  const [existingDoc] = await db.select().from(documentsTable).where(and(eq(documentsTable.id, id), isNull(documentsTable.deletedAt)));
+  const [existingDoc] = await db.select({ ...metadata, sourceStageDocumentId: documentsTable.sourceStageDocumentId, rev: sql<string>`xmin::text` }).from(documentsTable).where(and(eq(documentsTable.id, id), isNull(documentsTable.deletedAt)));
   if (!existingDoc) { res.status(404).json({ error: "Document not found" }); return; }
   const studentBindings = new Map<number, StudentBinding>();
   const isAdmin = req.user!.role === "super_admin";
@@ -916,6 +922,12 @@ router.patch("/documents/:id", requireAuth, requireRole(...STAFF_ROLES), readDoc
   }
   const targetStudentId = updates.studentId !== undefined ? updates.studentId : existingDoc.studentId;
   const targetApplicationId = updates.applicationId !== undefined ? updates.applicationId : existingDoc.applicationId;
+  // Never combine approval with changing the evidence it is based on.
+  const changesOwner = targetStudentId !== existingDoc.studentId || targetApplicationId !== existingDoc.applicationId;
+  const changesEvidence = changesOwner || updates.fileUrl !== undefined || (updates.type !== undefined && updates.type !== existingDoc.type);
+  if (changesEvidence && (existingDoc.sourceStageDocumentId != null || updates.status === "approved" || existingDoc.status === "approved")) {
+    res.status(409).json({ error: "Submit replacement evidence for a separate review", code: "DOCUMENT_REVIEW_CONFLICT" }); return;
+  }
   // An ownerless document is a different visibility scope. Non-admin staff may
   // not detach a private student document into that shared legacy scope.
   if (!isAdmin && existingDoc.studentId && targetStudentId === null) {
@@ -938,9 +950,20 @@ router.patch("/documents/:id", requireAuth, requireRole(...STAFF_ROLES), readDoc
     if (Object.keys(updates).some(key => key !== "status")) required.push("documents.upload");
     const permissions = await lockWriteActor(tx, req, required);
     if (binding.student && !studentBindings.has(binding.student.id)) studentBindings.set(binding.student.id, binding.student);
-    await lockDocumentTargets(tx, req, permissions, studentBindings, [existingDoc, binding]);
-    const [changed] = await tx.update(documentsTable).set(updates).where(authorizedDocumentBinding(existingDoc)).returning(documentFields(permissions));
+    await lockDocumentTargets(tx, req, permissions, studentBindings, [existingDoc, binding], false, updates.status === "approved");
+    const review = updates.status !== undefined ? { reviewedBy: updates.status === "pending" ? null : req.user!.id } : {};
+    const [changed] = await tx.update(documentsTable).set({ ...updates, ...review })
+      .where(and(authorizedDocumentBinding(existingDoc), sql`xmin::text = ${existingDoc.rev}`)).returning(documentFields(permissions));
     if (!changed) throw new DocumentBindingChanged();
+    if (existingDoc.applicationId && (changesEvidence || updates.status === "rejected")) {
+      await releaseOpenDocumentResponses(tx, existingDoc.applicationId, [changed.id]);
+    }
+    if (updates.status === "approved" && existingDoc.status !== "approved" && changed.studentId) {
+      if (changed.applicationId) {
+        await handleMissingDocFulfillment(tx, changed.applicationId, changed.studentId, changed.id, req.user!.id);
+      }
+      await enqueueLegacyDocumentReconcile(tx, changed.id, changed.studentId, changed.applicationId, changed.type, req.user!.id, null);
+    }
     await tx.insert(auditLogsTable).values({ userId: req.user!.id, action: "update_document", resource: "document", resourceId: id,
       changes: JSON.stringify({ changedFields: Object.keys(updates).sort(), studentId: changed.studentId,
         applicationId: changed.applicationId, branchId: binding.student?.branchId ?? null,
@@ -973,6 +996,9 @@ router.patch("/documents/:id", requireAuth, requireRole(...STAFF_ROLES), readDoc
   if (!doc) { res.status(409).json({ error: "Document ownership changed; reload before editing", code: "DOCUMENT_BINDING_CHANGED" }); return; }
 
 
+  if (updates.status === "approved" && existingDoc.status !== "approved" && existingDoc.sourceStageDocumentId && doc.applicationId) {
+    await maybeReconcileVisaApplication(doc.applicationId, req.user!.id);
+  }
   res.json(doc);
 });
 
@@ -1019,6 +1045,12 @@ router.post("/documents/bulk-delete", requireAuth, requireRole(...STAFF_ROLES), 
       const expected = new Map(docs.map(d => [d.id, d]));
       if (locked.length !== docs.length || locked.some(d => d.deletedAt !== null || d.studentId !== expected.get(d.id)?.studentId || d.applicationId !== expected.get(d.id)?.applicationId)) throw new DocumentBindingChanged();
       await tx.update(documentsTable).set({ deletedAt: new Date() }).where(inArray(documentsTable.id, ids));
+      const releases = new Map<number, number[]>();
+      for (const d of locked) if (d.applicationId) {
+        if (!releases.has(d.applicationId)) releases.set(d.applicationId, []);
+        releases.get(d.applicationId)!.push(d.id);
+      }
+      for (const [appId, responses] of releases) await releaseOpenDocumentResponses(tx, appId, responses);
       await tx.insert(auditLogsTable).values({ userId: req.user!.id, action: "bulk_delete_documents", resource: "document",
         changes: JSON.stringify({ count: docs.length, ids, branchByDocument: Object.fromEntries(docs.map(d =>
           [d.id, d.studentId ? studentBindings.get(d.studentId)?.branchId ?? null : null])) }), ipAddress: req.ip });
@@ -1056,6 +1088,7 @@ router.delete("/documents/:id", requireAuth, requireRole(...STAFF_ROLES, ...AGEN
       const changed = await tx.update(documentsTable).set({ deletedAt: new Date() })
         .where(authorizedDocumentBinding(doc)).returning({ id: documentsTable.id });
       if (changed.length !== 1) throw new DocumentBindingChanged();
+      if (doc.applicationId) await releaseOpenDocumentResponses(tx, doc.applicationId, [id]);
       await tx.insert(auditLogsTable).values({ userId: user.id, action: "delete_document", resource: "document", resourceId: id, changes: JSON.stringify({ branchId: doc.studentId ? studentBindings.get(doc.studentId)?.branchId ?? null : null, studentId: doc.studentId, applicationId: doc.applicationId }), ipAddress: req.ip });
       if (doc.studentId && (doc.type==="photo" || doc.type==="photograph")) await recomputeStudentPhoto(doc.studentId,tx,true);
     });

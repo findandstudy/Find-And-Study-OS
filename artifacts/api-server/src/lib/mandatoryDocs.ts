@@ -4,10 +4,12 @@ import {
   db,
   applicationsTable,
   applicationStageDocumentsTable,
+  applicationPassportRenewalsTable,
+  studentsTable,
   documentsTable,
   programsTable,
 } from "@workspace/db";
-import { eq, and, isNull, ne, or } from "drizzle-orm";
+import { eq, and, isNull, ne, or, sql } from "drizzle-orm";
 import { findMissingMandatoryTypes } from "@workspace/doc-equivalence";
 import { adoptLeadDocsForStudent } from "./leadDocAdoption";
 import {
@@ -169,7 +171,7 @@ export async function parkApplicationInMissingDocsStage(
 
 /**
  * Re-evaluate a "missing_docs"-parked application after a new document is
- * uploaded. If all mandatory docs for the program are now present in the
+ * approved. If all mandatory docs for the program are now approved in the
  * student's document library, advance the application back to "inquiry".
  *
  * Returns `true` when the application was advanced, `false` otherwise.
@@ -179,46 +181,47 @@ export async function reEvaluateMandatoryDocs(
   applicationId: number,
   actorUserId: number | null = null,
 ): Promise<boolean> {
-  const [app] = await db
-    .select({
-      id: applicationsTable.id,
-      stage: applicationsTable.stage,
-      programId: applicationsTable.programId,
-      level: applicationsTable.level,
-      studentId: applicationsTable.studentId,
-    })
-    .from(applicationsTable)
-    .where(eq(applicationsTable.id, applicationId));
+  const [app] = await db.select({
+    id: applicationsTable.id, stage: applicationsTable.stage, branchId: applicationsTable.branchId,
+    programId: applicationsTable.programId, level: applicationsTable.level, studentId: applicationsTable.studentId,
+  }).from(applicationsTable).where(and(eq(applicationsTable.id, applicationId), isNull(applicationsTable.deletedAt)));
+  if (!app?.branchId || app.stage !== "missing_docs") return false;
 
-  if (!app || app.stage !== "missing_docs" || await hasOpenPassportRenewal(applicationId)) return false;
-
-  // Generic program requirements must not close independent catalog requests
-  // created by a pipeline action. Those rows are fulfilled one by one by the
-  // application-scoped fulfillment hook.
-  const openStageRequests = await db
-    .select({ id: applicationStageDocumentsTable.id })
-    .from(applicationStageDocumentsTable)
-    .where(and(
-      eq(applicationStageDocumentsTable.applicationId, applicationId),
-      eq(applicationStageDocumentsTable.isMissingDocNote, true),
-      eq(applicationStageDocumentsTable.isCustom, false),
-      isNull(applicationStageDocumentsTable.fulfilledAt),
-    ))
-    .limit(1);
-  if (openStageRequests.length > 0) return false;
-
-  const { missing } = await checkMandatoryDocsForStudent(
-    app.programId,
-    app.studentId,
-    app.level,
-  );
-  if (missing.length > 0) return false;
-
+  // Resolve the immutable set for this check without holding a second connection
+  // inside the transaction. Unlike creation preflight, a transition requires
+  // approved evidence and must not adopt data as a side effect.
+  const { mandatory } = await checkMandatoryDocs(app.programId, [], app.level);
   return db.transaction(async tx => {
+    const [current] = await tx.select({ id: applicationsTable.id }).from(applicationsTable)
+      .innerJoin(studentsTable,eq(studentsTable.id,applicationsTable.studentId))
+      .where(and(eq(applicationsTable.id, applicationId), eq(applicationsTable.studentId,app.studentId),
+        eq(applicationsTable.branchId,app.branchId!),eq(studentsTable.branchId,app.branchId!),
+        isNull(studentsTable.deletedAt),isNull(applicationsTable.deletedAt),eq(applicationsTable.stage,"missing_docs"),
+        sql`${applicationsTable.programId} IS NOT DISTINCT FROM ${app.programId}`,
+        sql`${applicationsTable.level} IS NOT DISTINCT FROM ${app.level}`)).for("update");
+    if (!current) return false;
+    const [renewal] = await tx.select({ id: applicationPassportRenewalsTable.applicationId })
+      .from(applicationPassportRenewalsTable).where(and(eq(applicationPassportRenewalsTable.applicationId, applicationId),
+        isNull(applicationPassportRenewalsTable.resolvedAt))).limit(1);
+    if (renewal) return false;
+    const openStageRequests = await tx.select({ id: applicationStageDocumentsTable.id })
+      .from(applicationStageDocumentsTable).where(and(
+        eq(applicationStageDocumentsTable.applicationId, applicationId),
+        eq(applicationStageDocumentsTable.isMissingDocNote, true),
+        isNull(applicationStageDocumentsTable.fulfilledAt),
+      )).limit(1);
+    if (openStageRequests.length > 0) return false;
+    const approved = await tx.select({ type: documentsTable.type }).from(documentsTable)
+      .where(and(eq(documentsTable.studentId, app.studentId), isNull(documentsTable.deletedAt),
+        or(isNull(documentsTable.applicationId), eq(documentsTable.applicationId, applicationId)),
+        eq(documentsTable.status, "approved"),
+        sql`coalesce(nullif(${documentsTable.fileKey}, ''), nullif(${documentsTable.fileUrl}, ''), nullif(${documentsTable.fileData}, '')) IS NOT NULL`
+      )).for("share");
+    if (!approved.length || findMissingMandatoryTypes(mandatory,new Set(approved.map(row => row.type.toLowerCase()))).length) return false;
     const changed=await tx.update(applicationsTable).set({stage:"inquiry",updatedAt:new Date()})
       .where(and(eq(applicationsTable.id,applicationId),eq(applicationsTable.stage,"missing_docs"),isNull(applicationsTable.deletedAt))).returning({id:applicationsTable.id});
     if (!changed.length) return false;
-    await writeAuditInTransaction(tx,actorUserId,"auto_stage_advance_mandatory_docs","application",applicationId,{fromStage:"missing_docs",toStage:"inquiry"});
+    await writeAuditInTransaction(tx,actorUserId,"auto_stage_advance_mandatory_docs","application",applicationId,{fromStage:"missing_docs",toStage:"inquiry",branchId:app.branchId,studentId:app.studentId});
     return true;
   });
 }

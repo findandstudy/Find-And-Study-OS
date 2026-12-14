@@ -158,6 +158,83 @@ test("document boundaries, delete races and atomic audit on real PostgreSQL", as
       assert.equal((await send(payload)).status,201);
       assert.deepEqual((await mirrors()).map(d=>d.status).sort(),["approved","pending"]);
     });
+    await t.test("only an authorized approval completes the exact request and advances once, atomically", async () => {
+      const { eq } = await import("drizzle-orm");
+      const { pipelineStagesTable } = await import("@workspace/db");
+      const { reEvaluateMandatoryDocs } = await import("../src/lib/mandatoryDocs");
+      const entry = await stageFile();
+      const appId = entry.application.id;
+      const stage = "review-" + run.slice(0,8);
+      const [target] = await db.insert(pipelineStagesTable).values({
+        key:stage+"-next",label:"Next",entityType:"application",
+      }).returning();
+      await db.insert(pipelineStagesTable).values({ key:stage,label:"Review",entityType:"application",
+        uploadPermissionLevel:"staff_only",missingDocsFulfilledTargetStageId:target.id });
+      await db.update(applicationsTable).set({stage:"missing_docs"}).where(eq(applicationsTable.id,appId));
+      const [catalog,custom] = await db.insert(applicationStageDocumentsTable).values(
+        ["passport","individual letter"].map((fileName,i) => ({
+          applicationId:appId, stage, fileName, uploadedByRole:"admin", uploadedBy:branchAdmin.id,
+          actionTargetStageKey:"missing_docs",isMissingDocNote:true,isCustom:i===1,
+        }))).returning();
+      const note = async (id:number) => (await pool.query(
+        "SELECT fulfilled_at,responded_at,responded_document_id FROM application_stage_documents WHERE id=$1",[id])).rows[0];
+      const state = async () => (await pool.query("SELECT stage FROM applications WHERE id=$1",[appId])).rows[0].stage;
+      const review = (id:number,status="approved") => call("PATCH","/api/documents/"+id,{status},true);
+      const notePath = "/api/applications/"+appId+"/missing-doc-notes/"+catalog.id;
+      const upload = async (ticket:typeof catalog) => {
+        const response = await fetch(entry.list,{method:"POST",headers:{"x-branch-admin":"1","content-type":"application/json"},
+          body:JSON.stringify({stage,fileName:"proof.pdf",fileUrl:"https://example.invalid/proof.pdf",
+            documentNameOverride:ticket.fileName,respondingToNoteId:ticket.id})});
+        assert.equal(response.status,201,await response.clone().text());
+        const uploaded = await response.json();
+        const result = (await pool.query("SELECT id,status,reviewed_by FROM documents WHERE application_id=$1 AND source_stage_document_id=$2",[appId,uploaded.id])).rows[0];
+        assert.equal(result.status,"pending");assert.equal(result.reviewed_by,null);
+        const request = await note(ticket.id);
+        assert.ok(request.responded_at);assert.equal(request.responded_document_id,result.id);assert.equal(request.fulfilled_at,null);
+        return result.id as number;
+      };
+      const before = branchAdmin.permissionOverrides as Record<string,boolean> | null;
+      await db.update(usersTable).set({permissionOverrides:{...before,"documents.verify":false}}).where(eq(usersTable.id,branchAdmin.id));
+      try {
+        const rejected = await upload(catalog);
+        const deny = await fetch(origin+notePath,{method:"PATCH",headers:{"x-branch-admin":"1","content-type":"application/json"},body:JSON.stringify({fulfilled:true})});
+        assert.equal(deny.status,403);
+        assert.equal((await call("PATCH",notePath,{fulfilled:true},true)).status,409);
+        assert.equal((await call("PATCH",notePath,{fulfilled:false},true)).status,200);
+        assert.equal((await note(catalog.id)).responded_document_id,rejected);
+        const deniedReview=await fetch(origin+"/api/documents/"+rejected,{method:"PATCH",headers:{"x-branch-admin":"1","content-type":"application/json"},body:JSON.stringify({status:"approved"})});
+        assert.equal(deniedReview.status,403);
+        assert.equal((await review(rejected,"rejected")).status,200);
+        assert.deepEqual(await note(catalog.id),{fulfilled_at:null,responded_at:null,responded_document_id:null});
+        const first = await upload(catalog);
+        const second = await upload(custom);
+        assert.equal(await state(),"missing_docs");
+        assert.equal((await review(first)).status,200);
+        assert.ok((await note(catalog.id)).fulfilled_at);
+        assert.equal((await note(custom.id)).fulfilled_at,null);
+        assert.equal(await reEvaluateMandatoryDocs(appId,admin.id),false);
+        assert.equal(await state(),"missing_docs");
+
+        const fn = "test_review_" + run.replaceAll("-","");
+        await pool.query(`CREATE FUNCTION ${fn}() RETURNS trigger LANGUAGE plpgsql AS $ BEGIN IF NEW.action='auto_stage_advance_missing_docs_fulfilled' THEN RAISE EXCEPTION 'TEST INJECTED'; END IF; RETURN NEW; END $; CREATE TRIGGER ${fn} BEFORE INSERT ON audit_logs FOR EACH ROW EXECUTE FUNCTION ${fn}()`);
+        try {
+          assert.equal((await review(second)).status,500);
+          assert.equal((await note(custom.id)).fulfilled_at,null);
+          assert.equal((await pool.query("SELECT status FROM documents WHERE id=$1",[second])).rows[0].status,"pending");
+          assert.equal(await state(),"missing_docs");
+        } finally { await pool.query(`DROP TRIGGER ${fn} ON audit_logs; DROP FUNCTION ${fn}()`); }
+        const reviews = await Promise.all([review(second),review(second)]);
+        assert.ok(reviews.some(r=>r.status===200));assert.ok(reviews.every(r=>[200,409].includes(r.status)));
+        assert.ok((await note(custom.id)).fulfilled_at);
+        assert.equal(await state(),target.key);
+        const audit = (await pool.query("SELECT user_id,changes FROM audit_logs WHERE action='auto_stage_advance_missing_docs_fulfilled' AND resource_id=$1",[appId])).rows;
+        assert.equal(audit.length,1);assert.equal(audit[0].user_id,admin.id);
+        assert.equal(JSON.parse(audit[0].changes).documentId,second);
+        assert.equal(JSON.parse(audit[0].changes).branchId,branchA.id);
+      } finally {
+        await db.update(usersTable).set({permissionOverrides:before}).where(eq(usersTable.id,branchAdmin.id));
+      }
+    });
     await t.test("stage upload stops when another visible student becomes the owner during validation", async () => {
       const { pipelineStagesTable } = await import("@workspace/db");
       const entry = await stageFile();

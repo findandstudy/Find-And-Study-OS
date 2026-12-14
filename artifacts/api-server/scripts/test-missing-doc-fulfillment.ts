@@ -2,18 +2,45 @@ import {test,mock,after} from "node:test";
 import assert from "node:assert/strict";
 import {PgDialect} from "drizzle-orm/pg-core";
 process.env.DATABASE_URL="postgres://fixture:fixture@127.0.0.1:1/fasos_apply_local";
-const {db,pool,applicationStageDocumentsTable:notes,applicationsTable:apps,pipelineStagesTable:stages}=await import("@workspace/db");
-mock.method(pool,"query",()=>{throw Error("REAL_DB_FORBIDDEN")});mock.method(pool,"connect",()=>{throw Error("REAL_DB_FORBIDDEN")});
-const dialect=new PgDialect(),updates:Array<{data:any;query:any}>=[],errors:unknown[]=[],locks:unknown[]=[];
-mock.method(console,"error",(...args)=>errors.push(args));
-mock.method(db,"transaction",async(fn:any)=>fn(db));
-mock.method(db,"execute",async(q:any)=>{locks.push(dialect.sqlToQuery(q));return {rows:[]}});
-mock.method(db,"select",(fields:any)=>({from:(table:any)=>({where:(where:any)=>{const q=dialect.sqlToQuery(where);let rows:any[]=[];if(table===notes&&fields.fileName)rows=[{id:11,stage:"final_acceptance",fileName:"passport",actionTargetStageKey:null},{id:12,stage:"final_acceptance",fileName:"passport",actionTargetStageKey:null},{id:13,stage:"final_acceptance",fileName:"transcript",actionTargetStageKey:null}];else if(table===apps)rows=[{stage:"inquiry"}];else if(table!==notes&&table!==stages)throw Error("UNEXPECTED_TABLE");const p=Promise.resolve(rows);return Object.assign(p,{limit:()=>p});}})}));
-mock.method(db,"update",(table:any)=>{assert.equal(table,notes);return {set:(data:any)=>({where:async(where:any)=>updates.push({data,query:dialect.sqlToQuery(where)})})};});
+const {db,pool,applicationStageDocumentsTable:notes,applicationsTable:apps,documentsTable:docs,
+  applicationPassportRenewalsTable:renewals,auditLogsTable:audit}=await import("@workspace/db");
+mock.method(pool,"query",()=>{throw Error("REAL_DB_FORBIDDEN")});
+mock.method(pool,"connect",()=>{throw Error("REAL_DB_FORBIDDEN")});
+const dialect = new PgDialect();
 const {handleMissingDocFulfillment}=await import("../src/lib/missingDocsFulfillment");
-test("catalog matching uses bound scalar IN lists, preserves scope and records current response without approval",async()=>{
- await handleMissingDocFulfillment(7,"passport",15,43);
- assert.deepEqual(errors,[]);assert.equal(locks.length,1);const fulfilled=updates.find(v=>v.data.fulfilledAt);assert.ok(fulfilled);assert.deepEqual(fulfilled.query.params,[11,12]);assert.ok(!fulfilled.query.sql.includes("ANY"));assert.equal(fulfilled.data.respondedDocumentId,43);assert.ok(!("status" in fulfilled.data));
- const custom=updates.find(v=>!v.data.fulfilledAt);assert.ok(custom);assert.ok(custom.query.params.includes(7)&&custom.query.params.includes("final_acceptance"));assert.ok(!custom.query.sql.includes("ANY"));
-});
+
+for (const approved of [false,true]) {
+  test("only the locked approved document can fulfill matching requests, approved="+approved,async()=>{
+    const updates:Array<{data:any;query:any}>=[],audits:any[]=[];
+    const tx={
+      select:(fields:any)=>({from:(table:any)=>({where:(where:any)=>{
+        const query=dialect.sqlToQuery(where);
+        let rows:any[]=[];
+        if(table===apps) rows=[{stage:"inquiry",branchId:4}];
+        else if(table===docs) {
+          assert.match(query.sql,/deleted_at.*is null/i);
+          assert.match(query.sql,/reviewed_by/);
+          for(const p of [7,15,43,29,"approved"]) assert.ok(query.params.includes(p));
+          rows=approved?[{type:"passport"}]:[];
+        } else if(table===notes&&fields.fileName) {
+          assert.ok(query.params.includes(7));
+          rows=[11,12,13,14,15].map(id=>({id,stage:"final_acceptance",fileName:id===13?"transcript":"passport",
+            actionTargetStageKey:null,isCustom:id===14,response:id===15?1000:null}));
+        } else if(table===notes) rows=[{id:13}];
+        else assert.equal(table,renewals);
+        const result=Promise.resolve(rows);
+        return Object.assign(result,{limit:()=>result,orderBy:()=>result,for:()=>result});
+      }})}),
+      update:(table:any)=>{assert.equal(table,notes);return {set:(data:any)=>({where:async(where:any)=>updates.push({data,query:dialect.sqlToQuery(where)})})};},
+      insert:(table:any)=>{assert.equal(table,audit);return {values:async(data:any)=>audits.push(data)};},
+    };
+    await handleMissingDocFulfillment(tx as any,7,29,43,15);
+    assert.equal(updates.length,Number(approved));assert.equal(audits.length,Number(approved));
+    if (!approved) return;
+    const [fulfilled]=updates;
+    assert.deepEqual(fulfilled.query.params,[7,11,12]);assert.ok(!fulfilled.query.sql.includes("ANY"));
+    assert.ok(fulfilled.data.fulfilledAt);assert.equal(fulfilled.data.respondedDocumentId,43);assert.ok(!("status" in fulfilled.data));
+    assert.equal(audits[0].userId,15);assert.equal(audits[0].resourceId,7);
+  });
+}
 after(async()=>{await pool.end();mock.restoreAll();});
