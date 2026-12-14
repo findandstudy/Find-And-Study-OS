@@ -1,4 +1,5 @@
-import { intakeBranch, requireActiveBranch, activeAgencyBranches } from "../branchAssignment";
+import { currentAgencyBranches } from "./matchScope";
+import { intakeBranch, requireActiveBranch } from "../branchAssignment";
 // FAZ 3 — AI agent lead capture & document tracking.
 //
 // This module turns the inbox intake bot from a "replier" into a funnel
@@ -6,9 +7,8 @@ import { intakeBranch, requireActiveBranch, activeAgencyBranches } from "../bran
 // engine calls in here to:
 //   1. Run a SEPARATE, confident-only structured extraction (own Claude call,
 //      test-overridable) over the conversation transcript.
-//   2. Idempotently create OR update a native Lead, matched by phone/email so a
-//      duplicate is never produced, link it to the conversation, and advance
-//      the pipeline stage forward (never downgrade).
+//   2. Create a new lead or fill an already-linked record. Possible matches
+//      are held for staff. Advance the pipeline stage forward only.
 //   3. Compute which level-appropriate documents are still missing so the bot
 //      can prompt for them. Real inbound files are persisted by
 //      inboundDocumentPersistence.ts after byte-level validation.
@@ -533,7 +533,7 @@ export async function captureLeadFromConversation(opts: {
     const validOwner = async (owner: { branchId: number | null; agentId: number | null }) => {
       if (owner.branchId == null) return false;
       await requireActiveBranch(tx, owner.branchId);
-      return owner.agentId == null || (await activeAgencyBranches(tx, owner.agentId)).includes(owner.branchId);
+      return owner.agentId == null || (await currentAgencyBranches(tx, owner.agentId)).includes(owner.branchId);
     };
     const existingLeadId = live.leadId;
     const studentId = live.studentId;

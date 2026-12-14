@@ -1,7 +1,7 @@
 import { db, leadsTable, studentsTable, agentsTable, branchesTable, channelAccountsTable } from "@workspace/db";
 import { and, eq, isNull, or, sql } from "drizzle-orm";
 import { toE164 } from "./phone";
-import { activeAgencyBranches } from "../branchAssignment";
+import { currentAgencyBranches } from "./matchScope";
 
 export interface IdentityCandidate {
   type: "lead" | "student" | "agent";
@@ -191,7 +191,7 @@ export async function verifiedOwner(tx: IdentityTx, proof: SignedSender, candida
       eq(agentsTable.id, candidate.id), eq(agentsTable.phoneE164, phone), isNull(agentsTable.deletedAt),
       eq(agentsTable.status, "active"),
     )).for("share");
-    if (!agency || !(await activeAgencyBranches(tx, agency.id)).length) return false;
+    if (!agency || !(await currentAgencyBranches(tx, agency.id)).length) return false;
   } else {
     const rows = candidate.type === "student"
       ? await tx.select({ branchId: studentsTable.branchId, agentId: studentsTable.agentId }).from(studentsTable).where(and(
@@ -207,11 +207,7 @@ export async function verifiedOwner(tx: IdentityTx, proof: SignedSender, candida
     const [branch] = await tx.select({ id: branchesTable.id }).from(branchesTable)
       .where(and(eq(branchesTable.id, owner.branchId), isNull(branchesTable.archivedAt))).for("share");
     if (!branch) return false;
-    if (owner.agentId != null) {
-      const [agency] = await tx.select({ id: agentsTable.id }).from(agentsTable)
-        .where(and(eq(agentsTable.id, owner.agentId), isNull(agentsTable.deletedAt), eq(agentsTable.status, "active"))).for("share");
-      if (!agency || !(await activeAgencyBranches(tx, agency.id)).includes(branch.id)) return false;
-    }
+    if (owner.agentId != null && !(await currentAgencyBranches(tx, owner.agentId)).includes(branch.id)) return false;
   }
   const match = await resolveIdentity({ phone }, tx);
   return match.outcome === "strong" && match.candidates[0].type === candidate.type && match.candidates[0].id === candidate.id;

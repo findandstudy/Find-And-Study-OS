@@ -43,7 +43,8 @@ import { validate, getValidated } from "../middlewares/validate";
 import { requireAuth, requireRole, requireAgentStaffPermission, logAudit } from "../lib/auth";
 import { toLatinUpper, normalizePhoneField, containsNonLatinLetter, NON_LATIN_NAME_CODE } from "../lib/textNormalize";
 import { STAFF_ROLES, ADMIN_ROLES, isAgentRole } from "../lib/roles";
-import { resolveIdentity } from "../lib/inbox/identityResolver";
+import { lockIdentityKeys, resolveIdentity, type IdentityCandidate } from "../lib/inbox/identityResolver";
+import { visibleMatch } from "../lib/inbox/matchScope";
 import {
   sendWhatsAppText,
   sendWhatsAppTemplate,
@@ -440,7 +441,7 @@ async function lockInboxAiScope(
   conversationId: number,
   expected: AiScope,
 ) {
-  await lockWriteActor(tx, req, [
+  const grants = await lockWriteActor(tx, req, [
     ...(expected.leadId ? ["leads.view"] : []),
     ...(expected.studentId ? ["students.view"] : []),
   ]);
@@ -455,6 +456,7 @@ async function lockInboxAiScope(
   if (expected.studentId) await tx.select({ id: studentsTable.id }).from(studentsTable)
     .where(eq(studentsTable.id, expected.studentId)).for("share");
   if ((await inboxAiScope(req, conversationId))?.key !== expected.key) throw new WriteAuthorityChanged();
+  return grants;
 }
 
 async function summaryInput(id: number, scope: AiScope, executor?: Parameters<Parameters<typeof db.transaction>[0]>[0]) {
@@ -2482,65 +2484,104 @@ router.patch(
   },
 );
 
+type InboxTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+async function lockMatchContext(tx: InboxTx, req: Request, id: number, scope: AiScope, create = false) {
+  const grants = await lockInboxAiScope(tx, req, id, scope);
+  if (create && (!grants.has("leads.view") || !grants.has("leads.create"))) throw new WriteAuthorityChanged();
+  const [contact] = await tx.select().from(externalContactsTable)
+    .where(eq(externalContactsTable.id, scope.contactId)).for("update");
+  if (!contact || contact.isBlocked || contact.channel !== scope.channel) throw new WriteAuthorityChanged();
+  const actor = req.user!;
+  const threads = await tx.select({ id: conversationsTable.id, assigned: conversationsTable.assignedToId,
+    account: conversationsTable.channelAccountId, channel: conversationsTable.channel }).from(conversationsTable)
+    .where(eq(conversationsTable.externalContactId, contact.id)).orderBy(conversationsTable.id).for("share");
+  const thread = threads.find(t => t.id === id);
+  if (!thread) throw new WriteAuthorityChanged();
+  if (thread.account != null) {
+    const [active] = await tx.select({ id: channelAccountsTable.id }).from(channelAccountsTable).where(and(
+      eq(channelAccountsTable.id, thread.account), eq(channelAccountsTable.channel, thread.channel),
+      eq(channelAccountsTable.isActive, true), eq(channelAccountsTable.status, "active"),
+    )).for("share");
+    if (!active) throw new WriteAuthorityChanged();
+  }
+  // Linking changes the shared contact. Every affected thread must be visible.
+  for (const sibling of threads) {
+    if (sibling.channel !== scope.channel || sibling.account !== thread.account ||
+        (sibling.id !== id && (await inboxAiScope(req, sibling.id))?.contactId !== contact.id))
+      throw new WriteAuthorityChanged();
+    if (sibling.assigned && actor.role !== "super_admin") {
+      const [owner] = await tx.select({ branch: usersTable.branchId }).from(usersTable)
+        .where(and(eq(usersTable.id, sibling.assigned), isNull(usersTable.deletedAt), eq(usersTable.isActive, true))).for("share");
+      if (!owner?.branch || owner.branch !== actor.branchId) throw new WriteAuthorityChanged();
+    }
+  }
+  const source = contact.leadId ? await visibleMatch(tx, actor, grants, { type: "lead", id: contact.leadId }) : null;
+  if ((contact.leadId && !source) ||
+      (scope.studentId && !await visibleMatch(tx, actor, grants, { type: "student", id: scope.studentId })) ||
+      (contact.agentId && !await visibleMatch(tx, actor, grants, { type: "agent", id: contact.agentId })))
+    throw new WriteAuthorityChanged();
+  return { contact, grants, source, thread };
+}
+
 router.post(
   "/inbox/conversations/:id/match",
   requireAuth,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   async (req, res): Promise<void> => {
-    const id = parseInt(String(req.params.id), 10);
-    const { type, entityId } = req.body as { type: "lead" | "student" | "agent"; entityId: number };
-    if (!id || !type || !entityId) {
-      res.status(400).json({ error: "type and entityId are required" });
+    const id = staffAssistId(req.params.id);
+    const parsed = z.object({
+      type: z.enum(["lead", "student", "agent"]), entityId: z.number().int().positive().max(2147483647),
+    }).strict().safeParse(req.body);
+    if (!id || !parsed.success) {
+      res.status(400).json({ error: "Invalid match" });
       return;
     }
-    const [conv] = await db.select().from(conversationsTable).where(eq(conversationsTable.id, id));
-    if (!conv || !conv.externalContactId) {
-      res.status(404).json({ error: "Conversation has no external contact" });
-      return;
-    }
-    const updates: { leadId: number | null; studentId: number | null; agentId: number | null } = {
-      leadId: null,
-      studentId: null,
-      agentId: null,
-    };
-    if (type === "lead") updates.leadId = entityId;
-    if (type === "student") updates.studentId = entityId;
-    if (type === "agent") updates.agentId = entityId;
+    const { type, entityId } = parsed.data;
+    const scope = await inboxAiScope(req, id);
+    if (!scope) { res.status(404).json({ error: "Not found" }); return; }
+    const actor = req.user!;
+    const result = await db.transaction(async tx => {
+      const { contact, grants, source } = await lockMatchContext(tx, req, id, scope);
+      const target = await visibleMatch(tx, actor, grants, { type, id: entityId });
+      if (!target) return "denied";
+      if ((contact.agentId && (type !== "agent" || contact.agentId !== entityId)) ||
+          (contact.studentId && (type !== "student" || contact.studentId !== entityId)) ||
+          (contact.leadId && type !== "student" && (type !== "lead" || contact.leadId !== entityId)))
+        return "conflict";
 
-    // When re-matching a lead-linked conversation to a student, retain the lead
-    // relationship and adopt its staged documents. The lead keeps the original
-    // university/program intent while the student becomes the active entity.
-    if (type === "student") {
-      const [contact] = await db
-        .select({ leadId: externalContactsTable.leadId })
-        .from(externalContactsTable)
-        .where(eq(externalContactsTable.id, conv.externalContactId));
-      if (contact?.leadId != null) {
-        updates.leadId = contact.leadId;
-        await db
-          .update(documentsTable)
-          .set({ studentId: entityId })
-          .where(and(
-            eq(documentsTable.leadId, contact.leadId),
-            isNull(documentsTable.studentId),
-            isNull(documentsTable.deletedAt),
-          ));
-        // Record the lead→student relationship (fill-only) so future doc
-        // adoption and cross-entity lookups can traverse it.
-        await db
-          .update(leadsTable)
-          .set({ convertedStudentId: entityId })
-          .where(and(eq(leadsTable.id, contact.leadId), isNull(leadsTable.convertedStudentId)));
-        await recomputeStudentPhoto(entityId);
+      if (type === "lead") {
+        const [lead] = await tx.select({ converted: leadsTable.convertedStudentId }).from(leadsTable)
+          .where(eq(leadsTable.id, entityId));
+        if (!lead || lead.converted) return "conflict";
       }
-    }
-
-    await db.update(externalContactsTable).set(updates).where(eq(externalContactsTable.id, conv.externalContactId));
-    await db.update(conversationsTable).set({ unmatched: false }).where(eq(conversationsTable.id, id));
-    // Single-owner rule: adopt the chain owner onto the conversation (or
-    // null-fill the chain from the conversation owner) right after linking.
-    await syncConversationOwner(id, req.user!.id, req.ip);
-    await logAudit(req.user!.id, "match_conversation", "conversation", id, { type, entityId }, req.ip);
+      if (source && type === "student") {
+        if (source.branchId !== target.branchId || source.agentId !== target.agentId) return "denied";
+        const [relation] = await tx.select({ converted: leadsTable.convertedStudentId,
+          origin: studentsTable.originLeadId }).from(leadsTable)
+          .innerJoin(studentsTable, eq(studentsTable.id, entityId))
+          .where(eq(leadsTable.id, source.id));
+        if (!relation || (relation.converted !== null && relation.converted !== entityId) ||
+            (relation.origin !== null && relation.origin !== source.id) ||
+            (relation.converted !== entityId && relation.origin !== source.id)) return "conflict";
+        // A CRM match alone does not authorize adoption of a staged file.
+        // Leave existing documents and conversion history intact.
+      }
+      await tx.update(externalContactsTable).set({
+        leadId: type === "lead" ? entityId : contact.leadId,
+        studentId: type === "student" ? entityId : contact.studentId,
+        agentId: type === "agent" ? entityId : contact.agentId,
+      }).where(eq(externalContactsTable.id, contact.id));
+      await tx.update(conversationsTable).set({
+        unmatched: false,
+        ...(target.assignedToId ? { assignedToId: target.assignedToId } : {}),
+      }).where(eq(conversationsTable.id, id));
+      await writeAuditInTransaction(tx, actor.id, "match_conversation", "conversation", id,
+        { type, entityId, branchId: target.branchId }, req.ip);
+      return "ok";
+    });
+    if (result === "denied") { res.status(404).json({ error: "Not found" }); return; }
+    if (result === "conflict") { res.status(409).json({ error: "MATCH_REVIEW_REQUIRED" }); return; }
     res.json({ ok: true });
   },
 );
@@ -2550,18 +2591,22 @@ router.get(
   requireAuth,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   async (req, res): Promise<void> => {
-    const id = parseInt(String(req.params.id), 10);
-    const [conv] = await db.select().from(conversationsTable).where(eq(conversationsTable.id, id));
-    if (!conv || !conv.externalContactId) {
-      res.json({ outcome: "none", candidates: [] });
-      return;
-    }
-    const [contact] = await db.select().from(externalContactsTable).where(eq(externalContactsTable.id, conv.externalContactId));
-    if (!contact) {
-      res.json({ outcome: "none", candidates: [] });
-      return;
-    }
-    const result = await resolveIdentity({ phone: contact.phone, email: contact.email });
+    res.setHeader("Cache-Control", "private, no-store");
+    const id = staffAssistId(req.params.id);
+    const scope = id && await inboxAiScope(req, id);
+    if (!id || !scope) { res.status(404).json({ error: "Not found" }); return; }
+    const result = await db.transaction(async tx => {
+      const { contact, grants } = await lockMatchContext(tx, req, id, scope);
+      const matches = await resolveIdentity({ phone: contact.phoneE164 || contact.phone, email: contact.email }, tx);
+      const candidates: IdentityCandidate[] = [];
+      for (const candidate of matches.candidates) {
+        const row = await visibleMatch(tx, req.user!, grants, candidate);
+        if (!row) continue;
+        candidates.push({ type: row.type, id: row.id, displayName: [row.firstName, row.lastName].filter(Boolean).join(" "),
+          email: row.email, phone: row.phone });
+      }
+      return { outcome: !candidates.length ? "none" : candidates.length === 1 ? "strong" : "ambiguous", candidates };
+    });
     res.json(result);
   },
 );
@@ -2648,6 +2693,74 @@ const createLeadFromConversationBodySchema = z.object({
   phone: z.string().max(50).nullable().optional(),
 });
 
+// Both creation controls use a single fresh session, identity lock, duplicate
+// check and audit. A caller cannot replace a linked identity by creating a lead.
+async function createInboxLead(req: Request, res: ExpressResponse, id: number,
+  input?: z.infer<typeof createLeadFromConversationBodySchema>) {
+  res.setHeader("Cache-Control", "private, no-store");
+  const scope = await inboxAiScope(req, id);
+  if (!scope) { res.status(404).json({ error: "Not found" }); return; }
+  const [before] = await db.select().from(externalContactsTable)
+    .where(eq(externalContactsTable.id, scope.contactId));
+  if (!before) { res.status(404).json({ error: "Not found" }); return; }
+  const name = (input?.fullName || before.displayName || "Unknown").trim();
+  if (!name || containsNonLatinLetter(name)) {
+    res.status(400).json({ error: NON_LATIN_NAME_CODE + ":fullName: This field must contain only Latin letters." });
+    return;
+  }
+  const [firstName, ...rest] = name.split(/\s+/);
+  const email = input?.email?.trim().toLowerCase() || before.email?.trim().toLowerCase() || null;
+  const phone = input?.phone?.trim() || before.phoneE164 || before.phone || null;
+  const phoneE164 = toE164(phone);
+  const phoneLabel = phone ? normalizePhoneField(phone) : null;
+  const actor = req.user!;
+  const result = await db.transaction(async tx => {
+    await lockIdentityKeys(tx, [
+      email && "email:" + email, before.email && "email:" + before.email.trim().toLowerCase(),
+      phoneE164 && "phone:" + phoneE164, before.phoneE164 && "phone:" + before.phoneE164,
+      phoneLabel && "phone:" + phoneLabel,
+    ]);
+    const { contact, grants, thread } = await lockMatchContext(tx, req, id, scope, true);
+    if (contact.email !== before.email || contact.phone !== before.phone ||
+        contact.phoneE164 !== before.phoneE164 || contact.displayName !== before.displayName)
+      throw new WriteAuthorityChanged();
+    if (contact.leadId || contact.agentId || contact.studentId) return { conflict: true } as const;
+
+    const duplicate = await resolveIdentity({ phone, email, alternateEmail: contact.email, legacyLeadPhone: phoneLabel }, tx);
+    const storedPhone = contact.phoneE164 || contact.phone;
+    const previous = storedPhone && storedPhone !== phone ? await resolveIdentity({ phone: storedPhone }, tx) : null;
+    const only = duplicate.outcome === "strong" ? duplicate.candidates[0] : null;
+    if (only?.type === "lead" && (!previous || previous.candidates.every(c => c.type === "lead" && c.id === only.id))) {
+      const visible = await visibleMatch(tx, actor, grants, only);
+      if (visible) {
+        const { id, firstName, lastName, phone, email, status } = visible;
+        return { conflict: true, candidate: { id, firstName, lastName, phone, email, status } } as const;
+      }
+    }
+    if (duplicate.outcome !== "none" || previous?.candidates.length) return { conflict: true } as const;
+    const [lead] = await tx.insert(leadsTable).values({
+      branchId: actor.role === "super_admin" ? await intakeBranch(tx) : await requireActiveBranch(tx, actor.branchId),
+      season: await getCurrentSeason(tx), firstName: toLatinUpper(firstName).slice(0, 100),
+      lastName: toLatinUpper(rest.join(" ") || "Contact").slice(0, 100),
+      email, phone: phoneLabel, phoneE164, source: thread.channel, status: "new", ...directOrigin(),
+    }).onConflictDoNothing().returning();
+    if (!lead) return { conflict: true } as const;
+    await tx.update(externalContactsTable).set({ leadId: lead.id }).where(eq(externalContactsTable.id, contact.id));
+    await tx.update(conversationsTable).set({ unmatched: false }).where(eq(conversationsTable.id, id));
+    await writeAuditInTransaction(tx, actor.id, input ? "create_lead_from_inbox_smart" : "create_lead_from_inbox",
+      "lead", lead.id, { conversationId: id, branchId: lead.branchId }, req.ip);
+    return { lead, account: thread.account, conflict: false } as const;
+  });
+  if (result.conflict) {
+    res.status(409).json("candidate" in result
+      ? { error: "LEAD_EXISTS", candidate: result.candidate } : { error: "MATCH_REVIEW_REQUIRED" });
+    return;
+  }
+  await applyLeadAssignmentRules({ ...result.lead, channelAccountId: result.account }, req.ip);
+  await syncConversationOwner(id, actor.id, req.ip);
+  res.status(201).json({ ok: true, leadId: result.lead.id });
+}
+
 router.post(
   "/inbox/conversations/:id/create-lead",
   requireAuth,
@@ -2659,102 +2772,7 @@ router.post(
       params: typeof conversationIdParamSchema;
       body: typeof createLeadFromConversationBodySchema;
     }>(req);
-    const id = params.id;
-
-    const [conv] = await db.select().from(conversationsTable).where(eq(conversationsTable.id, id));
-    if (!conv || !conv.externalContactId) {
-      res.status(404).json({ error: "Conversation not found or has no external contact" });
-      return;
-    }
-    const [contact] = await db
-      .select()
-      .from(externalContactsTable)
-      .where(eq(externalContactsTable.id, conv.externalContactId));
-    if (!contact) {
-      res.status(404).json({ error: "External contact not found" });
-      return;
-    }
-
-    // Parse fullName into first/last
-    const trimmedName = body.fullName.trim();
-    // Latin-only name enforcement — reject non-Latin (Arabic/Cyrillic/CJK)
-    // names before any record is created (mirrors embed/students/leads).
-    if (containsNonLatinLetter(trimmedName)) {
-      res.status(400).json({ error: `${NON_LATIN_NAME_CODE}:fullName: This field must contain only Latin letters.` });
-      return;
-    }
-    const parts = trimmedName.split(/\s+/).filter(Boolean);
-    const firstName = parts[0] || trimmedName;
-    const lastName = parts.slice(1).join(" ") || "Contact";
-
-    const email = body.email?.trim().toLowerCase() || contact.email || null;
-    const phoneForCheck = body.phone?.trim() || contact.phone || null;
-
-    // Duplicate lead guard — uses resolveIdentity to avoid re-implementing phone/email normalisation
-    const resolution = await resolveIdentity({ phone: phoneForCheck, email });
-    const existingLead = resolution.candidates.find((c) => c.type === "lead");
-    if (existingLead) {
-      const [candidate] = await db
-        .select({
-          id: leadsTable.id,
-          firstName: leadsTable.firstName,
-          lastName: leadsTable.lastName,
-          email: leadsTable.email,
-          phone: leadsTable.phone,
-          status: leadsTable.status,
-        })
-        .from(leadsTable)
-        .where(and(eq(leadsTable.id, existingLead.id), isNull(leadsTable.deletedAt)));
-      if (candidate) {
-        res.status(409).json({ error: "LEAD_EXISTS", candidate });
-        return;
-      }
-    }
-
-    // Single TX: insert lead + link external_contact + mark conversation matched
-    const lead = await db.transaction(async (tx) => {
-      const [inserted] = await tx
-        .insert(leadsTable)
-        .values({
-          branchId: req.user!.role === "super_admin" ? await intakeBranch(tx) : await requireActiveBranch(tx, req.user!.branchId),
-          season: await getCurrentSeason(tx),
-          firstName: toLatinUpper(firstName).slice(0, 100),
-          lastName: toLatinUpper(lastName).slice(0, 100),
-          email: email || null,
-          phone: phoneForCheck ? normalizePhoneField(phoneForCheck) : null,
-          phoneE164: contact.phoneE164 || null,
-          source: conv.channel,
-          status: "new",
-          ...directOrigin(),
-        })
-        .returning();
-
-      await tx
-        .update(externalContactsTable)
-        .set({ leadId: inserted.id })
-        .where(eq(externalContactsTable.id, contact.id));
-
-      await tx
-        .update(conversationsTable)
-        .set({ unmatched: false })
-        .where(eq(conversationsTable.id, id));
-
-      return inserted;
-    });
-
-    await applyLeadAssignmentRules({ ...lead, channelAccountId: conv.channelAccountId }, req.ip);
-    // Single-owner rule: sync conversation ⇄ freshly created lead ownership.
-    await syncConversationOwner(id, req.user!.id, req.ip);
-    await logAudit(
-      req.user!.id,
-      "create_lead_from_inbox_smart",
-      "lead",
-      lead.id,
-      { conversationId: id, method: "ai_prefill" },
-      req.ip,
-    );
-
-    res.status(201).json({ ok: true, leadId: lead.id });
+    await createInboxLead(req, res, params.id, body);
   },
 );
 
@@ -2763,48 +2781,9 @@ router.post(
   requireAuth,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   async (req, res): Promise<void> => {
-    const id = parseInt(String(req.params.id), 10);
-    const [conv] = await db.select().from(conversationsTable).where(eq(conversationsTable.id, id));
-    if (!conv || !conv.externalContactId) {
-      res.status(404).json({ error: "Conversation has no external contact" });
-      return;
-    }
-    const [contact] = await db.select().from(externalContactsTable).where(eq(externalContactsTable.id, conv.externalContactId));
-    if (!contact) {
-      res.status(404).json({ error: "External contact not found" });
-      return;
-    }
-    const displayName = contact.displayName || "Unknown";
-    // Latin-only name enforcement — a non-Latin WhatsApp/chat display name must
-    // not create a lead; staff can use the smart-new-lead flow to type a Latin name.
-    if (containsNonLatinLetter(displayName)) {
-      res.status(400).json({ error: `${NON_LATIN_NAME_CODE}:fullName: This field must contain only Latin letters.` });
-      return;
-    }
-    const [firstName, ...rest] = displayName.split(/\s+/);
-    const lastName = rest.join(" ") || "Contact";
-    const [lead] = await db.transaction(async tx => tx
-      .insert(leadsTable)
-      .values({
-        branchId: req.user!.role === "super_admin" ? await intakeBranch(tx) : await requireActiveBranch(tx, req.user!.branchId),
-        season: await getCurrentSeason(tx),
-        firstName: toLatinUpper(firstName).slice(0, 100),
-        lastName: toLatinUpper(lastName).slice(0, 100),
-        email: contact.email || null,
-        phone: contact.phone ? normalizePhoneField(contact.phone) : null,
-        phoneE164: contact.phoneE164 || null,
-        source: conv.channel,
-        status: "new",
-        ...directOrigin(),
-      })
-      .returning());
-    await db.update(externalContactsTable).set({ leadId: lead.id }).where(eq(externalContactsTable.id, contact.id));
-    await db.update(conversationsTable).set({ unmatched: false }).where(eq(conversationsTable.id, id));
-    await applyLeadAssignmentRules({ ...lead, channelAccountId: conv.channelAccountId }, req.ip);
-    // Single-owner rule: sync conversation ⇄ freshly created lead ownership.
-    await syncConversationOwner(id, req.user!.id, req.ip);
-    await logAudit(req.user!.id, "create_lead_from_inbox", "lead", lead.id, { conversationId: id }, req.ip);
-    res.status(201).json({ ok: true, leadId: lead.id });
+    const id = staffAssistId(req.params.id);
+    if (!id) { res.status(400).json({ error: "Invalid conversation" }); return; }
+    await createInboxLead(req, res, id);
   },
 );
 

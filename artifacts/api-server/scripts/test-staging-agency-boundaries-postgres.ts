@@ -120,6 +120,108 @@ test("staging access boundaries with disposable organisations and sessions", asy
     assert.deepEqual(ids(await request(reviewer, dashboard)), []);
   });
 
+  await t.test("inbox suggestions and manual matches share current owner, branch and role limits", async () => {
+    const { externalContactsTable, conversationsTable, auditLogsTable } = await import("@workspace/db");
+    const reviewer = await actor("staff"), other = await actor("staff"), admin = await actor("admin");
+    const [own, remote, hidden] = await db.insert(studentsTable).values([
+      { ...person(), branchId:local.id, assignedToId:reviewer.id },
+      { ...person(), branchId:away.id, assignedToId:reviewer.id },
+      { ...person(), branchId:local.id, assignedToId:other.id },
+    ]).returning();
+    const [contact] = await db.insert(externalContactsTable).values({
+      channel:"web_chat", externalId:randomUUID(), email:remote.email,
+    }).returning();
+    const [thread] = await db.insert(conversationsTable).values({
+      channel:"web_chat", externalContactId:contact.id, assignedToId:reviewer.id, type:"external", unmatched:true,
+      needsHuman:true, botEnabled:false,
+    }).returning();
+    const path = "/inbox/conversations/" + thread.id;
+    const inspect = (who = reviewer) => request(who, path + "/match-suggestions");
+    const link = (entityId:number, who=reviewer, type="student") =>
+      request(who, path + "/match", "POST", { type, entityId });
+    assert.equal((await inspect(other)).status,404);
+    const outOfScope = await inspect(admin);
+    assert.equal(outOfScope.status,200);
+    assert.deepEqual(outOfScope.data,{outcome:"none",candidates:[]});
+    assert.equal((await link(remote.id, admin)).status,404);
+    assert.equal((await link(remote.id)).status,404);
+    assert.equal((await link(own.id, other)).status,404);
+    assert.equal((await link(own.id, reviewer, "unexpected")).status,400);
+    await db.update(usersTable).set({permissionOverrides:{"records.view_others":false}}).where(eq(usersTable.id,reviewer.id));
+    assert.equal((await link(hidden.id)).status,404);
+    await db.update(externalContactsTable).set({email:own.email}).where(eq(externalContactsTable.id,contact.id));
+    const allowed = await inspect();
+    assert.deepEqual(allowed.data.candidates.map((c:{id:number}) => c.id),[own.id]);
+    assert.match(allowed.cache ?? "",/no-store/);
+    await db.update(usersTable).set({permissionOverrides:{"students.view":false}}).where(eq(usersTable.id,reviewer.id));
+    assert.deepEqual((await inspect()).data.candidates,[]);
+    assert.equal((await link(own.id)).status,404);
+    assert.equal((await db.select().from(externalContactsTable).where(eq(externalContactsTable.id,contact.id)))[0].studentId,null);
+    await db.update(usersTable).set({permissionOverrides:{}}).where(eq(usersTable.id,reviewer.id));
+    assert.equal((await link(own.id)).status,200);
+    const [linked] = await db.select().from(externalContactsTable).where(eq(externalContactsTable.id,contact.id));
+    assert.equal(linked.studentId,own.id);
+    const [after] = await db.select().from(conversationsTable).where(eq(conversationsTable.id,thread.id));
+    assert.equal(after.unmatched,false);
+    assert.equal(after.botEnabled,false);
+    assert.equal((await link(hidden.id,admin)).status,409);
+    const entries = (await db.select().from(auditLogsTable).where(eq(auditLogsTable.resourceId,thread.id)))
+      .filter(row => row.action === "match_conversation");
+    assert.equal(entries.length,1);
+    assert.equal(JSON.parse(entries[0].changes!).branchId,local.id);
+  });
+
+  await t.test("manual matching cannot turn an unrelated lead into a student or transfer staged files", async () => {
+    const { externalContactsTable, conversationsTable, leadsTable } = await import("@workspace/db");
+    const admin = await actor("admin");
+    const [lead] = await db.insert(leadsTable).values({ ...person(), branchId:local.id }).returning();
+    const [student] = await db.insert(studentsTable).values({ ...person(), branchId:local.id }).returning();
+    const [file] = await db.insert(documentsTable).values({ leadId:lead.id, type:"passport", name:"synthetic" }).returning();
+    const [contact] = await db.insert(externalContactsTable).values({
+      channel:"web_chat", externalId:randomUUID(), leadId:lead.id,
+    }).returning();
+    const [thread] = await db.insert(conversationsTable).values({
+      channel:"web_chat", externalContactId:contact.id, type:"external",
+    }).returning();
+    const path = "/inbox/conversations/" + thread.id;
+    const result = await request(admin, path + "/match","POST",{type:"student",entityId:student.id});
+    assert.equal(result.status,409);
+    assert.equal((await db.select().from(documentsTable).where(eq(documentsTable.id,file.id)))[0].studentId,null);
+    assert.equal((await db.select().from(leadsTable).where(eq(leadsTable.id,lead.id)))[0].convertedStudentId,null);
+    assert.equal((await db.select().from(externalContactsTable).where(eq(externalContactsTable.id,contact.id)))[0].studentId,null);
+  });
+
+  await t.test("both inbox creation controls conceal foreign duplicates, check grants and commit one fresh lead", async () => {
+    const { externalContactsTable, conversationsTable, leadsTable } = await import("@workspace/db");
+    const admin = await actor("admin");
+    const [existing] = await db.insert(leadsTable).values({ ...person(), branchId:away.id }).returning();
+    const [contact] = await db.insert(externalContactsTable).values({
+      channel:"web_form", externalId:randomUUID(), displayName:"Synthetic Lead", email:existing.email,
+    }).returning();
+    const [thread] = await db.insert(conversationsTable).values({
+      channel:"web_form", externalContactId:contact.id, type:"external", unmatched:true,
+    }).returning();
+    const path = "/inbox/conversations/" + thread.id;
+    const smart = () => request(admin, path + "/create-lead","POST",{fullName:"Synthetic Lead"});
+    const basic = () => request(admin, path + "/match/new-lead","POST",{});
+    for (const submit of [smart,basic]) {
+      const response = await submit();
+      assert.equal(response.status,409);
+      assert.deepEqual(response.data,{error:"MATCH_REVIEW_REQUIRED"});
+    }
+    await db.update(externalContactsTable).set({email:person().email}).where(eq(externalContactsTable.id,contact.id));
+    await db.update(usersTable).set({permissionOverrides:{"leads.create":false}}).where(eq(usersTable.id,admin.id));
+    assert.equal((await smart()).status,403);
+    assert.equal((await basic()).status,403);
+    await db.update(usersTable).set({permissionOverrides:{}}).where(eq(usersTable.id,admin.id));
+    const [one,two] = await Promise.all([smart(),basic()]);
+    assert.equal([one,two].filter(r => r.status === 201).length,1);
+    assert.ok([one,two].every(r => [201,403,409].includes(r.status)));
+    const [linked] = await db.select().from(externalContactsTable).where(eq(externalContactsTable.id,contact.id));
+    assert.ok(linked.leadId);
+    assert.equal((await db.select().from(leadsTable).where(eq(leadsTable.id,linked.leadId)))[0].branchId,local.id);
+  });
+
   await t.test("AI suggestions, summaries and cache hits require the current assigned thread and branch", async () => {
     const { externalContactsTable, conversationsTable, messagesTable } = await import("@workspace/db");
     const { __setAiSummaryOverrideForTests, __setAiLeadSuggestionOverrideForTests } = await import("../src/routes/inbox");
