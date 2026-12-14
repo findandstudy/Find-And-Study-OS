@@ -755,7 +755,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/legacyOutboxOperator.ts",
-      "sha256": "7d555957444e0d17a6684d78da34a4872f5a23b4fcc9bddb6a03abeffe75bfc4",
+      "sha256": "c767ec9bfd15a921b878bee9022d07bf87457c4534caedd29225f5c18d467af5",
       "routeRegistrations": 2,
       "requireAuth": 3,
       "requireRole": 0,
@@ -1205,7 +1205,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/storage.ts",
-      "sha256": "3c4fc01bac1352a38f80387a4a7ba13adf3250bd73b48ef79a8969f2659cc060",
+      "sha256": "596a1c364cab7b5d1fc7b852039a011648d97c68ceeed8015918b116fb979dee",
       "routeRegistrations": 7,
       "requireAuth": 6,
       "requireRole": 0,

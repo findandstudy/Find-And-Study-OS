@@ -403,6 +403,7 @@ test("PUT route retains auth, ownership and processing before exclusive publicat
   assert.match(route, /publishLocalUpload\(\{ root: localDir, relativePath: relPath, body, contentType: finalContentType \}\)/);
   assert.ok(route.indexOf("callerOwnsObject") < route.indexOf("for await"));
   assert.ok(route.indexOf("processUpload(rawBody") < route.indexOf("await publishLocalUpload"));
+  assert.match(route, /db\.transaction\(async tx => \{\s+await lockWriteActor\(tx, req, \[\]\);\s+const grant = await finalizeUploadGrant\([\s\S]*?\}, tx\);\s+if \(!grant\.ok\) return grant;\s+await publishLocalUpload/);
   assert.doesNotMatch(route, /(?:writeFile|rename|mkdir)\(/);
   assert.match(route, /LocalUploadBusyError[\s\S]*?Retry-After[\s\S]*?status\(503\)/);
   assert.match(route, /LocalUploadConflictError[\s\S]*?status\(409\)/);

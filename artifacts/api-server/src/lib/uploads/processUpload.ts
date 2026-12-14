@@ -1,5 +1,7 @@
 import { execFile } from "node:child_process";
 import * as fsPromises from "node:fs/promises";
+import { constants } from "node:fs";
+import { logOperationalError } from "../operationalLog";
 import * as os from "node:os";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
@@ -266,6 +268,37 @@ async function compressImage(
   };
 }
 
+// Never pass database credentials, integration settings or GS_OPTIONS to
+// the renderer. Input and output names are generated inside a private job.
+function rendererEnv(directory: string): NodeJS.ProcessEnv {
+  return {
+    PATH: process.env.PATH, LANG: "C", HOME: directory, TMPDIR: directory, TMP: directory, TEMP: directory,
+    ...(process.platform === "win32" ? { SystemRoot: process.env.SystemRoot } : {}),
+  };
+}
+
+async function smallerPdf(output: string, limit: number) {
+  // Reject oversized or special files before allocating a buffer. A second
+  // encoder pass cannot inherit a stale file from the first pass.
+  const file = await fsPromises.open(output, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const stat = await file.stat();
+    if (!stat.isFile() || stat.nlink !== 1 || stat.size < 10 || stat.size >= limit) return null;
+    const candidate = Buffer.alloc(stat.size);
+    let offset = 0;
+    while (offset < candidate.length) {
+      const { bytesRead } = await file.read(candidate, offset, candidate.length - offset, offset);
+      if (!bytesRead) return null;
+      offset += bytesRead;
+    }
+    if (candidate.subarray(0, 5).toString("latin1") !== "%PDF-" ||
+        !/%%EOF\s*$/.test(candidate.subarray(-1024).toString("latin1"))) return null;
+    return candidate;
+  } finally {
+    await file.close();
+  }
+}
+
 async function compressPdf(
   input: Buffer,
   filename: string,
@@ -291,13 +324,13 @@ async function compressPdf(
   return withGhostscriptSlot(async () => {
     const tmpDir = await fsPromises.mkdtemp(path.join(os.tmpdir(), "pdf-compress-"));
     const inPath = path.join(tmpDir, "in.pdf");
-    const outPath = path.join(tmpDir, "out.pdf");
 
     try {
-      await fsPromises.writeFile(inPath, input, { mode: 0o600 });
+      await fsPromises.writeFile(inPath, input, { mode: 0o600, flag: "wx" });
 
       let best = input;
       for (const settings of ["/ebook", "/screen"]) {
+        const outPath = path.join(tmpDir, settings === "/ebook" ? "ebook.pdf" : "screen.pdf");
         try {
           await execFileAsync("gs", [
             "-dSAFER",
@@ -311,16 +344,18 @@ async function compressPdf(
             `-sOutputFile=${outPath}`,
             inPath,
           ], {
+            env: rendererEnv(tmpDir),
+            cwd: tmpDir,
             timeout: GHOSTSCRIPT_TIMEOUT_MS,
             maxBuffer: GHOSTSCRIPT_MAX_BUFFER_BYTES,
             killSignal: "SIGKILL",
             windowsHide: true,
           });
-          const candidate = await fsPromises.readFile(outPath);
-          if (candidate.length < best.length) best = candidate;
+          const candidate = await smallerPdf(outPath, best.length);
+          if (candidate) best = candidate;
           if (best.length <= target) break;
         } catch (err) {
-          console.error(`[processUpload] ghostscript pass (${settings}) failed:`, (err as Error).message);
+          logOperationalError("documents.upload_failed", err);
         }
       }
 
@@ -337,7 +372,8 @@ async function compressPdf(
         },
       };
     } finally {
-      await fsPromises.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+      await fsPromises.rm(tmpDir, { recursive: true, force: true, maxRetries: 2 })
+        .catch(error => logOperationalError("documents.upload_failed", error));
     }
   });
 }
@@ -347,6 +383,7 @@ async function isGhostscriptAvailable(): Promise<boolean> {
   if (_gsAvailable !== null) return _gsAvailable;
   try {
     await execFileAsync("gs", ["--version"], {
+      env: rendererEnv(os.tmpdir()),
       timeout: 3_000,
       maxBuffer: 64 * 1024,
       killSignal: "SIGKILL",

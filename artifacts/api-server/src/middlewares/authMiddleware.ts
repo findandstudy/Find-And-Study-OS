@@ -66,7 +66,9 @@ async function enrichWithEffectivePerms(
     managingAgentId: { value: dbUser.managingAgentId, enumerable: false },
   });
   if (ADMINISH_ROLES.has(user.role)) {
-    const grants = new Set(getAllPermissions());
+    // The central role starts from the complete catalogue, but an explicit
+    // denial must take effect even if the signed upper bound still includes it.
+    const grants = applyPermissionOverrides(getAllPermissions(), dbUser.permissionOverrides as Record<string, boolean> | null);
     if (!await bindCrmCeiling(user,dbUser,grants,new Set())) return false;
     bindRequestPackage(user, grants, new Set());
     return true;

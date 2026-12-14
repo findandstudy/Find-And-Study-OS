@@ -43,7 +43,8 @@ export async function lockActorGrants(tx: Tx, req: Request, required: readonly s
   }
   const live = new Set<string>();
   if (actor.role === "super_admin") {
-    for (const permission of getAllPermissions()) live.add(permission);
+    const current = applyPermissionOverrides(getAllPermissions(), actor.permissionOverrides as Record<string, boolean> | null);
+    for (const permission of current) live.add(permission);
   } else {
     const [role] = await tx.select({ permissions: rolesTable.permissions }).from(rolesTable)
       .where(eq(rolesTable.name, actor.role)).for("share");
@@ -104,7 +105,7 @@ async function lockDirectSession(tx: Tx, req: Request, actor: typeof usersTable.
   const [row] = await tx.select().from(sessionsTable).where(eq(sessionsTable.sid, sid)).for("share");
   const data = row?.sess as unknown as SessionData | undefined;
   const now = Date.now();
-  if (!row || row.userId !== actor.id || !data || data.originalSid !== undefined ||
+  if (!row || row.userId !== actor.id || !data || data.originalSid !== undefined || Object.hasOwn(data, "originalUser") ||
       data.user?.id !== actor.id || data.user.role !== actor.role || !sameSessionAuthority(data, actor) ||
       !(row.expire.getTime() > now) || typeof data.issued_at !== "number" ||
       !Number.isSafeInteger(data.issued_at) || data.issued_at <= 0 || data.issued_at > now ||

@@ -55,8 +55,11 @@ router.post("/admin/notification-outbox/:id/command", requireAuth, limit, async 
   }
   try {
     const result = await db.transaction(async tx => {
-      await limits(tx); const actor = await lockOutboxOperator(req, tx, true);
-      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${'outbox-command:'+actor.id+':'+input.data.requestKey},0))`);
+      await limits(tx);
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${'outbox-command:'+req.user!.id+':'+input.data.requestKey},0))`);
+      const actor = await lockOutboxOperator(req, tx, true);
+      // A permission or session can expire while a concurrent request holds
+      // this idempotency key. The same authority is required for replays.
       const previous = await tx.execute(sql`SELECT outbox_id,action,reason_code,expected_hash FROM legacy_outbox_operator_receipts WHERE actor_user_id=${actor.id} AND request_key=${input.data.requestKey}::uuid`);
       if (previous.rows.length) {
         const p=previous.rows[0]; if (p.outbox_id!==id.data || p.action!==input.data.action || p.reason_code!==input.data.reasonCode || p.expected_hash!==input.data.expectedHash) return conflict();

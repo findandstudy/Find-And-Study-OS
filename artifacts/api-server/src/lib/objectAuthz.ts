@@ -128,13 +128,15 @@ async function lookupOwner(key: string): Promise<OwnerBinding> {
  * uploader. The caller must fail closed when this binding cannot be persisted;
  * otherwise an upload URL would be issued without an authorization owner.
  */
-export async function recordObjectOwner(keyOrPath: string, userId: number | null): Promise<boolean> {
+export async function recordObjectOwner(
+  keyOrPath: string, userId: number | null, executor: Pick<typeof db, "insert"> = db,
+): Promise<boolean> {
   const key = canonicalizeKey(keyOrPath);
   if (!key || userId == null || !Number.isSafeInteger(userId) || userId <= 0) return false;
   try {
     // A generated upload name is never an instruction to transfer ownership.
     // For an idempotent retry, only strengthen a binding to that same user.
-    const [bound] = await db
+    const [bound] = await executor
       .insert(objectOwnersTable)
       .values({ objectKey: key, uploadedBy: userId, sourcePriority: 0 })
       .onConflictDoUpdate({

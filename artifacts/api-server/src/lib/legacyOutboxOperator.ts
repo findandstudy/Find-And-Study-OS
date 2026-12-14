@@ -1,9 +1,8 @@
 import { createHash } from "node:crypto";
 import type { Request } from "express";
-import { eq, sql } from "drizzle-orm";
-import { usersTable, sessionsTable } from "@workspace/db";
+import { sql } from "drizzle-orm";
+import { lockActorGrants, WriteAuthorityChanged } from "./writeAuthority";
 import { SESSION_COOKIE } from "./replitAuth";
-import { isAbsoluteSessionExpired } from "./sessionLifetime";
 import { writeAuditInTransaction, type AuditTransaction } from "./transactionAudit";
 
 export class OutboxOperatorError extends Error {
@@ -29,21 +28,21 @@ export async function lockOutboxOperator(req: Request, tx: AuditTransaction, wri
   if (!req.user || req.user.role !== "super_admin" || req.apiTokenAuth || req.headers.authorization !== undefined) return deny();
   const sid = req.cookies?.[SESSION_COOKIE];
   if (typeof sid !== "string" || !/^[a-f0-9]{64}$/.test(sid)) return deny();
-  const [actor] = await tx.select({ id: usersTable.id, role: usersTable.role, active: usersTable.isActive, deleted: usersTable.deletedAt,
-    overrides: sql<unknown>`CASE WHEN ${usersTable.permissionOverrides} IS NULL THEN NULL WHEN octet_length(${usersTable.permissionOverrides}::text)<=65536 THEN ${usersTable.permissionOverrides} ELSE '{"invalid":null}'::jsonb END` })
-    .from(usersTable).where(eq(usersTable.id, req.user.id)).for("share");
-  if (!actor?.active || actor.deleted || actor.role !== "super_admin") return deny();
-  const overrides = actor.overrides;
-  if (overrides !== null && (typeof overrides !== "object" || Array.isArray(overrides) || Object.keys(overrides).length > 500
-    || Object.entries(overrides).some(([key, value]) => key.length > 120 || typeof value !== "boolean"))) return deny();
-  if (overrides && ((overrides as Record<string, boolean>)["settings.view"] === false || write && (overrides as Record<string, boolean>)["settings.edit"] === false)) return deny();
-  const [session] = await tx.select({ owner: sessionsTable.userId, expire: sessionsTable.expire,
-    impersonated: sql<boolean>`${sessionsTable.sess} ? 'originalSid' OR ${sessionsTable.sess} ? 'originalUser'`,
-    userId: sql<unknown>`${sessionsTable.sess}->'user'->'id'`, role: sql<unknown>`${sessionsTable.sess}->'user'->'role'`,
-    issuedAt: sql<unknown>`${sessionsTable.sess}->'issued_at'` }).from(sessionsTable).where(eq(sessionsTable.sid, sid)).for("share");
-  if (!session || session.owner !== actor.id || session.userId !== actor.id || session.role !== actor.role || session.impersonated
-    || session.expire.getTime() <= Date.now() || typeof session.issuedAt !== "number" || !Number.isSafeInteger(session.issuedAt) || session.issuedAt <= 0 || session.issuedAt > Date.now() || isAbsoluteSessionExpired(session.issuedAt)) return deny();
-  return actor;
+  // Recheck the direct login, MFA version, branch, live permissions and the
+  // signed ceiling while the queue row and its receipt can still roll back.
+  try {
+    const { actor } = await lockActorGrants(tx, req,
+      write ? ["settings.view", "settings.edit"] : ["settings.view"]);
+    if (actor.role !== "super_admin") return deny();
+    const overrides = actor.permissionOverrides;
+    if (overrides != null && (Object.keys(overrides).length > 500 ||
+        Object.keys(overrides).some(key => key.length > 120) ||
+        Buffer.byteLength(JSON.stringify(overrides)) > 65536)) return deny();
+    return { id: actor.id };
+  } catch (error) {
+    if (error instanceof WriteAuthorityChanged) return deny();
+    throw error;
+  }
 }
 export async function outboxOperatorReceipt(tx: AuditTransaction, actorId: number, job: OperatorJob, action: "retry" | "cancel", reason: string, requestKey: string, fingerprint: string) {
   await tx.execute(sql`INSERT INTO legacy_outbox_operator_receipts(request_key,actor_user_id,outbox_id,action,reason_code,expected_hash)

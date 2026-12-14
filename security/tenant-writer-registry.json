@@ -685,7 +685,7 @@
       "risk": "critical",
       "owner": "Evidence & Storage",
       "externalPilot": "quarantine",
-      "reviewSha256": "1f311e292ae27d43b5bdbe1551ae6e43ac9b73d8d3614481bebdf90d7384c741",
+      "reviewSha256": "f25ab7b3786389e40feb16ab5177cfd71f13288f64b1ab46497e3885dbabca27",
       "note": "Only writer is the upload owner binding. Same-uploader retries only, including reconstructed ownership. test-document-delete-integrity-postgres.ts proves concurrent single owner, no transfer of backfilled keys, and finance-receipt denials. test-object-authz-signed-contract.ts covers agency isolation, shared session binding for staff and owners, revocation and orphaned PDF denial. No external pilot."
     },
     {

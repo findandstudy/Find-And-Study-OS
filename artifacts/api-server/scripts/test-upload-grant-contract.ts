@@ -16,10 +16,12 @@ assert.match(migration, /CHECK \("status" IN \('ISSUED', 'FINALIZED', 'CONSUMED'
 assert.match(migration, /content_sha256/, "finalization persists exact content digest");
 assert.ok(!columnNames.some((name) => /original_file_name|signed_url|secret|token/i.test(name)), "grant table retains no filename, URL or secret");
 assert.match(helper, /15 \* 60 \* 1000/, "grant expires after a bounded fifteen-minute window");
-assert.match(helper, /WHERE object_key = \$1 AND uploaded_by = \$2 AND status = 'ISSUED'/,
+assert.match(helper, /WHERE object_key = \$\{objectKey\} AND uploaded_by = \$\{input\.uploadedBy\} AND status = 'ISSUED'/,
   "finalization uses one atomic conditional claim");
-assert.match(helper, /AND expires_at >= \$7 AND expected_size = \$3/,
+assert.match(helper, /AND expires_at >= \$\{now\} AND expected_size = \$\{input\.declaredSize\}/,
   "atomic claim binds expiry and declared size");
+assert.equal(helper.match(/activeOwner\(objectKey, input\.uploadedBy\)/g)?.length, 4);
+assert.match(helper, /o\.object_key=\$1 AND o\.uploaded_by=\$2 AND u\.is_active AND u\.deleted_at IS NULL FOR SHARE/);
 assert.match(helper, /expected_size[^]*expected_content_type/, "declared metadata is bound to the grant");
 assert.match(helper, /SET status = 'CONSUMED', consumed_at = \$6[\s\S]+status = 'FINALIZED'/,
   "consumer claim is an atomic finalized-to-consumed transition");

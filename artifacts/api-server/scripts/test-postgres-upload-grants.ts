@@ -35,6 +35,12 @@ try {
 
   const { issueUploadGrant, finalizeUploadGrant, consumeFinalizedUploadGrant, consumeFinalizedUploadGrantInDrizzle, UPLOAD_GRANT_TTL_MS } = await import("../src/lib/uploadGrant");
   const bytes = Buffer.from("synthetic-upload-grant-content", "utf8");
+  const original = { objectPath: "/objects/" + keys[0], uploadedBy: userId, bytes, contentType: "text/plain",
+    declaredSize: bytes.length, declaredContentType: "text/plain" };
+  assert.equal(await issueUploadGrant({
+    objectPath: "/objects/uploads/" + crypto.randomUUID(), uploadedBy: userId,
+    expectedSize: bytes.length, expectedContentType: "text/plain",
+  }), false, "missing owner");
   assert.equal(await issueUploadGrant({
     objectPath: `/objects/${keys[0]}`, uploadedBy: userId,
     expectedSize: bytes.length, expectedContentType: "text/plain",
@@ -64,6 +70,15 @@ try {
   });
   assert.deepEqual(changed, { ok: false, reason: "conflict" });
 
+  assert.deepEqual(await finalizeUploadGrant({ ...original, declaredSize: bytes.length + 1 }), { ok: false, reason: "conflict" });
+  assert.deepEqual(await finalizeUploadGrant({ ...original, now: new Date(Date.now() + UPLOAD_GRANT_TTL_MS + 1000) }),
+    { ok: false, reason: "expired" });
+  const { db } = await import("@workspace/db");
+  await admin.query("UPDATE users SET is_active=false WHERE id=$1", [userId]);
+  assert.deepEqual(await finalizeUploadGrant(original), { ok: false, reason: "not_found" });
+  assert.equal(await consumeFinalizedUploadGrant(admin, original), false);
+  assert.equal(await db.transaction(tx => consumeFinalizedUploadGrantInDrizzle(tx, original)), false);
+  await admin.query("UPDATE users SET is_active=true WHERE id=$1", [userId]);
   const old = new Date(Date.now() - UPLOAD_GRANT_TTL_MS - 1000);
   assert.equal(await issueUploadGrant({
     objectPath: `/objects/${keys[1]}`, uploadedBy: userId,
@@ -104,12 +119,11 @@ try {
     declaredSize: bytes.length, declaredContentType: "text/plain",
     bytes, contentType: "text/plain",
   })).ok, true);
-  const { db } = await import("@workspace/db");
   assert.equal(await db.transaction(tx => consumeFinalizedUploadGrantInDrizzle(tx, {
     objectPath: `/objects/${keys[2]}`, uploadedBy: userId, bytes, contentType: "text/plain",
   })), true);
   assert.equal((await admin.query("SELECT status FROM object_upload_grants WHERE object_key=$1", [keys[2]])).rows[0]?.status, "CONSUMED");
-  console.log("[postgres-upload-grants] 17/17 PASS");
+  console.log("[postgres-upload-grants] owner, metadata, expiry, revocation, replay and consumption PASS");
 } finally {
   await admin.query("DELETE FROM object_upload_grants WHERE object_key = ANY($1::text[])", [keys]);
   await admin.query("DELETE FROM object_owners WHERE object_key = ANY($1::text[])", [keys]);

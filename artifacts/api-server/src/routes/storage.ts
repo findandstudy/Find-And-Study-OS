@@ -3,6 +3,8 @@ import { z } from "zod";
 import * as nodePath from "node:path";
 import { ObjectStorageService, ObjectNotFoundError } from "../lib/objectStorage";
 import { requireAuth } from "../lib/auth";
+import { lockWriteActor, WriteAuthorityChanged } from "../lib/writeAuthority";
+import { logOperationalError } from "../lib/operationalLog";
 import {
   callerOwnsObject,
   canAccessGenericObject,
@@ -11,7 +13,7 @@ import {
 } from "../lib/objectAuthz";
 import { checkAndIncrementRateLimit } from "../lib/pgRateLimiter";
 import { validateApplicationDocumentFile, validateUploadedFile } from "../lib/fileUploadValidation";
-import { processUpload, UploadTooLargeError } from "../lib/uploads/processUpload";
+import { processUpload, UploadProcessingBusyError, UploadTooLargeError } from "../lib/uploads/processUpload";
 import {
   isValidLocalUploadPath,
   LocalUploadBusyError,
@@ -90,6 +92,14 @@ async function isProvisionalAgentUser(userId: number): Promise<boolean> {
     .where(eq(agentsTable.userId, userId))
     .limit(1);
   return !!agent && agent.accessTier !== "full";
+}
+
+class UploadBindingFailed extends Error {}
+
+function uploadDenied(error: unknown, res: Response) {
+  if (!(error instanceof WriteAuthorityChanged)) return false;
+  res.status(403).json({ error: "Upload authorization changed" });
+  return true;
 }
 
 router.post("/storage/uploads/request-url", requireAuth, async (req: Request, res: Response) => {
@@ -225,21 +235,16 @@ router.post("/storage/uploads/request-url", requireAuth, async (req: Request, re
 
     // Bind the object to its uploader so the generic download endpoint can
     // authorize access without trusting self-writable reference fields.
-    const ownerRecorded = await recordObjectOwner(objectPath, userId);
-    if (!ownerRecorded) {
-      res.status(503).json({ error: "Upload authorization could not be established" });
-      return;
-    }
-    if (!(await issueUploadGrant({
-      objectPath,
-      uploadedBy: userId,
-      expectedSize: size,
-      expectedContentType: contentType,
-    }))) {
-      res.status(503).json({ error: "Upload grant could not be established" });
-      return;
-    }
+    await db.transaction(async tx => {
+      await lockWriteActor(tx, req, []);
+      const ownerRecorded = await recordObjectOwner(objectPath, userId, tx);
+      if (!ownerRecorded) throw new UploadBindingFailed();
+      if (!await issueUploadGrant({
+        objectPath, uploadedBy: userId, expectedSize: size, expectedContentType: contentType,
+      }, tx)) throw new UploadBindingFailed();
+    });
 
+    res.setHeader("Cache-Control", "private, no-store");
     res.json(
       RequestUploadUrlResponse.parse({
         uploadURL,
@@ -248,7 +253,12 @@ router.post("/storage/uploads/request-url", requireAuth, async (req: Request, re
       }),
     );
   } catch (error) {
-    console.error("Error generating upload URL:", error);
+    if (uploadDenied(error, res)) return;
+    if (error instanceof UploadBindingFailed) {
+      res.status(503).json({ error: "Upload authorization could not be established" });
+      return;
+    }
+    logOperationalError("documents.upload_failed", error);
     res.status(500).json({ error: "Failed to generate upload URL" });
   }
 });
@@ -282,13 +292,11 @@ router.post("/storage/uploads/finalize", requireAuth, async (req: Request, res: 
       res.status(409).json({ error: "Uploaded object changed during finalization" });
       return;
     }
-    const finalized = await finalizeUploadGrant({
-      objectPath,
-      uploadedBy: req.user!.id,
-      declaredSize: size,
-      declaredContentType: contentType,
-      bytes,
-      contentType,
+    const finalized = await db.transaction(async tx => {
+      await lockWriteActor(tx, req, []);
+      return finalizeUploadGrant({
+        objectPath, uploadedBy: req.user!.id, declaredSize: size, declaredContentType: contentType, bytes, contentType,
+      }, tx);
     });
     if (!finalized.ok) {
       const status = finalized.reason === "expired" ? 410
@@ -304,7 +312,8 @@ router.post("/storage/uploads/finalize", requireAuth, async (req: Request, res: 
       res.status(404).json({ error: "Uploaded object was not found" });
       return;
     }
-    console.error("[upload-finalize] failed", error);
+    if (uploadDenied(error, res)) return;
+    logOperationalError("documents.upload_failed", error);
     res.status(500).json({ error: "Upload finalization failed" });
   }
 });
@@ -438,21 +447,30 @@ router.put("/storage/local-upload/:encoded", requireAuth, async (req: Request, r
           res.status(413).json({ error: err.message });
           return;
         }
-        console.error("[local-upload] processUpload rejected upload:", err);
+        if (err instanceof UploadProcessingBusyError) {
+          res.setHeader("Retry-After", "1");
+          res.status(503).json({ error: "Upload processing is busy" });
+          return;
+        }
+        logOperationalError("documents.upload_failed", err);
         res.status(400).json({ error: "Uploaded file could not be processed" });
         return;
       }
     }
 
-    await publishLocalUpload({ root: localDir, relativePath: relPath, body, contentType: finalContentType });
-
-    const finalized = await finalizeUploadGrant({
-      objectPath: relPath,
-      uploadedBy: userId,
-      declaredSize: rawBody.length,
-      declaredContentType: contentType,
-      bytes: body,
-      contentType: finalContentType,
+    // The expensive decode happens before opening a transaction. Keep the
+    // actor, exact owner and grant locked across immutable file publication.
+    // A failed publication rolls the claim back. A lost COMMIT response can
+    // be retried with the same bytes without replacing a different object.
+    const finalized = await db.transaction(async tx => {
+      await lockWriteActor(tx, req, []);
+      const grant = await finalizeUploadGrant({
+        objectPath: relPath, uploadedBy: userId, declaredSize: rawBody.length,
+        declaredContentType: contentType, bytes: body, contentType: finalContentType,
+      }, tx);
+      if (!grant.ok) return grant;
+      await publishLocalUpload({ root: localDir, relativePath: relPath, body, contentType: finalContentType });
+      return grant;
     });
     if (!finalized.ok) {
       console.error(`[local-upload] durable grant finalization failed: ${finalized.reason}`);
@@ -475,7 +493,8 @@ router.put("/storage/local-upload/:encoded", requireAuth, async (req: Request, r
       res.status(400).json({ error: "Invalid upload target" });
       return;
     }
-    console.error("[local-upload] write failed:", error);
+    if (uploadDenied(error, res)) return;
+    logOperationalError("documents.upload_failed", error);
     res.status(500).json({ error: "Failed to store file" });
   }
 });
@@ -512,7 +531,7 @@ router.get("/storage/public-objects/*filePath", requireAuth, async (req: Request
     const objectFile = await objectStorageService.getObjectEntityFile(`/objects/${objectKey}`);
     await objectStorageService.streamObjectToResponse(req, res, objectFile, { cacheControl: "private, no-store" });
   } catch (error) {
-    console.error("Error serving legacy object URL:", error);
+    logOperationalError("documents.operation_failed", error);
     if (error instanceof ObjectNotFoundError) {
       res.status(404).json({ error: "Object not found" });
       return;
@@ -553,7 +572,7 @@ router.get("/storage/public-branding/*filePath", async (req: Request, res: Respo
       cacheControl: "public, max-age=86400, immutable",
     });
   } catch (error) {
-    console.error("Error serving public embed branding:", error);
+    logOperationalError("documents.operation_failed", error);
     if (error instanceof ObjectNotFoundError) {
       res.status(404).json({ error: "File not found" });
       return;
@@ -590,7 +609,7 @@ router.get("/storage/public-website-assets/*filePath", async (req: Request, res:
       res.status(404).json({ error: "File not found" });
       return;
     }
-    console.error("Error serving generated website asset:", error);
+    logOperationalError("documents.operation_failed", error);
     res.status(500).json({ error: "Failed to serve website asset" });
   }
 });
@@ -630,7 +649,7 @@ router.get("/storage/objects/*path", requireAuth, async (req: Request, res: Resp
 
     await objectStorageService.streamObjectToResponse(req, res, objectFile, { cacheControl: "private, no-store" });
   } catch (error) {
-    console.error("Error serving object:", error);
+    logOperationalError("documents.operation_failed", error);
     if (error instanceof ObjectNotFoundError) {
       res.status(404).json({ error: "Object not found" });
       return;
