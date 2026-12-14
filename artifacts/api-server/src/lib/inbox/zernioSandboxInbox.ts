@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { Request, RequestHandler } from "express";
 import { and, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { conversationsTable, db, documentsTable, externalContactsTable, integrationsTable, messagesTable } from "@workspace/db";
+import { lockWriteActor, WriteAuthorityChanged } from "../writeAuthority";
 import { ObjectStorageService } from "../objectStorage";
 import { ensureAttachmentFilenameExtension } from "../inboxAttachmentMetadata";
 import { z } from "zod";
@@ -49,6 +50,27 @@ export function canManageZernioSandbox(req: Request): boolean {
     && !req.apiTokenAuth && zernioSandboxAllowed();
 }
 
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+export async function lockSandboxOperator(tx: Tx, req: Request, required: readonly string[] = []) {
+  if (!canManageZernioSandbox(req) ||
+      (!["GET", "HEAD"].includes(req.method) && req.get("origin") !== ZERNIO_SANDBOX_STAGING_ORIGIN))
+    throw new WriteAuthorityChanged();
+  return lockWriteActor(tx, req, required);
+}
+
+export async function verifySandboxOperator(req: Request, setupId?: string, required: readonly string[] = []) {
+  return db.transaction(async tx => {
+    const grants = await lockSandboxOperator(tx, req, required);
+    if (setupId) {
+      const [row] = await tx.select({ config: integrationsTable.config }).from(integrationsTable)
+        .where(settingsCondition).for("share");
+      if (parseStoredZernioSandboxConfig(row?.config)?.setupId !== setupId) throw new WriteAuthorityChanged();
+    }
+    return grants;
+  });
+}
+
 export async function getSandboxInboxSettings() {
   const [row] = await db.select({ config: integrationsTable.config }).from(integrationsTable).where(settingsCondition);
   return parseStoredZernioSandboxConfig(row?.config);
@@ -57,13 +79,15 @@ export async function getSandboxInboxSettings() {
 type ScopedSnapshot = Awaited<ReturnType<typeof readScopedZernioSandboxChat>>;
 type Settings = NonNullable<Awaited<ReturnType<typeof getSandboxInboxSettings>>>;
 
-export async function importSandboxInbox(settings: Settings, snapshot: ScopedSnapshot, actorId: number) {
+export async function importSandboxInbox(settings: Settings, snapshot: ScopedSnapshot, req: Request) {
   const contactKey = "zernio-sandbox:" + settings.setupId;
   if (!zernioSandboxAllowed() || snapshot.connection.status !== "active" || !snapshot.chat) {
     return null;
   }
   const chat = snapshot.chat;
   return db.transaction(async tx => {
+    await lockSandboxOperator(tx, req);
+    const actorId = req.user!.id;
     // A credential replacement can happen while the provider responds.
     // Serialize imports and recheck that the same setup is active before any write.
     const [integration] = await tx.select({ config: integrationsTable.config }).from(integrationsTable)
@@ -75,12 +99,15 @@ export async function importSandboxInbox(settings: Settings, snapshot: ScopedSna
       channel: "whatsapp", externalId: contactKey, displayName: "WhatsApp Sandbox",
       metadata: { sandboxSetupId: settings.setupId },
     }).onConflictDoNothing({ target: [externalContactsTable.channel, externalContactsTable.externalId] });
-    const [contact] = await tx.select({ id: externalContactsTable.id }).from(externalContactsTable)
-      .where(and(eq(externalContactsTable.channel, "whatsapp"), eq(externalContactsTable.externalId, contactKey)));
-    if (!contact) throw new Error("Sandbox inbox contact could not be opened");
+    const [contact] = await tx.select({ id: externalContactsTable.id, metadata: externalContactsTable.metadata, blocked: externalContactsTable.isBlocked }).from(externalContactsTable)
+      .where(and(eq(externalContactsTable.channel, "whatsapp"), eq(externalContactsTable.externalId, contactKey))).for("share");
+    if (!contact || contact.blocked || sandboxInboxSetupId(contact.metadata) !== settings.setupId)
+      throw new ZernioSandboxError("sandbox_setup_required", 409);
     const [existing] = await tx.select().from(conversationsTable).where(and(
       eq(conversationsTable.externalContactId, contact.id), eq(conversationsTable.externalThreadId, contactKey),
-    )).limit(1);
+    )).limit(1).for("update");
+    if (existing && (existing.channel !== "whatsapp" || existing.isArchived || existing.type !== "external"))
+      throw new ZernioSandboxError("sandbox_setup_required", 409);
     const [created] = existing ? [] : await tx.insert(conversationsTable).values({
       type: "external", channel: "whatsapp", title: "WhatsApp Sandbox",
       createdById: actorId, assignedToId: actorId, externalContactId: contact.id, externalThreadId: contactKey,
@@ -110,8 +137,11 @@ export async function importSandboxInbox(settings: Settings, snapshot: ScopedSna
       const incoming = row.direction === "incoming";
       if (!incoming && receipts(row).some(id => sent.has(id))) continue;
       const sentAt = new Date(row.sentAt);
-      const [prior] = await tx.select({ id: messagesTable.id, metadata: messagesTable.metadata }).from(messagesTable)
-        .where(and(eq(messagesTable.channel, "whatsapp"), eq(messagesTable.externalMessageId, externalMessageId)));
+      const [prior] = await tx.select({ id: messagesTable.id, metadata: messagesTable.metadata,
+        conversationId: messagesTable.conversationId, direction: messagesTable.direction }).from(messagesTable)
+        .where(and(eq(messagesTable.channel, "whatsapp"), eq(messagesTable.externalMessageId, externalMessageId))).for("update");
+      if (prior && (prior.conversationId !== conversation.id || prior.direction !== (incoming ? "inbound" : "outbound")))
+        throw new ZernioSandboxError("sandbox_setup_required", 409);
       const existingMetadata = storedAttachments.safeParse(prior?.metadata);
       const attachments = existingMetadata.success ? [...existingMetadata.data.attachments] : [];
       const documentCount = attachments.length;

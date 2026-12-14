@@ -1,14 +1,12 @@
 import { raw, Router, type IRouter, type Request, type Response } from "express";
 import { createHash, randomUUID } from "node:crypto";
-import { db, auditLogsTable, conversationsTable, externalContactsTable, messagesTable, documentsTable, integrationsTable, leadsTable, studentsTable } from "@workspace/db";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { db, auditLogsTable, conversationsTable, externalContactsTable, messagesTable, integrationsTable } from "@workspace/db";
+import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { requireAuth, requireRole } from "../lib/auth";
 import { encryptString, isEncryptionKeyConfigured } from "../lib/encryption";
 import { checkAndIncrementRateLimit } from "../lib/pgRateLimiter";
-import { loadDocCatalogKeySet } from "../lib/docCatalog";
-import { buildDocNameFromParts } from "../lib/docNaming";
-import { validateStudentDocumentBuffer } from "../lib/fileUploadValidation";
+import { saveInboxMessageDocument } from "./inbox";
 import { contentDispositionWithFilename } from "../lib/inboxAttachmentMetadata";
 import { ObjectStorageService } from "../lib/objectStorage";
 import {
@@ -18,7 +16,8 @@ import {
 } from "../lib/inbox/zernioWhatsAppSandbox";
 
 import { WEB_CHAT_MEDIA_MAX_BYTES, WebChatMediaValidationError } from "../lib/inbox/webChatMedia";
-import { canManageZernioSandbox, getSandboxInboxSettings, importSandboxInbox, sandboxSentMediaId } from "../lib/inbox/zernioSandboxInbox";
+import { canManageZernioSandbox, getSandboxInboxSettings, importSandboxInbox, sandboxSentMediaId,
+  lockSandboxOperator, sandboxInboxAttachment, verifySandboxOperator } from "../lib/inbox/zernioSandboxInbox";
 
 export { canManageZernioSandbox };
 
@@ -47,7 +46,7 @@ const studentDocumentExtensions = new Map<string, ".pdf" | ".jpg" | ".png">([
   ["image/png", ".png"],
 ]);
 
-router.use(requireAuth, requireRole("super_admin"), (req, res, next) => {
+router.use(requireAuth, requireRole("super_admin"), async (req, res, next) => {
   res.setHeader("Cache-Control", "private, no-store");
   if (!canManageZernioSandbox(req)) {
     res.status(404).json({ error: "sandbox_unavailable" });
@@ -57,6 +56,7 @@ router.use(requireAuth, requireRole("super_admin"), (req, res, next) => {
     res.status(403).json({ error: "sandbox_origin_required" });
     return;
   }
+  await verifySandboxOperator(req);
   next();
 });
 
@@ -102,6 +102,7 @@ router.put("/", limitProviderRequests, async (req, res) => {
     const setupId = randomUUID();
     const encrypted = { apiKey: encryptString(apiKey), phone: encryptString(phone), setupId };
     await db.transaction(async tx => {
+      await lockSandboxOperator(tx, req, ["settings.edit"]);
       const [row] = await tx.insert(integrationsTable).values({
         key: ZERNIO_SANDBOX_KEY, name: "Zernio WhatsApp Sandbox", category: "communication",
         isEnabled: false, config: encrypted,
@@ -119,7 +120,7 @@ router.put("/", limitProviderRequests, async (req, res) => {
   }
 });
 
-router.post("/check", limitProviderRequests, async (_req, res) => {
+router.post("/check", limitProviderRequests, async (req, res) => {
   const [row] = await db.select({ config: integrationsTable.config }).from(integrationsTable).where(condition);
   const config = parseStoredZernioSandboxConfig(row?.config);
   if (!config) {
@@ -128,6 +129,7 @@ router.post("/check", limitProviderRequests, async (_req, res) => {
   }
   try {
     const status = await readZernioSandbox(config.apiKey, config.phone);
+    await verifySandboxOperator(req, config.setupId);
     res.json({ configured: true, setupId: config.setupId, phoneEnding: config.phone.slice(-4), ...status });
   } catch (error) {
     handleProviderError(res, error);
@@ -142,6 +144,7 @@ router.post("/activate", limitProviderRequests, async (req, res) => {
   }
   try {
     const result = await db.transaction(async tx => {
+      await lockSandboxOperator(tx, req, ["settings.edit"]);
       // Serialize activation with credential changes and other activations for this one sandbox.
       const [row] = await tx.select().from(integrationsTable).where(condition).for("update");
       const config = parseStoredZernioSandboxConfig(row?.config);
@@ -168,7 +171,7 @@ router.post("/activate", limitProviderRequests, async (req, res) => {
   }
 });
 
-router.get("/chat", limitProviderRequests, async (_req, res) => {
+router.get("/chat", limitProviderRequests, async (req, res) => {
   const [row] = await db.select({ config: integrationsTable.config }).from(integrationsTable).where(condition);
   const config = parseStoredZernioSandboxConfig(row?.config);
   if (!config) {
@@ -177,6 +180,7 @@ router.get("/chat", limitProviderRequests, async (_req, res) => {
   }
   try {
     const chat = await readZernioSandboxChat(config.apiKey, config.phone);
+    await verifySandboxOperator(req, config.setupId);
     res.json({ configured: true, setupId: config.setupId, phoneEnding: config.phone.slice(-4), ...chat });
   } catch (error) {
     handleProviderError(res, error);
@@ -191,7 +195,8 @@ router.post("/chat/sync", limitProviderRequests, async (req, res) => {
   }
   try {
     const snapshot = await readScopedZernioSandboxChat(config.apiKey, config.phone);
-    const inbox = await importSandboxInbox(config, snapshot, req.user!.id);
+    const inbox = await importSandboxInbox(config, snapshot, req);
+    await verifySandboxOperator(req, config.setupId);
     res.json({
       configured: true, setupId: config.setupId, phoneEnding: config.phone.slice(-4),
       ...snapshot.connection, senderNumber: snapshot.sender.phoneNumber,
@@ -217,6 +222,7 @@ router.get("/chat/attachments/:id", limitProviderRequests, async (req, res) => {
   }
   try {
     const file = await readZernioSandboxAttachment(config.apiKey, config.phone, id.data);
+    await verifySandboxOperator(req, config.setupId);
     res.set({
       "Content-Type": studentDocumentExtensions.has(file.mimeType) ? file.mimeType : "application/octet-stream",
       "Content-Disposition": contentDispositionWithFilename("attachment", file.name),
@@ -235,88 +241,31 @@ router.post("/chat/attachments/:id/save-as-document", limitProviderRequests, asy
     res.status(400).json({ error: "sandbox_document_input_invalid" });
     return;
   }
-  const { setupId, ownerType, ownerId, documentType } = input.data;
-  const actorId = req.user!.id;
-  const [row] = await db.select({ config: integrationsTable.config }).from(integrationsTable).where(condition);
-  const config = parseStoredZernioSandboxConfig(row?.config);
-  if (!config || config.setupId !== setupId) {
-    res.status(409).json({ error: "sandbox_setup_required" });
+  const { setupId } = input.data;
+  // Keep the old URL, but resolve a single imported message from this active
+  // setup. Only the canonical inbox path can bind an attachment to a profile.
+  await verifySandboxOperator(req, setupId, ["documents.upload"]);
+  const key = "zernio-sandbox:" + setupId;
+  const sources = await db.select({ messageId: messagesTable.id, conversationId: conversationsTable.id,
+    metadata: messagesTable.metadata }).from(messagesTable)
+    .innerJoin(conversationsTable, eq(conversationsTable.id, messagesTable.conversationId))
+    .where(and(eq(conversationsTable.externalThreadId, key), eq(conversationsTable.channel, "whatsapp"),
+      eq(messagesTable.direction, "inbound"), eq(messagesTable.channel, "whatsapp"),
+      sql`${messagesTable.metadata}->'attachments' @> ${JSON.stringify([{ id: id.data }])}::jsonb`)).limit(2);
+  if (sources.length !== 1) {
+    res.status(409).json({ error: "sandbox_sync_required" });
     return;
   }
-  if (!(await loadDocCatalogKeySet()).has(documentType)) {
-    res.status(400).json({ error: "sandbox_document_type_invalid" });
+  const [source] = sources;
+  const indices = Array.from({length: 32}, (_, i) => i)
+    .filter(i => sandboxInboxAttachment(source.metadata, i)?.id === id.data);
+  if (indices.length !== 1) {
+    res.status(409).json({ error: "sandbox_sync_required" });
     return;
   }
-  const target = ownerType === "student" ? studentsTable : leadsTable;
-  const owner = and(eq(target.id, ownerId), isNull(target.deletedAt));
-  const ownerCondition = ownerType === "student" ? eq(documentsTable.studentId, ownerId) : eq(documentsTable.leadId, ownerId);
-  const sourceAttachmentId = "zernio-sandbox:" + id.data;
-  const duplicateCondition = and(eq(documentsTable.sourceAttachmentId, sourceAttachmentId), ownerCondition, isNull(documentsTable.deletedAt));
-  const [existingOwner] = await db.select({ id: target.id }).from(target).where(owner);
-  if (!existingOwner) {
-    res.status(404).json({ error: "sandbox_document_owner_missing" });
-    return;
-  }
-  const [existing] = await db.select({ id: documentsTable.id }).from(documentsTable).where(duplicateCondition).limit(1);
-  if (existing) {
-    res.json({ id: existing.id, alreadySaved: true });
-    return;
-  }
-  try {
-    const file = await readZernioSandboxAttachment(config.apiKey, config.phone, id.data);
-    const mimeType = file.mimeType === "image/jpg" ? "image/jpeg" : file.mimeType;
-    const extension = studentDocumentExtensions.get(mimeType);
-    if (!extension) {
-      res.status(422).json({ error: "sandbox_document_file_invalid" });
-      return;
-    }
-    const invalid = await validateStudentDocumentBuffer(documentType, file.name, mimeType, file.bytes);
-    if (invalid) {
-      res.status(invalid.type === "size_exceeded" ? 413 : 422).json({ error: "sandbox_document_file_invalid" });
-      return;
-    }
-    const result = await db.transaction(async tx => {
-      await tx.execute(sql`SET LOCAL lock_timeout = '2000ms'`);
-      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${sourceAttachmentId}), ${ownerId})`);
-      const [current] = await tx.select({ config: integrationsTable.config }).from(integrationsTable).where(condition).for("share");
-      if (parseStoredZernioSandboxConfig(current?.config)?.setupId !== setupId) {
-        throw new ZernioSandboxError("sandbox_setup_required", 409);
-      }
-      const [ownerName] = await tx.select({ firstName: target.firstName, lastName: target.lastName })
-        .from(target).where(owner).for("share");
-      if (!ownerName) throw new ZernioSandboxError("sandbox_document_owner_missing", 404);
-      const [duplicate] = await tx.select({ id: documentsTable.id }).from(documentsTable).where(duplicateCondition).limit(1);
-      if (duplicate) return { id: duplicate.id, alreadySaved: true };
-      const fileKey = await attachmentStorage.uploadContentAddressedBuffer({
-        subdir: "student-documents/whatsapp-sandbox/" + ownerType + "/" + ownerId,
-        contentSha256: createHash("sha256").update(file.bytes).digest("hex"),
-        buffer: file.bytes,
-        contentType: mimeType,
-        extension,
-      });
-      const [document] = await tx.insert(documentsTable).values({
-        name: buildDocNameFromParts(ownerName.firstName, ownerName.lastName, documentType, mimeType),
-        type: documentType,
-        status: "pending",
-        studentId: ownerType === "student" ? ownerId : null,
-        leadId: ownerType === "lead" ? ownerId : null,
-        fileKey,
-        mimeType,
-        sizeBytes: file.bytes.length,
-        source: "whatsapp_sandbox",
-        sourceAttachmentId,
-      }).returning({ id: documentsTable.id });
-      await tx.insert(auditLogsTable).values({
-        userId: actorId, action: "zernio_sandbox_document_added", resource: "document", resourceId: document.id,
-        changes: JSON.stringify({ ownerType, ownerId, documentType }),
-        ipAddress: req.ip || null,
-      });
-      return { id: document.id, alreadySaved: false };
-    });
-    res.status(result.alreadySaved ? 200 : 201).json(result);
-  } catch (error) {
-    handleProviderError(res, error);
-  }
+  await saveInboxMessageDocument(req, res, source.conversationId, source.messageId, indices[0], {
+    setupId, attachmentId: id.data,
+  });
 });
 
 const readMedia = raw({ type: "multipart/form-data", limit: WEB_CHAT_MEDIA_MAX_BYTES + 16_384, inflate: false });
@@ -354,6 +303,7 @@ router.post("/chat", limitProviderRequests, readMedia, async (req, res) => {
   }
   try {
     const accepted = await db.transaction(async tx => {
+      await lockSandboxOperator(tx, req);
       await tx.execute(sql`SET LOCAL lock_timeout = '2000ms'`);
       const [row] = await tx.select().from(integrationsTable).where(condition).for("update");
       const config = parseStoredZernioSandboxConfig(row?.config);
@@ -367,6 +317,7 @@ router.post("/chat", limitProviderRequests, readMedia, async (req, res) => {
             eq(conversationsTable.externalThreadId, key), eq(conversationsTable.isArchived, false),
             sql`${conversationsTable.metadata}->>'sandboxSetupId' = ${config.setupId}`,
             eq(externalContactsTable.externalId, key), eq(externalContactsTable.channel, "whatsapp"),
+            sql`${externalContactsTable.metadata}->>'sandboxSetupId' = ${config.setupId}`,
             eq(externalContactsTable.isBlocked, false))).for("update");
         if (!target) return false;
       }

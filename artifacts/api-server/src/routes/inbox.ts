@@ -1,7 +1,7 @@
 import { intakeBranch, requireActiveBranch } from "../lib/branchAssignment";
 import { getEffectivePermissionSet } from "../lib/permissions";
 import { lockWriteActor, WriteAuthorityChanged } from "../lib/writeAuthority";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { readInboxAiHistory } from "../lib/inbox/aiHistory";
 import { getCurrentSeason } from "../lib/season";
 import { writeAuditInTransaction } from "../lib/transactionAudit";
@@ -44,6 +44,7 @@ import { requireAuth, requireRole, requireAgentStaffPermission, logAudit } from 
 import { toLatinUpper, normalizePhoneField, containsNonLatinLetter, NON_LATIN_NAME_CODE } from "../lib/textNormalize";
 import { STAFF_ROLES, ADMIN_ROLES, isAgentRole } from "../lib/roles";
 import { lockIdentityKeys, resolveIdentity, type IdentityCandidate } from "../lib/inbox/identityResolver";
+import { inboxMediaSnapshot, lockInboxDocument, type Destination } from "../lib/inbox/documentIntakeScope";
 import { visibleMatch } from "../lib/inbox/matchScope";
 import {
   sendWhatsAppText,
@@ -881,22 +882,24 @@ router.get(
   requireAuth,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   async (req, res): Promise<void> => {
-    const messageId = Number(req.params.messageId);
+    const messageId = staffAssistId(req.params.messageId);
     const index = Number(req.params.index);
-    if (!Number.isInteger(messageId) || !Number.isInteger(index) || index < 0 || index > 50) {
+    if (!messageId || !Number.isInteger(index) || index < 0 || index > 50) {
       res.status(400).json({ error: "Invalid message or attachment index" });
       return;
     }
 
-    const [msg] = await db
-      .select({ metadata: messagesTable.metadata, conversationMetadata: conversationsTable.metadata })
-      .from(messagesTable)
-      .innerJoin(conversationsTable, eq(conversationsTable.id, messagesTable.conversationId))
-      .where(eq(messagesTable.id, messageId));
+    res.setHeader("Cache-Control", "private, no-store");
+    const msg = await inboxMediaSnapshot(req, messageId);
     if (!msg) {
       res.status(404).json({ error: "Message not found" });
       return;
     }
+    const stillVisible = async () => {
+      if ((await inboxMediaSnapshot(req, messageId))?.revision === msg.revision) return true;
+      res.status(404).json({ error: "Message not found" });
+      return false;
+    };
     const sandboxSetup = sandboxInboxSetupId(msg.conversationMetadata);
     if (sandboxSetup) {
       const attachment = sandboxInboxAttachment(msg.metadata, index);
@@ -906,6 +909,7 @@ router.get(
       }
       try {
         const file = await loadSandboxInboxMedia(sandboxSetup, attachment, messageId, index);
+        if (!await stillVisible()) return;
         const audio = attachment.type === "audio" && /^audio\/(?:ogg|opus|mpeg|aac|amr|webm|mp4|wav)$/.test(file.mimeType);
         res.set({
           "Content-Type": audio || /^(application\/pdf|image\/(?:jpeg|png|gif|webp))$/.test(file.mimeType)
@@ -965,13 +969,11 @@ router.get(
           res.status(404).json({ error: "File not found" });
           return;
         }
+        if (!await stillVisible()) return;
         res.setHeader("X-Content-Type-Options", "nosniff");
-        await inboxMediaStorage.streamObjectToResponse(req, res, file, { cacheTtlSec: 300 });
+        await inboxMediaStorage.streamObjectToResponse(req, res, file, { cacheControl: "private, no-store" });
       } catch (err: any) {
-        console.error(
-          `[INBOX] local media proxy error for message ${messageId}[${index}]:`,
-          err?.message || err,
-        );
+        console.error("[INBOX] local media proxy failed");
         res.status(500).json({ error: "Failed to serve media" });
       }
       return;
@@ -1001,13 +1003,15 @@ router.get(
       });
       if (!upstream.ok) {
         const body = upstream.body.toString("utf8");
-        console.error(`[ZERNIO] media proxy upstream ${upstream.status} for message ${messageId}[${index}]:`, body.slice(0, 300));
+        console.error(`[ZERNIO] media upstream ${upstream.status}`);
         const clientStatus = zernioMediaFailureStatus(upstream.status, body);
         res.status(clientStatus).json({
           error: clientStatus === 410 ? "Media is no longer available" : "Failed to fetch media",
         });
         return;
       }
+      if (!await stillVisible()) return;
+      res.setHeader("X-Content-Type-Options", "nosniff");
       const upstreamContentType = upstream.headers["content-type"] || "application/octet-stream";
       const dispo = upstream.headers["content-disposition"] || null;
       const upstreamFilename = parseContentDispositionFilename(dispo);
@@ -1020,7 +1024,7 @@ router.get(
       res.setHeader("Content-Type", normalizedJpegName ? "image/jpeg" : upstreamContentType);
       const len = upstream.headers["content-length"] || String(upstream.body.length);
       if (len) res.setHeader("Content-Length", len);
-      res.setHeader("Cache-Control", "private, max-age=300");
+      res.setHeader("Cache-Control", "private, no-store");
       // Forward the upstream filename (RFC 5987 aware) so browser downloads
       // get the real name, and persist name+size onto message.metadata so the
       // UI stops showing generic labels. Both steps are best-effort and can
@@ -1042,7 +1046,7 @@ router.get(
       } catch { /* best-effort only */ }
       res.end(upstream.body);
     } catch (err: any) {
-      console.error(`[ZERNIO] media proxy error for message ${messageId}[${index}]:`, err?.message || err);
+      console.error("[ZERNIO] media proxy failed");
       res.status(502).json({ error: "Failed to fetch media" });
     }
   },
@@ -1060,13 +1064,19 @@ router.get(
   requireAuth,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   async (req, res): Promise<void> => {
-    const messageId = Number(req.params.messageId);
+    const messageId = staffAssistId(req.params.messageId);
     const index = Number(req.params.index);
-    if (!Number.isInteger(messageId) || !Number.isInteger(index) || index < 0 || index > 50) {
+    if (!messageId || !Number.isInteger(index) || index < 0 || index > 50) {
       res.status(400).json({ error: "Invalid message or attachment index" });
       return;
     }
 
+    res.setHeader("Cache-Control", "private, no-store");
+    const msg = await inboxMediaSnapshot(req, messageId);
+    if (!msg) {
+      res.status(404).json({ error: "Message not found" });
+      return;
+    }
     const os = await import("node:os");
     const path = await import("node:path");
     const fs = await import("node:fs/promises");
@@ -1074,9 +1084,9 @@ router.get(
     const { promisify } = await import("node:util");
     const execFileAsync = promisify(execFile);
 
-    const cacheDir = path.join(os.tmpdir(), "edcons-pdf-thumbs");
-    const thumbPath = path.join(cacheDir, `${messageId}-${index}.jpg`);
-    const metaPath = path.join(cacheDir, `${messageId}-${index}.json`);
+    const cacheDir = path.join(os.tmpdir(), "edcons-pdf-thumbs-v2");
+    const thumbPath = path.join(cacheDir, `${msg.revision}-${index}.jpg`);
+    const metaPath = path.join(cacheDir, `${msg.revision}-${index}.json`);
 
     const sendThumb = async (): Promise<boolean> => {
       try {
@@ -1086,9 +1096,13 @@ router.get(
           const metaRaw = await fs.readFile(metaPath, "utf8");
           pages = (JSON.parse(metaRaw) as { pages?: number }).pages ?? null;
         } catch { /* meta is best-effort */ }
+        if ((await inboxMediaSnapshot(req, messageId))?.revision !== msg.revision) {
+          res.status(404).json({ error: "Message not found" });
+          return true;
+        }
         res.status(200);
         res.setHeader("Content-Type", "image/jpeg");
-        res.setHeader("Cache-Control", "private, max-age=86400");
+        res.setHeader("Cache-Control", "private, no-store");
         if (pages && Number.isFinite(pages)) res.setHeader("X-Pdf-Page-Count", String(pages));
         res.end(buf);
         return true;
@@ -1098,14 +1112,6 @@ router.get(
     };
     if (await sendThumb()) return;
 
-    const [msg] = await db
-      .select({ metadata: messagesTable.metadata })
-      .from(messagesTable)
-      .where(eq(messagesTable.id, messageId));
-    if (!msg) {
-      res.status(404).json({ error: "Message not found" });
-      return;
-    }
     const meta = (msg.metadata ?? {}) as {
       attachment?: { url?: string; fileUrl?: string };
       attachments?: Array<{ url?: string; fileUrl?: string }>;
@@ -1125,7 +1131,8 @@ router.get(
         configuredInboxMediaHosts([req.hostname]),
       );
       if (localKey) {
-        const file = await inboxMediaStorage.searchPublicObject(localKey);
+        const file = await inboxMediaStorage.getObjectEntityFile(`/objects/${localKey}`)
+          .catch(() => inboxMediaStorage.searchPublicObject(localKey));
         if (!file) {
           res.status(404).json({ error: "File not found" });
           return;
@@ -1175,10 +1182,10 @@ router.get(
         return;
       }
 
-      await fs.mkdir(cacheDir, { recursive: true });
-      tmpPdf = path.join(cacheDir, `src-${messageId}-${index}-${Date.now()}.pdf`);
-      tmpOutBase = path.join(cacheDir, `out-${messageId}-${index}-${Date.now()}`);
-      await fs.writeFile(tmpPdf, buf);
+      await fs.mkdir(cacheDir, { recursive: true, mode: 0o700 });
+      tmpPdf = path.join(cacheDir, `src-${msg.revision}-${index}-${randomUUID()}.pdf`);
+      tmpOutBase = path.join(cacheDir, `out-${msg.revision}-${index}-${randomUUID()}`);
+      await fs.writeFile(tmpPdf, buf, { flag: "wx", mode: 0o600 });
 
       let rendered = false;
       try {
@@ -1209,7 +1216,7 @@ router.get(
         res.status(404).json({ error: "Thumbnail render failed" });
       }
     } catch (err: any) {
-      console.error(`[INBOX] pdf-thumb error for message ${messageId}[${index}]:`, err?.message || err);
+      console.error("[INBOX] PDF preview failed");
       res.status(404).json({ error: "Thumbnail render failed" });
     } finally {
       if (tmpPdf) void fs.unlink(tmpPdf).catch(() => {});
@@ -5229,7 +5236,7 @@ router.post(
   requireAuth,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   async (req, res): Promise<void> => {
-    const conversationId = parseInt(String(req.params.id), 10);
+    const conversationId = staffAssistId(req.params.id);
     const ownerType = req.body?.ownerType;
     const ownerId = Number(req.body?.ownerId);
     const documentType = typeof req.body?.documentType === "string"
@@ -5243,7 +5250,7 @@ router.post(
     const sizeBytes = Number(req.body?.sizeBytes);
     const setAsPhoto = req.body?.setAsPhoto !== false;
 
-    if (!conversationId || !Number.isInteger(ownerId) || ownerId <= 0) {
+    if (!conversationId || !Number.isInteger(ownerId) || ownerId <= 0 || ownerId > 2147483647) {
       res.status(400).json({ error: "Invalid conversation or owner" });
       return;
     }
@@ -5260,16 +5267,8 @@ router.post(
       return;
     }
 
-    const link = await loadConversationLink(conversationId);
-    if (!link) {
-      res.status(404).json({ error: "Conversation not found" });
-      return;
-    }
-    const linkedOwnerId = ownerType === "student" ? link.studentId : link.leadId;
-    if (linkedOwnerId !== ownerId) {
-      res.status(403).json({ error: "The selected owner is not linked to this conversation" });
-      return;
-    }
+    const target: Destination = { conversationId, ownerType, ownerId };
+    const initial = await db.transaction(tx => lockInboxDocument(tx, req, target));
 
     const activeDocumentTypes = await loadDocCatalogKeySet();
     const legacyAliases = new Set(["diploma", "transcript", "photograph"]);
@@ -5304,8 +5303,7 @@ router.post(
       const [metadata] = await file.getMetadata();
       storedMimeType = String(metadata.contentType ?? "").split(";", 1)[0].trim().toLowerCase();
       [bytes] = await file.download();
-    } catch (error) {
-      console.error("[INBOX manual-document] uploaded object read failed:", error);
+    } catch {
       res.status(400).json({ error: "Uploaded file could not be located in object storage" });
       return;
     }
@@ -5329,48 +5327,13 @@ router.post(
       return;
     }
 
-    const ownerCondition = ownerType === "student"
-      ? eq(documentsTable.studentId, ownerId)
-      : eq(documentsTable.leadId, ownerId);
-    const [duplicate] = await db
-      .select({ id: documentsTable.id })
-      .from(documentsTable)
-      .where(and(
-        ownerCondition,
-        eq(documentsTable.fileKey, fileKey),
-        isNull(documentsTable.deletedAt),
-      ))
-      .limit(1);
-    if (duplicate) {
-      res.status(409).json({ error: "This uploaded file is already saved", existingDocumentId: duplicate.id });
-      return;
-    }
-
-    let ownerFirstName: string | null = null;
-    let ownerLastName: string | null = null;
-    if (ownerType === "student") {
-      const [owner] = await db
-        .select({ firstName: studentsTable.firstName, lastName: studentsTable.lastName })
-        .from(studentsTable)
-        .where(and(eq(studentsTable.id, ownerId), isNull(studentsTable.deletedAt)));
-      ownerFirstName = owner?.firstName ?? null;
-      ownerLastName = owner?.lastName ?? null;
-    } else {
-      const [owner] = await db
-        .select({ firstName: leadsTable.firstName, lastName: leadsTable.lastName })
-        .from(leadsTable)
-        .where(and(eq(leadsTable.id, ownerId), isNull(leadsTable.deletedAt)));
-      ownerFirstName = owner?.firstName ?? null;
-      ownerLastName = owner?.lastName ?? null;
-    }
-    if (!ownerFirstName && !ownerLastName) {
-      res.status(404).json({ error: "Linked owner not found" });
-      return;
-    }
-
-    let document: typeof documentsTable.$inferSelect;
+    let document;
     try {
       document = await db.transaction(async (tx) => {
+        const { owner, canView, canDownload } = await lockInboxDocument(tx, req, target, initial.key);
+        const [duplicate] = await tx.select({ id: documentsTable.id }).from(documentsTable)
+          .where(and(eq(documentsTable.fileKey, fileKey), isNull(documentsTable.deletedAt))).limit(1);
+        if (duplicate) throw new Error("INBOX_MANUAL_UPLOAD_GRANT_NOT_FINALIZED");
         if (!await consumeFinalizedUploadGrantInDrizzle(tx, {
           objectPath: fileKey,
           uploadedBy: req.user!.id,
@@ -5378,7 +5341,7 @@ router.post(
           contentType: storedMimeType,
         })) throw new Error("INBOX_MANUAL_UPLOAD_GRANT_NOT_FINALIZED");
         const [created] = await tx.insert(documentsTable).values({
-          name: buildDocNameFromParts(ownerFirstName, ownerLastName, documentType, storedMimeType),
+          name: buildDocNameFromParts(owner.firstName, owner.lastName, documentType, storedMimeType),
           type: documentType,
           status: "pending",
           studentId: ownerType === "student" ? ownerId : null,
@@ -5392,7 +5355,11 @@ router.post(
           sourceMessageId: null,
           sourceAttachmentId: null,
         }).returning();
-        return created;
+        if (ownerType === "student" && (documentType === "photo" || documentType === "photograph") && setAsPhoto)
+          await recomputeStudentPhoto(ownerId, tx, true);
+        await writeAuditInTransaction(tx, req.user!.id, "inbox_manual_document_upload", "document", created.id,
+          { conversationId, ownerType, ownerId, documentType, branchId: owner.branchId }, req.ip);
+        return canDownload ? created : canView ? { id: created.id, type: documentType, status: created.status } : { ok: true };
       });
     } catch (error) {
       if (error instanceof Error && error.message === "INBOX_MANUAL_UPLOAD_GRANT_NOT_FINALIZED") {
@@ -5401,23 +5368,6 @@ router.post(
       }
       throw error;
     }
-
-    if (
-      ownerType === "student" &&
-      (documentType === "photo" || documentType === "photograph") &&
-      setAsPhoto
-    ) {
-      await recomputeStudentPhoto(ownerId);
-    }
-
-    await writeAudit({
-      userId: req.user!.id,
-      action: "inbox_manual_document_upload",
-      resource: "document",
-      resourceId: document.id,
-      changes: { conversationId, ownerType, ownerId, documentType },
-      ipAddress: req.ip,
-    });
 
     res.status(201).json(document);
   },
@@ -5429,22 +5379,28 @@ router.post(
   requireAuth,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   async (req, res): Promise<void> => {
-    const conversationId = parseInt(String(req.params.id), 10);
-    const msgId = parseInt(String(req.params.msgId), 10);
-    const attachIndex = parseInt(String(req.params.attachId), 10);
+    const conversationId = staffAssistId(req.params.id);
+    const msgId = staffAssistId(req.params.msgId);
+    const attachIndex = /^\d{1,5}$/.test(String(req.params.attachId)) ? Number(req.params.attachId) : NaN;
 
     if (!conversationId || !msgId || isNaN(attachIndex) || attachIndex < 0) {
       res.status(400).json({ error: "Invalid parameters" });
       return;
     }
 
+    await saveInboxMessageDocument(req, res, conversationId, msgId, attachIndex);
+  },
+);
+
+export async function saveInboxMessageDocument(req: Request, res: ExpressResponse,
+  conversationId: number, msgId: number, attachIndex: number, expected?: { setupId: string; attachmentId: string }) {
     const {
       ownerType,
       ownerId: ownerIdRaw,
       documentType: documentTypeRaw,
       force,
       setAsPhoto = true,
-    } = req.body;
+    } = req.body ?? {};
     const ownerId = Number(ownerIdRaw);
     const documentType =
       typeof documentTypeRaw === "string" ? documentTypeRaw.trim() : "";
@@ -5469,11 +5425,14 @@ router.post(
       res.status(400).json({ error: "ownerType must be 'lead' or 'student'" });
       return;
     }
-    if (!ownerId || isNaN(ownerId)) {
+    if (!Number.isSafeInteger(ownerId) || ownerId < 1 || ownerId > 2147483647) {
       res.status(400).json({ error: "ownerId is required" });
       return;
     }
 
+    const destination: Destination = { conversationId, ownerType, ownerId };
+    res.setHeader("Cache-Control", "private, no-store");
+    const initial = await db.transaction(tx => lockInboxDocument(tx, req, destination));
     // Load conversation
     const [conv] = await db.select().from(conversationsTable).where(eq(conversationsTable.id, conversationId));
     if (!conv) { res.status(404).json({ error: "Conversation not found" }); return; }
@@ -5526,102 +5485,67 @@ router.post(
 
     const sandboxSetup = sandboxInboxSetupId(conv.metadata);
     const sandboxFile = sandboxSetup ? sandboxInboxAttachment(meta, attachIndex) : undefined;
-    if (sandboxSetup) {
-      const [contact] = await db.select({ leadId: externalContactsTable.leadId, studentId: externalContactsTable.studentId })
-        .from(externalContactsTable).where(eq(externalContactsTable.id, conv.externalContactId!));
-      const linkedOwner = ownerType === "student" ? contact?.studentId : contact?.leadId;
-      if (linkedOwner !== ownerId) {
-        res.status(409).json({ error: "Match the conversation to this record first" });
-        return;
-      }
+    if (expected && (expected.setupId !== sandboxSetup || expected.attachmentId !== sandboxFile?.id ||
+        msg.direction !== "inbound")) {
+      res.status(409).json({ error: "sandbox_setup_required" });
+      return;
     }
-    if (!attachUrl && !waMediaId && !sandboxFile) {
+    if (sandboxSetup !== initial.setupId || (sandboxSetup && !sandboxFile) || (!attachUrl && !waMediaId && !sandboxFile)) {
       res.status(404).json({ error: "Attachment not found at this index" });
       return;
     }
 
     const sourceAttachmentId = `${msgId}:${attachIndex}`;
-
-    // Duplicate guard: same source_attachment_id + same owner already saved
-    const ownerCondition = ownerType === "student"
-      ? eq(documentsTable.studentId, ownerId)
+    const sourceKey = sandboxFile ? "zernio-sandbox:" + sandboxFile.id : sourceAttachmentId;
+    const sourceCondition = sandboxFile ? inArray(documentsTable.sourceAttachmentId, [sourceAttachmentId, sourceKey])
+      : eq(documentsTable.sourceAttachmentId, sourceAttachmentId);
+    const ownerCondition = ownerType === "student" ? eq(documentsTable.studentId, ownerId)
       : eq(documentsTable.leadId, ownerId);
-
-    const sourceCondition = sandboxFile ? inArray(documentsTable.sourceAttachmentId, [
-      sourceAttachmentId, "zernio-sandbox:" + sandboxFile.id,
-    ]) : eq(documentsTable.sourceAttachmentId, sourceAttachmentId);
-    const duplicateDocument = and(sourceCondition, ownerCondition, isNull(documentsTable.deletedAt));
-    const [dupDoc] = await db.select({ id: documentsTable.id })
-      .from(documentsTable).where(duplicateDocument);
-    if (dupDoc) {
-      // Not an error from the caller's perspective — the attachment already
-      // lives on this owner (e.g. it was saved to the lead and then adopted
-      // onto the student by the match flow). Report it as already saved.
-      res.status(409).json({
-        error: "This attachment has already been saved as a document for this owner",
-        alreadySaved: true,
-        existingDocumentId: dupDoc.id,
-      });
-      return;
-    }
-
-    // Conflict check: same doc type + same owner already exists (profile-level).
-    // Skipped when `force: true` is passed (user chose "Add as New Version").
-    if (!force) {
-      const [conflictDoc] = await db.select({ id: documentsTable.id })
-        .from(documentsTable)
-        .where(and(
-          eq(documentsTable.type, documentType),
-          ownerCondition,
-          isNull(documentsTable.applicationId),
-          isNull(documentsTable.deletedAt)
-        ));
-      if (conflictDoc) {
-        // Return 200 with conflict flag so frontend can prompt the user to decide
-        res.json({ conflict: true, existingDocumentId: conflictDoc.id });
-        return;
+    // A source cannot silently move between profiles. Use the provider's key
+    // for both sandbox paths so simultaneous saves are serialized too.
+    const previouslySaved = async (tx: InboxTx, canView: boolean) => {
+      const prior = await tx.select({ id: documentsTable.id, student: documentsTable.studentId, lead: documentsTable.leadId,
+        application: documentsTable.applicationId, conversation: documentsTable.sourceConversationId })
+        .from(documentsTable).where(and(sourceCondition, isNull(documentsTable.deletedAt))).limit(2).for("share");
+      if (prior.length) {
+        const [doc] = prior;
+        if (prior.length > 1 || doc.application || (doc.conversation && doc.conversation !== conversationId) ||
+            (ownerType === "student" ? doc.student !== ownerId || doc.lead : doc.lead !== ownerId || doc.student)) {
+          return { status: 409, body: { error: "DOCUMENT_REVIEW_REQUIRED" } };
+        }
+        if (expected) return { status: 200, body: { ...(canView ? { id: doc.id } : {}), alreadySaved: true } };
+        return { status: 409, body: { error: "This attachment has already been saved", alreadySaved: true,
+          ...(canView ? { existingDocumentId: doc.id } : {}) } };
       }
-    }
+      if (!expected && force !== true) {
+        const [conflict] = await tx.select({ id: documentsTable.id }).from(documentsTable)
+          .where(and(eq(documentsTable.type, documentType), ownerCondition, isNull(documentsTable.applicationId),
+            isNull(documentsTable.deletedAt))).limit(1).for("share");
+        if (conflict) return { status: 200, body: { conflict: true,
+          ...(canView ? { existingDocumentId: conflict.id } : {}) } };
+      }
+      return null;
+    };
+    const prior = await db.transaction(async tx => {
+      const current = await lockInboxDocument(tx, req, destination, initial.key, msg);
+      return previouslySaved(tx, current.canView);
+    });
+    if (prior) { res.status(prior.status).json(prior.body); return; }
 
-    // ── Reuse already-stored bytes when available ───────────────────────────
-    // If this exact attachment was previously saved as a document for ANY
-    // owner (e.g. staged on the lead before the student existed), reuse its
-    // stored fileKey instead of re-downloading — WhatsApp media URLs expire,
-    // which used to make every re-save fail with a download error.
-    const [storedTwin] = await db.select({
-      fileKey: documentsTable.fileKey,
-      mimeType: documentsTable.mimeType,
-      sizeBytes: documentsTable.sizeBytes,
-      name: documentsTable.name,
-    })
-      .from(documentsTable)
-      .where(and(
-        eq(documentsTable.sourceAttachmentId, sourceAttachmentId),
-        eq(documentsTable.sourceMessageId, msgId),
-        isNotNull(documentsTable.fileKey),
-        isNull(documentsTable.deletedAt),
-      ))
-      .limit(1);
-
-    // ── Download media bytes ────────────────────────────────────────────────
-    let fileBuffer: Buffer | null = null;
+    let fileBuffer: Buffer;
     let resolvedMimeType: string;
     let resolvedFilename: string;
-    let reusedFileKey: string | null = null;
-    let reusedSizeBytes: number | null = null;
-
-    if (storedTwin?.fileKey) {
-      reusedFileKey = storedTwin.fileKey;
-      reusedSizeBytes = storedTwin.sizeBytes ?? null;
-      resolvedMimeType = storedTwin.mimeType || attachMimeType || "application/octet-stream";
-      resolvedFilename = sanitizeFileName(attachName || `attachment.${mimeToExt(resolvedMimeType)}`);
-    } else try {
+    try {
       if (sandboxSetup && sandboxFile) {
         const file = await loadSandboxInboxMedia(sandboxSetup, sandboxFile, msgId, attachIndex);
         fileBuffer = file.bytes;
         resolvedMimeType = file.mimeType;
         resolvedFilename = file.name;
       } else if (waMediaId) {
+        if (conv.channel !== "whatsapp" || !/^[0-9]{1,64}$/.test(waMediaId)) {
+          res.status(404).json({ error: "Unknown attachment" });
+          return;
+        }
         // WhatsApp Cloud API: resolve download URL then download with Bearer token
         const waConfig = await resolveOutboundConfig<WhatsAppConfig>("whatsapp", conv.channelAccountId, conv.communicationPipelineId);
         const accessToken = (waConfig?.accessToken ?? process.env.WA_ACCESS_TOKEN ?? "").trim();
@@ -5633,10 +5557,10 @@ router.post(
         // Step 1: get media info (URL + mime_type) from Graph API
         const infoRes = await fetch(
           `https://graph.facebook.com/${META_API_VERSION}/${waMediaId}`,
-          { headers: { Authorization: `Bearer ${accessToken}` } }
+          { headers: { Authorization: `Bearer ${accessToken}` }, redirect:"error", signal: AbortSignal.timeout(15000) }
         );
         if (!infoRes.ok) {
-          console.error(`[INBOX save-as-doc] WA media info failed ${infoRes.status} for ${waMediaId}`);
+          console.error(`[INBOX save-as-doc] WA media info failed ${infoRes.status}`);
           res.status(502).json({ error: "Failed to retrieve WhatsApp media info" });
           return;
         }
@@ -5712,124 +5636,42 @@ router.post(
           resolvedMimeType,
         );
       }
-    } catch (err: any) {
-      console.error("[INBOX save-as-doc] media fetch error:", err?.message ?? err);
+    } catch {
       res.status(502).json({ error: "Failed to fetch attachment" });
       return;
     }
 
-    // ── Validate file type and size (skipped for reused, already-validated bytes)
-    let fileKey: string;
-    let finalSizeBytes: number;
-    if (reusedFileKey) {
-      const validationError = validateStudentDocumentFile(
-        documentType,
-        resolvedFilename,
-        resolvedMimeType,
-        reusedSizeBytes ?? 0,
-      );
-      if (validationError) {
-        res.status(validationError.type === "size_exceeded" ? 413 : 400).json({ error: validationError.message });
-        return;
-      }
-      fileKey = reusedFileKey;
-      finalSizeBytes = reusedSizeBytes ?? 0;
-    } else {
-      const buf = fileBuffer!;
-      const validationError = validateStudentDocumentFile(documentType, resolvedFilename, resolvedMimeType, buf.length);
-      if (validationError) {
-        res.status(validationError.type === "size_exceeded" ? 413 : 400).json({ error: validationError.message });
-        return;
-      }
-      const bufferError = await validateStudentDocumentBuffer(documentType, resolvedFilename, resolvedMimeType, buf);
-      if (bufferError) {
-        res.status(bufferError.type === "size_exceeded" ? 413 : 400).json({ error: bufferError.message });
-        return;
-      }
-
-      // ── Upload to object storage ──────────────────────────────────────────
-      const storage = new ObjectStorageService();
-      fileKey = await storage.uploadBuffer({
-        subdir: "inbox-docs",
-        filename: resolvedFilename,
-        buffer: buf,
-        contentType: resolvedMimeType,
-      });
-      finalSizeBytes = buf.length;
-    }
-
-    // ── Resolve owner name for descriptive document name ────────────────────
-    let ownerFirstName: string | null = null;
-    let ownerLastName: string | null = null;
-    if (ownerType === "student") {
-      const [s] = await db.select({ firstName: studentsTable.firstName, lastName: studentsTable.lastName })
-        .from(studentsTable).where(eq(studentsTable.id, ownerId));
-      ownerFirstName = s?.firstName ?? null;
-      ownerLastName = s?.lastName ?? null;
-    } else {
-      const [l] = await db.select({ firstName: leadsTable.firstName, lastName: leadsTable.lastName })
-        .from(leadsTable).where(eq(leadsTable.id, ownerId));
-      ownerFirstName = l?.firstName ?? null;
-      ownerLastName = l?.lastName ?? null;
-    }
-    const docName = buildDocNameFromParts(ownerFirstName, ownerLastName, documentType, resolvedMimeType);
-
-    // ── Create document record ──────────────────────────────────────────────
-    const documentValues: typeof documentsTable.$inferInsert = {
-      name: docName,
-      type: documentType,
-      status: "pending",
-      studentId: ownerType === "student" ? ownerId : null,
-      leadId: ownerType === "lead" ? ownerId : null,
-      applicationId: null,
-      fileKey,
-      mimeType: resolvedMimeType,
-      sizeBytes: finalSizeBytes,
-      source: "inbox",
-      sourceConversationId: conversationId,
-      sourceMessageId: msgId,
-      sourceAttachmentId,
-    };
-    const saved = sandboxSetup ? await db.transaction(async tx => {
-      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${sourceAttachmentId}), ${ownerId})`);
-      const [current] = await tx.select({ id: documentsTable.id }).from(documentsTable).where(duplicateDocument);
-      if (current) return { alreadySaved: current.id };
-      const [doc] = await tx.insert(documentsTable).values(documentValues).returning();
-      return { doc };
-    }) : { doc: (await db.insert(documentsTable).values(documentValues).returning())[0] };
-    if (!saved.doc) {
-      res.status(409).json({ alreadySaved: true, existingDocumentId: saved.alreadySaved });
+    const validationError = validateStudentDocumentFile(documentType, resolvedFilename, resolvedMimeType, fileBuffer.length)
+      ?? await validateStudentDocumentBuffer(documentType, resolvedFilename, resolvedMimeType, fileBuffer);
+    if (validationError) {
+      res.status(validationError.type === "size_exceeded" ? 413 : 400).json({ error: validationError.message });
       return;
     }
-    const { doc } = saved;
-
-    // Sync has_photo flag when a photo document is saved for a student.
-    // Skipped when setAsPhoto === false (user chose "Add as Document Only" without
-    // setting it as the profile photo).
-    if (ownerType === "student" && (documentType === "photo" || documentType === "photograph") && setAsPhoto !== false) {
-      await recomputeStudentPhoto(ownerId);
-    }
-
-    // ── Audit log ───────────────────────────────────────────────────────────
-    await writeAudit({
-      userId: req.user!.id,
-      action: "inbox_save_as_document",
-      resource: "document",
-      resourceId: doc.id,
-      changes: {
-        sourceConversationId: conversationId,
-        sourceMessageId: msgId,
-        sourceAttachmentId,
-        documentType,
-        ownerType,
-        ownerId,
-      },
-      ipAddress: req.ip,
+    const saved = await db.transaction(async tx => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${sourceKey}))`);
+      const { owner, canView, canDownload } = await lockInboxDocument(tx, req, destination, initial.key, msg);
+      const prior = await previouslySaved(tx, canView);
+      if (prior) return prior;
+      const fileKey = await inboxMediaStorage.uploadBuffer({
+        subdir: "inbox-docs", filename: resolvedFilename, buffer: fileBuffer, contentType: resolvedMimeType,
+      });
+      const [doc] = await tx.insert(documentsTable).values({
+        name: buildDocNameFromParts(owner.firstName, owner.lastName, documentType, resolvedMimeType),
+        type: documentType, status: "pending",
+        studentId: ownerType === "student" ? ownerId : null,
+        leadId: ownerType === "lead" ? ownerId : null,
+        applicationId: null, fileKey, mimeType: resolvedMimeType, sizeBytes: fileBuffer.length,
+        source: "inbox", sourceConversationId: conversationId, sourceMessageId: msgId, sourceAttachmentId: sourceKey,
+      }).returning();
+      if (ownerType === "student" && (documentType === "photo" || documentType === "photograph") && setAsPhoto !== false)
+        await recomputeStudentPhoto(ownerId, tx, true);
+      await writeAuditInTransaction(tx, req.user!.id, "inbox_save_as_document", "document", doc.id,
+        { sourceConversationId: conversationId, sourceMessageId: msgId, documentType, ownerType, ownerId,
+          branchId: owner.branchId }, req.ip);
+      return { status: 201, body: expected ? { ...(canView ? { id: doc.id } : {}), alreadySaved: false } : canDownload ? doc : canView ? { id: doc.id, type: doc.type, status: doc.status } : { ok: true } };
     });
-
-    res.status(201).json(doc);
-  }
-);
+    res.status(saved.status).json(saved.body);
+}
 
 // ── Server-side AI extraction for unmatched student creation ──────────────────
 //

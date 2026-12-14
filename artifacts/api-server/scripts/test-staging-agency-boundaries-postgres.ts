@@ -120,6 +120,97 @@ test("staging access boundaries with disposable organisations and sessions", asy
     assert.deepEqual(ids(await request(reviewer, dashboard)), []);
   });
 
+  await t.test("message files, cached previews and document writes follow current assignments", async t => {
+    const { externalContactsTable, conversationsTable, messagesTable, auditLogsTable } = await import("@workspace/db");
+    const { ObjectStorageService } = await import("../src/lib/objectStorage");
+    const { inboxMediaSnapshot } = await import("../src/lib/inbox/documentIntakeScope");
+    const fs = await import("node:fs/promises");
+    const { join } = await import("node:path");
+    const { tmpdir } = await import("node:os");
+    const { PDFDocument } = await import("pdf-lib");
+    const tmp = await fs.mkdtemp(join(tmpdir(), "staging-inbox-doc-"));
+    const prior = { ...process.env };
+    process.env = { ...prior, STORAGE_LOCAL_DIR: tmp, STORAGE_DRIVER: "local" };
+    t.after(async () => { process.env = prior; await fs.rm(tmp, { recursive: true, force: true }); });
+    const staff = await actor("staff"), another = await actor("staff"), admin = await actor("admin");
+    const [student, foreign] = await db.insert(studentsTable).values([
+      { ...person(), branchId:local.id, assignedToId:staff.id },
+      { ...person(), branchId:away.id, assignedToId:staff.id },
+    ]).returning();
+    const [contact] = await db.insert(externalContactsTable).values({
+      channel:"web_chat", externalId:randomUUID(), studentId:student.id,
+    }).returning();
+    const [thread] = await db.insert(conversationsTable).values({
+      channel:"web_chat", externalContactId:contact.id, assignedToId:staff.id, type:"external",
+    }).returning();
+    const pdf = await PDFDocument.create();
+    pdf.addPage();
+    const bytes = Buffer.from(await pdf.save());
+    const store = new ObjectStorageService();
+    const key = await store.uploadBuffer({ subdir:"inbox", filename:"test.pdf", contentType:"application/pdf", buffer:bytes });
+    const [msg] = await db.insert(messagesTable).values({
+      conversationId: thread.id, content:"", channel:"web_chat", direction:"inbound", status:"received",
+      metadata:{ attachments:[{ url:"/api/storage"+key, name:"test.pdf", mimeType:"application/pdf" }] },
+    }).returning();
+    const path = "/inbox/conversations/" + thread.id;
+    const url = "/inbox/media/" + msg.id + "/0";
+    const save = (who=staff, ownerId=student.id) => request(who, path+"/messages/"+msg.id+"/attachments/0/save-as-document",
+      "POST", { ownerType:"student", ownerId, documentType:"diploma", force:true });
+    const preview = url + "/pdf-thumb";
+    const cacheDir = join(tmpdir(), "edcons-pdf-thumbs-v2");
+    const identity = await inboxMediaSnapshot({user:{...staff,branchId:local.id,isActive:true,managingAgentId:null},
+      cookies:{sid:staff.sid},headers:{},method:"GET"} as any, msg.id);
+    assert.ok(identity);
+    const cached = join(cacheDir, identity.revision+"-0.jpg");
+    await fs.mkdir(cacheDir, { recursive:true, mode:0o700 });
+    await fs.writeFile(cached, Buffer.from([255,216,255,217]), {flag:"wx"});
+    t.after(async()=>{ await fs.unlink(cached); });
+    assert.equal((await request(staff, preview)).status,200);
+    assert.match((await request(staff, url)).cache ?? "", /no-store/);
+    assert.equal((await request(another, preview)).status,404);
+    assert.equal((await request(another, url)).status,404);
+    assert.equal((await save(another)).status,403);
+    assert.equal((await save(admin, foreign.id)).status,403);
+    const assign = (assignedToId:number) => db.update(studentsTable).set({ assignedToId }).where(eq(studentsTable.id,student.id));
+    await assign(another.id);
+    assert.equal((await request(staff, preview)).status,404);
+    assert.equal((await request(staff, url)).status,404);
+    await assign(staff.id);
+    const update = (permissionOverrides:Record<string,boolean>) =>
+      db.update(usersTable).set({permissionOverrides}).where(eq(usersTable.id,staff.id));
+    await update({"documents.upload":false});
+    assert.equal((await save()).status,403);
+    assert.equal((await request(staff,path+"/manual-document","POST",{ownerType:"student",ownerId:student.id,
+      documentType:"diploma", fileKey:"/objects/student-documents/"+randomUUID(), mimeType:"application/pdf", sizeBytes:10})).status,403);
+    await update({});
+    const reader = ObjectStorageService.prototype.getObjectEntityFile;
+    const pause = t.mock.method(ObjectStorageService.prototype, "getObjectEntityFile",
+      async function(this: InstanceType<typeof ObjectStorageService>, path:string) {
+        const result = await reader.call(this,path);
+        await update({"documents.upload":false});
+        return result;
+      });
+    assert.equal((await save()).status,403);
+    pause.mock.restore();
+    const docs = () => db.select().from(documentsTable).where(eq(documentsTable.sourceMessageId,msg.id));
+    assert.equal((await docs()).length,0);
+    await update({"documents.download":false,"students.view":false});
+    const results = await Promise.all([save(),save()]);
+    assert.deepEqual(results.map(r=>r.status).sort(),[201,409]);
+    for (const result of results) assert.equal(result.data.fileKey,undefined);
+    const records = await docs();
+    assert.equal(records.length,1);
+    assert.equal(records[0].studentId,student.id);
+    assert.equal(records[0].status,"pending");
+    const logs = await db.select().from(auditLogsTable).where(eq(auditLogsTable.userId,staff.id));
+    assert.equal(logs.filter(row=>row.action==="inbox_save_as_document" && row.resourceId===records[0].id &&
+      JSON.parse(row.changes!).branchId===local.id).length,1);
+    await db.update(externalContactsTable).set({studentId:foreign.id}).where(eq(externalContactsTable.id,contact.id));
+    assert.equal((await save(admin,foreign.id)).status,403);
+    assert.equal((await request(admin,preview)).status,404);
+    assert.equal((await docs()).length,1);
+  });
+
   await t.test("inbox suggestions and manual matches share current owner, branch and role limits", async () => {
     const { externalContactsTable, conversationsTable, auditLogsTable } = await import("@workspace/db");
     const reviewer = await actor("staff"), other = await actor("staff"), admin = await actor("admin");
