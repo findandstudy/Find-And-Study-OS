@@ -1336,11 +1336,12 @@
     {
       "path": "artifacts/api-server/src/lib/visaPreparation/documentReview.ts",
       "ownership": "external_integration",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Visa Preparation",
       "externalPilot": "quarantine",
-      "note": "Synthetic-document model review requires explicit mode, exact byte manifest, approved scoped sources and consent/submission checks. Conservative published-version call detection; provider use remains quarantined."
+      "note": "Review is restricted to pinned synthetic test documents, consent, current case and approved source checks. The provider receives a snapshot with redirects denied. test-visa-document-review.ts checks claim, evidence, scope and response binding with fakes. Live provider access remains quarantined.",
+      "reviewSha256": "ef6d38cf3ddf3571a6c1627847e15d7b90f49c3863e7b491d4ede63ca8c92df3"
     },
     {
       "path": "artifacts/api-server/src/lib/visaPreparation/explainer.ts",
@@ -1382,29 +1383,32 @@
     {
       "path": "artifacts/api-server/src/lib/visaPreparation/store.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "db_enforced",
       "risk": "critical",
       "owner": "Visa Preparation",
       "externalPilot": "quarantine",
-      "note": "Opens staging-scoped transactions and persists revision-checked catalog state. Existing environment, tenant and DB controls remain mandatory; no production or pilot authorization."
+      "note": "Environment, database identity, role, tenant-bound transaction and row policies protect the catalogue. test-visa-store-boundaries-postgres.ts rejects unbound connections and mismatched tenants, verifies cross-tenant invisibility and rolls back catalogue writes on receipt failure.",
+      "reviewSha256": "aaa12912f5ab93bb29d14b04fd399dd5cbc06e0e2d828f061220ef8ff1576d65"
     },
     {
       "path": "artifacts/api-server/src/lib/visaPreparation/workflow.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Visa Preparation",
       "externalPilot": "quarantine",
-      "note": "Case activation, consent, submission, evidence and report state transitions operate on workflow documents. Existing synthetic, source and critical-missing guards remain mandatory."
+      "note": "In-memory transitions bind the case, consent, current evidence, submission digest and review claim. A bound agency case requires an explicit document grant. test-visa-portal-identity.ts and test-visa-workflow.ts cover denied actors, mismatched evidence and stale transitions. Persistence uses the separately scoped workflow store.",
+      "reviewSha256": "cfaf554e12c2077d8c7ef64ea371de91c87d26647427386d3f3984022ec0a586"
     },
     {
       "path": "artifacts/api-server/src/lib/visaPreparation/workflowStore.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "receipt_guarded",
       "risk": "critical",
       "owner": "Visa Preparation",
       "externalPilot": "quarantine",
-      "note": "Persists tenant workflow state and append-only workflow receipts with optimistic revision checks; external pilot remains denied."
+      "note": "Requires the current tenant transaction, valid actor and expected revision. State and append-only receipt share one commit. test-visa-store-boundaries-postgres.ts verifies denial across tenants, concurrent stale write rejection and rollback on receipt failure.",
+      "reviewSha256": "b180a753097f022046d67d5bd5009bd2f8af76e2e4537dc9318726372ed07f50"
     },
     {
       "path": "artifacts/api-server/src/lib/websiteAiTranslationWorker.ts",
