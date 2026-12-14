@@ -133,7 +133,7 @@ try {
 
   const fixture = { season: previousYear, status: "confirmed", confirmedAt: new Date("2026-12-05T12:00Z") };
   const asOf = new Date("2026-12-13T12:00Z");
-  const read = () => readDashboardRevenue({ kind: "company" }, previousYear, asOf);
+  const read = () => readDashboardRevenue({ kind: "company", viewer: { id: admin.id, role: "super_admin" } }, previousYear, asOf);
   await db.insert(commissionsTable).values([
     { ...fixture, currency: "USD", universityCommissionAmount: "100", confirmedAt: new Date("2026-01-05T12:00Z") },
     { ...fixture, currency: "EUR", universityCommissionAmount: "80", confirmedAt: new Date("2026-11-30T21:00Z") },
@@ -149,7 +149,7 @@ try {
   assert.equal(december.monthlyRevenue, null);
   await db.insert(commissionsTable).values({
     ...fixture, currency: "EUR", universityCommissionAmount: "50", agentCommissionAmount: "20",
-    agentId: sourceAgency.id, subAgentId: childAgency.id, subAgentCommissionAmount: "5",
+    studentId: ownedStudent.id, agentId: sourceAgency.id, subAgentId: childAgency.id, subAgentCommissionAmount: "5",
     staffCommissionCurrency: "GBP", staffCommissionAmount: "3.25",
   });
   assert.deepEqual((await read()).monthlyRevenueByCurrency, { EUR: 105, CAD: 15, GBP: -3.25 });
@@ -158,7 +158,7 @@ try {
   const agentOverview = (cookie: string) => get(`/api/stats/overview?season=${previousYear}`, cookie);
   assert.deepEqual((await agentOverview(parent.cookie)).seasonRevenueByCurrency, { EUR: 15 });
   assert.deepEqual((await agentOverview(child.cookie)).seasonRevenueByCurrency, { EUR: 5 });
-  const january = await readDashboardRevenue({ kind: "company" }, previousYear, new Date("2026-12-31T21:00Z"));
+  const january = await readDashboardRevenue({ kind: "company", viewer: { id: admin.id, role: "super_admin" } }, previousYear, new Date("2026-12-31T21:00Z"));
   assert.equal(january.revenueMonth, "2027-01");
   assert.deepEqual(january.monthlyRevenueByCurrency, { TRY: 50 });
   assert.deepEqual((await readDashboardRevenue({ kind: "agent", agentIds: [] }, previousYear, asOf)).monthlyRevenueByCurrency, {});
@@ -168,14 +168,14 @@ try {
   assert.equal(invalid.seasonRevenueNeedsReview, true);
   assert.equal(invalid.monthlyRevenue, null);
   assert.equal(invalid.monthlyRevenueByCurrency.USD, undefined);
-  const nextJanuary = await readDashboardRevenue({ kind: "company" }, previousYear, new Date("2027-01-05T00:00Z"));
+  const nextJanuary = await readDashboardRevenue({ kind: "company", viewer: { id: admin.id, role: "super_admin" } }, previousYear, new Date("2027-01-05T00:00Z"));
   assert.equal(nextJanuary.monthlyRevenueNeedsReview, false);
   assert.equal(nextJanuary.seasonRevenueNeedsReview, true);
   assert.equal(nextJanuary.monthlyRevenue, 50);
   await db.insert(commissionsTable).values({
     ...fixture, confirmedAt: new Date("2027-01-06T00:00Z"), currency: "NZD", universityCommissionAmount: "NaN",
   });
-  const badAmount = await readDashboardRevenue({ kind: "company" }, previousYear, new Date("2027-01-07T00:00Z"));
+  const badAmount = await readDashboardRevenue({ kind: "company", viewer: { id: admin.id, role: "super_admin" } }, previousYear, new Date("2027-01-07T00:00Z"));
   assert.equal(badAmount.monthlyRevenueNeedsReview, true);
   assert.equal(badAmount.monthlyRevenue, null);
   assert.equal(badAmount.monthlyRevenueByCurrency.NZD, undefined);

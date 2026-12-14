@@ -1,3 +1,4 @@
+import { applicationCommissionScope } from "../lib/financeBranchScope";
 import { lockIntakeActor, handleWriteAuthorityError } from "../lib/writeAuthority";
 import { requireActiveBranch, requireBranchLinks } from "../lib/branchAssignment";
 import { normalizeCatalogCurrency } from "@workspace/api-zod/currencies";
@@ -515,6 +516,7 @@ export async function listApplications(req: Request, res: Response, exportIds?: 
   const user = req.user!;
   const isStaff = STAFF_ROLES.includes(user.role as any);
   const canExposeCommission = await canViewApplicationCommission(user);
+  const commissionScope = canExposeCommission ? await applicationCommissionScope(user) : sql`false`;
 
   const conditions = [isNull(applicationsTable.deletedAt)];
   if (exportIds?.length) conditions.push(inArray(applicationsTable.id, exportIds));
@@ -712,7 +714,7 @@ export async function listApplications(req: Request, res: Response, exportIds?: 
           subAgentCommissionTotal: sql<string>`COALESCE(SUM(COALESCE(${commissionsTable.subAgentCommissionAmount}::numeric, 0)), 0)`,
         })
         .from(filteredApplications)
-        .leftJoin(commissionsTable, eq(filteredApplications.id, commissionsTable.applicationId))
+        .leftJoin(commissionsTable, and(eq(filteredApplications.id, commissionsTable.applicationId), commissionScope))
         .groupBy(filteredApplications.stage),
       applicationFacetsPromise,
     ]);
@@ -868,7 +870,7 @@ export async function listApplications(req: Request, res: Response, exportIds?: 
     })
     .from(applicationsTable)
     .leftJoin(studentsTable, eq(applicationsTable.studentId, studentsTable.id))
-    .leftJoin(commissionsTable, eq(applicationsTable.id, commissionsTable.applicationId))
+    .leftJoin(commissionsTable, and(eq(applicationsTable.id, commissionsTable.applicationId), commissionScope))
     .leftJoin(universitiesTable, eq(applicationsTable.universityId, universitiesTable.id))
     .leftJoin(agentsTable, eq(applicationsTable.agentId, agentsTable.id))
     .where(whereClause)
@@ -895,7 +897,7 @@ export async function listApplications(req: Request, res: Response, exportIds?: 
       subAgentCommissionTotal: sql<string>`COALESCE(SUM(COALESCE(${commissionsTable.subAgentCommissionAmount}::numeric, 0)), 0)`,
     })
     .from(filteredApplicationIds)
-    .leftJoin(commissionsTable, eq(filteredApplicationIds.id, commissionsTable.applicationId));
+    .leftJoin(commissionsTable, and(eq(filteredApplicationIds.id, commissionsTable.applicationId), commissionScope));
 
   const [countRows, rows, facetRows] = await Promise.all([
     includeTotals ? applicationTotalsQuery : Promise.resolve([]),
@@ -1472,7 +1474,7 @@ router.get("/applications/:id", requireAuth, requireAgentStaffPermission("applic
     })
     .from(applicationsTable)
     .leftJoin(studentsTable, eq(applicationsTable.studentId, studentsTable.id))
-    .leftJoin(commissionsTable, eq(applicationsTable.id, commissionsTable.applicationId))
+    .leftJoin(commissionsTable, and(eq(applicationsTable.id, commissionsTable.applicationId), await applicationCommissionScope(req.user!)))
     .where(and(eq(applicationsTable.id, id), isNull(applicationsTable.deletedAt)));
   if (!row) { res.status(404).json({ error: "Application not found" }); return; }
 

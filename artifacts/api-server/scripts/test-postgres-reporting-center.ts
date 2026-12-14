@@ -37,12 +37,16 @@ if (
   );
 }
 
+const { commissionReportScope, feeReportScope } = await import("../src/lib/financeBranchScope");
+
 const routePath = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "../src/routes/reporting.ts",
 );
 const source = fs
   .readFileSync(routePath, "utf8")
+  .replaceAll('${commissionReportScope}', commissionReportScope)
+  .replaceAll('${feeReportScope}', feeReportScope)
   .replace(
     '${duplicateCandidatesCte("reporting")}',
     duplicateCandidatesCte("reporting"),
@@ -154,6 +158,7 @@ try {
     ];
 
     await client.query(`
+      INSERT INTO branches (id, name) VALUES (${branchA}, 'Reporting A'), (${branchB}, 'Reporting B');
       INSERT INTO pipeline_stages (id, entity_type, key, label, sort_order, variant)
       VALUES
         (-940001, 'application', 'reporting_fixture_open', 'Fixture Open', 1, 'open'),
@@ -195,10 +200,12 @@ try {
 
     await client.query(`
       INSERT INTO commissions
-        (id, application_id, season, currency, university_commission_amount, agent_commission_amount, university_collected, status, confirmed_at)
+        (id, application_id, student_id, season, currency, university_commission_amount, agent_commission_amount, university_collected, status, confirmed_at)
       VALUES
-        (-950001, ${wonApplication}, '2026', 'USD', 1000, 200, 400, 'confirmed', '2026-08-20T10:00:00Z'),
-        (-950002, ${wonApplication}, '2026', 'EUR', 500, 100, 500, 'confirmed', '2026-08-21T10:00:00Z')
+        (-950003, ${wonApplication}, NULL, '2026', 'GBP', 999, 0, 0, 'confirmed', '2026-08-20T10:00:00Z'),
+        (-950004, ${wonApplication}, ${otherBranchStudent}, '2026', 'TRY', 999, 0, 0, 'confirmed', '2026-08-20T10:00:00Z'),
+        (-950001, ${wonApplication}, ${studentA}, '2026', 'USD', 1000, 200, 400, 'confirmed', '2026-08-20T10:00:00Z'),
+        (-950002, ${wonApplication}, ${studentA}, '2026', 'EUR', 500, 100, 500, 'confirmed', '2026-08-21T10:00:00Z')
     `);
 
     const command = await client.query(commandSummaryQuery, rangeParams);

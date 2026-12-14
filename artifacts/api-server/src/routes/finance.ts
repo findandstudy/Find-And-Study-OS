@@ -1,3 +1,4 @@
+import { financeAgency, financeBranch, ledgerScope, newLedgerScope, transactionScope, type FinanceActor } from "../lib/financeBranchScope";
 import { enqueueLegacyNotification } from "../lib/legacyNotificationOutbox";
 import { writeAuditInTransaction } from "../lib/transactionAudit";
 import { commissionNetByCurrency, mergeCurrencyAmounts, singleCurrencyAmount, addCurrencyAmount, type CurrencyAmounts } from "@workspace/api-zod";
@@ -120,13 +121,17 @@ class FinanceMutationError extends Error {
 type LedgerTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 // Keep attribution stable until the ledger entry and its audit are committed.
-async function lockLedgerParties(tx: LedgerTx, values: {
+async function lockLedgerParties(tx: LedgerTx, actor: FinanceActor, values: {
   applicationId?: number | null; studentId?: number | null; agentId?: number | null;
   subAgentId?: number | null; staffUserId?: number | null;
 }) {
   const { applicationId, studentId, agentId, subAgentId, staffUserId } = values;
   if ([applicationId, studentId, agentId, subAgentId, staffUserId].some(id => id != null && recordId(id) === null))
     throw new FinanceMutationError(400, "Invalid finance reference");
+  if (actor.role !== "super_admin") {
+    const access = await tx.execute(sql`select 1 where ${newLedgerScope(actor, values)}`);
+    if (!access.rows.length) throw new FinanceMutationError(403, "Finance reference outside your branch");
+  }
   if (studentId != null) {
     const [student] = await tx.select({ id: studentsTable.id }).from(studentsTable)
       .where(and(eq(studentsTable.id, studentId), isNull(studentsTable.deletedAt))).for("share");
@@ -154,12 +159,12 @@ async function lockLedgerParties(tx: LedgerTx, values: {
   }
 }
 
-async function lockUnsettledCommissions(tx: LedgerTx, filter: { ids: number[] } | { names: string[] }) {
+async function lockUnsettledCommissions(tx: LedgerTx, actor: FinanceActor, filter: { ids: number[] } | { names: string[] }) {
   const rows = await tx.select({ id: commissionsTable.id, name: commissionsTable.universityName,
     collected: commissionsTable.universityCollected, paid: commissionsTable.agentPaid,
     subPaid: commissionsTable.subAgentPaid, offset: commissionsTable.offsetAmount, status: commissionsTable.status })
-    .from(commissionsTable).where("ids" in filter ? inArray(commissionsTable.id, filter.ids)
-      : inArray(commissionsTable.universityName, filter.names))
+    .from(commissionsTable).where(and(ledgerScope(actor, commissionsTable, true), "ids" in filter ? inArray(commissionsTable.id, filter.ids)
+      : inArray(commissionsTable.universityName, filter.names)))
     .orderBy(asc(commissionsTable.id)).limit(2001).for("update");
   if (rows.length > 2000) throw new FinanceMutationError(400, "Select at most 2000 records");
   if ("ids" in filter ? rows.length !== filter.ids.length : new Set(rows.map(r => r.name)).size !== filter.names.length)
@@ -176,9 +181,9 @@ async function lockUnsettledCommissions(tx: LedgerTx, filter: { ids: number[] } 
   return ids;
 }
 
-async function lockFeeDeletion(tx: LedgerTx, ids: number[]) {
+async function lockFeeDeletion(tx: LedgerTx, actor: FinanceActor, ids: number[]) {
   const rows = await tx.select({ first: serviceFeesTable.firstInstallmentPaidAt, second: serviceFeesTable.secondInstallmentPaidAt,
-    status: serviceFeesTable.status }).from(serviceFeesTable).where(inArray(serviceFeesTable.id, ids))
+    status: serviceFeesTable.status }).from(serviceFeesTable).where(and(ledgerScope(actor, serviceFeesTable, true), inArray(serviceFeesTable.id, ids)))
     .orderBy(asc(serviceFeesTable.id)).for("update");
   if (rows.length !== ids.length) throw new FinanceMutationError(404, "One or more service fees were not found");
   if (rows.some(r => r.first || r.second || ["partial", "paid", "partially_paid", "fully_paid"].includes(r.status)))
@@ -214,8 +219,8 @@ function stableFinancePayload(value: unknown): string {
 }
 
 async function prepareFinanceMutation(
-  tx: any,
-  actorId: number,
+  tx: LedgerTx,
+  actor: FinanceActor,
   scope: string,
   rawKey: string,
   payload: unknown,
@@ -230,7 +235,8 @@ async function prepareFinanceMutation(
     throw new FinanceMutationError(400, "Idempotency-Key is invalid");
   }
   const keyHash = financeHash(`${scope}\0${key}`);
-  const requestHash = financeHash(stableFinancePayload(payload));
+  const requestHash = financeHash(stableFinancePayload(actor.role === "super_admin"
+    ? payload : { role: actor.role, branchId: actor.branchId, payload }));
 
   // The advisory lock makes the read/claim atomic even before a row exists.
   await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`finance-idempotency:${keyHash}`}, 0))`);
@@ -240,8 +246,18 @@ async function prepareFinanceMutation(
     .where(eq(financeMutationRequestsTable.keyHash, keyHash))
     .limit(1);
   if (!existing) return { keyHash, requestHash, replay: null };
-  if (existing.createdBy !== actorId || existing.scope !== scope || existing.requestHash !== requestHash) {
+  if (existing.createdBy !== actor.id || existing.scope !== scope || existing.requestHash !== requestHash) {
     throw new FinanceMutationError(409, "Idempotency-Key was already used for a different finance request");
+  }
+  // Replaying the prior response must not restore access after a student transfer.
+  if (actor.role !== "super_admin") {
+    const response = existing.response as Record<string, unknown>;
+    const lines = Array.isArray(response.distributed) ? response.distributed : [response];
+    const ids = lines.map(line => recordId(line?.commissionId));
+    if (!ids.length || ids.some(id => id === null)) throw new FinanceMutationError(403, "Receipt unavailable");
+    const rows = await tx.select({ id: commissionsTable.id }).from(commissionsTable)
+      .where(and(inArray(commissionsTable.id, ids as number[]), ledgerScope(actor, commissionsTable, true))).for("share");
+    if (rows.length !== ids.length) throw new FinanceMutationError(403, "Receipt unavailable");
   }
   return { keyHash, requestHash, replay: existing.response as Record<string, unknown> };
 }
@@ -438,7 +454,7 @@ function buildAgentFeeByCurrency(rows: any[]): Record<string, AgentCommBucket> {
 }
 
 async function enrichWithNames<T extends { staffUserId?: number | null; agentId?: number | null; applicationId?: number | null; studentId?: number | null }>(
-  rows: T[]
+  actor: FinanceActor, rows: T[]
 ): Promise<(T & { agentName: string | null; agentCode: string | null; staffName: string | null; effectiveStaffUserId: number | null })[]> {
   if (rows.length === 0) return [];
   const agentIds = [...new Set(rows.map(r => r.agentId).filter((x): x is number => x != null))];
@@ -452,9 +468,9 @@ async function enrichWithNames<T extends { staffUserId?: number | null; agentId?
       companyName: agentsTable.companyName,
       businessName: agentsTable.businessName,
       agencyCode: agentsTable.agencyCode,
-    }).from(agentsTable).where(inArray(agentsTable.id, agentIds)) : Promise.resolve([]),
-    appIds.length > 0 ? db.select({ id: applicationsTable.id, assignedToId: applicationsTable.assignedToId }).from(applicationsTable).where(inArray(applicationsTable.id, appIds)) : Promise.resolve([]),
-    stuIds.length > 0 ? db.select({ id: studentsTable.id, assignedToId: studentsTable.assignedToId }).from(studentsTable).where(inArray(studentsTable.id, stuIds)) : Promise.resolve([]),
+    }).from(agentsTable).where(and(financeAgency(actor, agentsTable.id), inArray(agentsTable.id, agentIds))) : Promise.resolve([]),
+    appIds.length > 0 ? db.select({ id: applicationsTable.id, assignedToId: applicationsTable.assignedToId }).from(applicationsTable).where(and(financeBranch(actor, applicationsTable.branchId), inArray(applicationsTable.id, appIds))) : Promise.resolve([]),
+    stuIds.length > 0 ? db.select({ id: studentsTable.id, assignedToId: studentsTable.assignedToId }).from(studentsTable).where(and(financeBranch(actor, studentsTable.branchId), inArray(studentsTable.id, stuIds))) : Promise.resolve([]),
   ]);
   const staffUserIds = [...new Set([
     ...rows.map(r => r.staffUserId),
@@ -462,7 +478,7 @@ async function enrichWithNames<T extends { staffUserId?: number | null; agentId?
     ...stus.map(s => s.assignedToId),
   ].filter((x): x is number => x != null))];
   const staffUsers = staffUserIds.length > 0
-    ? await db.select({ id: usersTable.id, firstName: usersTable.firstName, lastName: usersTable.lastName }).from(usersTable).where(inArray(usersTable.id, staffUserIds))
+    ? await db.select({ id: usersTable.id, firstName: usersTable.firstName, lastName: usersTable.lastName }).from(usersTable).where(and(financeBranch(actor, usersTable.branchId), inArray(usersTable.id, staffUserIds)))
     : [];
   const agentMap = new Map<number, { name: string | null; code: string | null }>(agents.map(a => [a.id, {
     name: agentDisplayName(a),
@@ -500,12 +516,12 @@ function calcCommissionAmounts(body: any) {
 
 /* ─── CURRENCIES IN USE ──────────────────────────────────────── */
 
-router.get("/currencies-in-use", requireAuth, requireRole(...FINANCE_ROLES), requirePermission(...readFinance), async (_req, res): Promise<void> => {
+router.get("/currencies-in-use", requireAuth, requireRole(...FINANCE_ROLES), requirePermission(...readFinance), async (req, res): Promise<void> => {
   try {
     const [progRows, commRows, feeRows, catalog] = await Promise.all([
       db.selectDistinct({ currency: programsTable.currency }).from(programsTable),
-      db.selectDistinct({ currency: commissionsTable.currency }).from(commissionsTable),
-      db.selectDistinct({ currency: serviceFeesTable.currency }).from(serviceFeesTable),
+      db.selectDistinct({ currency: commissionsTable.currency }).from(commissionsTable).where(ledgerScope(req.user!, commissionsTable)),
+      db.selectDistinct({ currency: serviceFeesTable.currency }).from(serviceFeesTable).where(ledgerScope(req.user!, serviceFeesTable)),
       loadCurrencyCatalog(),
     ]);
     const set = new Set<string>();
@@ -541,6 +557,7 @@ router.get("/finance/student-search", requireAuth, requireRole(...FINANCE_ROLES)
   })
   .from(studentsTable)
   .where(and(
+    financeBranch(req.user!, studentsTable.branchId),
     isNull(studentsTable.deletedAt),
     sql`(${studentsTable.firstName} ilike ${term} OR ${studentsTable.lastName} ilike ${term} OR ${studentsTable.email} ilike ${term} OR concat(${studentsTable.firstName}, ' ', ${studentsTable.lastName}) ilike ${term})`
   ))
@@ -553,7 +570,8 @@ router.get("/finance/student-applications/:studentId", requireAuth, requireRole(
   const studentId = parseInt(String(req.params.studentId), 10);
   if (isNaN(studentId)) { res.json({ data: [] }); return; }
   const [student] = await db.select({ assignedToId: studentsTable.assignedToId }).from(studentsTable)
-    .where(and(eq(studentsTable.id, studentId), isNull(studentsTable.deletedAt)));
+    .where(and(financeBranch(req.user!, studentsTable.branchId), eq(studentsTable.id, studentId), isNull(studentsTable.deletedAt)));
+  if (!student) { res.status(404).json({ error: "Student not found" }); return; }
   const rows = await db.select({
     id: applicationsTable.id,
     universityName: applicationsTable.universityName,
@@ -570,7 +588,7 @@ router.get("/finance/student-applications/:studentId", requireAuth, requireRole(
   })
   .from(applicationsTable)
   .leftJoin(universitiesTable, eq(universitiesTable.id, applicationsTable.universityId))
-  .where(and(isNull(applicationsTable.deletedAt), eq(applicationsTable.studentId, studentId)))
+  .where(and(financeBranch(req.user!, applicationsTable.branchId), isNull(applicationsTable.deletedAt), eq(applicationsTable.studentId, studentId)))
   .orderBy(desc(applicationsTable.createdAt))
   .limit(30);
   res.json({
@@ -587,6 +605,7 @@ router.get("/finance/student-applications/:studentId", requireAuth, requireRole(
 router.get("/finance/university-receivables", requireAuth, requireRole(...FINANCE_ROLES), requirePermission(...readCommissions), async (req, res): Promise<void> => {
   const { season } = req.query as Record<string, string>;
   const conditions: any[] = [
+    ledgerScope(req.user!, commissionsTable),
     sql`${commissionsTable.status} IN ('confirmed', 'collected_partial', 'collected_full', 'settled')`,
   ];
   if (season) conditions.push(eq(commissionsTable.season, season));
@@ -643,7 +662,7 @@ router.post("/finance/university-collection", requireAuth, requireRole(...FINANC
       await lockWriteActor(tx, req, manageCommissions);
       const mutation = await prepareFinanceMutation(
         tx,
-        req.user!.id,
+        req.user!,
         scope,
         String(req.headers["idempotency-key"] ?? ""),
         payload,
@@ -654,6 +673,7 @@ router.post("/finance/university-collection", requireAuth, requireRole(...FINANC
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${businessLock}, 0))`);
 
       const collectionConditions: any[] = [
+        ledgerScope(req.user!, commissionsTable, true),
         eq(commissionsTable.universityName, universityName),
         eq(commissionsTable.currency, currency),
         sql`${commissionsTable.status} IN ('confirmed', 'collected_partial', 'collected_full')`,
@@ -662,7 +682,7 @@ router.post("/finance/university-collection", requireAuth, requireRole(...FINANC
       if (season) collectionConditions.push(eq(commissionsTable.season, season));
       const rows = await tx.select().from(commissionsTable)
         .where(and(...collectionConditions))
-        .orderBy(asc(commissionsTable.confirmedAt), asc(commissionsTable.id));
+        .orderBy(asc(commissionsTable.confirmedAt), asc(commissionsTable.id)).for("update");
       if (rows.length === 0) {
         throw new FinanceMutationError(400, "No receivable balance for this university/currency");
       }
@@ -740,7 +760,7 @@ router.get("/finance/agent-payables", requireAuth, requireRole(...FINANCE_ROLES)
       SUM(c.agent_commission_amount::numeric) AS "totalAgentCommission",
       SUM(c.agent_paid::numeric)              AS "totalAgentPaid",
       SUM(c.agent_commission_amount::numeric - c.agent_paid::numeric) AS remaining
-    FROM commissions c
+    FROM (SELECT * FROM commissions WHERE ${ledgerScope(req.user!, commissionsTable)}) c
     LEFT JOIN agents a ON a.id = c.agent_id
     WHERE c.agent_id IS NOT NULL
       AND c.status NOT IN ('potential', 'excluded')
@@ -780,7 +800,7 @@ router.post("/finance/agent-payment", requireAuth, requireRole(...FINANCE_ROLES)
       await lockWriteActor(tx, req, manageCommissions);
       const mutation = await prepareFinanceMutation(
         tx,
-        req.user!.id,
+        req.user!,
         scope,
         String(req.headers["idempotency-key"] ?? ""),
         payload,
@@ -790,10 +810,11 @@ router.post("/finance/agent-payment", requireAuth, requireRole(...FINANCE_ROLES)
       const businessLock = `finance:agent:${agentId}:${normCurrency(currency)}:${season ?? "all"}`;
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${businessLock}, 0))`);
 
-      const [agent] = await tx.select().from(agentsTable).where(eq(agentsTable.id, agentId));
+      const [agent] = await tx.select().from(agentsTable).where(and(financeAgency(req.user!, agentsTable.id), eq(agentsTable.id, agentId)));
       if (!agent) throw new FinanceMutationError(400, "Agent not found");
 
       const paymentConditions: any[] = [
+        ledgerScope(req.user!, commissionsTable, true),
         eq(commissionsTable.agentId, agentId),
         eq(commissionsTable.currency, currency),
         sql`${commissionsTable.status} IN ('confirmed', 'collected_partial', 'collected_full', 'settled')`,
@@ -802,7 +823,7 @@ router.post("/finance/agent-payment", requireAuth, requireRole(...FINANCE_ROLES)
       if (season) paymentConditions.push(eq(commissionsTable.season, season));
       const rows = await tx.select().from(commissionsTable)
         .where(and(...paymentConditions))
-        .orderBy(asc(commissionsTable.confirmedAt), asc(commissionsTable.id));
+        .orderBy(asc(commissionsTable.confirmedAt), asc(commissionsTable.id)).for("update");
       if (rows.length === 0) {
         throw new FinanceMutationError(400, "No agent commission balance for this agent/currency");
       }
@@ -881,7 +902,7 @@ router.get("/finance/staff-payables", requireAuth, requireRole(...FINANCE_ROLES)
       SUM(c.staff_commission_amount::numeric) AS "totalStaffCommission",
       COALESCE(SUM(paid_sub.paid), 0) AS "totalPaid",
       SUM(c.staff_commission_amount::numeric) - COALESCE(SUM(paid_sub.paid), 0) AS remaining
-    FROM commissions c
+    FROM (SELECT * FROM commissions WHERE ${ledgerScope(req.user!, commissionsTable)}) c
     LEFT JOIN users u ON u.id = c.staff_user_id
     LEFT JOIN LATERAL (
       SELECT COALESCE(SUM(p.amount::numeric), 0) AS paid
@@ -931,14 +952,15 @@ router.post("/finance/staff-commission-payment", requireAuth, requireRole(...FIN
   try {
     const result = await db.transaction(async (tx) => {
       await lockWriteActor(tx, req, manageCommissions);
-      const mutation = await prepareFinanceMutation(tx, req.user!.id, scope, String(req.headers["idempotency-key"] ?? ""), payload);
+      const mutation = await prepareFinanceMutation(tx, req.user!, scope, String(req.headers["idempotency-key"] ?? ""), payload);
       if (mutation.replay) return { response: mutation.replay, replayed: true };
       // Serialize balance reads and all FIFO writes for this staff/currency,
       // including callers using different keys or no idempotency header.
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`finance:staff:${staffUserId}:${currency}`}, 0))`);
-      const [staffUser] = await tx.select({ id: usersTable.id }).from(usersTable).where(eq(usersTable.id, staffUserId));
+      const [staffUser] = await tx.select({ id: usersTable.id }).from(usersTable).where(and(financeBranch(req.user!, usersTable.branchId), eq(usersTable.id, staffUserId)));
       if (!staffUser) throw new FinanceMutationError(400, "Staff user not found");
       const commRows = await tx.select().from(commissionsTable).where(and(
+        ledgerScope(req.user!, commissionsTable, true),
         eq(commissionsTable.staffUserId, staffUserId),
         eq(commissionsTable.staffCommissionCurrency, currency),
         sql`${commissionsTable.status} IN ('confirmed', 'collected_partial', 'collected_full', 'settled')`,
@@ -1003,7 +1025,7 @@ router.get("/commissions", requireAuth, requireRole(...FINANCE_ROLES), requirePe
   const limitNum = Math.min(500, Math.max(1, parseInt(limit, 10)));
   const offset = (pageNum - 1) * limitNum;
 
-  const conditions = [];
+  const conditions = [ledgerScope(req.user!, commissionsTable)];
   if (agentId) conditions.push(eq(commissionsTable.agentId, parseInt(agentId, 10)));
   if (status) conditions.push(eq(commissionsTable.status, status));
   if (season) conditions.push(eq(commissionsTable.season, season));
@@ -1030,7 +1052,7 @@ router.get("/commissions", requireAuth, requireRole(...FINANCE_ROLES), requirePe
   const [{ count }] = await db.select({ count: sql<number>`count(*)` }).from(commissionsTable).where(whereClause);
   const rawData = await db.select().from(commissionsTable).where(whereClause).limit(limitNum).offset(offset)
     .orderBy(desc(commissionsTable.createdAt));
-  const data = await enrichWithNames(rawData);
+  const data = await enrichWithNames(req.user!, rawData);
 
   const summaryConditions = conditions.filter(c => c !== sql`${commissionsTable.status} != 'excluded'`);
   summaryConditions.push(sql`${commissionsTable.status} != 'excluded'`);
@@ -1148,7 +1170,7 @@ router.post("/commissions", requireAuth, requireRole(...FINANCE_ROLES), requireP
 
   const [commission] = await db.transaction(async (tx) => {
     await lockWriteActor(tx, req, manageCommissions);
-    await lockLedgerParties(tx, { studentId, applicationId, agentId, subAgentId, staffUserId });
+    await lockLedgerParties(tx, req.user!, { studentId, applicationId, agentId, subAgentId, staffUserId });
     const [commission] = await tx.insert(commissionsTable).values({
     applicationId: applicationId ?? null,
     studentId: studentId ?? null,
@@ -1199,7 +1221,7 @@ router.post("/commissions", requireAuth, requireRole(...FINANCE_ROLES), requireP
 router.get("/commissions/:id", requireAuth, requireRole(...FINANCE_ROLES), requirePermission(...readCommissions), async (req, res): Promise<void> => {
   const id = recordId(req.params.id);
   if (id === null) { res.status(400).json({ error: "Invalid id" }); return; }
-  const [c] = await db.select().from(commissionsTable).where(eq(commissionsTable.id, id));
+  const [c] = await db.select().from(commissionsTable).where(and(ledgerScope(req.user!, commissionsTable), eq(commissionsTable.id, id)));
   if (!c) { res.status(404).json({ error: "Commission not found" }); return; }
   res.json(c);
 });
@@ -1212,7 +1234,7 @@ router.patch("/commissions/:id", requireAuth, requireRole(...FINANCE_ROLES), req
   const result = await db.transaction(async tx => {
     await lockWriteActor(tx, req, manageCommissions);
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`finance:commission:${id}`}, 0))`);
-    const [current] = await tx.select().from(commissionsTable).where(eq(commissionsTable.id, id)).for("update");
+    const [current] = await tx.select().from(commissionsTable).where(and(ledgerScope(req.user!, commissionsTable, true), eq(commissionsTable.id, id))).for("update");
     if (!current) { throw new FinanceMutationError(404, "Commission not found"); }
     let body: Record<string, any> = req.body;
     // Only a deliberate form calculation/payee edit normalizes old rates. Merely
@@ -1237,18 +1259,15 @@ router.patch("/commissions/:id", requireAuth, requireRole(...FINANCE_ROLES), req
     }
     if (validatePartyChanges(updates, current, false)) {
       // Recipient changes require the same settlement checks as removal.
-      await lockUnsettledCommissions(tx, { ids: [id] });
-      await lockLedgerParties(tx, { ...current, ...updates });
+      await lockUnsettledCommissions(tx, req.user!, { ids: [id] });
+      await lockLedgerParties(tx, req.user!, { ...current, ...updates });
     }
     if (req.body.universityCommissionRate !== undefined || req.body.programFee !== undefined || req.body.agentCommissionRate !== undefined || req.body.subAgentCommissionRate !== undefined) {
-      const existing = await tx.select().from(commissionsTable).where(eq(commissionsTable.id, id)).for("update");
-      if (existing[0]) {
-        const merged = { ...existing[0], ...body };
-        const { uAmount, aAmount, saAmount } = calcCommissionAmounts(merged);
-        if (!req.body.universityCommissionAmount && uAmount > 0) updates.universityCommissionAmount = String(uAmount);
-        if (!req.body.agentCommissionAmount && aAmount > 0) updates.agentCommissionAmount = String(aAmount);
-        if (!req.body.subAgentCommissionAmount && saAmount > 0) updates.subAgentCommissionAmount = String(saAmount);
-      }
+      const merged = { ...current, ...body };
+      const { uAmount, aAmount, saAmount } = calcCommissionAmounts(merged);
+      if (!req.body.universityCommissionAmount && uAmount > 0) updates.universityCommissionAmount = String(uAmount);
+      if (!req.body.agentCommissionAmount && aAmount > 0) updates.agentCommissionAmount = String(aAmount);
+      if (!req.body.subAgentCommissionAmount && saAmount > 0) updates.subAgentCommissionAmount = String(saAmount);
     }
 
     if (req.body.status === "confirmed" && !req.body.confirmedAt) {
@@ -1272,7 +1291,7 @@ router.post("/commissions/bulk-delete", requireAuth, requireRole(...FINANCE_ROLE
   if (!numericIds) { res.status(400).json({ error: "Provide 1 to 2000 valid IDs" }); return; }
   await db.transaction(async (tx) => {
     await lockWriteActor(tx, req, manageCommissions);
-    await lockUnsettledCommissions(tx, { ids: numericIds });
+    await lockUnsettledCommissions(tx, req.user!, { ids: numericIds });
     await tx.delete(commissionsTable).where(inArray(commissionsTable.id, numericIds));
     await writeAuditInTransaction(tx, req.user!.id, "bulk_delete_commissions", "commission", null as any, { count: numericIds.length, ids: numericIds }, req.ip);
 
@@ -1287,7 +1306,7 @@ router.post("/commissions/bulk-delete-by-university", requireAuth, requireRole(.
   const names = [...new Set(parsed.data)];
   const deleted = await db.transaction(async (tx) => {
     await lockWriteActor(tx, req, manageCommissions);
-    const ids = await lockUnsettledCommissions(tx, { names });
+    const ids = await lockUnsettledCommissions(tx, req.user!, { names });
     await tx.delete(commissionsTable).where(inArray(commissionsTable.id, ids));
     await writeAuditInTransaction(tx, req.user!.id, "bulk_delete_commissions_by_university", "commission", null as any,
       { count: ids.length, ids, universityNames: names }, req.ip);
@@ -1301,7 +1320,7 @@ router.delete("/commissions/:id", requireAuth, requireRole(...FINANCE_ROLES), re
   if (id === null) { res.status(400).json({ error: "Invalid id" }); return; }
   await db.transaction(async (tx) => {
     await lockWriteActor(tx, req, manageCommissions);
-    await lockUnsettledCommissions(tx, { ids: [id] });
+    await lockUnsettledCommissions(tx, req.user!, { ids: [id] });
     await tx.delete(commissionsTable).where(eq(commissionsTable.id, id));
     await writeAuditInTransaction(tx, req.user!.id, "delete_commission", "commission", id, {}, req.ip);
 
@@ -1325,7 +1344,7 @@ router.get("/service-fees", requireAuth, requireRole(...FINANCE_ROLES), requireP
   const limitNum = Math.min(500, Math.max(1, parseInt(limit, 10)));
   const offset = (pageNum - 1) * limitNum;
 
-  const conditions = [];
+  const conditions = [ledgerScope(req.user!, serviceFeesTable)];
   if (studentId) conditions.push(eq(serviceFeesTable.studentId, parseInt(studentId, 10)));
   if (agentId) conditions.push(eq(serviceFeesTable.agentId, parseInt(agentId, 10)));
   if (status) conditions.push(eq(serviceFeesTable.status, status));
@@ -1348,7 +1367,7 @@ router.get("/service-fees", requireAuth, requireRole(...FINANCE_ROLES), requireP
   const [{ count }] = await db.select({ count: sql<number>`count(*)` }).from(serviceFeesTable).where(whereClause);
   const rawServiceData = await db.select().from(serviceFeesTable).where(whereClause).limit(limitNum).offset(offset)
     .orderBy(desc(serviceFeesTable.createdAt));
-  const data = await enrichWithNames(rawServiceData);
+  const data = await enrichWithNames(req.user!, rawServiceData);
 
   const sfSummaryConditions = conditions.filter(c => c !== sql`${serviceFeesTable.financeStatus} != 'excluded'`);
   sfSummaryConditions.push(sql`${serviceFeesTable.financeStatus} != 'excluded'`);
@@ -1401,6 +1420,7 @@ router.post("/service-fees", requireAuth, requireRole(...FINANCE_ROLES), require
     .from(applicationsTable)
     .leftJoin(universitiesTable, eq(universitiesTable.id, applicationsTable.universityId))
     .where(and(
+      financeBranch(req.user!, applicationsTable.branchId),
       eq(applicationsTable.id, parsedApplicationId),
       eq(applicationsTable.studentId, parsedStudentId),
       isNull(applicationsTable.deletedAt),
@@ -1413,7 +1433,7 @@ router.post("/service-fees", requireAuth, requireRole(...FINANCE_ROLES), require
     id: studentsTable.id,
     firstName: studentsTable.firstName,
     lastName: studentsTable.lastName,
-  }).from(studentsTable).where(and(eq(studentsTable.id, parsedStudentId), isNull(studentsTable.deletedAt)));
+  }).from(studentsTable).where(and(financeBranch(req.user!, studentsTable.branchId), eq(studentsTable.id, parsedStudentId), isNull(studentsTable.deletedAt)));
   if (!student) {
     res.status(400).json({ error: "Student not found" });
     return;
@@ -1443,7 +1463,7 @@ router.post("/service-fees", requireAuth, requireRole(...FINANCE_ROLES), require
 
   const [fee] = await db.transaction(async (tx) => {
     await lockWriteActor(tx, req, manageFees);
-    await lockLedgerParties(tx, application);
+    await lockLedgerParties(tx, req.user!, { ...application, applicationId: application.id });
     const [snapshot] = await tx.select({ updatedAt: applicationsTable.updatedAt }).from(applicationsTable)
       .where(eq(applicationsTable.id, application.id));
     if (snapshot?.updatedAt?.getTime() !== application.updatedAt?.getTime())
@@ -1508,7 +1528,7 @@ router.patch("/service-fees/:id", requireAuth, requireRole(...FINANCE_ROLES), re
       await lockWriteActor(tx, req, manageFees);
       // The payment markers and amount edit share one lock and one row snapshot.
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`finance:service-fee:${id}`}, 0))`);
-      const [existing] = await tx.select().from(serviceFeesTable).where(eq(serviceFeesTable.id, id)).for("update");
+      const [existing] = await tx.select().from(serviceFeesTable).where(and(ledgerScope(req.user!, serviceFeesTable, true), eq(serviceFeesTable.id, id))).for("update");
       if (!existing) throw new FinanceMutationError(404, "Service fee not found");
       const firstPaid = updates.firstInstallmentPaidAt !== undefined ? !!updates.firstInstallmentPaidAt : !!existing.firstInstallmentPaidAt;
       const secondPaid = updates.secondInstallmentPaidAt !== undefined ? !!updates.secondInstallmentPaidAt : !!existing.secondInstallmentPaidAt;
@@ -1516,7 +1536,7 @@ router.patch("/service-fees/:id", requireAuth, requireRole(...FINANCE_ROLES), re
       if (validatePartyChanges(updates, existing, hasCollection)) {
         const next = { ...existing, ...updates };
         if (!next.studentId || !next.applicationId) throw new FinanceMutationError(400, "Student and application required");
-        await lockLedgerParties(tx, next);
+        await lockLedgerParties(tx, req.user!, next);
       }
       const money = (value: unknown, field: string) => {
         if ((typeof value !== "number" && typeof value !== "string") || String(value).trim() === "") {
@@ -1567,7 +1587,7 @@ router.post("/service-fees/bulk-delete", requireAuth, requireRole(...FINANCE_ROL
   if (!numericIds) { res.status(400).json({ error: "Provide 1 to 2000 valid IDs" }); return; }
   await db.transaction(async (tx) => {
     await lockWriteActor(tx, req, manageFees);
-    await lockFeeDeletion(tx, numericIds);
+    await lockFeeDeletion(tx, req.user!, numericIds);
     await tx.delete(serviceFeesTable).where(inArray(serviceFeesTable.id, numericIds));
     await writeAuditInTransaction(tx, req.user!.id, "bulk_delete_service_fees", "service_fee", null as any, { count: numericIds.length, ids: numericIds }, req.ip);
 
@@ -1580,7 +1600,7 @@ router.delete("/service-fees/:id", requireAuth, requireRole(...FINANCE_ROLES), r
   if (id === null) { res.status(400).json({ error: "Invalid id" }); return; }
   await db.transaction(async (tx) => {
     await lockWriteActor(tx, req, manageFees);
-    await lockFeeDeletion(tx, [id]);
+    await lockFeeDeletion(tx, req.user!, [id]);
     await tx.delete(serviceFeesTable).where(eq(serviceFeesTable.id, id));
     await writeAuditInTransaction(tx, req.user!.id, "delete_service_fee", "service_fee", id, {}, req.ip);
 
@@ -1627,7 +1647,7 @@ router.get("/financial-transactions", requireAuth, requireRole(...FINANCE_ROLES)
   const limitNum = Math.min(500, Math.max(1, parseInt(limit, 10)));
   const offset = (pageNum - 1) * limitNum;
 
-  const conditions = [];
+  const conditions = [transactionScope(req.user!)];
   if (commissionId) conditions.push(eq(financialTransactionsTable.commissionId, parseInt(commissionId, 10)));
   if (type) conditions.push(eq(financialTransactionsTable.type, type));
   const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
@@ -1699,7 +1719,7 @@ router.post("/financial-transactions", requireAuth, requireRole(...FINANCE_ROLES
       await lockWriteActor(databaseTx, req, manageCommissions);
       const mutation = await prepareFinanceMutation(
         databaseTx,
-        req.user!.id,
+        req.user!,
         scope,
         String(req.headers["idempotency-key"] ?? ""),
         payload,
@@ -1711,7 +1731,7 @@ router.post("/financial-transactions", requireAuth, requireRole(...FINANCE_ROLES
 
       await databaseTx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`finance:commission:${parsedCommissionId}`}, 0))`);
       const [commission] = await databaseTx.select().from(commissionsTable)
-        .where(eq(commissionsTable.id, parsedCommissionId));
+        .where(and(ledgerScope(req.user!, commissionsTable, true), eq(commissionsTable.id, parsedCommissionId))).for("update");
       if (!commission) throw new FinanceMutationError(404, "Commission not found");
       if (!isConfirmedCommissionStatus(commission.status)) {
         throw new FinanceMutationError(400, "Transactions can only be recorded for confirmed commissions");
@@ -1811,13 +1831,16 @@ router.delete("/financial-transactions/:id", requireAuth, requireRole(...FINANCE
     await db.transaction(async (databaseTx) => {
       await lockWriteActor(databaseTx, req, manageCommissions);
       const [financialTransaction] = await databaseTx.select().from(financialTransactionsTable)
-        .where(eq(financialTransactionsTable.id, id));
+        .where(and(transactionScope(req.user!), eq(financialTransactionsTable.id, id)));
       if (!financialTransaction) throw new FinanceMutationError(404, "Transaction not found");
       if (financialTransaction.commissionId) {
         await databaseTx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`finance:commission:${financialTransaction.commissionId}`}, 0))`);
+        const [parent] = await databaseTx.select({ id: commissionsTable.id }).from(commissionsTable)
+          .where(and(eq(commissionsTable.id, financialTransaction.commissionId), ledgerScope(req.user!, commissionsTable, true))).for("update");
+        if (!parent) throw new FinanceMutationError(404, "Transaction not found");
       }
       const [deleted] = await databaseTx.delete(financialTransactionsTable)
-        .where(eq(financialTransactionsTable.id, id)).returning({ id: financialTransactionsTable.id });
+        .where(and(transactionScope(req.user!), eq(financialTransactionsTable.id, id))).returning({ id: financialTransactionsTable.id });
       if (!deleted) throw new FinanceMutationError(404, "Transaction not found");
       if (financialTransaction.commissionId) {
         await recalculateCommissionFinancials(financialTransaction.commissionId, databaseTx);
@@ -1840,7 +1863,7 @@ router.delete("/financial-transactions/:id", requireAuth, requireRole(...FINANCE
 
 router.get("/finance/university-breakdown", requireAuth, requireRole(...FINANCE_ROLES), requirePermission(...readCommissions), async (req, res): Promise<void> => {
   const { season, currency } = req.query as Record<string, string>;
-  const conditions: any[] = [sql`${commissionsTable.status} IN ('confirmed', 'collected_partial', 'collected_full', 'settled')`];
+  const conditions: any[] = [ledgerScope(req.user!, commissionsTable), sql`${commissionsTable.status} IN ('confirmed', 'collected_partial', 'collected_full', 'settled')`];
   if (season) conditions.push(eq(commissionsTable.season, season));
   if (currency && currency !== "all" && /^[A-Za-z]{2,5}$/.test(currency)) {
     conditions.push(eq(commissionsTable.currency, currency.toUpperCase()));
@@ -1877,13 +1900,13 @@ router.get("/finance/university-breakdown", requireAuth, requireRole(...FINANCE_
           firstName: studentsTable.firstName,
           lastName: studentsTable.lastName,
           passportNumber: studentsTable.passportNumber,
-        }).from(studentsTable).where(inArray(studentsTable.id, studentIds))
+        }).from(studentsTable).where(and(financeBranch(req.user!, studentsTable.branchId), inArray(studentsTable.id, studentIds)))
       : Promise.resolve([]),
     applicationIds.length > 0
       ? db.select({
           id: applicationsTable.id,
           programName: applicationsTable.programName,
-        }).from(applicationsTable).where(inArray(applicationsTable.id, applicationIds))
+        }).from(applicationsTable).where(and(financeBranch(req.user!, applicationsTable.branchId), inArray(applicationsTable.id, applicationIds)))
       : Promise.resolve([]),
   ]);
   const studentMap = new Map(studentRows.map(student => [student.id, student]));
@@ -2080,8 +2103,8 @@ router.get("/finance/university-breakdown", requireAuth, requireRole(...FINANCE_
 
 router.get("/finance/summary", requireAuth, requireRole(...FINANCE_ROLES), requirePermission(...readSummary), async (req, res): Promise<void> => {
   const { season } = req.query as Record<string, string>;
-  const conditions = [sql`${commissionsTable.status} != 'excluded'`];
-  const sfConditions = [sql`${serviceFeesTable.financeStatus} != 'excluded'`];
+  const conditions = [ledgerScope(req.user!, commissionsTable), sql`${commissionsTable.status} != 'excluded'`];
+  const sfConditions = [ledgerScope(req.user!, serviceFeesTable), sql`${serviceFeesTable.financeStatus} != 'excluded'`];
   if (season) {
     conditions.push(eq(commissionsTable.season, season));
     sfConditions.push(eq(serviceFeesTable.season, season));
@@ -2214,6 +2237,7 @@ router.get("/finance/staff-bonuses", requireAuth, requireRole(...FINANCE_ROLES),
   if (!staffUserId) {
     // Domain: all direct/no-agent students (regardless of current status — to include historical paid)
     const directBaseConds: any[] = [
+      financeBranch(req.user!, studentsTable.branchId),
       eq(studentsTable.originType, "direct"),
       isNull(studentsTable.agentId),
       isNull(studentsTable.deletedAt),
@@ -2230,7 +2254,7 @@ router.get("/finance/staff-bonuses", requireAuth, requireRole(...FINANCE_ROLES),
     if (allDirectIds.length > 0) {
       const directPaidRows = await db.select({ currency: staffCommissionsTable.currency, total: sql<string>`coalesce(sum(amount::numeric), 0)` })
         .from(staffCommissionsTable)
-        .where(and(eq(staffCommissionsTable.status, "paid"), inArray(staffCommissionsTable.studentId, allDirectIds)))
+        .where(and(ledgerScope(req.user!, staffCommissionsTable), eq(staffCommissionsTable.status, "paid"), inArray(staffCommissionsTable.studentId, allDirectIds)))
         .groupBy(staffCommissionsTable.currency);
       for (const row of directPaidRows) addCurrencyAmount(paidByCurrency, row.currency, toNum(row.total));
       paidForDirectTotal = paidByCurrency.USD ?? 0;
@@ -2251,6 +2275,7 @@ router.get("/finance/staff-bonuses", requireAuth, requireRole(...FINANCE_ROLES),
   const staffId = parseInt(staffUserId, 10);
   if (isNaN(staffId)) { res.status(400).json({ error: "Invalid staffUserId" }); return; }
   const stdConds: any[] = [
+    financeBranch(req.user!, studentsTable.branchId),
     eq(studentsTable.assignedToId, staffId),
     eq(studentsTable.originType, "direct"),
     isNull(studentsTable.agentId),
@@ -2265,7 +2290,7 @@ router.get("/finance/staff-bonuses", requireAuth, requireRole(...FINANCE_ROLES),
   let paidComms: any[] = [];
   if (directIds.length > 0) {
     paidComms = await db.select().from(staffCommissionsTable).where(
-      and(eq(staffCommissionsTable.userId, staffId), eq(staffCommissionsTable.status, "paid"), inArray(staffCommissionsTable.studentId, directIds))
+      and(ledgerScope(req.user!, staffCommissionsTable), eq(staffCommissionsTable.userId, staffId), eq(staffCommissionsTable.status, "paid"), inArray(staffCommissionsTable.studentId, directIds))
     );
   }
   const paidStudentIds = new Set(paidComms.map(c => c.studentId).filter(Boolean));
@@ -2294,7 +2319,7 @@ router.get("/invoices", requireAuth, requireRole(...FINANCE_ROLES), requirePermi
   const pageNum = Math.max(1, parseInt(page, 10));
   const limitNum = Math.min(100, Math.max(1, parseInt(limit, 10)));
   const offset = (pageNum - 1) * limitNum;
-  const conditions = [];
+  const conditions = [ledgerScope(req.user!, invoicesTable)];
   if (studentId) conditions.push(eq(invoicesTable.studentId, parseInt(studentId, 10)));
   if (status) conditions.push(eq(invoicesTable.status, status));
   const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
@@ -2311,11 +2336,11 @@ router.post("/invoices", requireAuth, requireRole(...FINANCE_ROLES), requirePerm
   }
   const { studentId, amount, currency, status, dueDate, notes } = parsed.data;
   const [student] = await db.select({ id: studentsTable.id }).from(studentsTable)
-    .where(and(eq(studentsTable.id, studentId), isNull(studentsTable.deletedAt)));
+    .where(and(financeBranch(req.user!, studentsTable.branchId), eq(studentsTable.id, studentId), isNull(studentsTable.deletedAt)));
   if (!student) { res.status(404).json({ error: "Student not found" }); return; }
   const [invoice] = await db.transaction(async (tx) => {
     await lockWriteActor(tx, req, manageFees);
-    await lockLedgerParties(tx, { studentId });
+    await lockLedgerParties(tx, req.user!, { studentId });
     const [invoice] = await tx.insert(invoicesTable).values({
     studentId, amount: amount.toFixed(2), currency, status, invoiceNumber: generateInvoiceNumber(),
     dueDate: dueDate ?? null, notes: notes ?? null,
@@ -2338,9 +2363,9 @@ router.patch("/invoices/:id", requireAuth, requireRole(...FINANCE_ROLES), requir
   if (parsed.data.amount !== undefined) updates.amount = parsed.data.amount.toFixed(2);
   const invoice = await db.transaction(async tx => {
     await lockWriteActor(tx, req, manageFees);
-    const [current] = await tx.select().from(invoicesTable).where(eq(invoicesTable.id, id)).for("update");
+    const [current] = await tx.select().from(invoicesTable).where(and(ledgerScope(req.user!, invoicesTable, true), eq(invoicesTable.id, id))).for("update");
     if (!current) return undefined;
-    await lockLedgerParties(tx, current);
+    await lockLedgerParties(tx, req.user!, current);
     if ((current.status === "paid" || current.paidAt) &&
         ((updates.amount !== undefined && Number(updates.amount) !== Number(current.amount)) ||
          (updates.currency !== undefined && updates.currency !== current.currency)))
@@ -2388,11 +2413,12 @@ router.get("/agent/finance-summary", requireAuth, requireRole(...AGENT_ROLES), p
   const isSubAgent = userRole === "sub_agent" || !!agent.parentAgentId;
 
   const commissions = await db.select(commissionAmounts).from(commissionsTable).where(and(
+    ledgerScope({ agencyId: agent.id }, commissionsTable),
     isSubAgent ? eq(commissionsTable.subAgentId, agentId) : eq(commissionsTable.agentId, agentId),
     sql`${commissionsTable.status} != 'excluded'`,
   ));
   const fees = await db.select(serviceFeeAmounts).from(serviceFeesTable).where(
-    and(eq(serviceFeesTable.agentId, agentId), sql`${serviceFeesTable.financeStatus} != 'excluded'`)
+    and(ledgerScope({ agencyId: agent.id }, serviceFeesTable), eq(serviceFeesTable.agentId, agentId), sql`${serviceFeesTable.financeStatus} != 'excluded'`)
   );
 
   // The client renders the currency buckets. A legacy scalar is only
@@ -2423,6 +2449,7 @@ router.get("/agent/commissions", requireAuth, requireRole(...AGENT_ROLES), priva
   const offset = (pageNum - 1) * limitNum;
 
   const conds = [
+    ledgerScope({ agencyId: agent.id }, commissionsTable),
     isSubAgent ? eq(commissionsTable.subAgentId, agent.id) : eq(commissionsTable.agentId, agent.id),
     sql`${commissionsTable.status} != 'excluded'`,
   ];
@@ -2438,6 +2465,7 @@ router.get("/agent/commissions", requireAuth, requireRole(...AGENT_ROLES), priva
   const data = await db.select(fields).from(commissionsTable).where(whereClause)
     .orderBy(desc(commissionsTable.createdAt)).limit(limitNum).offset(offset);
   const allRows = await db.select(commissionAmounts).from(commissionsTable).where(and(
+    ledgerScope({ agencyId: agent.id }, commissionsTable),
     isSubAgent ? eq(commissionsTable.subAgentId, agent.id) : eq(commissionsTable.agentId, agent.id),
     sql`${commissionsTable.status} != 'excluded'`,
   ));
@@ -2457,7 +2485,7 @@ router.get("/agent/service-fees", requireAuth, requireRole(...AGENT_ROLES), priv
   const limitNum = Math.min(200, Math.max(1, parseInt(limit, 10)));
   const offset = (pageNum - 1) * limitNum;
 
-  const conds = [eq(serviceFeesTable.agentId, agent.id), sql`${serviceFeesTable.financeStatus} != 'excluded'`];
+  const conds = [ledgerScope({ agencyId: agent.id }, serviceFeesTable), eq(serviceFeesTable.agentId, agent.id), sql`${serviceFeesTable.financeStatus} != 'excluded'`];
   if (currency && /^[A-Za-z]{2,5}$/.test(currency)) {
     conds.push(eq(serviceFeesTable.currency, currency.toUpperCase()));
   }
@@ -2466,6 +2494,7 @@ router.get("/agent/service-fees", requireAuth, requireRole(...AGENT_ROLES), priv
   const data = await db.select(feeHistory).from(serviceFeesTable).where(whereClause)
     .orderBy(desc(serviceFeesTable.createdAt)).limit(limitNum).offset(offset);
   const allRows = await db.select(serviceFeeAmounts).from(serviceFeesTable).where(and(
+    ledgerScope({ agencyId: agent.id }, serviceFeesTable),
     eq(serviceFeesTable.agentId, agent.id), sql`${serviceFeesTable.financeStatus} != 'excluded'`,
   ));
   const byCurrency = buildAgentFeeByCurrency(allRows);
@@ -2520,7 +2549,7 @@ function xlsxDate(v: any): string {
 
 router.get("/finance/export/commissions", requireAuth, requireRole(...FINANCE_ROLES), requirePermission(...readCommissions), async (req, res): Promise<void> => {
   const { status, season, search, currency } = req.query as Record<string, string>;
-  const conditions: any[] = [sql`${commissionsTable.status} != 'excluded'`];
+  const conditions: any[] = [ledgerScope(req.user!, commissionsTable), sql`${commissionsTable.status} != 'excluded'`];
   if (status && status !== "all") conditions.push(eq(commissionsTable.status, status));
   if (season) conditions.push(eq(commissionsTable.season, season));
   if (search) {
@@ -2532,7 +2561,7 @@ router.get("/finance/export/commissions", requireAuth, requireRole(...FINANCE_RO
 
   const rows = await db.select().from(commissionsTable).where(and(...conditions)).orderBy(desc(commissionsTable.createdAt));
 
-  const enrichedExportRows = await enrichWithNames(rows);
+  const enrichedExportRows = await enrichWithNames(req.user!, rows);
   const data = enrichedExportRows.map(c => ({
     "Student": c.studentName || "",
     "Agent": c.agentName || "",
@@ -2566,7 +2595,7 @@ router.get("/finance/export/commissions", requireAuth, requireRole(...FINANCE_RO
 
 router.get("/finance/export/university-breakdown", requireAuth, requireRole(...FINANCE_ROLES), requirePermission(...readCommissions), async (req, res): Promise<void> => {
   const { season, currency, universityName } = req.query as Record<string, string>;
-  const conditions: any[] = [sql`${commissionsTable.status} IN ('confirmed', 'collected_partial', 'collected_full', 'settled')`];
+  const conditions: any[] = [ledgerScope(req.user!, commissionsTable), sql`${commissionsTable.status} IN ('confirmed', 'collected_partial', 'collected_full', 'settled')`];
   if (season) conditions.push(eq(commissionsTable.season, season));
   if (currency && currency !== "all" && /^[A-Za-z]{2,5}$/.test(currency)) {
     conditions.push(eq(commissionsTable.currency, currency.toUpperCase()));
@@ -2581,7 +2610,7 @@ router.get("/finance/export/university-breakdown", requireAuth, requireRole(...F
         firstName: studentsTable.firstName,
         lastName: studentsTable.lastName,
         passportNumber: studentsTable.passportNumber,
-      }).from(studentsTable).where(inArray(studentsTable.id, studentIds))
+      }).from(studentsTable).where(and(financeBranch(req.user!, studentsTable.branchId), inArray(studentsTable.id, studentIds)))
     : [];
   const studentMap = new Map(students.map(student => [student.id, student]));
 
@@ -2683,7 +2712,7 @@ router.get("/finance/export/university-breakdown", requireAuth, requireRole(...F
 
 router.get("/finance/export/service-fees", requireAuth, requireRole(...FINANCE_ROLES), requirePermission(...readFees), async (req, res): Promise<void> => {
   const { season, status, financeStatus, currency } = req.query as Record<string, string>;
-  const conditions: any[] = [sql`${serviceFeesTable.financeStatus} != 'excluded'`];
+  const conditions: any[] = [ledgerScope(req.user!, serviceFeesTable), sql`${serviceFeesTable.financeStatus} != 'excluded'`];
   if (season) conditions.push(eq(serviceFeesTable.season, season));
   if (status && status !== "all") conditions.push(eq(serviceFeesTable.status, status));
   if (financeStatus && financeStatus !== "all") conditions.push(eq(serviceFeesTable.financeStatus, financeStatus));
@@ -2692,7 +2721,7 @@ router.get("/finance/export/service-fees", requireAuth, requireRole(...FINANCE_R
   }
 
   const rawFeeRows = await db.select().from(serviceFeesTable).where(and(...conditions)).orderBy(desc(serviceFeesTable.createdAt));
-  const rows = await enrichWithNames(rawFeeRows);
+  const rows = await enrichWithNames(req.user!, rawFeeRows);
 
   const data = rows.map(f => ({
     "Student": f.studentName || "",

@@ -83,7 +83,7 @@ async function dashboardRevenue(
   if (isAgent && (!agent || !agentIds.includes(agent.id))) return;
   const subAgent = user.role === "sub_agent" || Boolean(agent?.parentAgentId);
   return readDashboardRevenue(
-    agent ? { kind: subAgent ? "subAgent" : "agent", agentIds: [agent.id] } : { kind: "company" },
+    agent ? { kind: subAgent ? "subAgent" : "agent", agentIds: [agent.id] } : { kind: "company", viewer: user },
     season,
   );
 }

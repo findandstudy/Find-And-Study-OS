@@ -1,9 +1,10 @@
 import { singleCurrencyAmount, type CurrencyAmounts } from "@workspace/api-zod";
 import { commissionsTable as commission, db } from "@workspace/db";
+import { ledgerScope, resolvedLedgerBranch, type FinanceActor } from "./financeBranchScope";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { businessDate, BUSINESS_TIME_ZONE as zone } from "@workspace/i18n";
 
-type RevenueScope = { kind: "company" } | { kind: "agent" | "subAgent"; agentIds: number[] };
+type RevenueScope = { kind: "company"; viewer: FinanceActor } | { kind: "agent" | "subAgent"; agentIds: number[] };
 
 export async function readDashboardRevenue(scope: RevenueScope, season: string | null, now = new Date()) {
   // One reference instant for the period label and both local-midnight bounds.
@@ -24,8 +25,13 @@ export async function readDashboardRevenue(scope: RevenueScope, season: string |
   const filter = and(
     inArray(commission.status, ["confirmed", "collected_partial", "collected_full", "settled"]),
     season ? eq(commission.season, season) : inMonth,
-    scope.kind === "company" ? undefined :
+    scope.kind === "company" ? ledgerScope(scope.viewer, commission) : and(
       inArray(scope.kind === "subAgent" ? commission.subAgentId : commission.agentId, scope.agentIds),
+      // The matched payee's own link must cover this row, even for multi-agency scopes.
+      // Both payee columns (when present) are verified inside resolvedLedgerBranch.
+      resolvedLedgerBranch(commission, sql`exists (select 1 from branches b
+        where b.id = fs.branch_id and b.archived_at is null)`),
+    ),
   );
   const { rows } = await db.execute<{ code: string; monthly: string | null; total: string }>(sql`
     SELECT upper(btrim(entry.code) COLLATE "C") AS code,

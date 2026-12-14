@@ -4,6 +4,7 @@ import { enqueueLegacyNotification, enqueueLegacyStudentReconcile } from "../lib
 import { writeAuditInTransaction } from "../lib/transactionAudit";
 import { rejectInvalidExamScores } from "../lib/examCatalog";
 import { maybeReconcileVisaSubject } from "../lib/visaPreparation/lifecycle";
+import { ledgerScope } from "../lib/financeBranchScope";
 import { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
 import { db, agencyAssignedStaffTable, agentBranchesTable, auditLogsTable, studentsTable, documentsTable, usersTable, agentsTable, applicationsTable, applicationStageDocumentsTable, pipelineStagesTable, notesTable, followUpsTable, leadsTable, invoicesTable, commissionsTable, serviceFeesTable, settingsTable, softDelete, studentEducationRecordsTable, educationRecordsTable, lifecycleCascadeStateTable } from "@workspace/db";
 import { eq, ilike, or, sql, and, lt, lte, gte, desc, asc, inArray, isNotNull, isNull, ne, getTableColumns } from "drizzle-orm";
@@ -1898,11 +1899,9 @@ router.post("/students/:id/transfer-to-sub-agent", requireAuth, requireRole("age
     const [lockedTarget] = await tx.select().from(agentsTable).where(and(
       eq(agentsTable.id, subAgentId), eq(agentsTable.parentAgentId, actingAgent.id),
       eq(agentsTable.status, "active"), eq(agentsTable.accessTier, "full"), isNull(agentsTable.deletedAt))).for("share");
-    if (!lockedTarget) throw new WriteAuthorityChanged();
-    if (existing.branchId != null) {
-      const links = await tx.select().from(agentBranchesTable).where(eq(agentBranchesTable.agentId, subAgentId)).for("share");
-      if (!links.some(link => link.branchId === existing.branchId)) throw new WriteAuthorityChanged();
-    }
+    if (!lockedTarget || !existing.branchId) throw new WriteAuthorityChanged();
+    const links = await tx.select().from(agentBranchesTable).where(eq(agentBranchesTable.agentId, subAgentId)).for("share");
+    if (!links.some(link => link.branchId === existing.branchId)) throw new WriteAuthorityChanged();
     // 1. Student ownership → sub-agent (full origin reflects the sub-agent tier).
     await tx.update(studentsTable).set({
       agentId: subAgentId, agencyAssignedToId: null,
@@ -1913,8 +1912,9 @@ router.post("/students/:id/transfer-to-sub-agent", requireAuth, requireRole("age
     }).where(eq(studentsTable.id, id));
 
     // 2. Existing applications + their service-fee rows move to the sub-agent.
-    const apps = await tx.select({ id: applicationsTable.id }).from(applicationsTable)
-      .where(and(eq(applicationsTable.studentId, id), isNull(applicationsTable.deletedAt)));
+    const apps = await tx.select({ id: applicationsTable.id, branchId: applicationsTable.branchId }).from(applicationsTable)
+      .where(and(eq(applicationsTable.studentId, id), isNull(applicationsTable.deletedAt))).for("update");
+    if (apps.some(a => a.branchId !== existing.branchId)) throw new WriteAuthorityChanged();
     const appIds = apps.map(a => a.id);
     if (appIds.length > 0) {
       // agentId AND full origin metadata must move together so origin-based
@@ -1926,13 +1926,22 @@ router.post("/students/:id/transfer-to-sub-agent", requireAuth, requireRole("age
         originEntityId: subOrigin.originEntityId,
         originDisplayName: subOrigin.originDisplayName,
       }).where(inArray(applicationsTable.id, appIds));
-      await tx.update(serviceFeesTable).set({ agentId: subAgentId }).where(inArray(serviceFeesTable.applicationId, appIds));
+      // Reject the whole transfer if even one linked amount cannot follow this student.
+      const viewer = { agencyId: actingAgent.id };
+      const fees = await tx.select({ id: serviceFeesTable.id, allowed: ledgerScope(viewer, serviceFeesTable, true) })
+        .from(serviceFeesTable).where(inArray(serviceFeesTable.applicationId, appIds)).for("update");
+      if (fees.some(fee => !fee.allowed)) throw new WriteAuthorityChanged();
+      if (fees.length) await tx.update(serviceFeesTable).set({ agentId: subAgentId })
+        .where(inArray(serviceFeesTable.id, fees.map(fee => fee.id)));
 
       // 3. Recompute each commission row through the chain. The university
       //    commission amount is agent-independent and stays as-is; only the
       //    agent/sub-agent split changes. resolveAgentCommission returns the
       //    PARENT as agentId for a sub-agent, so the parent keeps its share.
-      const comms = await tx.select().from(commissionsTable).where(inArray(commissionsTable.applicationId, appIds));
+      const comms = await tx.select({ id: commissionsTable.id, universityCommissionAmount: commissionsTable.universityCommissionAmount,
+        allowed: ledgerScope(viewer, commissionsTable, true) }).from(commissionsTable)
+        .where(inArray(commissionsTable.applicationId, appIds)).for("update");
+      if (comms.some(comm => !comm.allowed)) throw new WriteAuthorityChanged();
       for (const comm of comms) {
         const uniAmt = parseFloat(String(comm.universityCommissionAmount ?? "0")) || 0;
         const recomputed = await resolveAgentCommission(subAgentId, uniAmt);

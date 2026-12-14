@@ -1,5 +1,6 @@
 import { Router, type IRouter, type Request, type Response } from "express";
 import { pool } from "@workspace/db";
+import { commissionReportScope, feeReportScope } from "../lib/financeBranchScope";
 import rateLimit from "express-rate-limit";
 import { PgRateLimitStore } from "../lib/pgRateLimiter";
 import {
@@ -611,11 +612,10 @@ async function readFinanceReport(
                  coalesce(sum(c.university_collected), 0) AS collected,
                  coalesce(sum(greatest(coalesce(c.university_commission_amount, 0) - coalesce(c.university_collected, 0), 0)), 0) AS outstanding
           FROM commissions c
-          LEFT JOIN applications a ON a.id = c.application_id
           WHERE c.confirmed_at >= $1::timestamptz AND c.confirmed_at < $2::timestamptz
             AND c.status IN ('confirmed', 'collected_partial', 'collected_full', 'settled')
             AND ($3::text IS NULL OR c.season = $3::text)
-            AND ($4::int[] IS NULL OR a.branch_id = ANY($4::int[]))
+            AND ($4::int[] IS NULL OR ${commissionReportScope})
           GROUP BY 1 ORDER BY 1 LIMIT 2001
         `,
       params,
@@ -630,11 +630,10 @@ async function readFinanceReport(
                    + CASE WHEN sf.second_installment_paid_at IS NOT NULL THEN coalesce(sf.second_installment_amount, 0) ELSE 0 END
                  ), 0) AS collected
           FROM service_fees sf
-          LEFT JOIN applications a ON a.id = sf.application_id
           WHERE sf.created_at >= $1::timestamptz AND sf.created_at < $2::timestamptz
             AND sf.finance_status <> 'excluded'
             AND ($3::text IS NULL OR sf.season = $3::text)
-            AND ($4::int[] IS NULL OR a.branch_id = ANY($4::int[]))
+            AND ($4::int[] IS NULL OR ${feeReportScope})
           GROUP BY 1 ORDER BY 1 LIMIT 2001
         `,
       params,
@@ -645,11 +644,10 @@ async function readFinanceReport(
                  ft.type, count(*)::int AS records, coalesce(sum(ft.amount), 0) AS amount
           FROM financial_transactions ft
           LEFT JOIN commissions c ON c.id = ft.commission_id
-          LEFT JOIN applications a ON a.id = c.application_id
           WHERE coalesce(ft.transaction_date, ft.created_at) >= $1::timestamptz
             AND coalesce(ft.transaction_date, ft.created_at) < $2::timestamptz
             AND ($3::text IS NULL OR c.season = $3::text)
-            AND ($4::int[] IS NULL OR a.branch_id = ANY($4::int[]))
+            AND ($4::int[] IS NULL OR ${commissionReportScope})
           GROUP BY 1, ft.type ORDER BY 1, ft.type LIMIT 2001
         `,
       params,

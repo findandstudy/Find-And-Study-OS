@@ -5,6 +5,7 @@ import { buildPasswordResetEmail, generateSecureToken } from "../lib/email";
 import { writeAuditObjectInTransaction } from "../lib/transactionAudit";
 import { writeAuditInTransaction } from "../lib/transactionAudit";
 import { syncAgentAcademyPermission } from "../lib/agentAcademyAccess";
+import { ledgerScope } from "../lib/financeBranchScope";
 import { Router, type IRouter, type Request, json, raw } from "express";
 import crypto from "crypto";
 import { z } from "zod";
@@ -1175,7 +1176,8 @@ router.patch("/agents/me/sub-agents/:id", requireAuth, requireRole("agent"), asy
         await tx.update(commissionsTable).set({
           subAgentCommissionRate: String(rate),
           subAgentCommissionAmount: sql`round(${commissionsTable.agentCommissionAmount} * ${rate}::numeric / 100, 2)`,
-        }).where(and(eq(commissionsTable.agentId,parentAgent.id), eq(commissionsTable.subAgentId,subAgentId),
+        }).where(and(ledgerScope({ agencyId: parentAgent.id }, commissionsTable, true),
+          eq(commissionsTable.agentId,parentAgent.id), eq(commissionsTable.subAgentId,subAgentId),
           eq(commissionsTable.season,season), unsettledDraft(), sql`${commissionsTable.agentCommissionAmount} > 0`));
       }
       await tx.insert(auditLogsTable).values({
@@ -2322,6 +2324,42 @@ router.patch("/agents/:id", requireAuth, requireRole(...MANAGER_ROLES), async (r
             ipAddress: req.ip ?? null,
           });
         }
+        const commissionRateChanged = updates.commissionRate !== undefined && updates.commissionRate !== beforeSave.commissionRate;
+        if (commissionRateChanged) {
+          const newRate = saved.commissionRate ?? 0;
+          const currentSeason = await getCurrentSeason(tx);
+
+          const agentComms = await tx.select().from(commissionsTable)
+            .where(and(
+              ledgerScope(req.user!, commissionsTable, true), unsettledDraft(),
+              eq(commissionsTable.agentId, id),
+              eq(commissionsTable.season, currentSeason),
+              sql`${commissionsTable.universityCommissionAmount} IS NOT NULL`,
+              sql`CAST(${commissionsTable.universityCommissionAmount} AS numeric) > 0`
+            )).orderBy(commissionsTable.id).for("update");
+
+          for (const comm of agentComms) {
+            const uAmount = parseFloat(String(comm.universityCommissionAmount ?? "0")) || 0;
+            const agentAmount = (uAmount * newRate) / 100;
+            const commUpdates: Record<string, unknown> = {
+              agentCommissionRate: String(newRate),
+              agentCommissionAmount: String(Math.round(agentAmount * 100) / 100),
+            };
+
+            if (comm.subAgentId) {
+              const [subAgent] = await tx.select().from(agentsTable).where(eq(agentsTable.id, comm.subAgentId));
+              if (subAgent && subAgent.commissionRate) {
+                const subAmount = (agentAmount * subAgent.commissionRate) / 100;
+                commUpdates.subAgentCommissionRate = String(subAgent.commissionRate);
+                commUpdates.subAgentCommissionAmount = String(Math.round(subAmount * 100) / 100);
+              }
+            }
+
+            await tx.update(commissionsTable).set(commUpdates).where(and(
+              eq(commissionsTable.id, comm.id),eq(commissionsTable.agentId, id),eq(commissionsTable.season, currentSeason),
+              eq(commissionsTable.updatedAt, comm.updatedAt), unsettledDraft()));
+          }
+        }
         await syncAgentAcademyPermission(tx,saved,resolveAgentFeatures(beforeSave.planTier,beforeSave.featureOverrides).academy !== resolveAgentFeatures(saved.planTier,saved.featureOverrides).academy ? "replace" : "initialize");
         return saved;
       });
@@ -2332,48 +2370,6 @@ router.patch("/agents/:id", requireAuth, requireRole(...MANAGER_ROLES), async (r
         return;
       }
       throw error;
-    }
-  }
-
-  const commissionRateChanged = updates.commissionRate !== undefined && updates.commissionRate !== oldAgent.commissionRate;
-  if (commissionRateChanged) {
-    const newRate = agent.commissionRate ?? 0;
-    const currentSeason = await getCurrentSeason();
-
-    const agentComms = await db.select().from(commissionsTable)
-      .where(and(
-        eq(commissionsTable.agentId, id),
-        eq(commissionsTable.season, currentSeason),
-        sql`${commissionsTable.universityCommissionAmount} IS NOT NULL`,
-        sql`CAST(${commissionsTable.universityCommissionAmount} AS numeric) > 0`
-      ));
-
-    let recalculated = 0;
-    for (const comm of agentComms) {
-      const uAmount = parseFloat(String(comm.universityCommissionAmount ?? "0")) || 0;
-      const agentAmount = (uAmount * newRate) / 100;
-      const commUpdates: Record<string, unknown> = {
-        agentCommissionRate: String(newRate),
-        agentCommissionAmount: String(Math.round(agentAmount * 100) / 100),
-      };
-
-      if (comm.subAgentId) {
-        const [subAgent] = await db.select().from(agentsTable).where(eq(agentsTable.id, comm.subAgentId));
-        if (subAgent && subAgent.commissionRate) {
-          const subAmount = (agentAmount * subAgent.commissionRate) / 100;
-          commUpdates.subAgentCommissionRate = String(subAgent.commissionRate);
-          commUpdates.subAgentCommissionAmount = String(Math.round(subAmount * 100) / 100);
-        }
-      }
-
-      const changed = await db.update(commissionsTable).set(commUpdates).where(and(
-        eq(commissionsTable.id, comm.id),eq(commissionsTable.agentId, id),eq(commissionsTable.season, currentSeason),
-        eq(commissionsTable.updatedAt, comm.updatedAt), unsettledDraft())).returning({id:commissionsTable.id});
-      recalculated += changed.length;
-    }
-
-    if (recalculated > 0) {
-      console.log(`[Commission Recalc] Agent ${id} rate changed to ${newRate}% → recalculated ${recalculated} commission(s) for season ${currentSeason}`);
     }
   }
 

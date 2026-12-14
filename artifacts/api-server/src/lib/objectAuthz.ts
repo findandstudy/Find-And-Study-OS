@@ -17,6 +17,7 @@ import {
 } from "@workspace/db";
 import { boundSignature } from "./signedArtifactScope";
 import { contractScope } from "./sensitiveRecordAccess";
+import { transactionScope } from "./financeBranchScope";
 import { isAgentInScope } from "./branchScope";
 import { ADMIN_ROLES, FINANCE_ROLES, isStaffRole } from "@workspace/roles";
 import { and, eq, inArray, isNull, or, sql, type SQL, type AnyColumn } from "drizzle-orm";
@@ -208,7 +209,11 @@ export async function canAccessGenericObject(user: RequestUser, wildcardPath: st
   if (await exists(matchKey(financialTransactionsTable.fileUrl, key), financialTransactionsTable)) {
     if (!FINANCE_ROLES.includes(role)) return false;
     const grants = await getEffectivePermissionSet(user);
-    return grants.has("finance.view") && grants.has("finance.commissions_view");
+    if (!grants.has("finance.view") || !grants.has("finance.commissions_view")) return false;
+    // Reject ambiguous receipts if even one binding no longer belongs to the caller's scope.
+    const [receipt] = await db.select({ allowed: sql<boolean>`bool_and(${transactionScope(user)})` })
+      .from(financialTransactionsTable).where(matchKey(financialTransactionsTable.fileUrl, key));
+    return receipt?.allowed === true;
   }
 
   const [trustDoc] = await db.select({ id: agentsTable.id, owner: agentsTable.userId,

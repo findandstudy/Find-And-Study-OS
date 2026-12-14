@@ -1,3 +1,4 @@
+import { financeBranch, ledgerScope, newLedgerScope } from "../lib/financeBranchScope";
 import { sparsePartial } from "../lib/zodPatch";
 import { Router, type IRouter, type Request, type Response } from "express";
 import { cascadeStudentAssignment } from "../lib/leadAssignment";
@@ -147,13 +148,13 @@ router.get("/staff-cards/me/revenue-month", requireAuth, async (req, res): Promi
   const rate = Number(settingsRow?.directStudentEnrollmentBonusRate ?? 0) || 0;
 
   const directStudents = await db.select({ id: studentsTable.id, status: studentsTable.status }).from(studentsTable).where(
-    and(eq(studentsTable.assignedToId, userId), eq(studentsTable.originType, "direct"), isNull(studentsTable.agentId), isNull(studentsTable.deletedAt))
+    and(financeBranch(req.user!, studentsTable.branchId), eq(studentsTable.assignedToId, userId), eq(studentsTable.originType, "direct"), isNull(studentsTable.agentId), isNull(studentsTable.deletedAt))
   );
   const directIds = directStudents.map(s => s.id);
   let paidComms: { studentId: number | null }[] = [];
   if (directIds.length > 0) {
     paidComms = await db.select({ studentId: staffCommissionsTable.studentId }).from(staffCommissionsTable).where(
-      and(eq(staffCommissionsTable.userId, userId), eq(staffCommissionsTable.status, "paid"), inArray(staffCommissionsTable.studentId, directIds))
+      and(ledgerScope(req.user!, staffCommissionsTable), eq(staffCommissionsTable.userId, userId), eq(staffCommissionsTable.status, "paid"), inArray(staffCommissionsTable.studentId, directIds))
     );
   }
   const paidStudentIds = new Set(paidComms.map(c => c.studentId).filter((x): x is number => x != null));
@@ -230,7 +231,7 @@ router.get("/staff-cards/:userId", requireAuth, requireStaffCardAdmin, async (re
     season: studentsTable.season,
   })
     .from(studentsTable)
-    .where(and(eq(studentsTable.assignedToId, userId), isNull(studentsTable.deletedAt)))
+    .where(and(financeBranch(req.user!, studentsTable.branchId), eq(studentsTable.assignedToId, userId), isNull(studentsTable.deletedAt)))
     .orderBy(studentsTable.firstName);
 
   const salaryPayments = await db.select().from(staffSalaryPaymentsTable)
@@ -238,7 +239,7 @@ router.get("/staff-cards/:userId", requireAuth, requireStaffCardAdmin, async (re
     .orderBy(desc(staffSalaryPaymentsTable.payDate));
 
   const commissions = await db.select().from(staffCommissionsTable)
-    .where(eq(staffCommissionsTable.userId, userId))
+    .where(and(eq(staffCommissionsTable.userId, userId), ledgerScope(req.user!, staffCommissionsTable)))
     .orderBy(desc(staffCommissionsTable.payDate));
 
   const salaryTotals = salaryPayments.reduce((acc, p) => {
@@ -780,6 +781,9 @@ router.post("/staff-cards/:userId/commissions", requireAuth, requireStaffCardAdm
   if (!parsed.success) { res.status(400).json({ error: parsed.error.issues[0]?.message || "Invalid body" }); return; }
   const d = parsed.data;
   const row = await db.transaction(async (tx) => {
+    await lockWriteActor(tx, req, ["finance.view", "finance.commissions_view", "finance.commissions_manage"]);
+    const access = await tx.execute(sql`select 1 where ${newLedgerScope(req.user!, { ...d, staffUserId: userId })}`);
+    if (!access.rows.length) throw new WriteAuthorityChanged();
     const [created] = await tx.insert(staffCommissionsTable).values({
       userId,
       amount: String(d.amount),
@@ -821,6 +825,13 @@ router.patch("/staff-cards/:userId/commissions/:id", requireAuth, requireStaffCa
   if (d.notes !== undefined) updates.notes = d.notes;
   if (Object.keys(updates).length === 0) { res.status(400).json({ error: "No fields" }); return; }
   const row = await db.transaction(async (tx) => {
+    await lockWriteActor(tx, req, ["finance.view", "finance.commissions_view", "finance.commissions_manage"]);
+    const [current] = await tx.select().from(staffCommissionsTable)
+      .where(and(eq(staffCommissionsTable.id, id), eq(staffCommissionsTable.userId, userId),
+        ledgerScope(req.user!, staffCommissionsTable, true))).for("update");
+    if (!current) return null;
+    const access = await tx.execute(sql`select 1 where ${newLedgerScope(req.user!, { ...current, ...d, staffUserId: userId })}`);
+    if (!access.rows.length) throw new WriteAuthorityChanged();
     const [updated] = await tx.update(staffCommissionsTable).set(updates)
       .where(and(eq(staffCommissionsTable.id, id), eq(staffCommissionsTable.userId, userId)))
       .returning();
@@ -840,8 +851,9 @@ router.delete("/staff-cards/:userId/commissions/:id", requireAuth, requireStaffC
   const id = parsePositiveRouteId(req.params.id);
   if (userId === null || id === null) { res.status(400).json({ error: "Invalid id" }); return; }
   await db.transaction(async (tx) => {
+    await lockWriteActor(tx, req, ["finance.view", "finance.commissions_view", "finance.commissions_manage"]);
     const [deleted] = await tx.delete(staffCommissionsTable)
-      .where(and(eq(staffCommissionsTable.id, id), eq(staffCommissionsTable.userId, userId)))
+      .where(and(ledgerScope(req.user!, staffCommissionsTable, true), eq(staffCommissionsTable.id, id), eq(staffCommissionsTable.userId, userId)))
       .returning({ id: staffCommissionsTable.id });
     if (deleted) await writeStaffCardAudit(tx, req, "staff_card.commission.delete", userId, { id });
   });

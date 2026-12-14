@@ -1,5 +1,6 @@
 import type { Request, Response } from "express";
 import { auditLogsTable, db, leadsTable, studentsTable, applicationsTable, agentsTable, commissionsTable, universitiesTable, usersTable, followUpsTable } from "@workspace/db";
+import { applicationCommissionScope } from "./financeBranchScope";
 import { eq, sql, and, inArray, type SQL } from "drizzle-orm";
 import { getEffectivePermissionSet } from "./permissions";
 import * as XLSX from "xlsx";
@@ -189,7 +190,8 @@ export async function exportApplications(req: Request, res: Response, where: SQL
     })
     .from(applicationsTable)
     .leftJoin(studentsTable, eq(applicationsTable.studentId, studentsTable.id))
-    .leftJoin(commissionsTable, eq(applicationsTable.id, commissionsTable.applicationId))
+    .leftJoin(commissionsTable, and(eq(applicationsTable.id, commissionsTable.applicationId),
+      canExposeCommission ? await applicationCommissionScope(req.user!) : sql`false`))
     .leftJoin(universitiesTable, eq(applicationsTable.universityId, universitiesTable.id))
     .leftJoin(agentsTable, eq(applicationsTable.agentId, agentsTable.id))
     .leftJoin(usersTable, eq(applicationsTable.assignedToId, usersTable.id))

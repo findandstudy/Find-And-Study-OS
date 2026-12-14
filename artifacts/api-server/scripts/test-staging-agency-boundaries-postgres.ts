@@ -45,9 +45,10 @@ test("staging access boundaries with disposable organisations and sessions", asy
     return { owner, id:agency.id, member:await actor("agent_staff", agency.id) };
   }
   const { getAgentNotificationRecipientIds, getAgentVisibleIds } = await import("../src/lib/agentVisibility");
-  async function request(who:{sid:string}, path:string, method="GET", body?:unknown) {
+  async function request(who:{sid:string}, path:string, method="GET", body?:unknown, idempotencyKey?:string) {
     const csrf=randomUUID();
     const res=await fetch(origin+"/api"+path, { method, redirect:"error", headers:{
+      ...(idempotencyKey ? {"idempotency-key":idempotencyKey} : {}),
       origin, "content-type":"application/json", "x-csrf-token":csrf, cookie:"sid="+who.sid+"; csrf_token="+csrf,
     }, ...(body ? { body:JSON.stringify(body) } : {}) });
     const data=await res.json().catch(()=>null);
@@ -230,12 +231,15 @@ test("staging access boundaries with disposable organisations and sessions", asy
   });
   await t.test("one reporting switch, with only each party's financial fields",async()=>{
     await db.insert(commissionsTable).values([
-      {agentId:first.id,subAgentId:child.id,universityCommissionAmount:"600",agentCommissionAmount:"110",
+      {agentId:first.id,subAgentId:child.id,agentCommissionAmount:"900",status:"confirmed",currency:"USD"},
+      {agentId:first.id,studentId:foreign.id,agentCommissionAmount:"800",status:"confirmed",currency:"USD"},
+      {studentId:sub.id,agentId:first.id,subAgentId:child.id,universityCommissionAmount:"600",agentCommissionAmount:"110",
         subAgentCommissionAmount:"10",staffCommissionAmount:"40",status:"confirmed",currency:"USD"},
-      {agentId:second.id,agentCommissionAmount:"980",status:"confirmed",currency:"EUR"},
+      {studentId:theirs.id,agentId:second.id,agentCommissionAmount:"980",status:"confirmed",currency:"EUR"},
     ]);
-    await db.insert(serviceFeesTable).values([{agentId:first.id,totalAmount:"45",financeStatus:"confirmed"},
-      {agentId:second.id,totalAmount:"500"},{agentId:child.id,totalAmount:"12",financeStatus:"confirmed"}]);
+    await db.insert(serviceFeesTable).values([{agentId:first.id,totalAmount:"900",financeStatus:"confirmed"},
+      {studentId:mine.id,agentId:first.id,totalAmount:"45",financeStatus:"confirmed"},
+      {studentId:theirs.id,agentId:second.id,totalAmount:"500"},{studentId:sub.id,agentId:child.id,totalAmount:"12",financeStatus:"confirmed"}]);
     for (const who of [first.owner,first.member,child.member]) {
       const result=await request(who,"/agent/commissions");
       assert.equal(result.status,200);
@@ -263,6 +267,87 @@ test("staging access boundaries with disposable organisations and sessions", asy
     const overview=await request(first.member,"/stats/overview");
     assert.equal(overview.status,200);
     assert.equal("monthlyRevenueByCurrency" in overview.data,false);
+  });
+  await t.test("finance reads, receipts and corrections require a current unambiguous branch",async()=>{
+    const { financialTransactionsTable, invoicesTable } = await import("@workspace/db");
+    const { canAccessGenericObject } = await import("../src/lib/objectAuthz");
+    const root = await actor("super_admin"), admin = await actor("admin"), book = await actor("accountant");
+    const season = "2097";
+    const name = "TEST-FIN-"+randomUUID();
+    const [here, there, missing] = await db.insert(studentsTable).values([
+      {...person(),branchId:local.id}, {...person(),branchId:away.id}, {...person(),branchId:null},
+    ]).returning();
+    const [conflict] = await db.insert(applicationsTable).values({studentId:here.id,branchId:away.id}).returning();
+    const base = {universityName:name, currency:"USD", season, status:"confirmed", confirmedAt:new Date()};
+    const rows = await db.insert(commissionsTable).values([
+      {...base,universityCommissionAmount:"900",studentName:"ORPHAN"},
+      {...base,universityCommissionAmount:"800",studentName:"AWAY",studentId:there.id},
+      {...base,universityCommissionAmount:"700",studentName:"UNASSIGNED",studentId:missing.id},
+      {...base,universityCommissionAmount:"600",studentName:"INCONSISTENT",studentId:here.id,applicationId:conflict.id},
+      {...base,universityCommissionAmount:"100",studentName:"VISIBLE",studentId:here.id},
+    ]).returning();
+    const [orphan, foreignRow, , , visible] = rows;
+    const [fee] = await db.insert(serviceFeesTable).values([
+      {season,totalAmount:"200",financeStatus:"confirmed"},{season,totalAmount:"100",studentId:here.id,financeStatus:"confirmed"},
+    ]).returning();
+    const [invoice] = await db.insert(invoicesTable).values({studentId:there.id,invoiceNumber:randomUUID(),amount:"60"}).returning();
+    const key = "uploads/"+randomUUID();
+    const [receipt] = await db.insert(financialTransactionsTable).values({
+      amount:"1",currency:"USD",type:"collection",commissionId:foreignRow.id,fileUrl:"/objects/"+key,
+    }).returning();
+    const list = "/commissions?season="+season;
+    for (const viewer of [book, admin]) {
+      const result = await request(viewer,list);
+      assert.equal(result.status,200);
+      assert.equal(result.data.meta.total,1);
+      assert.deepEqual(result.data.data.map((c:{id:number})=>c.id),[visible.id]);
+      for (const row of rows.slice(0,4)) assert.equal((await request(viewer,"/commissions/"+row.id)).status,404);
+      assert.equal((await request(viewer,"/service-fees?season="+season)).data.summary.totalServiceFees,100);
+      assert.equal((await request(viewer,"/financial-transactions?commissionId="+foreignRow.id)).data.meta.total,0);
+      assert.equal((await request(viewer,"/invoices?studentId="+there.id)).data.meta.total,0);
+      assert.equal((await request(viewer,"/finance/student-applications/"+there.id)).status,404);
+      assert.equal(await canAccessGenericObject(viewer,key),false);
+    }
+    assert.equal((await request(root,list)).data.meta.total,5);
+    assert.equal(await canAccessGenericObject(root,key),true);
+    assert.equal((await request(root,"/commissions/"+orphan.id,"PATCH",{notes:"central review"})).status,200);
+    assert.equal((await request(book,"/commissions/"+orphan.id,"PATCH",{studentId:here.id})).status,404);
+    assert.equal((await request(book,"/commissions/"+visible.id,"PATCH",{studentId:there.id})).status,403);
+    assert.equal((await request(book,"/commissions","POST",{universityName:name})).status,403);
+    assert.equal((await request(book,"/invoices/"+invoice.id,"PATCH",{notes:"not allowed"})).status,404);
+    assert.equal((await request(book,"/service-fees/"+fee.id,"PATCH",{notes:"not allowed"})).status,404);
+    assert.equal((await request(book,"/financial-transactions/"+receipt.id,"DELETE")).status,404);
+    assert.equal((await request(book,"/commissions/bulk-delete","POST",{ids:[visible.id,orphan.id]})).status,404);
+    assert.equal((await request(book,"/commissions/"+visible.id)).status,200);
+
+    const XLSX = await import("xlsx");
+    const exported = await fetch(origin+"/api/finance/export/commissions?season="+season,
+      {headers:{cookie:"sid="+book.sid},redirect:"error"});
+    assert.equal(exported.status,200);
+    const wb = XLSX.read(Buffer.from(await exported.arrayBuffer()),{type:"buffer"});
+    const sheet = XLSX.utils.sheet_to_csv(wb.Sheets[wb.SheetNames[0]]);
+    assert.match(sheet,/VISIBLE/);
+    assert.doesNotMatch(sheet,/ORPHAN|AWAY|UNASSIGNED|INCONSISTENT/);
+
+    const payload = {universityName:name,currency:"USD",amount:25,transactionDate:"2026-12-12",season};
+    const collect = (amount:number, token:string)=>request(book,"/finance/university-collection","POST",{...payload,amount},token);
+    assert.equal((await collect(101,randomUUID())).status,400);
+    const token = randomUUID();
+    const payment = await collect(25,token);
+    assert.equal(payment.status,201);
+    assert.deepEqual(payment.data.distributed.map((d:{commissionId:number})=>d.commissionId),[visible.id]);
+    assert.equal((await collect(25,token)).data.replayed,true);
+    const ownKey = "uploads/"+randomUUID();
+    await db.update(financialTransactionsTable).set({fileUrl:"/objects/"+ownKey})
+      .where(eq(financialTransactionsTable.commissionId,visible.id));
+    assert.equal(await canAccessGenericObject(book,ownKey),true);
+    await db.update(studentsTable).set({branchId:away.id}).where(eq(studentsTable.id,here.id));
+    assert.equal((await collect(25,token)).status,403);
+    assert.equal(await canAccessGenericObject(book,ownKey),false);
+    assert.equal((await request(book,list)).data.meta.total,0);
+    const unchanged = await db.select().from(commissionsTable).where(eq(commissionsTable.id,visible.id));
+    assert.equal(Number(unchanged[0].universityCollected),25);
+    assert.equal((await request(root,list)).data.meta.total,5);
   });
   await t.test("signed records require a matching subject, a current grant and a valid signing session",async()=>{
     const [template]=await db.insert(contractTemplatesTable).values({name:randomUUID(),entityType:"company",
