@@ -9,6 +9,7 @@ import {
   aiActionQueueTable,
   aiPersonasTable,
   applicationsTable,
+  branchesTable,
   db,
   pipelineStagesTable,
   pool,
@@ -18,7 +19,7 @@ import {
 } from "@workspace/db";
 import { buildPortalStatusArtifact } from "@workspace/portal-adapters";
 import { normalizePortalLifecycleObservation } from "../src/lib/portalLifecycleObservation.js";
-import { recordPortalLifecycleObservation } from "../src/lib/portalLifecycleObservationStore.js";
+import { capturePortalStatusLease, recordPortalLifecycleObservation } from "../src/lib/portalLifecycleObservationStore.js";
 import { persistPortalStatusArtifacts } from "../src/lib/portalArtifactIntake.js";
 import { PORTAL_GUARDIAN_SLUG } from "../src/lib/portalAiGuardian.js";
 import { queuePortalLifecycleReview } from "../src/lib/portalLifecycleGuardian.js";
@@ -50,9 +51,10 @@ test("verified portal artifacts persist once and remain bound to observation, su
     })
     .onConflictDoNothing()
     .returning({ id: pipelineStagesTable.id });
+  const [office] = await db.insert(branchesTable).values({ name: `Portal 1 ${Date.now()}` }).returning();
   const [student] = await db
     .insert(studentsTable)
-    .values({ firstName: "Artifact", lastName: "Fixture" })
+    .values({ branchId: office.id, firstName: "Artifact", lastName: "Fixture" })
     .returning({ id: studentsTable.id });
   const [persona] = await db
     .insert(aiPersonasTable)
@@ -66,11 +68,11 @@ test("verified portal artifacts persist once and remain bound to observation, su
   try {
     const [application] = await db
       .insert(applicationsTable)
-      .values({ studentId: student.id, stage: "submitted" })
+      .values({ branchId: office.id, studentId: student.id, stage: "submitted" })
       .returning({ id: applicationsTable.id });
     const [otherApplication] = await db
       .insert(applicationsTable)
-      .values({ studentId: student.id, stage: "submitted" })
+      .values({ branchId: office.id, studentId: student.id, stage: "submitted" })
       .returning({ id: applicationsTable.id });
     const [submission] = await db
       .insert(portalSubmissionsTable)
@@ -82,8 +84,13 @@ test("verified portal artifacts persist once and remain bound to observation, su
         adapterKey: "artifact-fixture",
         externalRef: "fixture-ref-42",
         status: "submitted",
+        statusCheckLockedBy: "test-worker",
+        statusCheckLockedAt: new Date(),
       })
-      .returning({ id: portalSubmissionsTable.id });
+      .returning();
+    const lease = await capturePortalStatusLease({
+      ...submission, adapterKey: submission.adapterKey!, externalRef: submission.externalRef!, workerId: "test-worker",
+    });
     const observation = normalizePortalLifecycleObservation({
       submissionId: submission.id,
       applicationId: application.id,
@@ -99,7 +106,7 @@ test("verified portal artifacts persist once and remain bound to observation, su
         },
       },
     });
-    const recorded = await recordPortalLifecycleObservation(observation);
+    const recorded = await recordPortalLifecycleObservation(observation, lease);
     const artifact = buildPortalStatusArtifact({
       kind: "offer_letter",
       fileName: "offer.pdf",
@@ -108,7 +115,17 @@ test("verified portal artifacts persist once and remain bound to observation, su
       sourceLabel: "Offer download control",
       maxBytes: 1024,
     });
+    const params = { lease, submissionId: submission.id, applicationId: application.id,
+      observationId: recorded.id, observationHash: observation.observationHash, identityVerified: true };
+    await assert.rejects(persistPortalStatusArtifacts({ ...params, artifacts: [artifact, artifact] }), /kind_duplicate/);
+    await assert.rejects(persistPortalStatusArtifacts({ ...params, artifacts: [{...artifact, kind: "student_card"}] }), /kind_mismatch/);
+    await db.update(portalSubmissionsTable).set({ statusCheckLockedBy: "other" }).where(eq(portalSubmissionsTable.id, submission.id));
+    await assert.rejects(persistPortalStatusArtifacts({ ...params, artifacts: [artifact] }), /LEASE_LOST/);
+    assert.deepEqual(await db.select({ id: applicationStageDocumentsTable.id }).from(applicationStageDocumentsTable)
+      .where(eq(applicationStageDocumentsTable.applicationId, application.id)), []);
+    await db.update(portalSubmissionsTable).set({ statusCheckLockedBy: "test-worker" }).where(eq(portalSubmissionsTable.id, submission.id));
     const first = await persistPortalStatusArtifacts({
+      lease,
       submissionId: submission.id,
       applicationId: application.id,
       observationId: recorded.id,
@@ -117,6 +134,7 @@ test("verified portal artifacts persist once and remain bound to observation, su
       artifacts: [artifact],
     });
     const duplicate = await persistPortalStatusArtifacts({
+      lease,
       submissionId: submission.id,
       applicationId: application.id,
       observationId: recorded.id,
@@ -190,6 +208,7 @@ test("verified portal artifacts persist once and remain bound to observation, su
 
     await assert.rejects(
       persistPortalStatusArtifacts({
+        lease,
         submissionId: submission.id,
         applicationId: application.id,
         observationId: recorded.id,
@@ -201,6 +220,7 @@ test("verified portal artifacts persist once and remain bound to observation, su
     );
     await assert.rejects(
       persistPortalStatusArtifacts({
+        lease,
         submissionId: submission.id,
         applicationId: otherApplication.id,
         observationId: recorded.id,
@@ -217,6 +237,7 @@ test("verified portal artifacts persist once and remain bound to observation, su
     await db.delete(aiActionQueueTable).where(eq(aiActionQueueTable.personaId, persona.id));
     await db.delete(aiPersonasTable).where(eq(aiPersonasTable.id, persona.id));
     await db.delete(studentsTable).where(eq(studentsTable.id, student.id));
+    await db.delete(branchesTable).where(eq(branchesTable.id, office.id));
     if (stage) {
       await db.delete(pipelineStagesTable).where(eq(pipelineStagesTable.id, stage.id));
     }

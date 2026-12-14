@@ -119,7 +119,7 @@ import {
   mapPortalDispositionToSubmissionStatus,
   requiredPortalArtifactForSignal,
 } from "../lib/portalLifecycleContract.js";
-import { recordPortalLifecycleObservation } from "../lib/portalLifecycleObservationStore.js";
+import { capturePortalStatusLease, lockPortalStatusLease, recordPortalLifecycleObservation, type PortalStatusLease } from "../lib/portalLifecycleObservationStore.js";
 import { syncVerifiedPortalApplicationNumber } from "../lib/portalApplicationReferenceSync.js";
 import {
   hasStoredPortalLifecycleArtifact,
@@ -2803,7 +2803,7 @@ async function pollPortalStatusWithTimeout<T>(
  * a broken or slow university cannot block unrelated portals.
  */
 export async function runPortalStatusSync(options: { allowArtifacts?: boolean } = {}): Promise<{ checked: number; updated: number }> {
-  const workerId = `status-sync-${process.pid}-${Date.now()}`;
+  const workerId = `status-sync-${randomUUID()}`;
   const rows = await claimDuePortalStatusChecks({
     workerId,
     maxLanes: 4,
@@ -2821,6 +2821,7 @@ export async function runPortalStatusSync(options: { allowArtifacts?: boolean } 
   let updated = 0;
   const processRow = async (
     row: ClaimedPortalStatusCheck,
+    lease: PortalStatusLease,
     result: PortalStatusCheckResult,
     adapter: UniversityAdapter,
     session: AdapterSession,
@@ -2831,9 +2832,13 @@ export async function runPortalStatusSync(options: { allowArtifacts?: boolean } 
       adapterKey: row.adapterKey,
       result,
     });
-    const recordedObservation = await recordPortalLifecycleObservation(observation);
+    const recordedObservation = await recordPortalLifecycleObservation(observation, lease);
     const referenceSync = observation.identityVerified
       ? await syncVerifiedPortalApplicationNumber({
+          lease,
+          submissionId: row.id,
+          observationId: recordedObservation.id,
+          observationHash: observation.observationHash,
           applicationId: row.applicationId,
           verifiedApplicationNumber: observation.verifiedApplicationNumber,
         })
@@ -2847,7 +2852,7 @@ export async function runPortalStatusSync(options: { allowArtifacts?: boolean } 
       options.allowArtifacts === true &&
       requiredArtifact &&
       adapter.collectStatusArtifacts &&
-      !(await hasStoredPortalLifecycleArtifact(row.applicationId, requiredArtifact))
+      !(await hasStoredPortalLifecycleArtifact(lease, requiredArtifact))
     ) {
       const artifacts = await adapter.collectStatusArtifacts(
         session,
@@ -2859,6 +2864,7 @@ export async function runPortalStatusSync(options: { allowArtifacts?: boolean } 
         throw new Error("PORTAL_STATUS_ARTIFACT_KIND_MISMATCH");
       }
       const artifactOutcomes = await persistPortalStatusArtifacts({
+        lease,
         submissionId: row.id,
         applicationId: row.applicationId,
         observationId: recordedObservation.id,
@@ -2901,17 +2907,20 @@ export async function runPortalStatusSync(options: { allowArtifacts?: boolean } 
     });
 
     if (internalStatus) {
-      const transitioned = await db
-        .update(portalSubmissionsTable)
-        .set({ status: internalStatus, resultJson: newResultJson, updatedAt: new Date() })
-        .where(
-          and(
-            eq(portalSubmissionsTable.id, row.id),
-            eq(portalSubmissionsTable.statusCheckLockedBy, workerId),
-            eq(portalSubmissionsTable.status, "submitted"),
-          ),
-        )
-        .returning({ id: portalSubmissionsTable.id });
+      const transitioned = await db.transaction(async tx => {
+        await lockPortalStatusLease(tx, lease, observation);
+        return tx
+          .update(portalSubmissionsTable)
+          .set({ status: internalStatus, resultJson: newResultJson, updatedAt: new Date() })
+          .where(
+            and(
+              eq(portalSubmissionsTable.id, row.id),
+              eq(portalSubmissionsTable.statusCheckLockedBy, workerId),
+              eq(portalSubmissionsTable.status, "submitted"),
+            ),
+          )
+          .returning({ id: portalSubmissionsTable.id });
+      });
       if (transitioned.length === 0) {
         throw new Error("PORTAL_STATUS_CHECK_LEASE_LOST");
       }
@@ -2945,13 +2954,14 @@ export async function runPortalStatusSync(options: { allowArtifacts?: boolean } 
         already_exists: { label: "Already Registered", icon: "AlertTriangle" },
         canceled: { label: "Withdrawn", icon: "XCircle" },
       }[internalStatus];
-      dispatchNotification({
+      if (appRow?.assignedToId) dispatchNotification({
         event: `portal.application_${internalStatus}`,
         title: `Portal Application ${terminalPresentation.label}`,
         body: `${studentName}'s application to ${universityName}${programName ? ` / ${programName}` : ""} is now ${terminalPresentation.label.toLowerCase()} on the ${row.adapterKey} portal.`,
         actionUrl: `/staff/applications/${row.applicationId}`,
         icon: terminalPresentation.icon,
-        recipientUserIds: appRow?.assignedToId ? [appRow.assignedToId] : undefined,
+        recipientUserIds: [appRow.assignedToId],
+        data: { applicationId: row.applicationId, studentId: row.studentId },
         templateVars: {
           studentName,
           universityName,
@@ -2960,16 +2970,19 @@ export async function runPortalStatusSync(options: { allowArtifacts?: boolean } 
         },
       }).catch(() => {});
     } else {
-      const refreshed = await db
-        .update(portalSubmissionsTable)
-        .set({ resultJson: newResultJson, updatedAt: new Date() })
-        .where(
-          and(
-            eq(portalSubmissionsTable.id, row.id),
-            eq(portalSubmissionsTable.statusCheckLockedBy, workerId),
-          ),
-        )
-        .returning({ id: portalSubmissionsTable.id });
+      const refreshed = await db.transaction(async tx => {
+        await lockPortalStatusLease(tx, lease, observation);
+        return tx
+          .update(portalSubmissionsTable)
+          .set({ resultJson: newResultJson, updatedAt: new Date() })
+          .where(
+            and(
+              eq(portalSubmissionsTable.id, row.id),
+              eq(portalSubmissionsTable.statusCheckLockedBy, workerId),
+            ),
+          )
+          .returning({ id: portalSubmissionsTable.id });
+      });
       if (refreshed.length === 0) {
         throw new Error("PORTAL_STATUS_CHECK_LEASE_LOST");
       }
@@ -3056,12 +3069,13 @@ export async function runPortalStatusSync(options: { allowArtifacts?: boolean } 
                 console.warn(`[portal-status-sync] ${laneKey} submission #${row.id} lease lost before polling`);
                 continue;
               }
+              const lease = await capturePortalStatusLease({ ...row, workerId });
               const result = await pollPortalStatusWithTimeout(
                 adapter.checkStatus(session, row.externalRef),
                 async () => session?.close().catch(() => {}),
               );
               if (result) {
-                await processRow(row, result, adapter, session);
+                await processRow(row, lease, result, adapter, session);
               } else {
                 const completed = await completePortalStatusCheck({
                   submissionId: row.id,

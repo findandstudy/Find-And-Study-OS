@@ -766,18 +766,22 @@
     {
       "path": "artifacts/api-server/src/lib/portalApplicationReferenceSync.ts",
       "ownership": "external_integration",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Portal Automation",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "reviewSha256": "fdb81d0e9b53cdcb8322a5d55db43e522bab07e0dec5c619f35cf7298ea020dc",
+      "note": "Single legacy portal queue. Match locked lease, identity-verified receipt and exact application reference digest before non-overwriting update. Staging observation-store cases cover altered proof, stale target, first write and replay. No external pilot."
     },
     {
       "path": "artifacts/api-server/src/lib/portalArtifactIntake.ts",
       "ownership": "external_integration",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Portal Automation",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "reviewSha256": "877c9661eb7f6f503f4e6483dc57a5806509f8b71db07cbd079bf52cf60c7a1d",
+      "note": "Single legacy queue. Locked live office, subject and submission lease. Verify observation, adapter, identity and required kind before content-addressed storage. Staging intake cases cover duplicate batch, wrong kind, unverified identity, changed worker and application mismatch. No external pilot."
     },
     {
       "path": "artifacts/api-server/src/lib/portalAutoTrigger.ts",
@@ -826,10 +830,12 @@
     {
       "path": "artifacts/api-server/src/lib/portalLifecycleObservationStore.ts",
       "ownership": "external_integration",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Portal Automation",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "reviewSha256": "d0d72e92ae50b044f9fc97f65ec6c1e6c7b22dc9660200a5cb5d667e26858ae3",
+      "note": "Single legacy portal queue only. Re-lock live lease, target, application, matching student, office and agency chain before append or replay. Staging observation-store tests cover takeover, expired lock, changed branch, parent unlink, unique replay and FK. No external pilot."
     },
     {
       "path": "artifacts/api-server/src/lib/portalManualEnqueue.ts",

@@ -5,6 +5,7 @@ import {
   aiActionQueueTable,
   aiPersonasTable,
   applicationsTable,
+  branchesTable,
   db,
   pool,
   portalSubmissionsTable,
@@ -14,7 +15,7 @@ import {
 import { queuePortalLifecycleReview } from "../src/lib/portalLifecycleGuardian";
 import { PORTAL_GUARDIAN_SLUG } from "../src/lib/portalAiGuardian";
 import { normalizePortalLifecycleObservation } from "../src/lib/portalLifecycleObservation";
-import { recordPortalLifecycleObservation } from "../src/lib/portalLifecycleObservationStore";
+import { capturePortalStatusLease, recordPortalLifecycleObservation } from "../src/lib/portalLifecycleObservationStore";
 import { planPortalLifecycle } from "../src/lib/portalLifecycleContract";
 
 after(async () => {
@@ -28,13 +29,16 @@ test("an active legacy Guardian remains quarantined; independent proposal storag
     model: "fixture",
     isActive: true,
   }).returning({ id: aiPersonasTable.id });
+  const [office] = await db.insert(branchesTable).values({ name: `Portal 2 ${Date.now()}` }).returning();
   const [student] = await db.insert(studentsTable).values({
+    branchId: office.id,
     firstName: "Guardian",
     lastName: "Fixture",
   }).returning({ id: studentsTable.id });
 
   try {
     const [application] = await db.insert(applicationsTable).values({
+      branchId: office.id,
       studentId: student.id,
       stage: "submitted",
     }).returning({ id: applicationsTable.id });
@@ -46,14 +50,19 @@ test("an active legacy Guardian remains quarantined; independent proposal storag
       adapterKey: "guardian-fixture",
       externalRef: "guardian-ref",
       status: "submitted",
-    }).returning({ id: portalSubmissionsTable.id });
+      statusCheckLockedBy: "test-worker",
+      statusCheckLockedAt: new Date(),
+    }).returning();
+    const lease = await capturePortalStatusLease({
+      ...submission, adapterKey: submission.adapterKey!, externalRef: submission.externalRef!, workerId: "test-worker",
+    });
     const observation = normalizePortalLifecycleObservation({
       submissionId: submission.id,
       applicationId: application.id,
       adapterKey: "guardian-fixture",
       result: { status: "Missing Documents" },
     });
-    const recorded = await recordPortalLifecycleObservation(observation);
+    const recorded = await recordPortalLifecycleObservation(observation, lease);
     const calls = Array.from({ length: 8 }, () =>
       queuePortalLifecycleReview({
         submissionId: submission.id,
@@ -131,5 +140,6 @@ test("an active legacy Guardian remains quarantined; independent proposal storag
   } finally {
     await db.delete(aiPersonasTable).where(eq(aiPersonasTable.id, persona.id));
     await db.delete(studentsTable).where(eq(studentsTable.id, student.id));
+    await db.delete(branchesTable).where(eq(branchesTable.id, office.id));
   }
 });

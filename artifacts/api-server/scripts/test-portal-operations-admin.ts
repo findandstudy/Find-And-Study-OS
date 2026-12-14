@@ -5,6 +5,7 @@ import express, { type Express, type NextFunction, type Request, type Response }
 import { eq } from "drizzle-orm";
 import {
   applicationsTable,
+  branchesTable,
   db,
   portalSubmissionsTable,
   studentsTable,
@@ -12,12 +13,13 @@ import {
 } from "@workspace/db";
 import portalAutomationRouter from "../src/routes/portalAutomation.js";
 import { normalizePortalLifecycleObservation } from "../src/lib/portalLifecycleObservation.js";
-import { recordPortalLifecycleObservation } from "../src/lib/portalLifecycleObservationStore.js";
+import { capturePortalStatusLease, recordPortalLifecycleObservation } from "../src/lib/portalLifecycleObservationStore.js";
 
 const RUN = `portal_operations_${Date.now().toString(36)}`;
 let server: http.Server;
 let userId = 0;
 let studentId = 0;
+let branchId = 0;
 let applicationId = 0;
 let submissionId = 0;
 let role = "super_admin";
@@ -57,12 +59,16 @@ before(async () => {
     emailVerified: true,
   }).returning({ id: usersTable.id });
   userId = user.id;
+  const [office] = await db.insert(branchesTable).values({ name: `Portal 3 ${Date.now()}` }).returning();
   const [student] = await db.insert(studentsTable).values({
+    branchId: office.id,
     firstName: "Operations",
     lastName: "Fixture",
   }).returning({ id: studentsTable.id });
+  branchId = office.id;
   studentId = student.id;
   const [application] = await db.insert(applicationsTable).values({
+    branchId: office.id,
     studentId,
     stage: "submitted",
   }).returning({ id: applicationsTable.id });
@@ -75,10 +81,14 @@ before(async () => {
     adapterKey: "operations-adapter",
     externalRef: "operations-ref",
     status: "submitted",
+    statusCheckLockedBy: "test-worker",
+    statusCheckLockedAt: new Date(),
     statusCheckAttempts: 8,
-    statusCheckSuspendedAt: new Date(),
     statusCheckError: "STATUS_CHECK_TIMEOUT",
-  }).returning({ id: portalSubmissionsTable.id });
+  }).returning();
+  const lease = await capturePortalStatusLease({
+    ...submission, adapterKey: submission.adapterKey!, externalRef: submission.externalRef!, workerId: "test-worker",
+  });
   submissionId = submission.id;
   const observation = normalizePortalLifecycleObservation({
     submissionId,
@@ -86,7 +96,10 @@ before(async () => {
     adapterKey: "operations-adapter",
     result: { status: "Under Review" },
   });
-  await recordPortalLifecycleObservation(observation);
+  await recordPortalLifecycleObservation(observation, lease);
+  await db.update(portalSubmissionsTable).set({
+    statusCheckLockedAt: null, statusCheckLockedBy: null, statusCheckSuspendedAt: new Date(),
+  }).where(eq(portalSubmissionsTable.id, submissionId));
   server = http.createServer(buildApp() as unknown as http.RequestListener);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
 });
@@ -94,6 +107,7 @@ before(async () => {
 after(async () => {
   if (server) await new Promise<void>((resolve) => server.close(() => resolve()));
   if (studentId) await db.delete(studentsTable).where(eq(studentsTable.id, studentId));
+  if (branchId) await db.delete(branchesTable).where(eq(branchesTable.id, branchId));
   if (userId) await db.delete(usersTable).where(eq(usersTable.id, userId));
   setImmediate(() => process.exit(process.exitCode ?? 0));
 });

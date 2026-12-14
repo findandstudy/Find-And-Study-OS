@@ -117,6 +117,15 @@ function normalizeMissingDocuments(value: unknown): PortalMissingDocument[] {
   );
 }
 
+// Bind the exact normalised university number to a submission without
+// writing the number itself into the observation payload or logs.
+export function referenceDigest(submissionId: number, applicationId: number,
+  reference: VerifiedUniversityApplicationNumber): string {
+  return createHash("sha256").update(canonicalJson({
+    submissionId, applicationId, value: reference.value, source: reference.source,
+  })).digest("hex");
+}
+
 export function normalizePortalLifecycleObservation(
   input: PortalLifecycleObservationInput,
 ): NormalizedPortalLifecycleObservation {
@@ -136,7 +145,11 @@ export function normalizePortalLifecycleObservation(
   if (!Number.isFinite(observedAt.getTime())) throw new Error("observed_at_invalid");
   const signal = normalizePortalLifecycleSignal(rawStatus);
   const disposition = normalizePortalLifecycleDisposition(rawStatus);
+  const boundReference = verifiedApplicationNumber && identityProof
+    ? { referenceDigest: referenceDigest(input.submissionId, input.applicationId, verifiedApplicationNumber) }
+    : {};
   const evidence = {
+    ...boundReference,
     contract: "portal.lifecycle.observation.v1",
     identity: identityProof
       ? {
@@ -159,6 +172,7 @@ export function normalizePortalLifecycleObservation(
         disposition,
         identitySource: identityProof?.source ?? null,
         missingDocuments,
+        ...boundReference,
         applicationNumberVerified: verifiedApplicationNumber !== null,
       }),
       "utf8",
