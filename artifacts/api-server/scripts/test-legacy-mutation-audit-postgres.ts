@@ -10,7 +10,7 @@ assert.equal(process.env.ALLOW_LIVE_INTEGRATIONS,"false");
 assert.equal(process.env.EMAIL_DELIVERY_DISABLED,"true");
 
 test("legacy real HTTP mutations roll back their business and result audit together",async t=>{
-  const {db,pool,usersTable,studentsTable,branchesTable,rolesTable,universitiesTable,programsTable,invoicesTable,applicationsTable,catalogOptionsTable}=await import("@workspace/db");
+  const {db,pool,usersTable,studentsTable,branchesTable,countriesTable,rolesTable,universitiesTable,programsTable,invoicesTable,applicationsTable,catalogOptionsTable}=await import("@workspace/db");
   const {default:express}=await import("express");
   const {operationalErrorHandler}=await import("../src/lib/operationalLog");
   const {feedBus}=await import("../src/lib/feedBus");
@@ -19,7 +19,10 @@ test("legacy real HTTP mutations roll back their business and result audit toget
   const [targetUser]=await db.insert(usersTable).values({email:`TEST-password-${run}@findandstudy.com`,role:"student",isActive:true,passwordHash:"TEST-ORIGINAL-HASH"}).returning();
   await pool.query("INSERT INTO sessions(sid,sess,expire,user_id) VALUES($1,$2,now()+interval '1 day',$3)",[run,JSON.stringify({userId:targetUser.id}),targetUser.id]);
   const [branch]=await db.insert(branchesTable).values({name:`TEST ${run}`}).returning();
-  const [student]=await db.insert(studentsTable).values({firstName:"TEST",lastName:run,email:`TEST-student-${run}@findandstudy.com`,userId:targetUser.id,branchId:branch.id,passportNumber:`TEST${run.slice(0,8)}`,phone:"+12025550123",nationality:"Turkey"}).returning();
+  // The admission check resolves stored nationality through the country
+  // catalog. Seed it here so this test works on an empty database.
+  await db.insert(countriesTable).values({name:"Türkiye",code:"TR"}).onConflictDoNothing();
+  const [student]=await db.insert(studentsTable).values({firstName:"TEST",lastName:run,email:`TEST-student-${run}@findandstudy.com`,userId:targetUser.id,branchId:branch.id,passportNumber:`TEST${run.slice(0,8)}`,phone:"+12025550123",nationality:"TR"}).returning();
   const [role]=await db.insert(rolesTable).values({name:`test_${run.replaceAll("-","")}`,displayName:"TEST",isSystem:false,permissions:[]}).returning();
   const [university]=await db.insert(universitiesTable).values({name:`TEST ${run}`,country:"Turkey",isActive:true}).returning();
   const [program]=await db.insert(programsTable).values({name:"TEST",universityId:university.id,degree:"TEST",currency:"USD",isActive:true}).returning();
