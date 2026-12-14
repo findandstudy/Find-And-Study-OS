@@ -1097,10 +1097,10 @@ export default function AgentsPage() {
                     <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                     <Input placeholder={t("agentsPage.searchAgents")} value={search}
                       onChange={e => { setSearch(e.target.value); setPage(1); }}
-                      className="pl-9 rounded-xl" />
+                      className="pl-9" />
                   </div>
                   <Select value={countryFilter} onValueChange={v => { setCountryFilter(v); setPage(1); }}>
-                    <SelectTrigger className="w-[160px] h-9 text-sm rounded-xl">
+                    <SelectTrigger className="w-[160px] h-9 text-sm">
                       <MapPin className="w-3.5 h-3.5 mr-1.5 text-muted-foreground" />
                       <SelectValue placeholder={translateUi(uiLanguage, "Country")} />
                     </SelectTrigger>
@@ -1146,10 +1146,10 @@ export default function AgentsPage() {
                     <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                     <Input placeholder={t("agentsPage.searchSubAgents")} value={subSearch}
                       onChange={e => { setSubSearch(e.target.value); setSubPage(1); }}
-                      className="pl-9 rounded-xl" />
+                      className="pl-9" />
                   </div>
                   <Select value={subCountryFilter} onValueChange={v => { setSubCountryFilter(v); setSubPage(1); }}>
-                    <SelectTrigger className="w-[160px] h-9 text-sm rounded-xl">
+                    <SelectTrigger className="w-[160px] h-9 text-sm">
                       <MapPin className="w-3.5 h-3.5 mr-1.5 text-muted-foreground" />
                       <SelectValue placeholder={translateUi(uiLanguage, "Country")} />
                     </SelectTrigger>

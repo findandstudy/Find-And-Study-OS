@@ -83,9 +83,9 @@ export function PublicProgramFilters({ filters, selection, onSelect, onFeeChange
           <div className="space-y-1.5 min-w-0">
             <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5"><DollarSign className="w-3 h-3" aria-hidden="true" />{t("programs.filterTuitionFee")}</span>
             <div className="flex items-center gap-2">
-              <Input type="number" value={selection.feeMin} onChange={e => onFeeChange("feeMin", e.target.value)} placeholder={filters.feeRange?.min != null ? t("programs.feeMinValue", { value: String(filters.feeRange.min) }) : t("programs.feeMin")} aria-label={t("programs.feeMin")} className="h-10 rounded-xl border-border/50 bg-background/80 text-sm flex-1 min-w-0 hover:border-primary/40 transition-all" min="0" max={filters.feeRange?.max} />
+              <Input type="number" value={selection.feeMin} onChange={e => onFeeChange("feeMin", e.target.value)} placeholder={filters.feeRange?.min != null ? t("programs.feeMinValue", { value: String(filters.feeRange.min) }) : t("programs.feeMin")} aria-label={t("programs.feeMin")} className="h-9 text-sm flex-1 min-w-0 hover:border-primary/40" min="0" max={filters.feeRange?.max} />
               <span className="text-muted-foreground text-sm font-medium" aria-hidden="true">–</span>
-              <Input type="number" value={selection.feeMax} onChange={e => onFeeChange("feeMax", e.target.value)} placeholder={filters.feeRange?.max != null ? t("programs.feeMaxValue", { value: String(filters.feeRange.max) }) : t("programs.feeMax")} aria-label={t("programs.feeMax")} className="h-10 rounded-xl border-border/50 bg-background/80 text-sm flex-1 min-w-0 hover:border-primary/40 transition-all" min="0" max={filters.feeRange?.max} />
+              <Input type="number" value={selection.feeMax} onChange={e => onFeeChange("feeMax", e.target.value)} placeholder={filters.feeRange?.max != null ? t("programs.feeMaxValue", { value: String(filters.feeRange.max) }) : t("programs.feeMax")} aria-label={t("programs.feeMax")} className="h-9 text-sm flex-1 min-w-0 hover:border-primary/40" min="0" max={filters.feeRange?.max} />
             </div>
             {feeHint && <p className="text-[11px] text-muted-foreground leading-relaxed">{feeHint}</p>}
           </div>

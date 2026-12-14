@@ -26,6 +26,7 @@ const facets=Object.fromEntries(facetKeys.map((key,i)=>[key,Array.from({length:1
 facets.feeRange={min:0,max:50000};
 const program={id:101,name:'TEST Mobile Engineering',universityId:201,universityName:facets.universities[0].name,country:facets.countries[0],city:facets.cities[0],degree:facets.degrees[0],language:facets.languages[0],field:facets.fields[0],duration:'4 Years',tuitionFee:10000,currency:'USD',feeType:'Per Year',universityType:facets.universityTypes[0],universityStatus:'open',tuition:{status:'unverified',amount:null,currency:null}};
 const countries=[{code:'PK',name:'Pakistan'},{code:'TR',name:'Türkiye'}];
+const generalProgram = { ...program, id: 102, name: 'TEST General Catalogue' };
 let phase='start';
 async function inViewport(locator,width,height,detail){await locator.evaluate(e=>new Promise(resolve=>{let frames=0;const check=()=>{const r=e.getBoundingClientRect();if((r.left>=-1&&r.top>=-1&&r.right<=innerWidth+1&&r.bottom<=innerHeight+1)||++frames>=60)resolve();else requestAnimationFrame(check);};check();}));const box=await locator.boundingBox();assert.ok(box&&box.x>=-1&&box.y>=-1&&box.x+box.width<=width+1&&box.y+box.height<=height+1,`${detail}: ${JSON.stringify(box)} vs ${width}x${height}`);}
 async function responseAfter(page,action,key,value){
@@ -49,7 +50,22 @@ try{
     status = 503;
     body = { error: 'Synthetic catalogue error' };
    }
-   else if(u.pathname==='/api/course-finder'||u.pathname==='/api/course-finder/filters'){assert.equal(req.method(),'GET');assert.equal(u.searchParams.get('nationalityCode'),'PK');assert.equal(u.searchParams.has('enrollmentFee'),false);body=u.pathname.endsWith('/filters')?facets:{data:[program],meta:{total:1,page:1,limit:24,totalPages:1}};}
+   else if (u.pathname === '/api/course-finder' || u.pathname === '/api/course-finder/filters') {
+    assert.equal(req.method(), 'GET');
+    assert.equal(u.searchParams.has('enrollmentFee'), false);
+    if (!role) assert.equal(u.searchParams.get('scope'), 'public');
+    const applicant = u.searchParams.get('applicationSearch') === '1';
+    if (applicant) {
+     assert.equal(u.searchParams.get('nationalityCode'), 'PK');
+    } else {
+     assert.notEqual(role, 'student');
+     for (const key of ['applicationSearch', 'nationalityCode', 'studentId', 'leadId']) {
+      assert.equal(u.searchParams.has(key), false);
+     }
+    }
+    const data = applicant ? [program] : [generalProgram];
+    body = u.pathname.endsWith('/filters') ? facets : { data, meta: { total: data.length, page: 1, limit: 24, totalPages: 1 } };
+   }
    else if(u.pathname==='/api/students/me')body={id:999,userId:987654,nationality:'Pakistan'};
    else if(u.pathname==='/api/settings/available-years')body={years:[2026]};
    else if(u.pathname==='/api/notification-preferences')body={preferences:{popup:false}};
@@ -60,19 +76,36 @@ try{
   await page.goto(base+(role?`/${role==='super_admin'?'staff':role}/course-finder`:`/${locale}/programs`));
   const nationality=page.locator('[data-applicant-nationality] button[role=combobox]');await nationality.waitFor();
   const resultSummary = page.locator('.programs-results-summary');
-  if (!role) assert.equal(await resultSummary.count(), 0, 'before nationality the total is unknown');
+
   if(role&&width<480)assert.ok(await nationality.locator('span').first().evaluate(e=>e.scrollWidth<=e.clientWidth+1),'phone nationality label must be readable without truncation');
-  if(role!=='student'){await nationality.click();const search=page.locator('[data-nationality-menu] input');await search.fill('Paki');await search.press('Enter');}
+
   if (checkSearchRetry) {
    const results = page.locator('.programs-directory-results');
    await results.getByRole('alert').waitFor();
    assert.equal(await resultSummary.count(), 0, 'a failed search has no result count');
    await results.getByRole('button', { name: 'Retry', exact: true }).click();
   }
+  if (role !== 'student') {
+   await page.getByText(generalProgram.name, { exact: true }).first().waitFor();
+   if (!role) await resultSummary.waitFor();
+   const frames = await nationality.locator('..').locator('..').locator('button.select-frame').evaluateAll(controls =>
+    controls.map(control => {
+     const css = getComputedStyle(control);
+     return [css.borderColor, css.borderWidth, css.borderRadius, css.boxShadow, css.height];
+    })
+   );
+   assert.equal(frames.length, 8, 'nationality and the seven catalogue filters');
+   for (const frame of frames) assert.deepEqual(frame, frames[3], 'matches the university type frame');
+   await nationality.click();
+   const search = page.locator('[data-nationality-menu] input');
+   await search.fill('Paki');
+   await search.press('Enter');
+  }
   await page.getByText(program.name,{exact:true}).first().waitFor();
+  await page.getByText(generalProgram.name, { exact: true }).first().waitFor({ state: 'hidden' });
   if (!role) await resultSummary.waitFor();
   const grid=page.locator('[data-applicant-nationality]').locator('..');
-  // Seven ordinary filters follow the mandatory nationality field.
+  // Seven ordinary filters follow the nationality field.
   for(let i=0;i<keys.length;i++){
    phase=`${role||'public'}-${width}:${keys[i]}`;
    const trigger=grid.locator(':scope > div').nth(i+1).locator('button').first();
@@ -108,7 +141,8 @@ try{
    await nationality.click();await page.locator('[data-nationality-menu] [data-value="__clear_nationality__"]').click();
    await page.waitForFunction(()=>!document.body.textContent.includes('TEST Mobile Engineering'));
    await page.locator('[data-nationality-menu]').waitFor({state:'hidden'});
-   if (!role) assert.equal(await resultSummary.count(), 0, 'clearing nationality removes the old count');
+   await page.getByText(generalProgram.name, { exact: true }).first().waitFor();
+   if (!role) await resultSummary.waitFor();
   }
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));assert.deepEqual(errors,[]);assert.deepEqual(writes,[]);
   await page.screenshot({path:`/tmp/mobile-filters/${role||'public'}-${locale}-${width}.png`,fullPage:true});

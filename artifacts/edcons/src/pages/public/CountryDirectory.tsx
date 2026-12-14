@@ -18,7 +18,7 @@ export function CountryDirectory({title,subtitle,eyebrow}:{title?:string;subtitl
  return <section className="public-country-directory" id="destination-list"><div className="country-directory-inner">
  {(title||subtitle)&&<header>{eyebrow&&<span className="home-section-kicker">{eyebrow}</span>}{title&&<h2>{title}</h2>}{subtitle&&<p>{subtitle}</p>}</header>}
  <div className="country-directory-filters" role="search" aria-label={t('countries.filterCountries')}>
- <label><span>{searchLabel}</span><div><Search aria-hidden="true"/><input type="search" value={search} onChange={e=>setSearch(e.target.value)} placeholder={searchLabel}/></div></label>
+ <label><span>{searchLabel}</span><div><Search aria-hidden="true"/><input type="search" className="select-frame" value={search} onChange={e=>setSearch(e.target.value)} placeholder={searchLabel}/></div></label>
  <label><span>{availabilityLabel}</span><select className="select-frame" value={availability} onChange={e=>setAvailability(e.target.value)}><option value="all">{t('programs.allCountries')}</option><option value="universities">{t('countries.withUniversities')}</option><option value="programs">{t('countries.withPrograms')}</option></select></label>
  <label><span>{sortLabel}</span><select className="select-frame" value={sort} onChange={e=>setSort(e.target.value)}><option value="az">A–Z</option><option value="za">Z–A</option><option value="universities">{t('countries.mostUniversities')}</option><option value="programs">{t('countries.mostPrograms')}</option></select></label>
  <button type="button" onClick={()=>{setSearch('');setAvailability('universities');setSort('az');}} disabled={!search&&availability==='universities'&&sort==='az'}>{t('countries.resetFilters')}</button></div>

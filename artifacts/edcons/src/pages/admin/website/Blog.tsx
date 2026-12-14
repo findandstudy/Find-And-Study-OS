@@ -623,10 +623,10 @@ export default function WebsiteBlog({ embedded = false }: { embedded?: boolean }
               <div className="flex gap-3 flex-1 items-center">
                 <div className="relative flex-1 max-w-sm">
                   <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                  <Input placeholder={translateUi(uiLanguage, "Search posts...")} value={search} onChange={e => setSearch(e.target.value)} className="pl-10 rounded-xl" />
+                  <Input placeholder={translateUi(uiLanguage, "Search posts...")} value={search} onChange={e => setSearch(e.target.value)} className="pl-10" />
                 </div>
                 <Select value={statusFilter} onValueChange={setStatusFilter}>
-                  <SelectTrigger className="w-36 rounded-xl"><SelectValue /></SelectTrigger>
+                  <SelectTrigger className="w-36"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="all">{translateUi(uiLanguage, "All Statuses")}</SelectItem>
                     <SelectItem value="draft">{translateUi(uiLanguage, "Draft")}</SelectItem>

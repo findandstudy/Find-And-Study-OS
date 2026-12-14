@@ -194,7 +194,7 @@ function UserActivityPanel({ range, currentUserId, isAdmin }: UserActivityPanelP
         </div>
         <div className="flex flex-wrap gap-2">
           <Select value={localRange} onValueChange={(v) => setLocalRange(v as ActivityRange)}>
-            <SelectTrigger className="h-8 min-w-24 flex-[1_1_6rem] rounded-lg text-sm" aria-label={t("staffCards.salary.period")}>
+            <SelectTrigger className="h-8 min-w-24 flex-[1_1_6rem] text-sm" aria-label={t("staffCards.salary.period")}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -209,7 +209,7 @@ function UserActivityPanel({ range, currentUserId, isAdmin }: UserActivityPanelP
               value={staffId !== undefined ? String(staffId) : "all"}
               onValueChange={(v) => setStaffId(v === "all" ? undefined : Number(v))}
             >
-              <SelectTrigger className="h-8 min-w-28 flex-[1_1_7rem] rounded-lg text-sm" aria-label={t("dashboard.staff")}>
+              <SelectTrigger className="h-8 min-w-28 flex-[1_1_7rem] text-sm" aria-label={t("dashboard.staff")}>
                 <SelectValue placeholder={t("adminDash.staffAll")} />
               </SelectTrigger>
               <SelectContent>
@@ -620,7 +620,7 @@ export default function AdminDashboard() {
             <h3 className="flex min-h-8 items-center font-display text-base font-bold leading-tight">{t("adminDash.trendsTitle")}</h3>
             <div className="flex flex-wrap gap-2" data-testid="growth-trend-filters">
               <Select value={trendRange} onValueChange={value => setTrendRange(value as GrowthRange)}>
-                <SelectTrigger className="h-8 min-w-24 flex-[1_1_6rem] rounded-lg text-sm" aria-label={t("staffCards.salary.period")} data-testid="growth-trend-range">
+                <SelectTrigger className="h-8 min-w-24 flex-[1_1_6rem] text-sm" aria-label={t("staffCards.salary.period")} data-testid="growth-trend-range">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -630,7 +630,7 @@ export default function AdminDashboard() {
               {trendRange !== "yearly" && (
                 <Input
                   type="date"
-                  className="h-8 min-w-32 flex-[1_1_8rem] rounded-lg text-sm"
+                  className="h-8 min-w-32 flex-[1_1_8rem] text-sm"
                   aria-label={t("common.date")}
                   data-testid="growth-trend-date"
                   min="1000-01-01"
@@ -643,7 +643,7 @@ export default function AdminDashboard() {
               )}
               {isAdmin && (
                 <Select value={trendStaff} onValueChange={setTrendStaff}>
-                  <SelectTrigger className="h-8 min-w-28 flex-[1_1_7rem] rounded-lg text-sm" aria-label={t("dashboard.staff")} data-testid="growth-trend-staff">
+                  <SelectTrigger className="h-8 min-w-28 flex-[1_1_7rem] text-sm" aria-label={t("dashboard.staff")} data-testid="growth-trend-staff">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>

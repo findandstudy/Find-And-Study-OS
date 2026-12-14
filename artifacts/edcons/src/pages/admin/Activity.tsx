@@ -246,7 +246,7 @@ function PanelPage({ staffId, setStaffId, staffList }: StaffFilterProps) {
                   type="date"
                   value={customFrom}
                   onChange={e => setCustomFrom(e.target.value)}
-                  className="h-7 text-xs border border-border rounded-lg px-2 bg-background text-foreground"
+                  className="select-frame h-8 px-2 text-xs text-foreground"
                 />
               </div>
               <div className="flex items-center gap-1.5">
@@ -255,7 +255,7 @@ function PanelPage({ staffId, setStaffId, staffList }: StaffFilterProps) {
                   type="date"
                   value={customTo}
                   onChange={e => setCustomTo(e.target.value)}
-                  className="h-7 text-xs border border-border rounded-lg px-2 bg-background text-foreground"
+                  className="select-frame h-8 px-2 text-xs text-foreground"
                 />
               </div>
             </div>
@@ -267,7 +267,7 @@ function PanelPage({ staffId, setStaffId, staffList }: StaffFilterProps) {
           value={staffId !== undefined ? String(staffId) : "all"}
           onValueChange={v => setStaffId(v === "all" ? undefined : Number(v))}
         >
-          <SelectTrigger className="w-44 h-8 text-xs rounded-xl">
+          <SelectTrigger className="w-44 h-8 text-xs">
             <SelectValue placeholder={t("adminActivity.staffAll")} />
           </SelectTrigger>
           <SelectContent>
@@ -657,7 +657,7 @@ function OverviewPage({ staffId, setStaffId, staffList }: StaffFilterProps) {
           value={staffId !== undefined ? String(staffId) : "all"}
           onValueChange={v => setStaffId(v === "all" ? undefined : Number(v))}
         >
-          <SelectTrigger className="w-44 h-8 text-xs rounded-xl">
+          <SelectTrigger className="w-44 h-8 text-xs">
             <SelectValue placeholder={t("adminActivity.staffAll")} />
           </SelectTrigger>
           <SelectContent>
@@ -773,7 +773,7 @@ function OverviewPage({ staffId, setStaffId, staffList }: StaffFilterProps) {
           <h3 className="text-sm font-semibold text-foreground">{t("adminActivity.userActivitySummary")}</h3>
           <div className="relative w-full sm:w-64">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-            <Input value={search} onChange={e => setSearch(e.target.value)} placeholder={t("adminActivity.searchUsers")} className="pl-9 h-9 rounded-xl text-sm" />
+            <Input value={search} onChange={e => setSearch(e.target.value)} placeholder={t("adminActivity.searchUsers")} className="pl-9 h-9 text-sm" />
           </div>
         </div>
         <div className="overflow-x-auto">
