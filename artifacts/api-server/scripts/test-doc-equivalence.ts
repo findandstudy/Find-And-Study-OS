@@ -27,16 +27,19 @@
  *       payload (e.g. fresh "passport") suppress a duplicate auto-link of
  *       the equivalent canonical "passport".
  *
- * Run with:
+ * Requires an isolated, disposable staging PostgreSQL database. Run with:
  *   pnpm --filter @workspace/api-server run test:doc-equivalence
  *   # or:
  *   pnpm --filter @workspace/api-server exec tsx ./scripts/test-doc-equivalence.ts
  */
 import http from "http";
-import express, { type Express } from "express";
-import { and, eq, inArray, like } from "drizzle-orm";
+import express from "express";
+import strict from "node:assert/strict";
+import { eq } from "drizzle-orm";
 import {
   db,
+  pool,
+  countriesTable,
   usersTable,
   studentsTable,
   applicationsTable,
@@ -346,38 +349,6 @@ function testCrossLevelReconciliation(): Section {
 }
 
 // ---------------------------------------------------------------------------
-// Shared ephemeral Express server hosting the public-apply router
-// ---------------------------------------------------------------------------
-
-interface RunningServer {
-  url: string;
-  close: () => Promise<void>;
-}
-
-function startApplyServer(): Promise<RunningServer> {
-  return new Promise((resolve, reject) => {
-    const app: Express = express();
-    app.use(express.json({ limit: "20mb" }));
-    // Public-apply router mounts its routes at the root; mount at /api here
-    // so paths look like the real server (`/api/public/apply`).
-    app.use("/api", publicApplyRouter);
-    const server = http.createServer(app);
-    server.on("error", reject);
-    server.listen(0, "127.0.0.1", () => {
-      const addr = server.address();
-      if (!addr || typeof addr === "string") {
-        reject(new Error("server.address() did not return an AddressInfo"));
-        return;
-      }
-      resolve({
-        url: `http://127.0.0.1:${addr.port}`,
-        close: () => new Promise<void>((res) => server.close(() => res())),
-      });
-    });
-  });
-}
-
-// ---------------------------------------------------------------------------
 // DB helpers
 // ---------------------------------------------------------------------------
 
@@ -391,13 +362,17 @@ async function ensureTestUniversityAndPrograms(suffix: string): Promise<{
     name: uniName,
     country: "Turkey",
     city: "Istanbul",
-    type: "private",
+    type: "Private",
+    status: "open", isActive: true,
+    nationalityPolicy: "restricted", acceptedNationalityCodes: ["TR"],
+    admissionSourceUrl: "https://example.org", admissionVerifiedAt: new Date(Date.now() - 86400000),
+    admissionValidUntil: new Date(Date.now() + 86400000),
   }).returning();
 
   const [bach] = await db.insert(programsTable).values({
     universityId: uni.id,
     name: `BSc Test ${suffix}`,
-    degree: "Bachelors",
+    degree: "Bachelor",
     field: "Engineering",
     language: "English",
     tuitionFee: 1000,
@@ -407,7 +382,7 @@ async function ensureTestUniversityAndPrograms(suffix: string): Promise<{
   const [mast] = await db.insert(programsTable).values({
     universityId: uni.id,
     name: `MSc Test ${suffix}`,
-    degree: "Masters",
+    degree: "Master",
     field: "Engineering",
     language: "English",
     tuitionFee: 2000,
@@ -435,7 +410,7 @@ async function seedExistingBachelorsStudent(suffix: string): Promise<SeededStude
     email,
     firstName: "Eq",
     lastName: `Test_${suffix}`,
-    phone: "+10000000000",
+    phone: "+905551234567",
     role: "student",
     isActive: true,
     emailVerified: true,
@@ -447,8 +422,8 @@ async function seedExistingBachelorsStudent(suffix: string): Promise<SeededStude
     firstName: "Eq",
     lastName: `Test_${suffix}`,
     email,
-    phone: "+10000000000",
-    nationality: "Turkey",
+    phone: "+905551234567",
+    nationality: "Türkiye",
     motherName: "Eq Mother",
     fatherName: "Eq Father",
   }).returning();
@@ -520,28 +495,20 @@ async function testReuseSameLevel(serverUrl: string): Promise<Section> {
   const details: string[] = [];
   let ok = true;
   const suffix = `same_${RUN_ID}`;
-  const cleanupUserIds: number[] = [];
-  const cleanupStudentIds: number[] = [];
-  const cleanupUniIds: number[] = [];
-  const cleanupProgramIds: number[] = [];
   try {
-    const { bachelorsProgramId, universityId } = await ensureTestUniversityAndPrograms(suffix);
-    cleanupUniIds.push(universityId);
-    cleanupProgramIds.push(bachelorsProgramId);
+    const { bachelorsProgramId } = await ensureTestUniversityAndPrograms(suffix);
     const seed = await seedExistingBachelorsStudent(suffix);
-    cleanupUserIds.push(seed.userId);
-    cleanupStudentIds.push(seed.studentId);
 
-    const res = await fetch(`${serverUrl}/api/public/apply`, {
+    const submit = () => fetch(`${serverUrl}/api/public/apply`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         firstName: "Eq",
         lastName: `Test_${suffix}`,
         email: seed.email,
-        phone: "1234567890",
-        phoneCode: "+1",
-        nationality: "Turkey",
+        phone: "5551234567",
+        phoneCode: "+90",
+        nationality: "Türkiye",
         gender: "male",
         motherName: "Eq Mother",
         fatherName: "Eq Father",
@@ -554,6 +521,14 @@ async function testReuseSameLevel(serverUrl: string): Promise<Section> {
         documents: [],
       }),
     });
+    // Check the real account boundary first. Only the isolated equivalence
+    // harness may then reach the internal document re-use branch.
+    const conflict = await submit();
+    strict.equal(conflict.status, 409);
+    strict.equal((await conflict.json()).code, "ACCOUNT_CONFLICT");
+    strict.deepEqual(await getNewlyLinkedDocTypes(seed.studentId, [seed.prevAppId]), { appId: null, types: [] });
+    enableTestModeBypass();
+    const res = await submit();
     ok = assert(res.status === 201, `POST /public/apply returns 201 (got ${res.status})`, details) && ok;
 
     const linked = await getNewlyLinkedDocTypes(seed.studentId, [seed.prevAppId]);
@@ -595,8 +570,6 @@ async function testReuseSameLevel(serverUrl: string): Promise<Section> {
   } catch (e) {
     ok = false;
     details.push(`FAIL unexpected error: ${e instanceof Error ? e.message : String(e)}`);
-  } finally {
-    await cleanup(cleanupUserIds, cleanupStudentIds, cleanupProgramIds, cleanupUniIds, details);
   }
   return { name: "(b) bachelors->bachelors auto-link with empty reuseDocumentIds", ok, details };
 }
@@ -605,18 +578,10 @@ async function testReuseCrossLevel(serverUrl: string): Promise<Section> {
   const details: string[] = [];
   let ok = true;
   const suffix = `cross_${RUN_ID}`;
-  const cleanupUserIds: number[] = [];
-  const cleanupStudentIds: number[] = [];
-  const cleanupUniIds: number[] = [];
-  const cleanupProgramIds: number[] = [];
   try {
-    const { bachelorsProgramId, mastersProgramId, universityId } =
+    const { mastersProgramId } =
       await ensureTestUniversityAndPrograms(suffix);
-    cleanupUniIds.push(universityId);
-    cleanupProgramIds.push(bachelorsProgramId, mastersProgramId);
     const seed = await seedExistingBachelorsStudent(suffix);
-    cleanupUserIds.push(seed.userId);
-    cleanupStudentIds.push(seed.studentId);
 
     const res = await fetch(`${serverUrl}/api/public/apply`, {
       method: "POST",
@@ -625,9 +590,9 @@ async function testReuseCrossLevel(serverUrl: string): Promise<Section> {
         firstName: "Eq",
         lastName: `Test_${suffix}`,
         email: seed.email,
-        phone: "1234567890",
-        phoneCode: "+1",
-        nationality: "Turkey",
+        phone: "5551234567",
+        phoneCode: "+90",
+        nationality: "Türkiye",
         gender: "male",
         motherName: "Eq Mother",
         fatherName: "Eq Father",
@@ -672,8 +637,6 @@ async function testReuseCrossLevel(serverUrl: string): Promise<Section> {
   } catch (e) {
     ok = false;
     details.push(`FAIL unexpected error: ${e instanceof Error ? e.message : String(e)}`);
-  } finally {
-    await cleanup(cleanupUserIds, cleanupStudentIds, cleanupProgramIds, cleanupUniIds, details);
   }
   return { name: "(c) bachelors->masters auto-link only required equivalence groups", ok, details };
 }
@@ -684,17 +647,9 @@ async function testFreshUploadSuppressesEquivalentReuse(
   const details: string[] = [];
   let ok = true;
   const suffix = `fresh_${RUN_ID}`;
-  const cleanupUserIds: number[] = [];
-  const cleanupStudentIds: number[] = [];
-  const cleanupUniIds: number[] = [];
-  const cleanupProgramIds: number[] = [];
   try {
-    const { bachelorsProgramId, universityId } = await ensureTestUniversityAndPrograms(suffix);
-    cleanupUniIds.push(universityId);
-    cleanupProgramIds.push(bachelorsProgramId);
+    const { bachelorsProgramId } = await ensureTestUniversityAndPrograms(suffix);
     const seed = await seedExistingBachelorsStudent(suffix);
-    cleanupUserIds.push(seed.userId);
-    cleanupStudentIds.push(seed.studentId);
 
     // Client uploads a fresh "passport" (apply key) — server should NOT
     // also auto-link the equivalent canonical "passport" from the library
@@ -706,9 +661,9 @@ async function testFreshUploadSuppressesEquivalentReuse(
         firstName: "Eq",
         lastName: `Test_${suffix}`,
         email: seed.email,
-        phone: "1234567890",
-        phoneCode: "+1",
-        nationality: "Turkey",
+        phone: "5551234567",
+        phoneCode: "+90",
+        nationality: "Türkiye",
         gender: "male",
         motherName: "Eq Mother",
         fatherName: "Eq Father",
@@ -757,39 +712,8 @@ async function testFreshUploadSuppressesEquivalentReuse(
   } catch (e) {
     ok = false;
     details.push(`FAIL unexpected error: ${e instanceof Error ? e.message : String(e)}`);
-  } finally {
-    await cleanup(cleanupUserIds, cleanupStudentIds, cleanupProgramIds, cleanupUniIds, details);
   }
   return { name: "(d) Fresh apply-key upload suppresses equivalent canonical auto-link", ok, details };
-}
-
-async function cleanup(
-  userIds: number[],
-  studentIds: number[],
-  programIds: number[],
-  uniIds: number[],
-  details: string[],
-): Promise<void> {
-  try {
-    if (studentIds.length > 0) {
-      await db.delete(documentsTable).where(inArray(documentsTable.studentId, studentIds));
-      await db.delete(applicationsTable).where(inArray(applicationsTable.studentId, studentIds));
-      await db.delete(studentsTable).where(inArray(studentsTable.id, studentIds));
-    }
-    if (userIds.length > 0) {
-      await db.delete(usersTable).where(inArray(usersTable.id, userIds));
-    }
-    if (programIds.length > 0) {
-      await db.delete(programsTable).where(inArray(programsTable.id, programIds));
-    }
-    if (uniIds.length > 0) {
-      await db.delete(universitiesTable).where(inArray(universitiesTable.id, uniIds));
-    }
-  } catch (cleanupErr) {
-    details.push(
-      `WARN cleanup error (non-fatal): ${cleanupErr instanceof Error ? cleanupErr.message : String(cleanupErr)}`,
-    );
-  }
 }
 
 // ---------------------------------------------------------------------------
@@ -799,43 +723,16 @@ async function cleanup(
 async function main(): Promise<void> {
   console.log(`[doc-equivalence] starting run ${RUN_ID}`);
 
-  // Pre-cleanup any stragglers from a previous interrupted run with our
-  // test email pattern, so the test is idempotent.
-  try {
-    const stragglers = await db.select({ id: usersTable.id })
-      .from(usersTable)
-      .where(like(usersTable.email, "eq_test_%@example.com"));
-    if (stragglers.length > 0) {
-      const ids = stragglers.map(s => s.id);
-      const stuRows = await db.select({ id: studentsTable.id })
-        .from(studentsTable)
-        .where(inArray(studentsTable.userId, ids));
-      const stuIds = stuRows.map(r => r.id);
-      if (stuIds.length > 0) {
-        await db.delete(documentsTable).where(inArray(documentsTable.studentId, stuIds));
-        await db.delete(applicationsTable).where(inArray(applicationsTable.studentId, stuIds));
-        await db.delete(studentsTable).where(inArray(studentsTable.id, stuIds));
-      }
-      await db.delete(usersTable).where(inArray(usersTable.id, ids));
-    }
-    const stragglerUnis = await db.select({ id: universitiesTable.id })
-      .from(universitiesTable)
-      .where(like(universitiesTable.name, "Test University %"));
-    if (stragglerUnis.length > 0) {
-      const uniIds = stragglerUnis.map(u => u.id);
-      await db.delete(programsTable).where(inArray(programsTable.universityId, uniIds));
-      await db.delete(universitiesTable).where(inArray(universitiesTable.id, uniIds));
-    }
-  } catch (e) {
-    console.warn("[doc-equivalence] pre-cleanup warning:", e);
-  }
-
-  // Ensure rate limiting is bypassed for in-process test server.
+  // Immutable application receipts belong to this database. Never sweep
+  // existing users by email pattern or delete records linked to receipts.
+  strict.equal(process.env.STAGING_AUDIT_DISPOSABLE, "1");
+  strict.equal(process.env.ALLOW_LIVE_INTEGRATIONS, "false");
+  strict.equal(process.env.EMAIL_DELIVERY_DISABLED, "true");
+  strict.equal(process.env.DATABASE_URL, "postgresql://fas_migrator@127.0.0.1:5433/fasos_apply_local");
+  strict.deepEqual((await pool.query("SELECT current_user AS role, current_database() AS name, inet_server_port() AS port")).rows[0],
+    { name: "fasos_apply_local", role: "fas_migrator", port: 5433 });
   process.env.NODE_ENV = "test";
-  // Enable the ACCOUNT_CONFLICT bypass so doc-equivalence HTTP suites (b)(c)(d)
-  // can re-apply on existing student accounts.  This is wired explicitly here
-  // rather than via NODE_ENV so it never fires in a production server.
-  enableTestModeBypass();
+  await db.insert(countriesTable).values({ name: "Türkiye", code: "TR" }).onConflictDoNothing();
 
   await ensureRateLimitsTable();
 

@@ -22,7 +22,7 @@ mock.method(pool, "connect", () => { throw new Error("REAL_DATABASE_FORBIDDEN");
 mock.method(pool, "query", () => { throw new Error("REAL_DATABASE_FORBIDDEN"); });
 mock.method(db, "select", () => ({ from: (table: unknown) => ({ where: () => {
   if (table === usersTable) return { limit: async () => [{ id:7,role:"super_admin",isActive:true }] };
-  if (table !== channelAccountsTable) return Promise.resolve([{ sess: { user: { id: 7 }, issued_at: Date.now() }, expire: new Date(Date.now()+60_000) }]);
+  if (table !== channelAccountsTable) return Promise.resolve([{ userId: 7, sess: { user: { id: 7, role: "super_admin" }, issued_at: Date.now() }, expire: new Date(Date.now()+60_000) }]);
   return { limit: async () => {
     reads++;
     return [{ id, channel: "email", provider: "smtp", displayName: "Synthetic", configEncrypted: config, isActive: false, status: "inactive",

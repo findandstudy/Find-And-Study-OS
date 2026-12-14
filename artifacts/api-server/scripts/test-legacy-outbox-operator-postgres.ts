@@ -23,6 +23,14 @@ try{
   async function user(role:string){return(await db.insert(usersTable).values({email:`TEST-outbox-${role}-${randomUUID()}@findandstudy.com`,firstName:"TEST",lastName:"OUTBOX",role,isActive:true,emailVerified:true}).returning())[0];}
   const operator=await user("super_admin"),other=await user("super_admin"),source=await user("super_admin"),recipient=await user("student");
   async function cookie(actor:typeof operator,extra={}){return `sid=${await createSession({access_token:"synthetic",user:{...actor,replitId:`test-${actor.id}`,language:"en"},...extra},actor.id)}; csrf_token=${randomUUID()}`;}
+  // Check rejection at issuance and again when a pre-existing row is read.
+  async function rejectedCookie(extra: { originalSid: string } | { issued_at: number }) {
+    await assert.rejects(cookie(operator, extra), /Invalid session binding/);
+    const sid = randomBytes(32).toString("hex");
+    const sess = { access_token: "synthetic", user: { id: operator.id, role: operator.role }, issued_at: Date.now(), ...extra };
+    await pool.query("INSERT INTO sessions(sid,user_id,sess,expire) VALUES ($1,$2,$3,now()+interval '1 hour')", [sid,operator.id,sess]);
+    return `sid=${sid}; csrf_token=${randomUUID()}`;
+  }
   const auth=await cookie(operator),otherAuth=await cookie(other),base="/api/admin/notification-outbox";
   async function call(path="",body?:unknown,as=auth,extra:Record<string,string>={}){const r=await fetch(origin+base+path,{method:body===undefined?"GET":"POST",headers:{cookie:as,"x-csrf-token":as.split("csrf_token=")[1],"content-type":"application/json","X-Forwarded-For":ip,...extra},body:body===undefined?undefined:JSON.stringify(body)});return{status:r.status,body:await r.json()as any,cache:r.headers.get("cache-control")};}
   async function job(status="dead",kind="notification",attempts=8){const id=randomUUID();await pool.query(`INSERT INTO legacy_notification_outbox(id,kind,actor_user_id,actor_role,payload,status,attempts,created_at,last_error_code,claim_token,lease_until)
@@ -36,7 +44,7 @@ try{
   await pool.query(`UPDATE users SET permission_overrides='{"settings.view":false}' WHERE id=$1`,[operator.id]);check("current explicit read revocation",(await call()).status,403);
   await pool.query("UPDATE users SET permission_overrides=NULL WHERE id=$1",[operator.id]);
   check("bearer cannot use operator session",(await call(`/${id}/command`,cmd,auth,{authorization:"Bearer synthetic-invalid"})).status,401);
-  const imp=await cookie(operator,{originalSid:randomBytes(32).toString("hex")});check("unbound impersonation denied",(await call(`/${id}/command`,cmd,imp)).status,401);
+  const imp=await rejectedCookie({originalSid:randomBytes(32).toString("hex")});check("unbound impersonation denied",(await call(`/${id}/command`,cmd,imp)).status,401);
   check("missing confirmation rejected",(await call(`/${id}/command`,{...cmd,confirm:false})).status,400);
   check("arbitrary reason and payload rejected",(await call(`/${id}/command`,{...cmd,reasonCode:"send again",payload:{}})).status,400);
   check("forged preview denied",(await call(`/${id}/command`,{...cmd,expectedHash:"0".repeat(64)})).status,409);
@@ -61,7 +69,7 @@ try{
   const first=await call("?status=cancelled"),second=await call(`?status=cancelled&cursor=${first.body.nextCursor}`);
   check("page bounded to 25",first.body.rows.length,25);assert.ok(first.body.nextCursor);checks.push("page cursor present");
   check("keyset pages disjoint",first.body.rows.some((a:any)=>second.body.rows.some((b:any)=>a.id===b.id)),false);
-  const stale=await cookie(operator,{issued_at:Date.now()-25*3600000});check("expired direct session denied",(await call("",undefined,stale)).status,401);
+  const stale=await rejectedCookie({issued_at:Date.now()-25*3600000});check("expired direct session denied",(await call("",undefined,stale)).status,401);
   stopOwnedWorker=startLegacyNotificationOutbox();
   check("independent worker registered with general jobs disabled",(await call()).body.workerRegistered,true);
   check("general flag does not misreport independent worker",(await call()).body.generalSchedulersEnabled,false);

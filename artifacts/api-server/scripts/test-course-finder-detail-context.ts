@@ -19,12 +19,14 @@ test("detail context is opt-in, strict and university-bound", () => {
 
 test("detail eligibility precedes count/pagination and scopes every facet, including university", () => {
   const source = readFileSync(new URL("../src/routes/course-finder.ts", import.meta.url), "utf8");
-  assert.ok(source.indexOf("conditions.push(detailScope.eligibility)") < source.indexOf("const where = and(...conditions)"));
-  assert.match(source, /const policyOpts = \{ publicPolicy, detailScope \}/);
+  const eligibility = source.indexOf("conditions.push(detailScope.eligibility)");
+  assert.ok(eligibility >= 0 && eligibility < source.indexOf("const where = and(...conditions)"));
+  assert.match(source, /const policyOpts = \{\s*publicPolicy, detailScope, nationalityCondition: nationalityScope\?\.condition,\s*universityTypeCondition: params\.universityType \? await universityTypeFilter/);
+  assert.match(source, /if \(opts\.detailScope\.eligibility\) conditions\.push\(opts\.detailScope\.eligibility\)/);
   assert.match(source, /conditions.push\(eq\(programsTable.universityId, opts.detailScope.universityId\)\)/);
   assert.equal(source.match(/detailScope\?\.key \?\? "default"/g)?.length, 2);
   assert.match(source, /Math.min\(pagination.limit, 64\)/);
-  assert.match(source, /const publicDetailRequest = detailScope !== null \|\| req.query.scope === "public"/);
+  assert.match(source, /const publicDetailRequest = detailScope !== null \|\| scope\?\.toLowerCase\(\) === "public"/);
   assert.match(source, /publicDetailRequest \? await readPublicCatalogPrices\(rows.map/);
   assert.match(source, /tuition: projectPublicTuition\(row, detailPrices.get\(row.id\) \?\? \[\]\)/);
 });

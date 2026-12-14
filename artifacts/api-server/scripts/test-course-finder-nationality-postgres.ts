@@ -101,7 +101,9 @@ try {
   x = await get(`/api/course-finder/applicant-context?studentId=${owned.id}`, agent.cookie); check("detached agency access immediately denied", x.status, 404);
   await db.update(studentsTable).set({ agentId: agency.id }).where(eq(studentsTable.id, owned.id));
   await db.update(agentsTable).set({ status: "inactive" }).where(eq(agentsTable.id, agency.id));
-  x = await get(`/api/course-finder/applicant-context?studentId=${owned.id}`, agent.cookie); check("inactive agency cannot borrow cached visibility", x.status, 404);
+  x = await get(`/api/course-finder/applicant-context?studentId=${owned.id}`, agent.cookie);
+  check("inactive agency denied at membership check before applicant lookup", x.status, 403);
+  check("inactive agency cannot borrow cached visibility", Object.hasOwn(x.body, "nationalityCode"), false);
   await db.update(agentsTable).set({ status: "active" }).where(eq(agentsTable.id, agency.id));
   const agencyStaff = await actor("agent_staff", { managingAgentId: agency.id, agentStaffPermissions: ["course_finder"] });
   x = await get(`/api/course-finder/applicant-context?studentId=${owned.id}`, agencyStaff.cookie); check("agency staff needs subject read permission", x.status, 403);

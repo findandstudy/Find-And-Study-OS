@@ -6,14 +6,17 @@
  * (3) NOT KARARI: General/Private + resourceType
  *
  * Çalıştır:
- *   pnpm --filter @workspace/api-server exec tsx scripts/test-person-feed.ts
- * Ön koşul: API Server 8080'de çalışıyor, audit kullanıcıları seed edilmiş.
+ *   pnpm --filter @workspace/api-server exec tsx --test --test-force-exit scripts/test-person-feed.ts
+ * Yalnızca geçici staging veritabanında sentetik bir yöneticiyle çalışır.
  */
 
 import { test, describe, after, before } from "node:test";
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import bcrypt from "bcryptjs";
+import { disposableHttpApi } from "./disposableHttpApi";
 import {
-  db, leadsTable, studentsTable, notesTable, followUpsTable,
+  db, usersTable, leadsTable, studentsTable, notesTable, followUpsTable,
   externalContactsTable,
 } from "@workspace/db";
 import { eq, and, isNull, inArray, sql } from "drizzle-orm";
@@ -21,12 +24,9 @@ import { eq, and, isNull, inArray, sql } from "drizzle-orm";
 // ---------------------------------------------------------------------------
 // Config
 // ---------------------------------------------------------------------------
-const API = "http://localhost:8080/api";
-const PASS = process.env.RBAC_E2E_PASSWORD;
-if (!PASS) {
-  throw new Error("RBAC_E2E_PASSWORD is required for person-feed tests");
-}
-const ADMIN_EMAIL = "audit-admin@audit.test";
+const API = (await disposableHttpApi()) + "/api";
+const PASS = randomUUID();
+const ADMIN_EMAIL = `feed-admin-${randomUUID()}@audit.test`;
 const RUN = `pf${Date.now().toString(36).slice(-5)}`;
 
 // ---------------------------------------------------------------------------
@@ -180,6 +180,10 @@ const createdStudentIds: number[] = [];
 // Root setup / teardown
 // ---------------------------------------------------------------------------
 before(async () => {
+  await db.insert(usersTable).values({
+    email: ADMIN_EMAIL, firstName: "Feed", lastName: "QA", role: "admin",
+    passwordHash: await bcrypt.hash(PASS, 10), isActive: true, emailVerified: true,
+  });
   adminJar = await login(ADMIN_EMAIL);
 
   leadAId = await dbInsertLead({

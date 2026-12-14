@@ -34,7 +34,8 @@ test("shared API validation, AI persistence and manager-only catalog definitions
  const source=(name:string)=>readFileSync(new URL(`../src/${name}.ts`,import.meta.url),"utf8");
  assert.match(source("lib/examCatalog"),/invalidGpaPath\(body,grades,previous\)/);
  assert.match(source("routes/catalog"),/grading-systems\/defaults", requireAuth, requireRole\(\.\.\.MANAGER_ROLES\)/);
- assert.match(source("routes/catalog"),/denominator is immutable/);
+ assert.match(source("routes/catalog"),/updateCatalogOption\(tx, id, req\.body/);
+ assert.match(source("lib/catalogOptionWrites"),/denominator is immutable/);
  assert.match(source("routes/student-document-intake"),/normalizeExtractedGpa\(raw.gpaRaw/);
  assert.match(source("routes/student-document-intake"),/invalidGpaPath\(changes, definitions.filter/);
  assert.doesNotMatch(source("lib/educationAutoExtract"),/\.update\(studentsTable\)|\.insert\(studentEducationRecordsTable\)|messages\.create/);

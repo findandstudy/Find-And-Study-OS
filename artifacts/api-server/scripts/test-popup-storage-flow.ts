@@ -11,7 +11,7 @@ assert.ok(fixture && process.env.DATABASE_URL === localDb && process.env.STORAGE
   && process.env.ALLOW_LIVE_INTEGRATIONS === "false", "A disposable loopback database and storage fixture are required");
 assert.equal(resolve(process.env.STORAGE_LOCAL_DIR ?? ""), resolve(fixture, "storage"));
 
-const { db, pool, usersTable } = await import("@workspace/db");
+const { db, pool, agentsTable, usersTable } = await import("@workspace/db");
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
 
 test("Application routes let the admin upload a popup image and the targeted agent read it", async () => {
@@ -37,6 +37,9 @@ test("Application routes let the admin upload a popup image and the targeted age
           email: `${randomUUID()}@popup-qa.test`, role, firstName: "Popup", lastName: "QA",
           isActive: true, emailVerified: true,
         }).returning();
+        if (role === "agent") {
+          await db.insert(agentsTable).values({ userId: row.id, firstName: "Popup", lastName: "QA", status: "active", country: "Türkiye" });
+        }
         const sid = await createSession({
           access_token: "popup-qa",
           user: {

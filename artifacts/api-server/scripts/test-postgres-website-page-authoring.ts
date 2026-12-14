@@ -100,15 +100,16 @@ test("Pages draft and preview HTTP routes enforce roles and use current PostgreS
   try {
     for (const role of ["admin", "super_admin"])
       await pool.query(
-        "INSERT INTO sessions(sid,sess,expire) VALUES ($1,$2,$3)",
+        "INSERT INTO sessions(sid,sess,expire,user_id) VALUES ($1,$2,$3,$4)",
         [
           fixtureSid(role),
           {
-            user: { id: role === "admin" ? 2147483000 : 2147483001 },
+            user: { id: role === "admin" ? 2147483000 : 2147483001, role },
             issued_at: Date.now(),
             access_token: "",
           },
           new Date(Date.now() + 600_000),
+          role === "admin" ? 2147483000 : 2147483001,
         ],
       );
     for (const [role, status] of [
@@ -312,14 +313,27 @@ test("Pages draft and preview HTTP routes enforce roles and use current PostgreS
       [created.id, JSON.stringify({ globalComponentId: inactiveGlobalId })],
     );
     await pool.query(
-      "UPDATE website_pages SET slug=$2,og_title='Published OG',robots_follow=false WHERE id=$1",
+      "UPDATE website_pages SET slug=$2,og_title='Published OG',meta_title='University guide',meta_description='Explore the synthetic university catalogue for this authoring test.',robots_follow=false WHERE id=$1",
       [created.id, `/${slug}`],
     );
-    assert.equal(
-      (await request(`/website/pages/${created.id}/publish`, "admin", {}))
-        .status,
-      200,
-    );
+    const pagePath = `/website/pages/${created.id}`;
+    async function publishRevision() {
+      const { rows: [row] } = await pool.query("SELECT updated_at FROM website_pages WHERE id=$1", [created.id]);
+      const review = await request(pagePath + "/request-review", "admin", { expectedUpdatedAt: row.updated_at.toISOString() });
+      assert.equal(review.status, 200);
+      const { updatedAt: expectedUpdatedAt } = await review.json();
+      const check = await request(pagePath + "/publication-preflight", "super_admin", { expectedUpdatedAt });
+      assert.equal(check.status, 200);
+      const preflight = await check.json();
+      assert.deepEqual(preflight.blockers, []);
+      assert.equal(preflight.eligible, true);
+      assert.equal(preflight.revision, expectedUpdatedAt);
+      const approval = { approved: true, expectedUpdatedAt, preflightDigest: preflight.digest };
+      assert.equal((await request(pagePath + "/publish", "super_admin", approval)).status, 200);
+      assert.equal((await request(pagePath + "/publish", "super_admin", approval)).status, 409);
+    }
+    assert.equal((await request(pagePath + "/publish", "admin", {})).status, 400);
+    await publishRevision();
     const published = await request(`/website/pages/${slug}?locale=en`);
     assert.equal(published.status, 200);
     const publishedBody = await published.json();
@@ -366,11 +380,8 @@ test("Pages draft and preview HTTP routes enforce roles and use current PostgreS
     ).json();
     assert.equal(fallback.meta.indexable, false);
     assert.deepEqual(fallback.meta.alternatePaths, {});
-    assert.equal(
-      (await request(`/website/pages/${created.id}/publish`, "admin", {}))
-        .status,
-      200,
-    );
+    await pool.query("UPDATE website_pages SET status='draft', updated_at=now() WHERE id=$1", [created.id]);
+    await publishRevision();
     assert.equal(
       (await (await request(`/website/pages/${slug}`)).json()).data.blocks[0]
         .content.title,

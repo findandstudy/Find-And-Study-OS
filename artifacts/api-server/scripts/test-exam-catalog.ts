@@ -43,8 +43,13 @@ test("self/staff/agent/education/public/AI persistence routes retain server vali
   const route=(name:string)=>readFileSync(new URL(`../src/routes/${name}.ts`,import.meta.url),"utf8");
   const students=route("students");assert.equal((students.match(/await rejectInvalidExamScores\(/g)||[]).length,5);
   for(const name of ["education-records","public-apply","embed","student-document-intake","leads"])assert.match(route(name),/await rejectInvalidExamScores\(/);
-  const catalog=route("catalog");assert.match(catalog,/exams\/defaults", requireAuth, requireRole\(\.\.\.MANAGER_ROLES\)/);
-  assert.match(catalog,/code is immutable/);assert.match(catalog,/Deactivate an exam instead of deleting/);
+  const catalog=route("catalog");
+  assert.match(catalog,/catalog-options\/:category\/defaults", requireAuth, requireRole\(\.\.\.MANAGER_ROLES\)/);
+  assert.match(catalog,/if \(!examCatalogueCategory\(category\)\)/);
+  assert.match(catalog,/exams: \{ parse: examRule, defaults: EXAM_DEFAULTS \}/);
+  assert.match(catalog,/updateCatalogOption\(tx, id, req\.body/);
+  assert.match(readFileSync(new URL("../src/lib/catalogOptionWrites.ts", import.meta.url),"utf8"),/code is immutable/);
+  assert.match(catalog,/Deactivate an exam instead of deleting/);
   assert.match(route("student-document-intake"),/await normalizeExtractedExamScore/);
   assert.doesNotMatch(route("ai-extract"),/\.insert\(educationRecordsTable\)/);
 });

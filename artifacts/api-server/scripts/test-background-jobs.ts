@@ -52,12 +52,18 @@ function fakeTimers() {
 }
 
 test("missing or invalid production config is disabled; development remains compatible", () => {
-  assert.equal(backgroundJobsEnabled(undefined, "production"), false);
-  assert.equal(backgroundJobsEnabled(undefined, "staging"), false);
-  assert.equal(backgroundJobsEnabled("invalid", "production"), false);
-  assert.equal(backgroundJobsEnabled("false", "development"), false);
-  assert.equal(backgroundJobsEnabled("true", "production"), true);
-  assert.equal(backgroundJobsEnabled(undefined, "development"), true);
+  const previous = process.env.BACKGROUND_JOBS_ENABLED;
+  try {
+    delete process.env.BACKGROUND_JOBS_ENABLED;
+    assert.equal(backgroundJobsEnabled(undefined, "production"), false);
+    assert.equal(backgroundJobsEnabled(undefined, "staging"), false);
+    assert.equal(backgroundJobsEnabled("invalid", "production"), false);
+    assert.equal(backgroundJobsEnabled("false", "development"), false);
+    assert.equal(backgroundJobsEnabled("true", "production"), true);
+    assert.equal(backgroundJobsEnabled(undefined, "development"), true);
+  } finally {
+    if (previous !== undefined) process.env.BACKGROUND_JOBS_ENABLED = previous;
+  }
 });
 
 test("disabled coordinator does not connect and HTTP boot may continue", async () => {
