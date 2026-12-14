@@ -2286,11 +2286,12 @@
     {
       "path": "artifacts/api-server/src/lib/adminMfa.ts",
       "ownership": "privileged_config",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Platform Security",
       "externalPilot": "quarantine",
-      "note": "Challenge and credential changes, attempt limits and audit writes require privileged identity review."
+      "note": "Bound to a locked, eligible account and current credential. The isolated staging test-admin-mfa-postgres suite verifies password-only and bearer denial, interrupted setup, concurrent verification, one-use recovery, rate limiting and revocation for both admin roles. No external pilot.",
+      "reviewSha256": "604d92c157b8b510522346d95b394748aff2ee46d587fd448365ca3b9a4eb7a9"
     },
     {
       "path": "artifacts/api-server/src/lib/catalogOptionWrites.ts",

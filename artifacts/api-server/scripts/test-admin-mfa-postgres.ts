@@ -16,7 +16,7 @@ for (const [k, v] of Object.entries({
   DATABASE_URL: "postgresql://fas_migrator@127.0.0.1:5433/fasos_apply_local",
 })) assert.equal(process.env[k], v);
 const { db, pool, usersTable, branchesTable, apiTokensTable, adminMfaCredentialsTable,
-  adminMfaChallengesTable, sessionsTable } = await import("@workspace/db");
+  adminMfaChallengesTable, sessionsTable, auditLogsTable } = await import("@workspace/db");
 assert.deepEqual((await pool.query("select current_database() db, current_user u, inet_server_port() p")).rows[0],
   { db: "fasos_apply_local", u: "fas_migrator", p: 5433 });
 const { authMiddleware } = await import("../src/middlewares/authMiddleware");
@@ -161,6 +161,14 @@ test("administrator two-step login on isolated staging fixtures", { timeout: 45_
       assert.ok(factor.secretEncrypted.startsWith("enc::v1::") && !factor.secretEncrypted.includes(key));
       assert.equal(factor.recoveryHashes.length, 9);
       assert.ok(!factor.recoveryHashes.includes(saved));
+      const audit = (await db.select().from(auditLogsTable).where(eq(auditLogsTable.userId, user.id)))
+        .filter(entry => entry.action.startsWith("auth.mfa."));
+      for (const name of ["enrolled", "recovery_used", "challenge.success"]) {
+        assert.equal(audit.filter(entry => entry.action === "auth.mfa." + name).length, 1);
+      }
+      assert.ok(audit.some(entry => entry.action === "auth.mfa.challenge.failure"));
+      assert.ok(audit.every(entry => entry.resourceId === user.id && entry.changes == null));
+      assert.ok(!JSON.stringify(audit).includes(key) && !JSON.stringify(audit).includes(saved));
       const sid = recovery.j.get("sid")!;
       const locked = () => db.transaction(tx => lockWriteActor(tx, { user, cookies: { sid }, headers: {} } as any, []));
       await locked();

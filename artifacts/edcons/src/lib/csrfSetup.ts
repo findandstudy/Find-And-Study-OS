@@ -38,15 +38,27 @@ ensureCsrfToken();
 const originalFetch = window.fetch.bind(window);
 
 window.fetch = function csrfFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-  const method = (init?.method || "GET").toUpperCase();
+  const request = input instanceof Request ? input : undefined;
+  const method = (init?.method ?? request?.method ?? "GET").toUpperCase();
 
   if (UNSAFE_METHODS.has(method)) {
-    const headers = new Headers(init?.headers);
+    // Never attach the site's CSRF cookie to requests to storage providers,
+    // payment services or other origins. Respect a Request's own headers.
+    let url: URL;
+    try {
+      url = new URL(request?.url ?? String(input), document.baseURI);
+    } catch {
+      return originalFetch(input, init);
+    }
+    if (url.origin !== location.origin || !/^https?:$/.test(url.protocol)) return originalFetch(input, init);
+    const headers = new Headers(init?.headers ?? request?.headers);
     if (!headers.has("x-csrf-token")) {
       const token = ensureCsrfToken();
       if (token) headers.set("x-csrf-token", token);
     }
-    return originalFetch(input, { ...init, headers });
+    // A redirected POST can otherwise carry a custom header to another host.
+    const redirect = (init?.redirect ?? request?.redirect) === "manual" ? "manual" : "error";
+    return originalFetch(input, { ...init, headers, redirect });
   }
 
   return originalFetch(input, init);

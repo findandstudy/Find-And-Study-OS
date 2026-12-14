@@ -34,6 +34,13 @@ export function clearStickyUser(): void {
 const CACHE_KEY = "edcons_auth_v2";
 const CACHE_TTL_MS = 2 * 60 * 60 * 1000; // 2 hours
 
+// An old browser profile must not redirect past sign-in while the server
+// is checking the session and second factor. Only keep admins in memory.
+function isAdministrator(data: unknown): boolean {
+  const role = (data as { role?: unknown } | null)?.role;
+  return role === "admin" || role === "super_admin";
+}
+
 interface AuthCacheEntry {
   data: unknown;
   ts: number;
@@ -44,7 +51,7 @@ export function getAuthCache(): unknown | undefined {
     const raw = window.localStorage.getItem(CACHE_KEY);
     if (!raw) return undefined;
     const entry: AuthCacheEntry = JSON.parse(raw);
-    if (Date.now() - entry.ts > CACHE_TTL_MS) {
+    if (isAdministrator(entry.data) || Date.now() - entry.ts > CACHE_TTL_MS) {
       window.localStorage.removeItem(CACHE_KEY);
       return undefined;
     }
@@ -56,6 +63,10 @@ export function getAuthCache(): unknown | undefined {
 
 export function setAuthCache(data: unknown): void {
   try {
+    if (isAdministrator(data)) {
+      window.localStorage.removeItem(CACHE_KEY);
+      return;
+    }
     const entry: AuthCacheEntry = { data, ts: Date.now() };
     window.localStorage.setItem(CACHE_KEY, JSON.stringify(entry));
   } catch {

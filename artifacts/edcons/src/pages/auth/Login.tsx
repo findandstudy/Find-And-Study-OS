@@ -203,6 +203,7 @@ export default function Login() {
 
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
+    if (loading) return;
     setError("");
     setLoading(true);
     try {
@@ -236,6 +237,7 @@ export default function Login() {
   }
 
   async function handleAuthenticator(method: AuthenticatorMethod, code: string) {
+    if (loading) return;
     setError("");
     setLoading(true);
     try {
@@ -503,7 +505,7 @@ export default function Login() {
         </div>
       </div>
 
-      <div className="flex-1 relative flex items-center justify-center bg-background p-8">
+      <div className="relative flex min-w-0 flex-1 items-center justify-center bg-background px-4 pb-8 pt-16 sm:px-8">
         <div
           ref={langRef}
           className={`absolute top-4 ${isRTL ? "left-4" : "right-4"} z-50`}
@@ -541,7 +543,7 @@ export default function Login() {
           )}
         </div>
 
-        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="w-full max-w-md">
+        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="min-w-0 w-full max-w-md">
           <button
             type="button"
             onClick={() => setLocation(localePath("/"))}
@@ -996,7 +998,7 @@ export default function Login() {
             )}
           </AnimatePresence>
 
-          {tab !== "verify" && tab !== "set-password" && tab !== "forgot-password" && (
+          {!authenticator && !enrollment && tab !== "verify" && tab !== "set-password" && tab !== "forgot-password" && (
             <div className="mt-8 p-5 rounded-2xl bg-secondary/50 border border-border/40">
               <p className="text-sm text-muted-foreground text-center">
                 {t("login.termsText")}{" "}
@@ -1007,7 +1009,7 @@ export default function Login() {
             </div>
           )}
 
-          {tab === "login" && (
+          {!authenticator && !enrollment && tab === "login" && (
             <div className="mt-8 grid grid-cols-3 gap-4">
               {[
                 { label: t("login.studentsPortal"), icon: "🎓" },
