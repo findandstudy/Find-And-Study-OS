@@ -554,6 +554,20 @@ for (const [why, invalidate] of [
   ["changed channel thread", async (id: number) => {
     await db.update(conversationsTable).set({ externalThreadId: "moved-" + id }).where(eq(conversationsTable.id, id));
   }],
+  ["CRM owner unlinked", async (_id: number, contactId: number) => {
+    const [contact] = await db.select().from(externalContactsTable).where(eq(externalContactsTable.id, contactId));
+    assert.ok(contact.leadId);
+    await db.update(externalContactsTable).set({ leadId: null }).where(eq(externalContactsTable.id, contactId));
+  }],
+  ["customer message retracted", async (id: number) => {
+    await db.update(messagesTable).set({ content: "" }).where(eq(messagesTable.conversationId, id));
+  }],
+  ["customer message marked private", async (id: number) => {
+    await db.update(messagesTable).set({ metadata: { systemEvent: true } }).where(eq(messagesTable.conversationId, id));
+  }],
+  ["thread closed", async (id: number) => {
+    await db.update(conversationsTable).set({ status: "closed" }).where(eq(conversationsTable.id, id));
+  }],
   ["global approval revoked", async () => {
     __setAiAgentConfigOverrideForTests({ enabled: true, externalAutoReplyEnabled: false, scheduleEnabled: false });
   }],
@@ -580,6 +594,34 @@ for (const [why, invalidate] of [
     }
   });
 }
+
+test("a profile name can route to staff but cannot reclassify a linked lead or contact", async () => {
+  resetMocks();
+  const { conversationId, contactId } = await seedConversation({ botEnabled: true });
+  const [branch] = await db.insert(branchesTable).values({ name: "Profile hint " + RUN_ID }).returning();
+  const [lead] = await db.insert(leadsTable).values({
+    firstName: "Synthetic", lastName: "Example", branchId: branch.id, contactType: "student",
+  }).returning();
+  try {
+    const [original] = await db.select().from(externalContactsTable).where(eq(externalContactsTable.id, contactId));
+    await db.update(externalContactsTable).set({ leadId: lead.id, displayName: "Synthetic Student Hostel" })
+      .where(eq(externalContactsTable.id, contactId));
+    const inboundMessageId = await seedInbound(conversationId, "Can someone help?");
+    const capture = await captureLeadFromConversation({ conversationId, expectedOwner: original });
+    assert.equal(capture.leadId, null);
+    assert.equal((await maybeAutoReply({ conversationId, inboundMessageId })).reason, "handoff");
+    const [current] = await db.select().from(externalContactsTable).where(eq(externalContactsTable.id, contactId));
+    assert.equal(current.contactType, original.contactType);
+    const [row] = await db.select().from(leadsTable).where(eq(leadsTable.id, lead.id));
+    assert.equal(row.contactType, "student");
+    const [thread] = await db.select().from(conversationsTable).where(eq(conversationsTable.id, conversationId));
+    assert.equal(thread.needsHuman, true);
+    assert.equal(thread.botEnabled, false);
+  } finally {
+    await db.delete(leadsTable).where(eq(leadsTable.id, lead.id));
+    await db.delete(branchesTable).where(eq(branchesTable.id, branch.id));
+  }
+});
 
 test("a private or wrong-channel trigger cannot start an external reply", async () => {
   resetMocks();

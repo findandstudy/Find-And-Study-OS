@@ -4,7 +4,6 @@ import {
   messagesTable,
   externalContactsTable,
   channelAccountsTable,
-  leadsTable,
   countriesTable,
   universitiesTable,
   canonicalCountry,
@@ -324,10 +323,27 @@ export function classifyNonStudentContact(contact: {
 // the same inbound turn and destination, including a late human takeover.
 type ReplyFence = (phase?: "generation" | "handoff") => Promise<boolean>;
 
+function sameBotThread(conv: typeof conversationsTable.$inferSelect) {
+  return and(
+    eq(conversationsTable.id, conv.id),
+    eq(conversationsTable.status, "open"),
+    eq(conversationsTable.isArchived, false),
+    sql`${conversationsTable.assignedToId} is not distinct from ${conv.assignedToId}::integer`,
+    sql`${conversationsTable.externalContactId} is not distinct from ${conv.externalContactId}::integer`,
+    sql`${conversationsTable.channelAccountId} is not distinct from ${conv.channelAccountId}::integer`,
+    sql`${conversationsTable.communicationPipelineId} is not distinct from ${conv.communicationPipelineId}::integer`,
+    sql`${conversationsTable.aiBotId} is not distinct from ${conv.aiBotId}::integer`,
+    sql`${conversationsTable.externalThreadId} is not distinct from ${conv.externalThreadId}::text`,
+    sql`${conversationsTable.metadata}->'chatbotScope' is not distinct from ${JSON.stringify((conv.metadata as Record<string, unknown> | null)?.chatbotScope) ?? null}::jsonb`,
+    eq(conversationsTable.channel, conv.channel),
+  );
+}
+
 async function createReplyFence(
   conv: typeof conversationsTable.$inferSelect,
   contact: typeof externalContactsTable.$inferSelect | null | undefined,
-  messageId: number,
+  trigger: typeof messagesTable.$inferSelect,
+  owner: { leadId: number | null; studentId: number | null },
 ): Promise<ReplyFence> {
   const account = conv.channelAccountId === null ? null : (await db.select({
     provider: channelAccountsTable.provider,
@@ -346,23 +362,23 @@ async function createReplyFence(
       .leftJoin(externalContactsTable, eq(externalContactsTable.id, conversationsTable.externalContactId))
       .leftJoin(channelAccountsTable, eq(channelAccountsTable.id, conversationsTable.channelAccountId))
       .where(and(
-        eq(conversationsTable.id, conv.id),
-        eq(conversationsTable.channel, conv.channel),
+        sameBotThread(conv),
         eq(conversationsTable.botEnabled, phase === "generation"),
         eq(conversationsTable.needsHuman, phase === "handoff"),
-        eq(conversationsTable.botLastHandledMessageId, messageId),
-        eq(conversationsTable.isArchived, false),
-        eq(messagesTable.id, messageId),
+        eq(conversationsTable.botLastHandledMessageId, trigger.id),
+        eq(messagesTable.id, trigger.id),
+        eq(messagesTable.content, trigger.content),
+        sql`${messagesTable.senderId} is not distinct from ${trigger.senderId}::integer`,
+        inArray(messagesTable.status, ["received", "sent", "delivered", "read"]),
+        sql`${messagesTable.metadata} is not distinct from ${JSON.stringify(trigger.metadata) ?? null}::jsonb`,
         eq(messagesTable.channel, conv.channel),
         eq(messagesTable.direction, internal ? "internal" : "inbound"),
-        sql`${conversationsTable.externalContactId} is not distinct from ${conv.externalContactId}::integer`,
-        sql`${conversationsTable.channelAccountId} is not distinct from ${conv.channelAccountId}::integer`,
-        sql`${conversationsTable.communicationPipelineId} is not distinct from ${conv.communicationPipelineId}::integer`,
-        sql`${conversationsTable.aiBotId} is not distinct from ${conv.aiBotId}::integer`,
-        sql`${conversationsTable.externalThreadId} is not distinct from ${conv.externalThreadId}::text`,
-        sql`${conversationsTable.metadata}->'chatbotScope' is not distinct from ${JSON.stringify((conv.metadata as Record<string, unknown> | null)?.chatbotScope) ?? null}::jsonb`,
         contact ? and(
           eq(externalContactsTable.isBlocked, false),
+          sql`${externalContactsTable.leadId} is not distinct from ${owner.leadId}::integer`,
+          sql`${externalContactsTable.studentId} is not distinct from ${owner.studentId}::integer`,
+          sql`${externalContactsTable.agentId} is not distinct from ${contact.agentId}::integer`,
+          sql`${externalContactsTable.email} is not distinct from ${contact.email}::text`,
           eq(externalContactsTable.externalId, contact.externalId),
           eq(externalContactsTable.channel, contact.channel),
           sql`${externalContactsTable.phoneE164} is not distinct from ${contact.phoneE164}::text`,
@@ -741,7 +757,7 @@ async function handoffConversation(input: {
     needsHuman: true,
     botLastHandledMessageId: input.inboundMessageId,
   }).where(and(
-    eq(conversationsTable.id, input.conv.id),
+    sameBotThread(input.conv),
     eq(conversationsTable.botLastHandledMessageId, input.inboundMessageId),
     eq(conversationsTable.needsHuman, false),
     eq(conversationsTable.botEnabled, true),
@@ -749,7 +765,7 @@ async function handoffConversation(input: {
   if (!handoffClaim) return { acted: false, reason: "bot_disabled" };
 
   const handoffText = localizedHandoff(input.config, input.language);
-  let sendOk = true;
+  let sendOk = false;
   if (handoffText && await input.current("handoff")) {
     const [pending] = await db.insert(messagesTable).values({
       conversationId: input.conv.id,
@@ -786,6 +802,7 @@ async function handoffConversation(input: {
     }).where(eq(messagesTable.id, pending.id));
   }
 
+  if (!await input.current("handoff")) return { acted: true, reason: "handoff" };
   await db.insert(messagesTable).values({
     conversationId: input.conv.id,
     senderId: null,
@@ -802,9 +819,12 @@ async function handoffConversation(input: {
       language: input.language,
     },
   });
-  await db.update(conversationsTable).set({
-    ...(sendOk && handoffText ? { lastMessageAt: new Date(), lastMessagePreview: handoffText.slice(0, 200) } : {}),
-  }).where(eq(conversationsTable.id, input.conv.id));
+  if (sendOk && handoffText) {
+    await db.update(conversationsTable).set({
+      lastMessageAt: new Date(), lastMessagePreview: handoffText.slice(0, 200),
+    }).where(and(sameBotThread(input.conv), eq(conversationsTable.needsHuman, true),
+      eq(conversationsTable.botLastHandledMessageId, input.inboundMessageId)));
+  }
   triggerStuckConversationAssignment(input.conv.id);
   inboxBus.publish({
     type: "message",
@@ -1002,7 +1022,7 @@ export async function maybeAutoReply(opts: {
 
   // Human takeover / per-conversation opt-in gate.
   if (!conv.botEnabled || conv.needsHuman || conv.isArchived) return { acted: false, reason: "bot_disabled" };
-  const current = await createReplyFence(conv, contact, inboundMessageId);
+  if (conv.status !== "open") return { acted: false, reason: "bot_disabled" };
 
   const zernioAcct = await resolveZernioAccount(conv.channelAccountId);
   const provider = zernioAcct ? "zernio" : null;
@@ -1037,6 +1057,8 @@ export async function maybeAutoReply(opts: {
     return { acted: false, reason: "not_inbound_text" };
   }
 
+  const owner = { leadId: contact?.leadId ?? null, studentId: contact?.studentId ?? null };
+  const current = await createReplyFence(conv, contact, msg, owner);
   const conversationMetadata = conv.metadata && typeof conv.metadata === "object"
     ? conv.metadata as Record<string, unknown>
     : {};
@@ -1066,9 +1088,8 @@ export async function maybeAutoReply(opts: {
     })
     .where(
       and(
-        eq(conversationsTable.id, conversationId),
+        sameBotThread(conv),
         eq(conversationsTable.botEnabled, true), eq(conversationsTable.needsHuman, false),
-        eq(conversationsTable.isArchived, false),
         sql`(${conversationsTable.botLastHandledMessageId} IS NULL OR ${conversationsTable.botLastHandledMessageId} < ${inboundMessageId})`,
       ),
     )
@@ -1089,13 +1110,7 @@ export async function maybeAutoReply(opts: {
 
   const nonStudentType = contact ? classifyNonStudentContact(contact) : null;
   if (!isInternal && nonStudentType) {
-    await db.update(externalContactsTable).set({
-      contactType: nonStudentType,
-      metadata: sql`coalesce(${externalContactsTable.metadata}, '{}'::jsonb) || jsonb_build_object('contactType', ${nonStudentType}, 'aiAutoDisabled', true)`,
-    }).where(eq(externalContactsTable.id, contact!.id));
-    if (contact!.leadId) {
-      await db.update(leadsTable).set({ contactType: nonStudentType }).where(eq(leadsTable.id, contact!.leadId));
-    }
+    // Sender-controlled names and email domains are hints for staff, never CRM authority.
     return handoffConversation({
       current, conv,
       config,
@@ -1139,15 +1154,23 @@ export async function maybeAutoReply(opts: {
 
   // FAZ 3 — advance the funnel. On every handled inbound (while the bot is on)
   // we extract qualifying info, idempotently upsert the lead, and record any
-  // attached document. Best-effort: a failure here must never block the reply.
+  // attached document. Never generate a reply for an unconfirmed owner.
   let captureLeadId: number | null = null;
   let captureStudentId: number | null = null;
   let captureLevel: string | null = null;
   let applicationIntakeState: ApplicationIntakeState | null = null;
   if (!isInternal) {
     try {
-      const capture = await captureLeadFromConversation({ conversationId, throughId: inboundMessageId, expectedContactId: conv.externalContactId });
-      if (!capture.leadId && !capture.studentId) return { acted: false, reason: "bot_disabled" };
+      if (!contact) return { acted: false, reason: "bot_disabled" };
+      const capture = await captureLeadFromConversation({
+        conversationId, throughId: inboundMessageId, expectedContactId: contact.id, expectedOwner: contact,
+      });
+      // Only this turn's own successful lead creation can advance the binding.
+      if (capture.created && owner.leadId == null && owner.studentId == null) owner.leadId = capture.leadId;
+      if ((!capture.leadId && !capture.studentId) || capture.leadId !== owner.leadId ||
+          capture.studentId !== owner.studentId || !await current()) {
+        return { acted: false, reason: "bot_disabled" };
+      }
       captureLeadId = capture.leadId;
       captureStudentId = capture.studentId;
       captureLevel = capture.level;
@@ -1204,6 +1227,7 @@ export async function maybeAutoReply(opts: {
       }
     } catch (err) {
       logOperationalError("inbox.capture_failed", err);
+      return { acted: false, reason: "bot_disabled" };
     }
   }
 
@@ -1261,11 +1285,14 @@ export async function maybeAutoReply(opts: {
         },
       })
       .where(eq(messagesTable.id, pendingTemplate.id));
+    if (!await current()) return templateResult.ok
+      ? { acted: true, reason: "template_sent" } : { acted: false, reason: "send_failed" };
     if (templateResult.ok) {
       await db
         .update(conversationsTable)
         .set({ lastMessageAt: new Date(), lastMessagePreview: template.content.slice(0, 200) })
-        .where(eq(conversationsTable.id, conversationId));
+        .where(and(sameBotThread(conv), eq(conversationsTable.botEnabled, true),
+          eq(conversationsTable.botLastHandledMessageId, inboundMessageId)));
     }
     inboxBus.publish({
       type: "message",
@@ -1645,6 +1672,8 @@ export async function maybeAutoReply(opts: {
     })
     .where(eq(messagesTable.id, pending.id));
 
+  if (!await current()) return sendResult.ok
+    ? { acted: true, reason: "sent" } : { acted: false, reason: "send_failed" };
   if (sendResult.ok) {
     // Count this bot reply toward the consecutive-reply handoff threshold.
     await db
@@ -1654,7 +1683,8 @@ export async function maybeAutoReply(opts: {
         lastMessagePreview: replyText.slice(0, 200),
         botReplyCount: sql`${conversationsTable.botReplyCount} + 1`,
       })
-      .where(eq(conversationsTable.id, conversationId));
+      .where(and(sameBotThread(conv), eq(conversationsTable.botEnabled, true),
+        eq(conversationsTable.botLastHandledMessageId, inboundMessageId)));
   }
 
   inboxBus.publish({

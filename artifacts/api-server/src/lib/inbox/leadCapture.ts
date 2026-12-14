@@ -456,6 +456,7 @@ export async function captureLeadFromConversation(opts: {
   conversationId: number;
   throughId?: number;
   expectedContactId?: number | null;
+  expectedOwner?: Pick<typeof externalContactsTable.$inferSelect, "leadId" | "studentId" | "agentId" | "externalId" | "phoneE164" | "phone" | "email">;
 }): Promise<CaptureResult> {
   const { conversationId } = opts;
 
@@ -470,7 +471,11 @@ export async function captureLeadFromConversation(opts: {
     .select()
     .from(externalContactsTable)
     .where(eq(externalContactsTable.id, conv.externalContactId));
+  const owner = opts.expectedOwner;
   if (!contact || contact.isBlocked || contact.channel !== conv.channel || contact.agentId != null ||
+      (owner && (contact.leadId !== owner.leadId || contact.studentId !== owner.studentId ||
+        contact.agentId !== owner.agentId || contact.externalId !== owner.externalId ||
+        contact.phoneE164 !== owner.phoneE164 || contact.phone !== owner.phone || contact.email !== owner.email)) ||
       (contact.studentId != null && contact.leadId != null) ||
       !conv.botEnabled || conv.needsHuman || conv.isArchived || conv.status !== "open") return NO_CAPTURE;
 
