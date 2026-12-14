@@ -1,3 +1,4 @@
+import { useStudentIntakeBranch } from "@/components/useStudentIntakeBranch";
 import { useSeason } from "@/contexts/SeasonContext";
 import { TableRowActions } from "@/components/TableRowActions";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
@@ -2186,6 +2187,7 @@ export function ApplyDialog({ program: p, onClose, currentUser, agentShareRate, 
   const [intakeType, setIntakeType] = useState<string|null>(null);
   const [intakeDocumentIds,setIntakeDocumentIds]=useState<number[]>([]);
   const [newStudentForm, setNewStudentForm] = useState({ firstName: "", lastName: "", email: "", phone: "", nationality: "" });
+  const intakeBranch = useStudentIntakeBranch(currentUser, !!p && step === "new_student");
   const [creatingStudent, setCreatingStudent] = useState(false);
 
   // A signed-in student's auth user id and students.id are separate keys.
@@ -2315,6 +2317,7 @@ export function ApplyDialog({ program: p, onClose, currentUser, agentShareRate, 
     setDocs({});
     setSubmittedDocumentCount(0);
     setNewStudentForm({ firstName: "", lastName: "", email: "", phone: "", nationality: "" });
+    intakeBranch.reset();
     setCreatingStudent(false);
     onClose();
   }
@@ -2325,7 +2328,7 @@ export function ApplyDialog({ program: p, onClose, currentUser, agentShareRate, 
   }
 
   async function handleCreateAndContinue() {
-    if (isStudentUser) return;
+    if (isStudentUser || !intakeBranch.valid) return;
     if (!newStudentForm.firstName.trim() || !newStudentForm.lastName.trim()) return;
     setCreatingStudent(true);
     try {
@@ -2334,6 +2337,7 @@ export function ApplyDialog({ program: p, onClose, currentUser, agentShareRate, 
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           season,
+          ...intakeBranch.payload,
           firstName: newStudentForm.firstName.trim(),
           lastName: newStudentForm.lastName.trim(),
           email: newStudentForm.email.trim() || undefined,
@@ -2600,6 +2604,7 @@ export function ApplyDialog({ program: p, onClose, currentUser, agentShareRate, 
                   </div>
                 </div>
 
+                {intakeBranch.field}
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <Label className="text-xs font-medium mb-1 block">{translateUi(uiLanguage, "First Name")} <span className="text-destructive">*</span></Label>
@@ -2658,7 +2663,7 @@ export function ApplyDialog({ program: p, onClose, currentUser, agentShareRate, 
                     <ChevronLeft className="w-4 h-4 mr-1" /> {translateUi(uiLanguage, "Back")} </Button>
                   <Button
                     onClick={handleCreateAndContinue}
-                    disabled={!newStudentForm.firstName.trim() || !newStudentForm.lastName.trim() || creatingStudent}
+                    disabled={!intakeBranch.valid || !newStudentForm.firstName.trim() || !newStudentForm.lastName.trim() || creatingStudent}
                     className="flex-1 rounded-xl h-11"
                   >
                     {creatingStudent

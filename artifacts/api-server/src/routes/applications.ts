@@ -1,3 +1,4 @@
+import { lockIntakeActor, handleWriteAuthorityError } from "../lib/writeAuthority";
 import { requireActiveBranch, requireBranchLinks } from "../lib/branchAssignment";
 import { normalizeCatalogCurrency } from "@workspace/api-zod/currencies";
 import { currentApplicationAgencyAuthority } from "../lib/applicationAgencyAuthority";
@@ -1308,8 +1309,7 @@ router.post("/applications", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_R
     return;
   }
   const [app] = await db.transaction(async tx => {
-    const [currentActor] = await tx.select({branchId:usersTable.branchId,role:usersTable.role,isActive:usersTable.isActive,managingAgentId:usersTable.managingAgentId}).from(usersTable).where(eq(usersTable.id,user.id)).for("share");
-    if (!currentActor?.isActive || currentActor.role !== user.role) throw Object.assign(new Error("Application actor authority changed"),{status:403});
+    const currentActor = await lockIntakeActor(tx, req, "applications");
     const [currentStudent] = await tx.select().from(studentsTable).where(eq(studentsTable.id,resolvedStudentId)).for("update");
     if (!currentStudent || currentStudent.deletedAt || ["userId","agentId","assignedToId","branchId"].some(key=>currentStudent[key as keyof typeof currentStudent] !== studentFull[key as keyof typeof studentFull])) throw Object.assign(new Error("Student assignment changed; refresh before applying"),{status:409});
     if (!requestedSeason && currentStudent.season !== studentFull.season) {
@@ -2554,4 +2554,5 @@ router.post("/applications/eligibility-preview", requireAuth, requireRole("super
   res.json({schemaVersion:1,results,changed:0,authorizationEffect:"NONE"});
 });
 
+router.use(handleWriteAuthorityError);
 export default router;

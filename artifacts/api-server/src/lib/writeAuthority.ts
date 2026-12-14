@@ -43,6 +43,18 @@ export async function lockActorGrants(tx: Tx, req: Request, required: readonly s
   return { actor, permissions };
 }
 
+// A role, branch, agency or member switch can change while preflight is running.
+// Keep the same actor and their current agency grant locked until the insert or replay ends.
+export async function lockIntakeActor(tx: Tx, req: Request, action: "applications" | "course_finder" | "leads") {
+  const { actor } = await lockActorGrants(tx, req, []);
+  if (actor.role === "agent_staff") {
+    const switches = Array.isArray(actor.agentStaffPermissions) ? actor.agentStaffPermissions : [];
+    const allowed = applyPermissionOverrides(switches, actor.permissionOverrides as Record<string, boolean> | null);
+    if (!switches.includes(action) || !allowed.has(action)) throw new WriteAuthorityChanged();
+  }
+  return actor;
+}
+
 export async function lockWriteActor(tx: Tx, req: Request, required: readonly string[]) {
   if (req.apiTokenAuth) throw new WriteAuthorityChanged();
   const { actor, permissions } = await lockActorGrants(tx, req, required);

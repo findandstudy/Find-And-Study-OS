@@ -10,7 +10,7 @@ assert.equal(process.env.EMAIL_DELIVERY_DISABLED, "true");
 assert.equal(process.env.BACKGROUND_JOBS_ENABLED, "false");
 
 test("application season follows explicit selection, then source, then Istanbul business calendar", async () => {
-  const { db, pool, usersTable, studentsTable, leadsTable, embedWidgetsTable, embedSubmissionsTable,
+  const { db, pool, branchesTable, usersTable, studentsTable, leadsTable, embedWidgetsTable, embedSubmissionsTable,
     universitiesTable, programsTable, countriesTable } = await import("@workspace/db");
   assert.deepEqual((await pool.query("SELECT current_database() db, current_user role, inet_server_port() port")).rows[0],
     { db: "fasos_apply_local", role: "fas_migrator", port: 5433 });
@@ -42,6 +42,7 @@ test("application season follows explicit selection, then source, then Istanbul 
     assert.equal(legacy.requestHash, createHash("sha256").update("[1,1,2,null,[3,4]]").digest("hex"));
 
     const run = randomUUID();
+    const [branch] = await db.insert(branchesTable).values({ name: "TEST SEASON " + run }).returning();
     const [admin] = await db.insert(usersTable).values({
       email: run + "@example.invalid", role: "super_admin", firstName: "TEST", lastName: "SEASON", isActive: true, emailVerified: true,
     }).returning();
@@ -63,12 +64,13 @@ test("application season follows explicit selection, then source, then Istanbul 
       tuitionFee: 1001, currency: "EUR", commissionRate: 13, serviceFeeAmount: 3.33,
     }).returning();
     const identity = { firstName: "TEST", lastName: "YEAR", email: "student-" + run + "@example.invalid", phone: "+12025550110", nationality: "TR" };
-    const [student] = await db.insert(studentsTable).values({ ...identity, season: "2025", passportNumber: "A" + Date.now().toString().slice(-8) }).returning();
+    const [student] = await db.insert(studentsTable).values({ ...identity, branchId: branch.id, season: "2025", passportNumber: "A" + Date.now().toString().slice(-8) }).returning();
     const body = { studentId: student.id, programId: program.id };
     const key = randomUUID();
     const chosen = { ...body, season: "2027" };
     const first = await post("course-finder/apply", chosen, 201, key);
     assert.equal(first.application.season, "2027");
+    assert.equal(first.application.branchId, branch.id);
     assert.equal(first.commission.season, "2027");
     assert.equal(first.serviceFee.season, "2027");
     assert.deepEqual(await post("course-finder/apply", chosen, 200, key), first);
@@ -82,15 +84,15 @@ test("application season follows explicit selection, then source, then Istanbul 
     const [widget] = await db.insert(embedWidgetsTable).values({ name: "TEST SEASON", slug: run }).returning();
     const leadIdentity = { ...identity, email: "lead-" + run + "@example.invalid" };
     for (const [index, expected] of ["2025", "2027"].entries()) {
-      const [lead] = await db.insert(leadsTable).values({ ...leadIdentity, season: "2025", source: "test-" + index }).returning();
+      const [lead] = await db.insert(leadsTable).values({ ...leadIdentity, branchId: branch.id, season: "2025", source: "test-" + index }).returning();
       await db.insert(embedSubmissionsTable).values({ ...leadIdentity, leadId: lead.id, widgetId: widget.id, programId: program.id });
       const path = "leads/" + lead.id + "/convert";
       const input = index === 0 ? {} : { season: expected };
       const { student: converted } = await post(path, input, 200);
       assert.equal(converted.season, "2025", "a new application must not reassign an existing student's season");
       assert.equal((await post(path, input, 200)).alreadyConverted, true);
-      const apps = await pool.query("select season from applications where lead_id=$1", [lead.id]);
-      assert.deepEqual(apps.rows, [{ season: expected }]);
+      const apps = await pool.query("select season, branch_id from applications where lead_id=$1", [lead.id]);
+      assert.deepEqual(apps.rows, [{ season: expected, branch_id: branch.id }]);
     }
   } finally {
     globalThis.fetch = realFetch;

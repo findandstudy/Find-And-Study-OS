@@ -17,6 +17,7 @@ test("owned student document-to-application flow preserves documents and no-agen
     db,
     pool,
     usersTable,
+    branchesTable,
     studentsTable,
     universitiesTable,
     programsTable,
@@ -42,6 +43,7 @@ test("owned student document-to-application flow preserves documents and no-agen
   const rows: any[] = [];
   const run = randomUUID();
   try {
+    const [branch] = await db.insert(branchesTable).values({ name: "TEST OWNED " + run }).returning();
     async function student() {
       const [u] = await db
         .insert(usersTable)
@@ -57,6 +59,7 @@ test("owned student document-to-application flow preserves documents and no-agen
       const [s] = await db
         .insert(studentsTable)
         .values({
+          branchId: branch.id,
           userId: u.id,
           firstName: u.firstName!,
           lastName: u.lastName!,
@@ -225,6 +228,7 @@ test("owned student document-to-application flow preserves documents and no-agen
     x = await request(owner, "/api/course-finder/apply", "POST", payload);
     assert.equal(x.r.status, 201, x.raw);
     assert.equal(x.b.application.studentId, owner.s.id);
+    assert.equal(x.b.application.branchId, branch.id);
     assert.equal(x.b.commission.agentId, null);
     assert.equal(Number(x.b.commission.agentCommissionAmount), 0);
     assert.equal(Number(x.b.commission.universityCommissionAmount), 130.13);

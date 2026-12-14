@@ -104,6 +104,16 @@ test("student intake through real HTTP and disposable accounts", async t => {
     assert.equal(saved.status,201);
     assert.equal((await read(saved.data.id)).branchId,away.id);
   });
+  await t.test("new leads cannot cross an agency's branch when created by a central administrator", async()=>{
+    const central = await actor("super_admin");
+    const fields = { ...person(), phone: "+12025550143", agentId: main.id };
+    assert.equal((await post("/leads",{...fields,branchId:away.id},central)).status,422);
+    assert.equal((await db.select().from(leadsTable).where(eq(leadsTable.email,fields.email))).length,0);
+    assert.equal((await post("/leads",{...fields,branchId:local.id},central)).status,201);
+    const [created] = await db.select().from(leadsTable).where(eq(leadsTable.email,fields.email));
+    assert.equal(created.agentId,main.id);
+    assert.equal(created.branchId,local.id);
+  });
   await t.test("cross-branch, wrong agency, arbitrary login and revoked create grant never write", async()=>{
     const fields=person();
     assert.equal((await post("/students",{...fields,branchId:away.id},admin)).status,403);

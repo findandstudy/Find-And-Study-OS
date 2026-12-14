@@ -1,3 +1,4 @@
+import { lockIntakeActor, handleWriteAuthorityError } from "../lib/writeAuthority";
 import { requireActiveBranch, requireBranchLinks } from "../lib/branchAssignment";
 import { enqueueLegacyApplicationReconcile } from "../lib/legacyNotificationOutbox";
 import { inheritLeadEmbedAttribution } from "../lib/embedAttribution";
@@ -665,6 +666,31 @@ export async function listLeads(req: Request, res: Response, exportIds?: number[
   });
 }
 
+async function lockLeadIntake(tx: LeadConversionTx, req: Request, branchId: number, agencyId: number | null) {
+  const actor = await lockIntakeActor(tx, req, "leads");
+  const viaAgency = isAgentRole(actor.role);
+  const denied = () => Object.assign(new Error("Lead branch unavailable"), { status: 403 });
+  if (!viaAgency && actor.role !== "super_admin" && actor.branchId !== branchId) throw denied();
+  await requireActiveBranch(tx, branchId);
+  if (agencyId == null) {
+    if (viaAgency) throw denied();
+    return;
+  }
+  const [agency] = await tx.select({ id: agentsTable.id, userId: agentsTable.userId, parentId: agentsTable.parentAgentId })
+    .from(agentsTable).where(and(eq(agentsTable.id, agencyId), isNull(agentsTable.deletedAt),
+      eq(agentsTable.status, "active"), eq(agentsTable.accessTier, "full"))).for("share");
+  if (!agency || (viaAgency && (actor.role === "agent_staff" ? actor.managingAgentId !== agency.id :
+      actor.id !== agency.userId || (actor.role === "sub_agent") !== Boolean(agency.parentId)))) throw denied();
+  await requireBranchLinks(tx, [branchId], agency.id);
+  if (agency.parentId) {
+    const [parent] = await tx.select({ id: agentsTable.id }).from(agentsTable)
+      .where(and(eq(agentsTable.id, agency.parentId), isNull(agentsTable.deletedAt), isNull(agentsTable.parentAgentId),
+        eq(agentsTable.status, "active"), eq(agentsTable.accessTier, "full"))).for("share");
+    if (!parent) throw denied();
+    await requireBranchLinks(tx, [branchId], parent.id);
+  }
+}
+
 router.post("/leads", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("leads"), async (req, res): Promise<void> => {
   if (await rejectInvalidExamScores(res, req.body)) return;
   const user = req.user!;
@@ -679,10 +705,13 @@ router.post("/leads", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), 
   if (nameErr) { res.status(400).json({ error: nameErr }); return; }
   if (rejectInvalidPhone(res, phone)) return;
   const currentYear = await getCurrentSeason();
-  let resolvedAgentId = agentId || null;
+  let resolvedAgentId: number | null = agentId ?? null;
   if (isAgentRole(user.role)) {
     const agentRec = await getAgentRecord(user.id, user.role);
-    resolvedAgentId = agentRec?.id || null;
+    if (!agentRec) { res.status(403).json({ error: "No accessible agency" }); return; }
+    resolvedAgentId = agentRec.id;
+  } else if (resolvedAgentId != null && (!Number.isSafeInteger(resolvedAgentId) || resolvedAgentId < 1 || resolvedAgentId > 2147483647)) {
+    res.status(400).json({ error: "Invalid agency" }); return;
   }
   const origin = resolvedAgentId
     ? await inferOriginFromAgentId(resolvedAgentId)
@@ -692,28 +721,32 @@ router.post("/leads", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), 
     res.status(403).json({ error: "No accessible branch — cannot create lead" });
     return;
   }
-  const [lead] = await db.insert(leadsTable).values({
-    branchId: inheritedBranchId,
-    country: typeof req.body.country === "string" ? req.body.country.trim().slice(0, 200) : null,
-    residenceCity: typeof req.body.residenceCity === "string" ? req.body.residenceCity.trim().slice(0, 200) : null,
-    targetCity: typeof req.body.targetCity === "string" ? req.body.targetCity.trim().slice(0, 200) : null,
-    firstName: normBody.firstName as string, lastName: normBody.lastName as string, status, email,
-    phone: phone ? normalizePhoneField(phone) : phone, phoneE164: toE164(phone ? normalizePhoneField(phone) : phone),
-    nationality: nationality || null,
-    interestedProgram: interestedProgram || null,
-    interestedUniversity: interestedUniversity || null,
-    interestedCountry: interestedCountry || null,
-    source: source || null, notes: notes || null,
-    assignedToId: isAgentRole(user.role) ? null : (assignedTo || null),
-    agencyAssignedToId: isAgentRole(user.role) ? (assignedTo || null) : null,
-    agentId: resolvedAgentId,
-    season: season || currentYear,
-    interestedLevel: interestedLevel || null,
-    educationData: educationData && typeof educationData === "object" ? educationData : null,
-    ...origin,
-  }).returning();
+  const lead = await db.transaction(async tx => {
+    await lockLeadIntake(tx, req, inheritedBranchId, resolvedAgentId);
+    const [created] = await tx.insert(leadsTable).values({
+      branchId: inheritedBranchId,
+      country: typeof req.body.country === "string" ? req.body.country.trim().slice(0, 200) : null,
+      residenceCity: typeof req.body.residenceCity === "string" ? req.body.residenceCity.trim().slice(0, 200) : null,
+      targetCity: typeof req.body.targetCity === "string" ? req.body.targetCity.trim().slice(0, 200) : null,
+      firstName: normBody.firstName as string, lastName: normBody.lastName as string, status, email,
+      phone: phone ? normalizePhoneField(phone) : phone, phoneE164: toE164(phone ? normalizePhoneField(phone) : phone),
+      nationality: nationality || null,
+      interestedProgram: interestedProgram || null,
+      interestedUniversity: interestedUniversity || null,
+      interestedCountry: interestedCountry || null,
+      source: source || null, notes: notes || null,
+      assignedToId: isAgentRole(user.role) ? null : (assignedTo || null),
+      agencyAssignedToId: isAgentRole(user.role) ? (assignedTo || null) : null,
+      agentId: resolvedAgentId,
+      season: season || currentYear,
+      interestedLevel: interestedLevel || null,
+      educationData: educationData && typeof educationData === "object" ? educationData : null,
+      ...origin,
+    }).returning();
+    await writeAuditInTransaction(tx, user.id, "create_lead", "lead", created.id, { branchId: inheritedBranchId }, req.ip);
+    return created;
+  });
   await applyLeadAssignmentRules(lead, req.ip);
-  await logAudit(user.id, "create_lead", "lead", lead.id, {}, req.ip);
 
   // Sprint B: agent-sourced leads notify only admin roles (parity with Sprint A KURAL 1).
   // Direct leads broadcast to all roles defined in the notification rule (staff + consultant).
@@ -729,7 +762,8 @@ router.post("/leads", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), 
   if (lead.agentId != null) {
     const adminRows = await db.select({ id: usersTable.id })
       .from(usersTable)
-      .where(and(inArray(usersTable.role, ADMIN_ROLES as string[]), eq(usersTable.isActive, true)));
+      .where(and(inArray(usersTable.role, ADMIN_ROLES as string[]), eq(usersTable.isActive, true),
+        isNull(usersTable.deletedAt), or(eq(usersTable.role, "super_admin"), eq(usersTable.branchId, inheritedBranchId))));
     leadCreatedCtx.recipientUserIds = adminRows.map(u => u.id);
   }
   dispatchNotification(leadCreatedCtx).catch(() => {});
@@ -759,7 +793,7 @@ router.post("/leads/bulk", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROL
   const origin = resolvedAgentId
     ? await inferOriginFromAgentId(resolvedAgentId)
     : await inferOriginFromUser(user);
-  const inheritedBranchId = await resolveCreateBranchId(user.id, user.role, null, user);
+  const inheritedBranchId = await resolveCreateBranchId(user.id, user.role, req.body.branchId ?? null, user);
   if (inheritedBranchId == null) {
     res.status(403).json({ error: "No accessible branch — cannot create leads" });
     return;
@@ -807,6 +841,10 @@ router.post("/leads/bulk", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROL
 
   for (let i = 0; i < leads.length; i++) {
     const l = leads[i] || {};
+    if ((l.branchId != null && l.branchId !== inheritedBranchId) || (l.agentId != null && l.agentId !== resolvedAgentId)) {
+      errors.push({ index: i, error: "Lead is outside the selected branch or agency", row: l });
+      continue;
+    }
     if (!l.firstName || !l.lastName) {
       errors.push({ index: i, error: "firstName and lastName are required", row: l });
       continue;
@@ -840,25 +878,28 @@ router.post("/leads/bulk", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROL
       estimatedValue = Number.isFinite(parsed) ? String(parsed) : null;
     }
     try {
-      const [lead] = await db.insert(leadsTable).values({
-        branchId: inheritedBranchId,
-        firstName: ns.firstName as string,
-        lastName: ns.lastName as string,
-        status: l.status || "new",
-        email: identity.email,
-        phone: normPhone,
-        phoneE164: identity.phoneE164,
-        nationality: l.nationality || null,
-        interestedProgram: l.interestedProgram || null,
-        interestedUniversity: l.interestedUniversity || null,
-        interestedCountry: l.interestedCountry || null,
-        source: l.source || null,
-        notes: l.notes || null,
-        estimatedValue,
-        agentId: resolvedAgentId,
-        season: l.season || currentYear,
-        ...origin,
-      }).returning();
+      const [lead] = await db.transaction(async tx => {
+        await lockLeadIntake(tx, req, inheritedBranchId, resolvedAgentId);
+        return tx.insert(leadsTable).values({
+          branchId: inheritedBranchId,
+          firstName: ns.firstName as string,
+          lastName: ns.lastName as string,
+          status: l.status || "new",
+          email: identity.email,
+          phone: normPhone,
+          phoneE164: identity.phoneE164,
+          nationality: l.nationality || null,
+          interestedProgram: l.interestedProgram || null,
+          interestedUniversity: l.interestedUniversity || null,
+          interestedCountry: l.interestedCountry || null,
+          source: l.source || null,
+          notes: l.notes || null,
+          estimatedValue,
+          agentId: resolvedAgentId,
+          season: l.season || currentYear,
+          ...origin,
+        }).returning();
+      });
       // Remember the committed insert even if downstream assignment fails.
       rememberBulkLeadIdentity(identity, existingIdentities);
       await applyLeadAssignmentRules(lead, req.ip);
@@ -2557,4 +2598,5 @@ router.patch("/leads/:id/origin", requireAuth, requireRole("super_admin", "admin
   res.json(updated);
 });
 
+router.use(handleWriteAuthorityError);
 export default router;

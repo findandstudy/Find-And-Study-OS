@@ -9,7 +9,7 @@ assert.equal(process.env.EMAIL_DELIVERY_DISABLED,"true");
 assert.equal(process.env.BACKGROUND_JOBS_ENABLED,"false");
 
 test("Course Finder command receipts survive retries and revalidate current authority",async()=>{
- const {db,pool,usersTable,studentsTable,universitiesTable,programsTable,agentsTable,countriesTable}=await import("@workspace/db");
+ const {db,pool,usersTable,branchesTable,agentBranchesTable,studentsTable,universitiesTable,programsTable,agentsTable,countriesTable}=await import("@workspace/db");
  const ident=await pool.query("SELECT current_database() name,current_user role");
  assert.deepEqual(ident.rows[0],{name:"fasos_apply_local",role:"fas_migrator"});
  const {default:app}=await import("../src/app");
@@ -21,15 +21,18 @@ test("Course Finder command receipts survive retries and revalidate current auth
  const faultName="audit_cf_"+run.replaceAll("-","");
  let faultInstalled=false;
  try {
+  const [branch, otherBranch] = await db.insert(branchesTable).values([
+    {name:"TEST HOME "+run}, {name:"TEST AWAY "+run},
+  ]).returning();
   async function actor(role="student") {
-   const [user]=await db.insert(usersTable).values({email:`audit-retry-${randomUUID()}@findandstudy.com`,role,firstName:"TEST",lastName:"RETRY",isActive:true,emailVerified:true}).returning();
+   const [user]=await db.insert(usersTable).values({email:`audit-retry-${randomUUID()}@findandstudy.com`,role,branchId:role==="admin"?otherBranch.id:null,firstName:"TEST",lastName:"RETRY",isActive:true,emailVerified:true}).returning();
    const sid=await createSession({access_token:"synthetic-audit",user:{...user,replitId:`local-${user.id}`,language:"en"}},user.id);
    return {user,cookie:`sid=${sid}; csrf_token=${randomUUID()}`};
   }
   await db.insert(countriesTable).values({name:"Türkiye",code:"TR"}).onConflictDoNothing();
   const owner=await actor(),other=await actor();
-  const [student]=await db.insert(studentsTable).values({userId:owner.user.id,firstName:"TEST",lastName:"RETRY",nationality:"TR",email:owner.user.email}).returning();
-  const [otherStudent]=await db.insert(studentsTable).values({userId:other.user.id,firstName:"TEST",lastName:"OTHER",nationality:"TR",email:other.user.email}).returning();
+  const [student]=await db.insert(studentsTable).values({branchId:branch.id,userId:owner.user.id,firstName:"TEST",lastName:"RETRY",nationality:"TR",email:owner.user.email}).returning();
+  const [otherStudent]=await db.insert(studentsTable).values({branchId:otherBranch.id,userId:other.user.id,firstName:"TEST",lastName:"OTHER",nationality:"TR",email:other.user.email}).returning();
   const [university]=await db.insert(universitiesTable).values({name:`TEST NO SUBMISSION ${run}`,country:"Turkey",isActive:true,status:"open",universityType:"private"}).returning();
   const [program]=await db.insert(programsTable).values({universityId:university.id,name:`TEST RETRY ${run}`,degree:"TEST-AUDIT",isActive:true,tuitionFee:1001,currency:"EUR",commissionRate:13,serviceFeeAmount:3.33}).returning();
   async function request(who=owner,key:string|undefined=randomUUID(),body:Record<string,unknown>={programId:program.id}) {
@@ -51,11 +54,22 @@ test("Course Finder command receipts survive retries and revalidate current auth
   for (const invalid of [[student.id], { id: student.id }, true, false, "1e0"]) {
     assert.equal((await request(admin,randomUUID(),{studentId:invalid,programId:program.id})).status,400);
   }
+  assert.equal((await request(admin,randomUUID(),{studentId:student.id,programId:program.id})).status,403);
+  assert.equal((await request(owner,randomUUID(),{programId:program.id,branchId:otherBranch.id})).status,403);
+  await pool.query("UPDATE students SET branch_id=NULL WHERE id=$1",[student.id]);
+  assert.equal((await request(owner)).status,403);
+  await pool.query("UPDATE students SET branch_id=$1 WHERE id=$2",[branch.id,student.id]);
   assert.deepEqual(await counts(),{apps:0,commissions:0,fees:0,receipts:0,audits:0});
   checks.push("non-scalar-and-invalid-identifiers-fail-before-business-writes");
   const key=randomUUID(),first=await request(owner,key),retry=await request(owner,key);
   assert.equal(first.status,201,JSON.stringify(first.body));assert.equal(retry.status,200,JSON.stringify(retry.body));
   assert.deepEqual(retry.body,first.body);assert.deepEqual(await counts(),{apps:1,commissions:1,fees:1,receipts:1,audits:1});
+  assert.equal(first.body.application.branchId,branch.id);
+  await pool.query("UPDATE applications SET branch_id=$1 WHERE id=$2",[otherBranch.id,first.body.application.id]);
+  assert.equal((await request(owner,key)).status,409);
+  await pool.query("UPDATE applications SET branch_id=$1 WHERE id=$2",[branch.id,first.body.application.id]);
+  assert.equal((await request(owner,key)).status,200);
+  checks.push("command-and-replay-require-the-same-student-branch");
   checks.push("sequential-response-loss-retry-is-one-frozen-result");
   assert.equal(first.body.application.stage,"eligibility_review");
   assert.equal(first.body.eligibilityReceipt.decision,"review_required");
@@ -120,6 +134,7 @@ test("Course Finder command receipts survive retries and revalidate current auth
   checks.push("receipt-update-and-delete-are-rejected");
   const agentUser=await actor("agent");
   const [agency]=await db.insert(agentsTable).values({userId:agentUser.user.id,firstName:"TEST",lastName:"AGENCY",email:agentUser.user.email,status:"active",commissionRate:10}).returning();
+  await db.insert(agentBranchesTable).values({agentId:agency.id,branchId:branch.id});
   await pool.query("UPDATE students SET agent_id=$1 WHERE id=$2",[agency.id,student.id]);
   const agencyKey=randomUUID(),agencyBody={studentId:student.id,programId:program.id};
   const agencyFirst=await request(agentUser,agencyKey,agencyBody);assert.equal(agencyFirst.status,201,JSON.stringify(agencyFirst.body));

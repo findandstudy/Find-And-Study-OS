@@ -1,3 +1,4 @@
+import { lockIntakeActor, handleWriteAuthorityError } from "../lib/writeAuthority";
 import { intakeBranch, requireActiveBranch, requireBranchLinks } from "../lib/branchAssignment";
 import { applicantNationalityContext, courseFinderNationalityScope, NationalitySearchError } from "../lib/courseFinderNationality";
 import { currentApplicationAgencyAuthority } from "../lib/applicationAgencyAuthority";
@@ -940,10 +941,12 @@ router.post("/course-finder/apply", requireAuth, requireRole(...STAFF_ROLES, ...
     return;
   }
 
-  // Authorization — verify the caller may act on this student. The student
-  // self-apply branch above already guarantees ownership; admins are
-  // unrestricted. Everyone else is checked against the same scoping rules
-  // as GET /api/students.
+  // The dossier owns the branch. An explicit conflicting value is never a transfer.
+  if (!student.branchId || (req.body.branchId != null && req.body.branchId !== student.branchId)) {
+    res.status(403).json({ error: "You do not have access to this student" });
+    return;
+  }
+  // Repeat current actor and branch checks under lock for both new and retried commands.
   if (!isStudentRole && !(ADMIN_ROLES as readonly string[]).includes(req.user!.role)) {
     if (student.deletedAt) {
       res.status(403).json({ error: "You do not have access to this student" });
@@ -963,7 +966,7 @@ router.post("/course-finder/apply", requireAuth, requireRole(...STAFF_ROLES, ...
       }
     }
     const visibleBranchIds = await getVisibleBranchIds(req.user!.id, req.user!.role, req.user!);
-    if (!student.branchId || (visibleBranchIds !== null && !visibleBranchIds.includes(student.branchId))) {
+    if (visibleBranchIds !== null && !visibleBranchIds.includes(student.branchId)) {
       res.status(403).json({ error: "You do not have access to this student" });
       return;
     }
@@ -972,12 +975,8 @@ router.post("/course-finder/apply", requireAuth, requireRole(...STAFF_ROLES, ...
   const command = applicationCommandIdentity({ actorUserId: req.user!.id, key: commandKey,
     studentId: student.id, programId: Number(programId), notes: notes || null, uploadedDocumentIds, season: requestedSeason || undefined });
 
-  async function assertCurrentApplicationAuthority(tx: any) {
-    const [actor] = await tx.select({ branchId: usersTable.branchId, isActive: usersTable.isActive, role: usersTable.role, managingAgentId: usersTable.managingAgentId })
-      .from(usersTable).where(eq(usersTable.id, req.user!.id)).for("share");
-    if (!actor?.isActive || actor.role !== req.user!.role) {
-      throw Object.assign(new Error("Application actor authority changed"), { status: 403 });
-    }
+  async function assertCurrentApplicationAuthority(tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) {
+    const actor = await lockIntakeActor(tx, req, "course_finder");
     const [currentStudent] = await tx.select().from(studentsTable).where(eq(studentsTable.id, student.id)).for("update");
     if (!currentStudent || currentStudent.deletedAt || currentStudent.userId !== student.userId || currentStudent.agentId !== student.agentId || currentStudent.assignedToId !== student.assignedToId || currentStudent.branchId !== student.branchId) {
       throw Object.assign(new Error("Student assignment changed; refresh before applying"), { status: 409 });
@@ -987,11 +986,12 @@ router.post("/course-finder/apply", requireAuth, requireRole(...STAFF_ROLES, ...
     if (isAgentRole(actor.role)) {
       if (!agency || !currentStudent.agentId) throw Object.assign(new Error("Agency required"),{status:403});
       await requireBranchLinks(tx, [branch], agency);
-      if (agency !== currentStudent.agentId) await requireBranchLinks(tx, [branch], currentStudent.agentId);
     } else if (actor.role !== "student" && actor.role !== "super_admin" && actor.branchId !== branch) {
       throw Object.assign(new Error("Branch changed"), { status: 403 });
     }
-
+    if (currentStudent.agentId && currentStudent.agentId !== agency) {
+      await requireBranchLinks(tx, [branch], currentStudent.agentId);
+    }
     return currentStudent;
   }
 
@@ -1007,7 +1007,8 @@ router.post("/course-finder/apply", requireAuth, requireRole(...STAFF_ROLES, ...
     await assertCurrentApplicationAuthority(tx);
     const [currentApplication] = await tx.select().from(applicationsTable)
       .where(eq(applicationsTable.id, receipt.applicationId)).for("share");
-    if (!currentApplication || currentApplication.deletedAt || currentApplication.studentId !== student.id) {
+    if (!currentApplication || currentApplication.deletedAt || currentApplication.studentId !== student.id ||
+        currentApplication.branchId !== student.branchId || currentApplication.agentId !== student.agentId) {
       throw Object.assign(new Error("The original application is no longer available"), { status: 409 });
     }
     return receipt.response as Record<string, any>;
@@ -1388,4 +1389,5 @@ router.delete("/wishlists/:programId", requireAuth, async (req, res): Promise<vo
   res.sendStatus(204);
 });
 
+router.use(handleWriteAuthorityError);
 export default router;
