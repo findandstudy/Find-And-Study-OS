@@ -836,7 +836,48 @@ try {
   await list.waitFor({ state: "hidden" });
   assert.equal(await testInput.inputValue(), "/unknown");
   await testInput.fill("");
+  async function verifyTemplateSearch(compact) {
+    const menu = sandboxPage.getByTestId("inbox-reply-templates");
+    const field = menu.getByTestId("inbox-reply-template-search");
+    await field.waitFor();
+    const bounds = await field.evaluate(input => {
+      const frame = input.parentElement;
+      const rect = frame.getBoundingClientRect();
+      const panel = input.closest('[data-testid="inbox-reply-templates"]').getBoundingClientRect();
+      return {
+        focused: document.activeElement === input,
+        font: parseFloat(getComputedStyle(input).fontSize),
+        outline: getComputedStyle(input).outlineWidth,
+        ring: getComputedStyle(frame).boxShadow,
+        inset: Math.min(rect.top - panel.top, rect.left - panel.left, panel.right - rect.right),
+        visible: panel.left >= 0 && panel.right <= innerWidth && panel.top >= 0 && panel.bottom <= innerHeight,
+      };
+    });
+    assert.ok(bounds.focused && bounds.visible && bounds.inset >= 6, JSON.stringify(bounds));
+    assert.equal(bounds.outline, "0px");
+    assert.notEqual(bounds.ring, "none");
+    if (compact) assert.ok(bounds.font >= 16);
+    await field.fill("/OFFER follow");
+    const approved = menu.getByRole("option", { selected: true });
+    await approved.getByText("/offer_follow_up", { exact: true }).waitFor();
+    assert.equal(await menu.getByRole("option").count(), 1);
+    await field.fill("no_such_template");
+    await menu.getByRole("status").waitFor();
+    await field.press("Enter");
+    assert.equal(await field.inputValue(), "no_such_template");
+    const clear = menu.getByRole("button", { name: "Clear", exact: true });
+    if (compact) await clear.tap();
+    else await clear.click();
+    assert.equal(await field.inputValue(), "");
+    assert.ok(await field.evaluate(input => document.activeElement === input));
+    await menu.getByText("/greeting", { exact: true }).waitFor();
+    return field;
+  }
+
   await reply.getByTestId("inbox-templates").click();
+  const templateSearch = await verifyTemplateSearch(false);
+  await templateSearch.fill("welcome");
+  assert.equal(await list.getByRole("option").count(), 1);
   await list.getByText("/offer_follow_up", { exact: true }).click();
   const draftDialog = sandboxPage.getByRole("dialog");
   await draftDialog.getByPlaceholder("{{1}}").fill("Test");
@@ -1067,6 +1108,11 @@ try {
   await threadActions.waitFor();
   await sandboxPage.getByTestId("inbox-thread-action-sheet").getByRole("button", { name: "Close", exact: true }).tap();
 
+  await sandboxPage.getByTestId("inbox-templates").tap();
+  const mobileSearch = await verifyTemplateSearch(true);
+  await mobileSearch.press("Escape");
+  await mobileSearch.waitFor({ state: "hidden" });
+  assert.equal(await mobileReply.inputValue(), "");
   await mobileReply.fill("/offer");
   const approvedOption = sandboxPage.getByTestId("inbox-reply-templates").getByText("/offer_follow_up", { exact: true });
   await approvedOption.waitFor();

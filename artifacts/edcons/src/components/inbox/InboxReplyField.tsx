@@ -22,6 +22,10 @@ interface ReplyTemplate {
 const library = "/api/message-templates?channel=whatsapp&activeOnly=true";
 const approved = (tpl: ReplyTemplate) => tpl.externalTemplateName && tpl.approvalStatus?.toLowerCase() === "approved";
 
+function templateSearchText(text: string) {
+  return text.toLowerCase().replace(/^\//, "").replace(/[\s_-]+/g, " ").trim();
+}
+
 function quickStarts(tr: boolean): ReplyTemplate[] {
   return [
     ["welcome", tr ? "Merhaba, size nasıl yardımcı olabilirim?" : "Hello, how can I help you?"],
@@ -57,6 +61,7 @@ export function InboxReplyField({
   const tr = lang === "tr";
   const { toast } = useToast();
   const input = useRef<HTMLTextAreaElement>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
   const container = useRef<HTMLDivElement>(null);
   const active = useRef<HTMLButtonElement>(null);
   const [cursor, setCursor] = useState(0);
@@ -69,7 +74,7 @@ export function InboxReplyField({
   const match = /(?:^|\s)\/([^/\n]*)$/.exec(value.slice(0, cursor));
   const shortcut = match?.[1];
   const open = !disabled && !(sandbox && windowClosed) && (manual || (!dismissed && shortcut !== undefined));
-  const search = (manual ? query : shortcut ?? "").trim().toLowerCase();
+  const search = templateSearchText(manual ? query : shortcut ?? "");
   const local = useQuery({
     queryKey: [library, actorId, "inbox-replies"],
     queryFn: ({ signal }) => customFetch<{ data: ReplyTemplate[] }>(library, { signal }),
@@ -89,8 +94,8 @@ export function InboxReplyField({
   const options = [
     ...verified,
     ...(!quick.length && !windowClosed && !local.isFetching ? quickStarts(tr) : quick),
-  ].filter(tpl => [tpl.name, tpl.externalTemplateName, tpl.category, tpl.language, tpl.content]
-    .some(field => field?.toLowerCase().includes(search)));
+  ].filter(tpl => !search || [tpl.name, tpl.externalTemplateName, tpl.category, tpl.language, tpl.content]
+    .some(field => field && templateSearchText(field).includes(search)));
   const selected = index < options.length ? index : 0;
   const loading = local.isFetching || available.isFetching;
   const selectedId = options[selected]?.id;
@@ -98,13 +103,13 @@ export function InboxReplyField({
   function close() {
     setManual(false);
     setDismissed(true);
-    setQuery("");
   }
 
   useEffect(() => {
     onMenu(open);
     return () => onMenu(false);
   }, [open, onMenu]);
+  useEffect(() => { if (!manual) setQuery(""); }, [manual]);
   useEffect(() => { setIndex(0); }, [search, open, manual]);
   useEffect(() => {
     active.current?.scrollIntoView({ block: "nearest" });
@@ -202,31 +207,56 @@ export function InboxReplyField({
           className={cn("absolute bottom-[calc(100%+0.4rem)] start-0 z-30 flex min-h-0 w-full flex-col overflow-hidden rounded-xl border bg-popover text-popover-foreground shadow-xl",
             compact ? "max-h-[min(18rem,calc(var(--inbox-visible-height,100dvh)*0.46))] w-[calc(100%+3.125rem)]" : "max-h-[min(20rem,45dvh)]")}>
           {manual && (
-            <div className="flex shrink-0 items-center gap-2 border-b px-3">
-              <Search className="size-4 shrink-0 text-muted-foreground" />
-              <input autoFocus className="min-w-0 flex-1 bg-transparent py-2 text-sm outline-none"
-                placeholder={t("messagesPage.searchTemplates")} aria-label={t("messagesPage.searchTemplates")}
-                {...accessibility} value={query} onChange={e => setQuery(e.target.value)} onKeyDown={onKey} />
-              <button type="button" className="p-1" onClick={close} aria-label={tr ? "Kapat" : "Close"}><X className="size-4" /></button>
+            <div className="flex shrink-0 items-center gap-2 border-b p-3">
+              <div className={cn(
+                "flex min-w-0 flex-1 items-center gap-2 rounded-lg border border-input bg-muted/40 ps-3 pe-1 transition-colors",
+                "focus-within:border-primary/60 focus-within:bg-popover focus-within:ring-2 focus-within:ring-primary/15",
+                compact ? "h-[42px]" : "h-11",
+              )}>
+                <label htmlFor={listId + "-search"} className="grid h-full shrink-0 cursor-text place-items-center text-muted-foreground">
+                  <Search aria-hidden="true" className="size-5" />
+                </label>
+                <input ref={searchInput} id={listId + "-search"} autoFocus autoComplete="off" role="combobox" aria-expanded={open}
+                  data-testid="inbox-reply-template-search"
+                  className={cn("h-full min-w-0 flex-1 bg-transparent text-foreground placeholder:text-muted-foreground focus:!outline-none",
+                    compact ? "text-[16px]" : "text-[13px]")}
+                  placeholder={t("messagesPage.searchTemplates")} aria-label={t("messagesPage.searchTemplates")}
+                  {...accessibility} value={query} onChange={e => setQuery(e.target.value)} onKeyDown={onKey} />
+                {query && (
+                  <button type="button" className="h-9 shrink-0 rounded-md px-2 text-xs font-semibold text-primary hover:bg-primary/10"
+                    onMouseDown={e => e.preventDefault()} onClick={() => {
+                      setQuery("");
+                      searchInput.current?.focus({ preventScroll: true });
+                    }}>
+                    {t("phone.clearSearch")}
+                  </button>
+                )}
+              </div>
+              <button type="button" aria-label={t("common.close")} title={t("common.close")}
+                className={cn("grid shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground",
+                  compact ? "size-[42px]" : "size-10")}
+                onClick={() => { close(); input.current?.focus({ preventScroll: true }); }}>
+                <X aria-hidden="true" className="size-5" />
+              </button>
             </div>
           )}
-          <div id={listId} role="listbox" aria-label={t("messagesPage.template")} className="min-h-0 overflow-y-auto overscroll-contain p-1">
+          <div id={listId} role="listbox" aria-label={t("messagesPage.template")} className="min-h-0 overflow-y-auto overscroll-contain p-1.5">
             {options.map((tpl, i) => (
               <button type="button" role="option" key={tpl.id} id={listId + "-" + tpl.id} aria-selected={i === selected}
                 ref={i === selected ? active : undefined} tabIndex={-1}
                 onMouseDown={e => e.preventDefault()} onClick={() => void choose(tpl)}
-                className={cn("flex w-full items-start gap-2 rounded-lg px-2 py-2 text-start hover:bg-muted", i === selected && "bg-primary/10")}>
-                <FileText className="mt-0.5 size-4 shrink-0 text-primary" />
+                className={cn("flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-start hover:bg-muted", i === selected && "bg-primary/[0.07]")}>
+                <FileText aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-primary" />
                 <span className="min-w-0 flex-1">
                   <span className="flex items-center gap-1.5">
-                    <span className="truncate text-xs font-semibold">/{tpl.externalTemplateName || tpl.name}</span>
+                    <span className="truncate text-[13px] font-semibold leading-5">/{tpl.externalTemplateName || tpl.name}</span>
                     <span className={cn("shrink-0 rounded-full px-1.5 text-[10px] font-medium", tpl.externalTemplateName
                       ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" : "bg-primary/10 text-primary")}>
                       {tpl.externalTemplateName ? tr ? "Onaylı" : "Approved" : tr ? "Hazır yanıt" : "Quick reply"}
                     </span>
                     {tpl.language && <span className="shrink-0 text-[10px] uppercase text-muted-foreground">{tpl.language}</span>}
                   </span>
-                  <span className="block truncate text-xs text-muted-foreground">{tpl.content}</span>
+                  <span className="mt-0.5 block truncate text-[12px] leading-5 text-muted-foreground">{tpl.content}</span>
                 </span>
               </button>
             ))}
@@ -239,7 +269,7 @@ export function InboxReplyField({
             }}>{t("messagesPage.failedToLoadTemplates")} · {t("common.retry")}</button>
           )}
           {!loading && !options.length && !local.isError && !available.isError && (
-            <p className="px-3 pb-2 text-xs text-muted-foreground">{tr ? "Uygun şablon bulunamadı." : "No matching active template"}</p>
+            <p role="status" className="px-3 pb-4 pt-1 text-center text-sm text-muted-foreground">{tr ? "Uygun şablon bulunamadı." : "No matching active template"}</p>
           )}
         </div>
       )}
