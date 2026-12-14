@@ -656,11 +656,12 @@
     {
       "path": "artifacts/api-server/src/lib/notifications/pipelineNotices.ts",
       "ownership": "external_integration",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Admissions Platform",
       "externalPilot": "quarantine",
-      "note": "Processes notification intents with email/WhatsApp execution and a worker timer. Existing execution checks and test carriers remain required; real delivery stays quarantined."
+      "note": "Pipeline notifications require current tenant, stage, entity and audience scope. Lease expiry, context drift, channel state and tenant-bound recovery checked before provider dispatch. Staging test-postgres-pipeline-notices covers cross-tenant recovery, changes to actor branch and expired claims with synthetic delivery. External pilot stays closed.",
+      "reviewSha256": "240ee04bbd34abbb3f45607361df5c3783591e65ccd90d85da9745ef565f9924"
     },
     {
       "path": "artifacts/api-server/src/lib/notifications/smtpTestEmail.ts",
@@ -2245,18 +2246,22 @@
     {
       "path": "lib/portal-runner/src/profile.ts",
       "ownership": "external_integration",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Portal Automation",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "reviewSha256": "d7432e8435fc2570587c1c2b0b1cdc767b61530acb1e1514f5e3bf710775116b",
+      "note": "Temporary document materialization is bound to the issued job or verified diagnostic target and current student, branch, agency and application scope. Only approved evidence is eligible. Signed, same-origin, bounded downloads and cleanup. Staging test-portal-profile-review-postgres covers approval and target drift without external submission. External pilot stays closed."
     },
     {
       "path": "lib/portal-runner/src/runner.ts",
       "ownership": "external_integration",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Portal Automation",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "reviewSha256": "70ab8243f76259a5bdaa923fb48bd709b7b3c9af5d49d7c87cccf6adfbf9034c",
+      "note": "Submission requires an issued verifier for the exact operation, renewed before provider actions. Pending mandatory evidence defers only the current lease and records an atomic audit entry. Staging test-portal-profile-review-postgres covers unissued verification, stale claims, re-approval and document binding. External pilot stays closed."
     },
     {
       "path": "artifacts/portal-automation-worker/src/worker.ts",
