@@ -68,6 +68,103 @@ test("staging access boundaries with disposable organisations and sessions", asy
   const [note]=await db.insert(notesTable).values({
     resourceId:foreign.id,resourceType:"student",content:"branch-only",authorId:manager.id,isInternal:true
   }).returning();
+  await t.test("document labels and extensions never inherit object properties or bidi overrides",async()=>{
+    const { getDocLabel, normalizeDocumentTypeKey, buildDocName } = await import("../src/lib/docNaming");
+    for (const key of ["__proto__","constructor","toString"]) {
+      assert.equal(typeof getDocLabel(key),"string");
+      assert.equal(normalizeDocumentTypeKey(key),key.toLowerCase());
+      assert.doesNotMatch(buildDocName("Test",key,key),/native code|object Object/);
+    }
+    const name=buildDocName("Test/\\Name\u202e","passport","application/pdf");
+    assert.doesNotMatch(name,/[\/\\\u202e]/);
+    assert.match(name,/\.pdf$/);
+  });
+
+  await t.test("operations totals, pagination, record assignments and documents share the live branch scope",async()=>{
+    const admin = await actor("admin");
+    const marker = "scope"+randomUUID().slice(0,8);
+    const [own,other,broken,orphan] = await db.insert(applicationsTable).values([
+      {studentId:mine.id,branchId:local.id},{studentId:foreign.id,branchId:away.id},
+      {studentId:foreign.id,branchId:local.id},{studentId:mine.id,branchId:null},
+    ].map(record=>({...record,assignedToId:staff.id,deadline:"2000-01-01",programName:marker}))).returning();
+    await db.insert(documentsTable).values([mine,foreign].map(s=>({studentId:s.id,name:marker,
+      status:"pending",type:"other",fileData:"dGVzdA==",mimeType:"text/plain"})));
+    const work = async (source:string, who=admin) => {
+      const page=await request(who,"/operations/work-items?source="+source+"&search="+marker+"&limit=1");
+      assert.equal(page.status,200);
+      return page.data;
+    };
+    const change = (apps:boolean,docs:boolean,others:boolean) => db.update(usersTable).set({permissionOverrides:{
+      "applications.view":apps,"documents.view":docs,"records.view_others":others,"records.view_unassigned":true,
+    }}).where(eq(usersTable.id,admin.id));
+    await change(true,true,true);
+    const apps=await work("application");
+    assert.equal(apps.meta.total,1);
+    assert.equal(apps.items[0].applicationId,own.id);
+    assert.equal(apps.meta.nextCursor,null);
+    assert.equal((await work("document")).meta.total,1);
+    assert.equal((await work("application",staff)).meta.total,1);
+    await change(true,false,false);
+    assert.equal((await work("application")).meta.total,0);
+    assert.equal((await work("document")).summary.documents,0);
+    await change(false,true,true);
+    assert.equal((await work("application")).summary.applications,0);
+    assert.equal((await work("document")).meta.total,1);
+    await change(true,true,true);
+    await db.update(applicationsTable).set({branchId:away.id}).where(eq(applicationsTable.id,own.id));
+    assert.equal((await work("application")).meta.total,0);
+    assert.ok(other.id && broken.id && orphan.id);
+  });
+
+  await t.test("bound visa cases check the current agency chain and document switch under lock",async()=>{
+    const { readVisaStageContext } = await import("../src/lib/visaPreparation/stageContext");
+    const { resolveVisaPortalActor } = await import("../src/lib/visaPreparation/portalIdentity");
+    const { readSyntheticApplication } = await import("../src/lib/visaPreparation/applicationBridge");
+    const parent=await agency("agent"), partner=await agency("sub_agent",parent.id);
+    const member=await actor("agent_staff",parent.id,["applications","documents"]);
+    const synthetic = () => "test-"+randomUUID()+"@example.invalid";
+    for (const id of [parent.owner.id, partner.owner.id, member.id]) {
+      await db.update(usersTable).set({email:synthetic()}).where(eq(usersTable.id,id));
+    }
+    await db.update(agentsTable).set({email:synthetic(),notes:"TEST agency"}).where(eq(agentsTable.id,partner.id));
+    const [student]=await db.insert(studentsTable).values({
+      firstName:"TEST",lastName:"Visa",email:synthetic(),agentId:partner.id,branchId:local.id,
+    }).returning();
+    const [record]=await db.insert(applicationsTable).values({
+      studentId:student.id,agentId:partner.id,branchId:local.id,notes:"TEST application",
+    }).returning();
+    const [lead] = (await pool.query(`INSERT INTO leads(first_name,last_name,email,converted_student_id,branch_id)
+      VALUES ('TEST','Visa',$1,$2,$3) RETURNING id`,[synthetic(),student.id,local.id])).rows;
+    const item = {application:{recordBinding:{studentId:student.id,applicationId:record.id}}} as Parameters<typeof resolveVisaPortalActor>[1];
+    const client=await pool.connect();
+    const access=async()=> (await resolveVisaPortalActor(client,item,{id:member.id,role:"agent_staff",synthetic:true})).recordAccess;
+    try {
+      assert.equal((await readSyntheticApplication(client,record.id)).id,record.id);
+      const source=() => readVisaStageContext(client,{entityType:"lead",recordId:String(lead.id)},record);
+      assert.equal((await source()).trigger?.entityType,"lead");
+      await pool.query("UPDATE leads SET branch_id=$2 WHERE id=$1",[lead.id,away.id]);
+      await assert.rejects(source(),/application_binding_changed/);
+      assert.equal((await access())?.agencyDocuments,true);
+      await db.update(usersTable).set({permissionOverrides:{documents:false}}).where(eq(usersTable.id,member.id));
+      const restricted=await access();
+      assert.equal(restricted?.agency,true);
+      assert.equal(restricted?.agencyDocuments,false);
+      await db.update(usersTable).set({permissionOverrides:{applications:false}}).where(eq(usersTable.id,member.id));
+      assert.equal((await access())?.agency,false);
+      await db.update(usersTable).set({permissionOverrides:null}).where(eq(usersTable.id,member.id));
+      for (const id of [parent.id,partner.id]) {
+        await db.update(agentBranchesTable).set({branchId:away.id}).where(eq(agentBranchesTable.agentId,id));
+        assert.equal((await access())?.agency,false);
+        if (id===partner.id) await assert.rejects(readSyntheticApplication(client,record.id),/synthetic_application_required/);
+        await db.update(agentBranchesTable).set({branchId:local.id}).where(eq(agentBranchesTable.agentId,id));
+      }
+      assert.equal((await access())?.agency,true);
+      await db.update(applicationsTable).set({branchId:away.id}).where(eq(applicationsTable.id,record.id));
+      assert.equal(await access(),undefined);
+      await assert.rejects(readSyntheticApplication(client,record.id),/synthetic_application_required/);
+    } finally { client.release(); }
+  });
+
   await t.test("settings access is rechecked independently of the admin role", async () => {
     const admin = await actor("admin");
     const change = (view:boolean, edit:boolean) => db.update(usersTable).set({

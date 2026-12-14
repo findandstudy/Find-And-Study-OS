@@ -20,6 +20,13 @@ export async function currentApplicationAgencyAuthority(executor: Executor, acto
     if (!ownAgency || duplicate || ownAgency.deletedAt || ownAgency.status !== "active" || ownAgency.accessTier !== "full" ||
         (actor.role === "agent" && ownAgency.parentAgentId != null) || (actor.role === "sub_agent" && !ownAgency.parentAgentId))
         throw Object.assign(new Error("Current agency authority is unavailable"), { status: 403 });
+    if (ownAgency.parentAgentId != null) {
+        const [parent] = await executor.select(projection).from(agentsTable)
+            .where(eq(agentsTable.id, ownAgency.parentAgentId)).for("share");
+        if (!parent || parent.deletedAt || parent.parentAgentId != null || parent.status !== "active" ||
+            parent.accessTier !== "full" || !(await activeAgencyBranches(executor, parent.id)).length)
+            throw Object.assign(new Error("Current agency authority is unavailable"), { status: 403 });
+    }
     const [studentAgency] = studentAgentId == null ? [] : await executor.select(projection).from(agentsTable).where(eq(agentsTable.id, studentAgentId)).for("share");
     const parentMaySeeChild = !ownAgency.parentAgentId && (actor.role === "agent" || actor.role === "agent_staff");
     if (!studentAgency || studentAgency.accessTier !== "full" || studentAgency.deletedAt || studentAgency.status !== "active" || (studentAgency.id !== ownAgency.id && !(parentMaySeeChild && studentAgency.parentAgentId === ownAgency.id))) {

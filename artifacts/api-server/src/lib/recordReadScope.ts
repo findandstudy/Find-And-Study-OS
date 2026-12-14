@@ -43,6 +43,7 @@ export function applicationInStaffBranchScope(visibleBranchIds: number[]) {
     inArray(applicationsTable.branchId, visibleBranchIds),
     sql`EXISTS (
       SELECT 1 FROM students scoped_student
+      JOIN branches active_branch ON active_branch.id = scoped_student.branch_id AND active_branch.archived_at IS NULL
       WHERE scoped_student.id = ${applicationsTable.studentId}
         AND scoped_student.deleted_at IS NULL
         AND scoped_student.branch_id = ${applicationsTable.branchId}

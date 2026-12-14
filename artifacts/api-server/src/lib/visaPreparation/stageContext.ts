@@ -26,8 +26,10 @@ export async function readVisaStageContext(
     if (binding.recordId !== String(app.studentId)) fail();
     const row = (
       await client.query(
-        `SELECT status FROM students WHERE id=$1 AND deleted_at IS NULL FOR SHARE`,
-        [app.studentId],
+        `SELECT s.status FROM students s JOIN branches b ON b.id=s.branch_id AND b.archived_at IS NULL
+         JOIN applications a ON a.student_id=s.id AND a.branch_id=s.branch_id AND a.deleted_at IS NULL
+         WHERE s.id=$1 AND s.deleted_at IS NULL AND a.id=$2 FOR SHARE OF s,b,a`,
+        [app.studentId,app.id],
       )
     ).rows[0];
     if (!row) fail();
@@ -36,9 +38,13 @@ export async function readVisaStageContext(
   if (kind === "lead") {
     const row = (
       await client.query(
-        `SELECT status FROM leads WHERE id=$1 AND converted_student_id=$2
-      AND deleted_at IS NULL AND first_name ~* '^TEST\\y' AND email ~* '@example[.]invalid$' FOR SHARE`,
-        [binding.recordId, app.studentId],
+        `SELECT l.status FROM leads l
+      JOIN students s ON s.id=l.converted_student_id AND s.branch_id=l.branch_id AND s.deleted_at IS NULL
+      JOIN applications a ON a.student_id=s.id AND a.branch_id=l.branch_id AND a.deleted_at IS NULL
+      JOIN branches b ON b.id=l.branch_id AND b.archived_at IS NULL
+      WHERE l.id=$1 AND s.id=$2 AND a.id=$3
+      AND l.deleted_at IS NULL AND l.first_name ~* '^TEST\\y' AND l.email ~* '@example[.]invalid$' FOR SHARE OF l,s,a,b`,
+        [binding.recordId, app.studentId, app.id],
       )
     ).rows[0];
     if (!row) fail();
@@ -105,8 +111,9 @@ export async function availableVisaStageContexts(
   );
   const leads = (
     await client.query(
-      `SELECT id FROM leads WHERE converted_student_id=$1 AND deleted_at IS NULL
-    AND first_name ~* '^TEST\\y' AND email ~* '@example[.]invalid$' ORDER BY id LIMIT 100`,
+      `SELECT l.id FROM leads l JOIN students s ON s.id=l.converted_student_id AND s.branch_id=l.branch_id
+    WHERE s.id=$1 AND s.deleted_at IS NULL AND l.deleted_at IS NULL
+    AND l.first_name ~* '^TEST\\y' AND l.email ~* '@example[.]invalid$' ORDER BY l.id LIMIT 100`,
       [app.studentId],
     )
   ).rows;

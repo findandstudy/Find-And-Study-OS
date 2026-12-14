@@ -87,8 +87,9 @@ try {
     {
       actorUserId: actor.id,
       actorRole: actor.role,
+      grants: new Set(["applications.view","documents.view"]),
       visibleBranchIds:
-        actor.role === "super_admin" || actor.role === "admin" ? null : [],
+        actor.role === "super_admin" ? null : [],
     },
     firstQuery,
   );
@@ -112,8 +113,9 @@ try {
       {
         actorUserId: actor.id,
         actorRole: actor.role,
+        grants: new Set(["applications.view","documents.view"]),
         visibleBranchIds:
-          actor.role === "super_admin" || actor.role === "admin" ? null : [],
+          actor.role === "super_admin" ? null : [],
       },
       parseOperationsWorkQuery({ limit: "10", cursor: first.meta.nextCursor }),
     );
@@ -130,6 +132,7 @@ try {
     {
       actorUserId: actor.id,
       actorRole: "staff",
+      grants: new Set(["applications.view","documents.view"]),
       visibleBranchIds: [],
     },
     parseOperationsWorkQuery({ limit: "10", scope: "mine" }),

@@ -91,7 +91,7 @@ const LEGACY_DOC_TYPE_ALIASES: Record<string, string> = {
 export function normalizeDocumentTypeKey(value: unknown): string {
   const key = String(value ?? "").trim().toLowerCase();
   if (!key) return "";
-  return LEGACY_DOC_TYPE_ALIASES[key] ?? key;
+  return Object.hasOwn(LEGACY_DOC_TYPE_ALIASES, key) ? LEGACY_DOC_TYPE_ALIASES[key] : key;
 }
 
 /**
@@ -113,7 +113,7 @@ async function loadDbLabels(): Promise<Record<string, string>> {
     const { db } = mod as { db: { execute: (q: unknown) => Promise<{ rows: { value: string; metadata: { label?: unknown } | null }[] }> } };
     const sqlMod = await import("drizzle-orm");
     const result = await db.execute(sqlMod.sql`SELECT value, metadata FROM catalog_options WHERE category = 'documents' AND is_active = true`);
-    const map: Record<string, string> = {};
+    const map: Record<string, string> = Object.create(null);
     for (const row of result.rows ?? []) {
       const label = row.metadata && typeof row.metadata.label === "string" ? row.metadata.label : null;
       if (label) map[String(row.value).toLowerCase()] = label;
@@ -137,13 +137,13 @@ export function getDocLabel(docType: string | null | undefined): string {
   if (!docType) return "Document";
   const key = String(docType).toLowerCase().trim();
   // Prefer admin-managed label, fall back to hardcoded map, then humanise.
-  if (dbLabelCache && dbLabelCache[key]) {
+  if (dbLabelCache && Object.hasOwn(dbLabelCache,key) && dbLabelCache[key]) {
     void loadDbLabels(); // refresh in background when stale
     return dbLabelCache[key];
   }
   // Trigger background load on cache miss (non-blocking).
   void loadDbLabels();
-  if (DOC_LABELS[key]) return DOC_LABELS[key];
+  if (Object.hasOwn(DOC_LABELS,key) && DOC_LABELS[key]) return DOC_LABELS[key];
   // Friendly fallback: turn `military_status_document` into
   // `Military Status Document`.
   return key
@@ -157,7 +157,8 @@ export function getDocLabel(docType: string | null | undefined): string {
 
 function extFromMime(mimeType: string | null | undefined): string {
   if (!mimeType) return "";
-  return EXT_BY_MIME[String(mimeType).toLowerCase()] || "";
+  const key = String(mimeType).toLowerCase();
+  return Object.hasOwn(EXT_BY_MIME,key) ? EXT_BY_MIME[key] : "";
 }
 
 /**
@@ -168,6 +169,7 @@ function extFromMime(mimeType: string | null | undefined): string {
 function sanitizeNameComponent(s: string, max = 80): string {
   return String(s ?? "")
     .replace(/[\\/<>:"|?*\x00-\x1f]/g, " ")
+    .replace(/[\u202a-\u202e\u2066-\u2069]/g, "")
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, max);

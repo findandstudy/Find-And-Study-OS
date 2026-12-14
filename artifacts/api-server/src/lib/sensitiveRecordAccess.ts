@@ -6,6 +6,7 @@ import {
 } from "@workspace/db";
 import { and, eq, inArray, isNull, or, sql, type AnyColumn, type SQL } from "drizzle-orm";
 import { getVisibleBranchIds } from "./branchScope";
+import { applicationInStaffBranchScope } from "./recordReadScope";
 import { boundSignature } from "./signedArtifactScope";
 import { getEffectivePermissionSet } from "./permissions";
 
@@ -50,7 +51,9 @@ export function recordScope(
 ): SQL {
   return and(
     isNull(table.deletedAt),
-    branches === null ? undefined : inArray(table.branchId, branches),
+    branches === null ? undefined : table === applicationsTable
+      ? applicationInStaffBranchScope(branches)
+      : inArray(table.branchId, branches),
     branches === null || grants.has("records.view_others") ? undefined :
       or(eq(table.assignedToId, userId), grants.has("records.view_unassigned") ? isNull(table.assignedToId) : undefined),
     branches !== null && !grants.has("records.view_unassigned") ? sql`${table.assignedToId} is not null` : undefined,

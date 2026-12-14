@@ -183,6 +183,7 @@ test("read model uses parameterized scope and emits a stable next cursor", async
       actorUserId: 4,
       actorRole: "manager",
       visibleBranchIds: [2, 3],
+      grants: new Set(["applications.view"]),
     },
     query,
     NOW,
@@ -199,8 +200,9 @@ test("read model uses parameterized scope and emits a stable next cursor", async
     [2, 3],
     NOW.toISOString(),
   ]);
-  assert.equal(calls[1]?.values[8], null);
-  assert.equal(calls[1]?.values[10], 3);
+  assert.deepEqual(calls[1]?.values[8], ["applications.view"]);
+  assert.equal(calls[1]?.values[9], null);
+  assert.equal(calls[1]?.values[11], 3);
 
   const decoded = decodeOperationsWorkCursor(
     page.meta.nextCursor!,

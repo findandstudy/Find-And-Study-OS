@@ -202,10 +202,12 @@
     {
       "path": "artifacts/api-server/src/lib/docNaming.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "allowlisted_global",
       "risk": "high",
       "owner": "Platform Engineering",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "reviewSha256": "b5daeae3d4cb6aed65569b902c0f04cdce95d220bcd539cde2f4f923b8821109",
+      "note": "Reads labels of active document types only. No record or file mutation. Staging tests cover inherited keys, filename separators and bidi controls. No external pilot."
     },
     {
       "path": "artifacts/api-server/src/lib/documentAiRuntime.ts",
@@ -1291,11 +1293,12 @@
     {
       "path": "artifacts/api-server/src/lib/visaPreparation/applicationBridge.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Visa Preparation",
       "externalPilot": "quarantine",
-      "note": "Reads synthetic applications and final-document evidence and validates application bindings. Conservative query surfaces; synthetic binding does not authorize a live cohort."
+      "note": "Read-only synthetic application and final-document bridge with active matching branch and verified agency on activation. Tests cover stale identity, branch or link loss, and evidence changes. No external pilot.",
+      "reviewSha256": "33450578f09a1a6456f6d599c58ee4e464f879b03e82acd8c8f04fc28f3a0695"
     },
     {
       "path": "artifacts/api-server/src/lib/visaPreparation/catalog.ts",
@@ -1327,11 +1330,12 @@
     {
       "path": "artifacts/api-server/src/lib/visaPreparation/portalIdentity.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Visa Preparation",
       "externalPilot": "quarantine",
-      "note": "Resolves portal actors and agency/student relationships using SQL. Existing actor/ownership checks remain mandatory; classification does not grant access."
+      "note": "Synthetic dossier ownership read under lock with live account, branch, parent, agency and independent member switches. Covered by test-visa-portal-identity and staged active link revocation tests. No external pilot.",
+      "reviewSha256": "9dcacb67bac51c1acaf7b9f610821b5dfee51e0f4061e56bb8a8b8a261a63f8b"
     },
     {
       "path": "artifacts/api-server/src/lib/visaPreparation/reportBranding.ts",
@@ -1809,11 +1813,12 @@
     {
       "path": "artifacts/api-server/src/routes/operations.ts",
       "ownership": "mixed_legacy",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Operations",
       "externalPilot": "quarantine",
-      "note": "Unified work actions remain behind authenticated legacy scope until the signed active-context corridor is adopted."
+      "note": "Read-only repeatable snapshot and shared filtered CTE for data and counts. Only super admin has global application scope. Access cases cover mixed branches, missing branch, assignment and independent document grants. Legacy route remains quarantined. No external pilot.",
+      "reviewSha256": "d23e7718f9a27a652071ac73a55756141b7e7cbadcb9ddbfc597d3be50878890"
     },
     {
       "path": "artifacts/api-server/src/routes/personFeed.ts",

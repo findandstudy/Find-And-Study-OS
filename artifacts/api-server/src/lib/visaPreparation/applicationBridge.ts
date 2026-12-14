@@ -34,8 +34,9 @@ export async function readSyntheticApplication(
       `SELECT a.id, a.student_id AS "studentId", a.stage,
     a.country, a.university_name AS institution, a.program_name AS program,
     a.agent_id AS "agentId", a.notes, s.first_name || ' ' || s.last_name AS name, s.email
-    FROM applications a JOIN students s ON s.id=a.student_id
-    WHERE a.id=$1 AND a.deleted_at IS NULL AND s.deleted_at IS NULL FOR SHARE OF a,s`,
+    FROM applications a JOIN students s ON s.id=a.student_id AND s.branch_id=a.branch_id
+    JOIN branches b ON b.id=a.branch_id AND b.archived_at IS NULL
+    WHERE a.id=$1 AND a.deleted_at IS NULL AND s.deleted_at IS NULL FOR SHARE OF a,s,b`,
       [id],
     )
   ).rows[0];
@@ -47,12 +48,14 @@ export async function readSyntheticApplication(
         await client.query(
           `SELECT g.id FROM agents g
       JOIN users u ON u.id=g.user_id JOIN students s ON s.id=$2
+      JOIN agent_branches ab ON ab.agent_id=g.id AND ab.branch_id=s.branch_id
       WHERE g.id=$1 AND s.agent_id=g.id AND g.status='active' AND g.deleted_at IS NULL
         AND u.is_active=true AND u.deleted_at IS NULL AND u.email_verified=true
-        AND u.role IN ('agent','sub_agent')
+        AND g.access_tier='full'
+        AND ((u.role='agent' AND g.parent_agent_id IS NULL) OR (u.role='sub_agent' AND g.parent_agent_id IS NOT NULL))
         AND u.email ~* '^test[-+][^@]+@example[.]invalid$'
         AND g.email ~* '^test[-+][^@]+@example[.]invalid$'
-        AND g.notes ~* 'TEST' FOR SHARE OF g,u,s`,
+        AND g.notes ~* 'TEST' FOR SHARE OF g,u,s,ab`,
           [row.agentId, row.studentId],
         )
       ).rowCount,

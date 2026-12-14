@@ -43,6 +43,7 @@ export type OperationsWorkScope = {
   actorUserId: number;
   actorRole: string;
   visibleBranchIds: number[] | null;
+  grants: ReadonlySet<string>;
 };
 
 export type OperationsWorkItem = {
@@ -242,7 +243,8 @@ WITH params AS (
     $1::int AS actor_id,
     $2::text AS actor_role,
     $3::int[] AS visible_branch_ids,
-    $4::timestamptz AS as_of
+    $4::timestamptz AS as_of,
+    $9::text[] AS grants
 ),
 visible_applications AS MATERIALIZED (
   SELECT
@@ -276,41 +278,34 @@ visible_applications AS MATERIALIZED (
       ELSE ''
     END AS identity
   FROM applications application
-  LEFT JOIN students student ON student.id = application.student_id
+  JOIN students student ON student.id = application.student_id AND student.deleted_at IS NULL
   LEFT JOIN users owner ON owner.id = COALESCE(application.assigned_to_id, student.assigned_to_id)
   LEFT JOIN pipeline_stages stage
     ON stage.entity_type = 'application' AND stage.key = application.stage
   CROSS JOIN params scope
   WHERE application.deleted_at IS NULL
+    AND 'applications.view' = ANY(scope.grants)
     AND (
-      scope.visible_branch_ids IS NULL
-      OR application.branch_id IS NULL
-      OR application.branch_id = ANY(scope.visible_branch_ids)
-      OR student.branch_id = ANY(scope.visible_branch_ids)
-      OR EXISTS (
-        SELECT 1
-        FROM users application_assignee
-        WHERE application_assignee.id = application.assigned_to_id
-          AND application_assignee.branch_id = ANY(scope.visible_branch_ids)
-      )
-      OR EXISTS (
-        SELECT 1
-        FROM users student_assignee
-        WHERE student_assignee.id = student.assigned_to_id
-          AND student_assignee.branch_id = ANY(scope.visible_branch_ids)
-      )
+      scope.actor_role = 'super_admin'
       OR (
-        application.branch_id IS NOT NULL
-        AND NOT EXISTS (
-          SELECT 1
-          FROM users branch_staff
-          WHERE branch_staff.branch_id = application.branch_id
-            AND branch_staff.deleted_at IS NULL
-            AND branch_staff.is_active = true
-            AND branch_staff.role IN ('staff', 'consultant', 'manager', 'admin', 'editor', 'accountant')
-        )
+        application.branch_id = ANY(scope.visible_branch_ids)
+        AND student.branch_id = application.branch_id
+        AND EXISTS (SELECT 1 FROM branches br WHERE br.id=application.branch_id AND br.archived_at IS NULL)
+        AND CASE
+          WHEN COALESCE(application.assigned_to_id,student.assigned_to_id) IS NULL
+            THEN 'records.view_unassigned' = ANY(scope.grants)
+          ELSE COALESCE(application.assigned_to_id,student.assigned_to_id) = scope.actor_id
+            OR 'records.view_others' = ANY(scope.grants)
+        END
       )
     )
+),
+visible_submissions AS (
+  SELECT s.id, s.status_check_suspended_at, s.university_key, s.status_check_error, s.application_id
+  FROM portal_submissions s
+  JOIN visible_applications a ON a.id=s.application_id
+  WHERE s.deleted_at IS NULL AND s.organization_id IS NULL
+    AND (s.student_id IS NULL OR s.student_id=a.student_id)
 ),
 latest_portal_observations AS MATERIALIZED (
   SELECT DISTINCT ON (observation.submission_id)
@@ -480,14 +475,17 @@ base_items AS (
   CROSS JOIN params scope
   WHERE document.deleted_at IS NULL
     AND LOWER(document.status) IN ('rejected', 'quarantined', 'pending', 'review_required', 'needs_review', 'scanning')
-    AND (
-      scope.actor_role IN ('super_admin', 'admin', 'manager')
-      OR (
-        document.student_id IS NOT NULL
-        AND document_student.deleted_at IS NULL
-        AND document_student.assigned_to_id = scope.actor_id
-      )
-    )
+    AND 'documents.view' = ANY(scope.grants)
+    AND (document.application_id IS NULL OR
+      (application.id IS NOT NULL AND (document.student_id IS NULL OR document.student_id=application.student_id)))
+    AND (scope.actor_role = 'super_admin' OR (
+      document_student.deleted_at IS NULL
+      AND document_student.branch_id = ANY(scope.visible_branch_ids)
+      AND (document_student.assigned_to_id = scope.actor_id OR (
+        scope.actor_role IN ('admin','manager') AND CASE WHEN document_student.assigned_to_id IS NULL
+          THEN 'records.view_unassigned' = ANY(scope.grants) ELSE 'records.view_others' = ANY(scope.grants) END
+      ))
+    ))
 
   UNION ALL
 
@@ -517,11 +515,10 @@ base_items AS (
     '/admin/portal-automation',
     application.id,
     application.effective_owner_id = scope.actor_id
-  FROM portal_submissions submission
+  FROM visible_submissions submission
   JOIN visible_applications application ON application.id = submission.application_id
   CROSS JOIN params scope
   WHERE scope.actor_role IN ('super_admin', 'admin', 'manager')
-    AND submission.deleted_at IS NULL
     AND submission.status_check_suspended_at IS NOT NULL
 
   UNION ALL
@@ -544,12 +541,11 @@ base_items AS (
     application.id,
     false
   FROM latest_portal_observations observation
-  JOIN portal_submissions submission ON submission.id = observation.submission_id
+  JOIN visible_submissions submission ON submission.id = observation.submission_id AND submission.application_id = observation.application_id
   JOIN visible_applications application ON application.id = observation.application_id
   CROSS JOIN params scope
   WHERE scope.actor_role IN ('super_admin', 'admin', 'manager')
     AND NOT observation.identity_verified
-    AND submission.deleted_at IS NULL
 
   UNION ALL
 
@@ -571,6 +567,7 @@ base_items AS (
     application.id,
     false
   FROM portal_lifecycle_proposals proposal
+  JOIN visible_submissions submission ON submission.id = proposal.submission_id AND submission.application_id = proposal.application_id
   JOIN visible_applications application ON application.id = proposal.application_id
   CROSS JOIN params scope
   WHERE scope.actor_role IN ('super_admin', 'admin', 'manager')
@@ -602,7 +599,8 @@ base_items AS (
     AND stage.key = stage_document.stage
     AND stage.tracks_offer_expiry = true
   CROSS JOIN params scope
-  WHERE stage_document.valid_until IS NOT NULL
+  WHERE 'documents.view' = ANY(scope.grants)
+    AND stage_document.valid_until IS NOT NULL
     AND stage_document.valid_until > scope.as_of - interval '7 days'
     AND stage_document.valid_until <= scope.as_of + interval '30 days'
 ),
@@ -691,6 +689,7 @@ export async function readOperationsWorkPage(
     query.severity,
     query.source,
     query.scope,
+    [...scope.grants],
   ];
 
   const summaryResult = await client.query<SummaryRow>(
@@ -733,12 +732,12 @@ export async function readOperationsWorkPage(
      FROM ranked_items
      WHERE ${FILTER_SQL}
        AND (
-         $9::bigint IS NULL
-         OR score < $9::bigint
-         OR (score = $9::bigint AND item_key > $10::text)
+         $10::bigint IS NULL
+         OR score < $10::bigint
+         OR (score = $10::bigint AND item_key > $11::text)
        )
      ORDER BY score DESC, item_key ASC
-     LIMIT $11::int`,
+     LIMIT $12::int`,
     [
       ...baseParams,
       cursor?.score ?? null,

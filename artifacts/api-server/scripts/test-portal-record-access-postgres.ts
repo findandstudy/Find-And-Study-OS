@@ -4,7 +4,7 @@ import { once } from "node:events";
 import express from "express";
 import { eq } from "drizzle-orm";
 import {
-  agentsTable, applicationsTable, branchesTable, companyContractsTable,
+  agentBranchesTable, agentsTable, applicationsTable, branchesTable, companyContractsTable,
   db, pool, portalSubmissionsTable, portalUniversitiesTable, studentsTable, usersTable,
 } from "@workspace/db";
 import { visibleNotifications } from "../src/lib/notifications/notificationScope.js";
@@ -30,7 +30,8 @@ test("private portals and contracts use the same scope for lists, counts, detail
     })),
   ).returning();
   const [owner] = await db.insert(agentsTable).values({firstName:"Agency",lastName:"Fixture",userId:agency.id}).returning();
-  const [student] = await db.insert(studentsTable).values({firstName:"Synthetic",branchId:a.id,assignedToId:staff.id,lastName:tag,email:tag+"@example.test"}).returning();
+  await db.insert(agentBranchesTable).values({agentId:owner.id,branchId:a.id});
+  const [student] = await db.insert(studentsTable).values({firstName:"Synthetic",agentId:owner.id,branchId:a.id,assignedToId:staff.id,lastName:tag,email:tag+"@example.test"}).returning();
   const [own,other] = await db.insert(applicationsTable).values([
     {studentId:student.id, branchId:a.id, agentId:owner.id, assignedToId:staff.id},
     {studentId:student.id, branchId:b.id, assignedToId:foreign.id},
@@ -123,6 +124,21 @@ test("private portals and contracts use the same scope for lists, counts, detail
   assert.equal(partner.status,200);
   assert.ok(!("resultJson" in partner.body) && !("meta" in partner.body));
   assert.deepEqual((await call(list+"/universities")).body.data.map((v:any)=>v.key),[key]);
+  await db.update(studentsTable).set({agentId:null}).where(eq(studentsTable.id,student.id));
+  assert.equal((await call(detail)).status,404);
+  await db.update(studentsTable).set({agentId:owner.id,branchId:b.id}).where(eq(studentsTable.id,student.id));
+  assert.equal((await call(detail)).status,404);
+  assert.deepEqual((await call(filtered)).body.data,[]);
+  user={...user,id:staff.id,role:"manager"};
+  assert.equal((await call(detail)).status,404);
+  assert.equal((await call(detail+"/cancel","POST",{})).status,404);
+  user={...user,id:agency.id,role:"agent"};
+  await db.update(studentsTable).set({branchId:a.id}).where(eq(studentsTable.id,student.id));
+  await db.update(agentBranchesTable).set({branchId:b.id}).where(eq(agentBranchesTable.agentId,owner.id));
+  assert.equal((await call(detail)).status,404);
+  assert.deepEqual((await call(list+"/universities")).body.data,[]);
+  await db.update(agentBranchesTable).set({branchId:a.id}).where(eq(agentBranchesTable.agentId,owner.id));
+  assert.equal((await call(detail)).status,200);
   await db.update(agentsTable).set({accessTier:"restricted"}).where(eq(agentsTable.id,owner.id));
   assert.equal((await call(detail)).status,404);
   user={...user,id:staff.id,role:"manager"};

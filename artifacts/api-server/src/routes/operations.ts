@@ -4,6 +4,7 @@ import { pool } from "@workspace/db";
 import type { PoolClient } from "pg";
 import { requireAuth, requireRole } from "../lib/auth";
 import { STAFF_ROLES } from "../lib/roles";
+import { getEffectivePermissionSet } from "../lib/permissions";
 import { getVisibleBranchIds } from "../lib/branchScope";
 import {
   OPERATIONS_WORK_STATEMENT_TIMEOUT_MS,
@@ -13,7 +14,6 @@ import {
 } from "../lib/operationsWorkReadModel";
 
 const router: IRouter = Router();
-const GLOBAL_APPLICATION_ROLES = new Set(["super_admin", "admin"]);
 
 router.get(
   "/operations/work-items",
@@ -38,11 +38,13 @@ router.get(
     }
 
     const user = req.user!;
-    let visibleBranchIds: number[] | null = null;
+    let visibleBranchIds: number[] | null;
+    let grants: ReadonlySet<string>;
     try {
-      if (!GLOBAL_APPLICATION_ROLES.has(user.role)) {
-        visibleBranchIds = await getVisibleBranchIds(user.id, user.role, user);
-      }
+      [visibleBranchIds, grants] = await Promise.all([
+        getVisibleBranchIds(user.id, user.role, user),
+        getEffectivePermissionSet(user),
+      ]);
     } catch (error) {
       console.error("[operations-work] scope resolution failed", {
         code: (error as { code?: string } | null)?.code,
@@ -70,6 +72,7 @@ router.get(
           actorUserId: user.id,
           actorRole: user.role,
           visibleBranchIds,
+          grants,
         },
         query,
       );
