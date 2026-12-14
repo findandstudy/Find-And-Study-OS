@@ -238,9 +238,11 @@ router.get("/staff-cards/:userId", requireAuth, requireStaffCardAdmin, async (re
     .where(eq(staffSalaryPaymentsTable.userId, userId))
     .orderBy(desc(staffSalaryPaymentsTable.payDate));
 
-  const commissions = await db.select().from(staffCommissionsTable)
+  const seeCommissions = await userHasPermission(req.user!, "finance.view") &&
+    await userHasPermission(req.user!, "finance.commissions_view");
+  const commissions = seeCommissions ? await db.select().from(staffCommissionsTable)
     .where(and(eq(staffCommissionsTable.userId, userId), ledgerScope(req.user!, staffCommissionsTable)))
-    .orderBy(desc(staffCommissionsTable.payDate));
+    .orderBy(desc(staffCommissionsTable.payDate)) : [];
 
   const salaryTotals = salaryPayments.reduce((acc, p) => {
     const amt = Number(p.amount) || 0;

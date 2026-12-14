@@ -620,7 +620,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/finance.ts",
-      "sha256": "76e87e470056a94a220b864824a7df91027fbf180e9d9908a5bb683c8a713bb0",
+      "sha256": "4451ad956395dff45eab9fde3a197678358d82180e9882014f92bf90c7e32e61",
       "routeRegistrations": 36,
       "requireAuth": 37,
       "requireRole": 36,
@@ -1175,7 +1175,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/staffCards.ts",
-      "sha256": "67e85252ec19ac08f8f4feb1710cf69b4d8bf6fd7d6156e92cc43bc53fc3f805",
+      "sha256": "4837c49aea3a9fd46389e45c159fae5a2a0b4879db8dafb4fbf18057d8b38b3d",
       "routeRegistrations": 23,
       "requireAuth": 24,
       "requireRole": 1,

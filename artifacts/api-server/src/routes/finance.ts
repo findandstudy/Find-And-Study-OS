@@ -1271,7 +1271,11 @@ router.patch("/commissions/:id", requireAuth, requireRole(...FINANCE_ROLES), req
     }
 
     if (req.body.status === "confirmed" && !req.body.confirmedAt) {
-      updates.confirmedAt = new Date().toISOString();
+      updates.confirmedAt = current.confirmedAt ?? new Date();
+    } else if (updates.confirmedAt != null) {
+      const date = typeof updates.confirmedAt === "string" ? new Date(updates.confirmedAt) : null;
+      if (!date || !Number.isFinite(date.getTime())) throw new FinanceMutationError(400, "Invalid confirmation date");
+      updates.confirmedAt = date;
     }
 
     if (Object.keys(updates).length === 0) { throw new FinanceMutationError(400, "No valid fields"); }

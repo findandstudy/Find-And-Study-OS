@@ -272,6 +272,10 @@ test("staging access boundaries with disposable organisations and sessions", asy
     const { financialTransactionsTable, invoicesTable } = await import("@workspace/db");
     const { canAccessGenericObject } = await import("../src/lib/objectAuthz");
     const root = await actor("super_admin"), admin = await actor("admin"), book = await actor("accountant");
+    // A finance grant permits the action, never another branch. Reuse the same admin session.
+    assert.equal((await request(admin, "/commissions")).status, 403);
+    await db.update(usersTable).set({permissionOverrides:{"finance.commissions_view":true}})
+      .where(eq(usersTable.id,admin.id));
     const season = "2097";
     const name = "TEST-FIN-"+randomUUID();
     const [here, there, missing] = await db.insert(studentsTable).values([
@@ -298,8 +302,8 @@ test("staging access boundaries with disposable organisations and sessions", asy
     const list = "/commissions?season="+season;
     for (const viewer of [book, admin]) {
       const result = await request(viewer,list);
-      assert.equal(result.status,200);
-      assert.equal(result.data.meta.total,1);
+      assert.equal(result.status,200,viewer.role);
+      assert.equal(result.data.meta.total,1,viewer.role);
       assert.deepEqual(result.data.data.map((c:{id:number})=>c.id),[visible.id]);
       for (const row of rows.slice(0,4)) assert.equal((await request(viewer,"/commissions/"+row.id)).status,404);
       assert.equal((await request(viewer,"/service-fees?season="+season)).data.summary.totalServiceFees,100);
@@ -310,6 +314,15 @@ test("staging access boundaries with disposable organisations and sessions", asy
     }
     assert.equal((await request(root,list)).data.meta.total,5);
     assert.equal(await canAccessGenericObject(root,key),true);
+    assert.equal((await request(admin,"/commissions/"+visible.id,"PATCH",{notes:"read only"})).status,403);
+    const confirmed = await request(book,"/commissions/"+visible.id,"PATCH",{notes:"within scope",status:"confirmed"});
+    assert.equal(confirmed.status,200);
+    assert.equal(confirmed.data.confirmedAt,visible.confirmedAt?.toISOString());
+    for (const route of ["university-receivables","agent-payables","staff-payables","university-breakdown","summary"]) {
+      const view = await request(book,"/finance/"+route+"?season="+season);
+      assert.equal(view.status,200,route);
+      assert.doesNotMatch(JSON.stringify(view.data),/ORPHAN|AWAY|UNASSIGNED|INCONSISTENT/);
+    }
     assert.equal((await request(root,"/commissions/"+orphan.id,"PATCH",{notes:"central review"})).status,200);
     assert.equal((await request(book,"/commissions/"+orphan.id,"PATCH",{studentId:here.id})).status,404);
     assert.equal((await request(book,"/commissions/"+visible.id,"PATCH",{studentId:there.id})).status,403);

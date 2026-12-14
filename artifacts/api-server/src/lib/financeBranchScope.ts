@@ -2,7 +2,7 @@ import { alias, PgDialect } from "drizzle-orm/pg-core";
 import { commissionsTable, serviceFeesTable, financialTransactionsTable } from "@workspace/db";
 import { sql, type SQL, type SQLWrapper } from "drizzle-orm";
 import { getAgentRecord } from "./agentVisibility";
-import { isAgentRole } from "./roles";
+import { isAgentRole, isStaffRole } from "./roles";
 
 export type FinanceActor = { id: number; role: string; branchId?: number | null };
 type Viewer = FinanceActor | { agencyId: number };
@@ -12,6 +12,7 @@ type LedgerReferences = {
   agentId?: SQLWrapper;
   subAgentId?: SQLWrapper;
   staffUserId?: SQLWrapper;
+  userId?: SQLWrapper; // staff_commissions payee
 };
 
 const share = (lock: boolean) => lock ? sql`for share` : sql``;
@@ -25,7 +26,7 @@ export function financeBranch(viewer: Viewer, branch: SQLWrapper, lock = false):
         and b.archived_at is null ${share(lock)})`;
   }
   if (viewer.role === "super_admin") return sql`true`;
-  if (isAgentRole(viewer.role)) return sql`false`;
+  if (!isStaffRole(viewer.role)) return sql`false`;
   const session = viewer.branchId === undefined ? sql`` : sql`and fu.branch_id = ${viewer.branchId}`;
   return sql`exists (select 1 from users fu join branches b on b.id = fu.branch_id
     where fu.id = ${viewer.id} and fu.role = ${viewer.role} and fu.is_active and fu.deleted_at is null
@@ -47,8 +48,9 @@ export function resolvedLedgerBranch(row: LedgerReferences, allowed: SQL, lock =
   const application = row.applicationId ? sql`and (${row.applicationId} is null or exists (
     select 1 from applications fa where fa.id = ${row.applicationId} and fa.student_id = fs.id
       and fa.branch_id = fs.branch_id and fa.deleted_at is null ${share(lock)}))` : sql``;
-  const staff = row.staffUserId ? sql`and (${row.staffUserId} is null or exists (
-    select 1 from users fp where fp.id = ${row.staffUserId} and fp.branch_id = fs.branch_id ${share(lock)}))` : sql``;
+  const staffId = row.staffUserId ?? row.userId;
+  const staff = staffId ? sql`and (${staffId} is null or exists (
+    select 1 from users fp where fp.id = ${staffId} and fp.branch_id = fs.branch_id ${share(lock)}))` : sql``;
   return sql`exists (select 1 from students fs where fs.id = ${row.studentId}
     and fs.deleted_at is null and fs.branch_id is not null and (${allowed}) ${application}
     ${agencyLink(row.agentId)} ${agencyLink(row.subAgentId)} ${staff} ${share(lock)})`;
