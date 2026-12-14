@@ -263,6 +263,7 @@ router.post(
       return;
     }
     const preflight = await prepareApplicationPortalPreflight({
+      authority: req,
       applicationId: app.id,
       adapterKey: routedAdapterKey,
       actorUserId: user.id,
@@ -955,6 +956,7 @@ router.post(
     }
     if (retryTarget) {
       const preflight = await prepareApplicationPortalPreflight({
+        authority: req,
         applicationId: retryTarget.applicationId,
         adapterKey: retryTarget.adapterKey ?? "",
         actorUserId: user.id,
@@ -1313,6 +1315,7 @@ router.post(
     // AI calls and object-storage downloads.
     for (const row of docReady) {
       const preflight = await prepareApplicationPortalPreflight({
+        authority: req,
         applicationId: row.applicationId,
         adapterKey: row.adapterKey ?? "",
         actorUserId: user.id,
@@ -1670,6 +1673,7 @@ async function fanOutApplicationToUniversities(
         // so the source application is a safe, mutation-free preflight input.
         // Cache per adapter to avoid repeating AI extraction for every member.
         preflightPromise = prepareApplicationPortalPreflight({
+          authority: req,
           applicationId: srcApp.id,
           adapterKey,
           actorUserId: userId,

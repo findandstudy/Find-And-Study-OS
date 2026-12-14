@@ -507,6 +507,7 @@ export async function enqueueIfEligible(
   // from existing documents into EMPTY CRM fields, re-evaluate, and keep an
   // incomplete application out of the queue.
   const preflight = await prepareApplicationPortalPreflight({
+    authority: { target: targetApp, request: "automatic" },
     applicationId,
     adapterKey: portalUni.adapterKey,
     actorUserId,

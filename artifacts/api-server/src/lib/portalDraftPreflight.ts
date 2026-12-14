@@ -1,3 +1,4 @@
+import type { DraftEvidence } from "./portalEvidenceScope.js";
 import {
   evaluatePortalPreflight,
   type PortalPreflightResult,
@@ -123,6 +124,7 @@ export async function preparePortalDraftPreflight(opts: {
   adapterKey: string;
   draft: DraftApplicationPreflightInput;
   actorUserId: number | null;
+  authority?: DraftEvidence;
   ip?: string;
   autoEnrich?: boolean;
 }): Promise<PreparedPortalDraftPreflight> {
@@ -141,6 +143,7 @@ export async function preparePortalDraftPreflight(opts: {
 
   if (opts.autoEnrich !== false && result.supported && !result.ready) {
     const identity = await autoFillMissingProfileFromPassport({
+      authority: opts.authority,
       studentId: opts.draft.studentId,
       actorUserId: opts.actorUserId,
       ip: opts.ip,
@@ -232,6 +235,7 @@ export async function prepareRoutedPortalDraftPreflight(opts: {
   universityName: string | null;
   draft: DraftApplicationPreflightInput;
   actorUserId: number | null;
+  authority?: DraftEvidence;
   ip?: string;
   autoEnrich?: boolean;
 }): Promise<RoutedPortalDraftPreflight | null> {
@@ -247,6 +251,7 @@ export async function prepareRoutedPortalDraftPreflight(opts: {
   if (!studentRouting) return null;
   const adapterKey = studentRouting.portalUni.adapterKey;
   const preflight = await preparePortalDraftPreflight({
+    authority: opts.authority,
     adapterKey,
     draft: opts.draft,
     actorUserId: opts.actorUserId,

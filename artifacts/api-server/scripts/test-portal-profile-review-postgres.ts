@@ -7,7 +7,7 @@ import { and, eq, sql } from "drizzle-orm";
 assert.equal(process.env.DATABASE_URL,"postgresql://fas_migrator@127.0.0.1:5433/fasos_apply_local");
 assert.equal(process.env.STAGING_AUDIT_DISPOSABLE,"1");
 for(const [key,value] of Object.entries({ALLOW_LIVE_INTEGRATIONS:"false",EMAIL_DELIVERY_DISABLED:"true",BACKGROUND_JOBS_ENABLED:"false"}))assert.equal(process.env[key],value);
-const {db,pool,usersTable,studentsTable,documentsTable,documentProfileReviewsTable,auditLogsTable}=await import("@workspace/db");
+const {db,pool,branchesTable,applicationsTable,usersTable,studentsTable,documentsTable,documentProfileReviewsTable,auditLogsTable}=await import("@workspace/db");
 const {autoFillMissingProfileFromPassport,autoSyncProfileIdentityFromPassport,autoRepairInvalidProfileDatesFromPassport,verifyStudentIdentityAgainstPassport}=await import("../src/lib/portalProfileAutoExtract");
 const {autoFillMissingAddressCity}=await import("../src/lib/portalAddressAutoExtract");
 const {autoFillMissingBirthCityFromDocuments}=await import("../src/lib/portalBirthCityAutoExtract");
@@ -17,11 +17,16 @@ const {feedBus}=await import("../src/lib/feedBus");
 const tag=randomUUID().replaceAll("-","").slice(0,12),checks:string[]=[];
 const oldPassport="O"+tag.slice(0,7).toUpperCase(),newPassport="N"+tag.slice(0,7).toUpperCase(),otherPassport="T"+tag.slice(0,7).toUpperCase();
 const ident=await pool.query("SELECT current_database() name,current_user role");assert.deepEqual(ident.rows[0],{name:"fasos_apply_local",role:"fas_migrator"});
-const actors=await db.insert(usersTable).values(["staff","student"].map((role,i)=>({role,isActive:true,email:`test-portal-review-${tag}-${i}@findandstudy.com`,firstName:"KEEP",lastName:"STUDENT"}))).returning();
-const [student,other]=await db.insert(studentsTable).values([{userId:actors[1].id,assignedToId:actors[0].id,firstName:"KEEP",lastName:"STUDENT",passportNumber:oldPassport,dateOfBirth:"2000-01-01",passportIssueDate:"2020-01-01",passportExpiry:"2030-01-01",nationality:"Pakistan",address:"GUJRAT",addressCity:null,cityOfBirth:null,gender:null,gpa:"3 / 4",highSchool:"KEEP SCHOOL"},{firstName:"OTHER",lastName:"OWNER",passportNumber:otherPassport}]).returning();
+const {WriteAuthorityChanged}=await import("../src/lib/writeAuthority");
+const {portalQueueTarget}=await import("../src/lib/portalQueueScope");
+const [branch,otherBranch]=await db.insert(branchesTable).values([{name:"Review "+tag},{name:"Other "+tag}]).returning();
+const actors=await db.insert(usersTable).values(["staff","student"].map((role,i)=>({role,branchId:branch.id,isActive:true,emailVerified:true,email:`test-portal-review-${tag}-${i}@findandstudy.com`,firstName:"KEEP",lastName:"STUDENT"}))).returning();
+const [student,other]=await db.insert(studentsTable).values([{branchId:branch.id,userId:actors[1].id,assignedToId:actors[0].id,firstName:"KEEP",lastName:"STUDENT",passportNumber:oldPassport,dateOfBirth:"2000-01-01",passportIssueDate:"2020-01-01",passportExpiry:"2030-01-01",nationality:"Pakistan",address:"GUJRAT",addressCity:null,cityOfBirth:null,gender:null,gpa:"3 / 4",highSchool:"KEEP SCHOOL"},{branchId:otherBranch.id,assignedToId:actors[0].id,firstName:"OTHER",lastName:"OWNER",passportNumber:otherPassport}]).returning();
 const proof={firstName:"NEW",lastName:"NAME",passportNumber:newPassport,identityConfidence:"high",confidence:"high",cityOfBirth:"Lahore",cityOfBirthConfidence:"high",dateOfBirth:"1999-01-01",passportIssueDate:"2021-01-01",passportExpiry:"2031-01-01"};
 const [document]=await db.insert(documentsTable).values({studentId:student.id,name:"TEST passport.png",type:"passport",fileData:"OPAQUE INTENTIONALLY NOT AN IMAGE",mimeType:"image/png",status:"pending",confidenceScore:1,extractedData:JSON.stringify(proof)}).returning();
-const options={studentId:student.id,actorUserId:actors[0].id};
+const sessions=await Promise.all(actors.map(user=>createSession({user:user as any,access_token:"TEST ONLY"},user.id)));
+const request={user:actors[0],cookies:{sid:sessions[0]}} as unknown as express.Request;
+const options={studentId:student.id,actorUserId:actors[0].id,authority:{draft:"applications" as const,request}};
 const original=await db.select().from(studentsTable).where(eq(studentsTable.id,student.id));
 const originalDoc=await db.select().from(documentsTable).where(eq(documentsTable.id,document.id));
 const realFetch=globalThis.fetch;let externalAttempts=0,base="";
@@ -31,6 +36,33 @@ let server:ReturnType<typeof express.application.listen>|undefined;
 try{
  for(const filename of ["portalProfileAutoExtract.ts","portalAddressAutoExtract.ts","portalBirthCityAutoExtract.ts"]){const source=readFileSync(new URL(`../src/lib/${filename}`,import.meta.url),"utf8");assert.doesNotMatch(source,/\.update\(studentsTable\)|\.update\(documentsTable\)|messages\.create|loadDocumentBytes|getDocumentAiConnection/);}
  checks.push("legacy readiness adapters cannot write profiles, documents or invoke providers");
+ for(const candidate of [
+   {...options,authority:undefined},
+   {...options,actorUserId:actors[1].id},
+   {...options,studentId:other.id},
+   {...options,authority:{...options.authority,request:{...request,cookies:{sid:sessions[1]}} as express.Request}},
+   {...options,authority:{...options.authority,request:{...request,impersonatedSession:true} as unknown as express.Request}},
+ ]){
+   await assert.rejects(autoSyncProfileIdentityFromPassport(candidate),WriteAuthorityChanged);
+   await assert.rejects(autoFillMissingBirthCityFromDocuments(candidate),WriteAuthorityChanged);
+ }
+ checks.push("passport and birth city deny missing binding, changed actor, cross-branch, wrong session and delegation");
+ const [application,otherApp]=await db.insert(applicationsTable).values([1,2].map(()=>({studentId:student.id,branchId:branch.id,assignedToId:actors[0].id}))).returning();
+ const target=await portalQueueTarget(application.id,request);
+ assert.ok(target);
+ const scoped={...options,authority:{target,request}};
+ await db.update(applicationsTable).set({branchId:otherBranch.id}).where(eq(applicationsTable.id,application.id));
+ await assert.rejects(verifyStudentIdentityAgainstPassport(scoped),WriteAuthorityChanged);
+ await assert.rejects(autoFillMissingBirthCityFromDocuments({...options,authority:{target,request:"automatic"}}),WriteAuthorityChanged);
+ await db.update(applicationsTable).set({branchId:branch.id}).where(eq(applicationsTable.id,application.id));
+ check("denials do not create reviews",(await db.select().from(documentProfileReviewsTable).where(eq(documentProfileReviewsTable.studentId,student.id))).length,0);
+ const excluded=await db.insert(documentsTable).values([{status:"rejected",applicationId:null},{status:"pending",applicationId:otherApp.id}].map(d=>({...d,studentId:student.id,name:"TEST foreign passport",type:"passport",fileData:"DO NOT LOAD"}))).returning();
+ check("eligible cached proof only",(await verifyStudentIdentityAgainstPassport(scoped)).documentId,document.id);
+ check("valid birth city review can be requested for the owning application",(await autoFillMissingBirthCityFromDocuments(scoped)).status,"review_required");
+ for(const d of excluded){
+   check("another application's passport or rejected evidence never triggers review",(await db.select().from(documentProfileReviewsTable).where(eq(documentProfileReviewsTable.documentId,d.id))).length,0);
+   await db.delete(documentsTable).where(eq(documentsTable.id,d.id));
+ }
  check("passport mismatch requests review instead of replacing populated identity",(await autoSyncProfileIdentityFromPassport(options)).status,"review_required");
  check("missing fields require student review",(await autoFillMissingProfileFromPassport({...options,requiredFields:["motherName","gender","cityOfBirth"]})).status,"review_required");
  check("invalid dates require review without repair",(await autoRepairInvalidProfileDatesFromPassport({...options,invalidFields:["dateOfBirth"]})).status,"review_required");
@@ -65,7 +97,6 @@ try{
  await pool.query(`CREATE FUNCTION ${name}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action='document_profile_review_requested' AND NEW.resource_id=${student.id} THEN RAISE EXCEPTION 'TEST REVIEW AUDIT FAILURE'; END IF; RETURN NEW; END $$; CREATE TRIGGER ${name} BEFORE INSERT ON audit_logs FOR EACH ROW EXECUTE FUNCTION ${name}()`);
  try{await assert.rejects(()=>autoSyncProfileIdentityFromPassport(options));check("review insert rolls back with failed audit",(await db.select().from(documentProfileReviewsTable).where(eq(documentProfileReviewsTable.documentId,faultDoc.id))).length,0);}finally{await pool.query(`DROP TRIGGER ${name} ON audit_logs; DROP FUNCTION ${name}()`);}
  check("failed audit never changes profile",await db.select().from(studentsTable).where(eq(studentsTable.id,student.id)),original);
- const sessions=await Promise.all(actors.map(user=>createSession({user:user as any,access_token:"TEST ONLY"},user.id)));
  const delegated=await createSession({user:actors[1] as any,access_token:"TEST ONLY",originalSid:sessions[0],issued_at:(await getSession(sessions[0]))!.issued_at});
  const app=express();app.use(express.json());app.use((req,_res,next)=>{const actor=Number(req.headers["x-fixture-actor"]??1);req.user=actors[actor] as any;req.cookies={sid:req.headers["x-fixture-delegated"]?delegated:sessions[actor]};next();});app.use("/api",intakeRouter);
  server=app.listen(0,"127.0.0.1");await once(server,"listening");base=`http://127.0.0.1:${(server.address() as any).port}`;

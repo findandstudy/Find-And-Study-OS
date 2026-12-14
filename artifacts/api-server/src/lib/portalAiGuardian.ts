@@ -9,7 +9,7 @@ import {
 } from "@workspace/db";
 import { redactString } from "./piiRedaction";
 import { runPersona } from "./personaService";
-import { legacyPersonaExecutionBlock } from "./personaSafety";
+import { portalGuardianExecutionBlock } from "./personaSafety";
 import {
   isDiagnosablePortalStatus,
   parsePortalDiagnosis,
@@ -81,7 +81,7 @@ function guardianFromResult(value: unknown): GuardianState {
 async function getGuardianPersona(requireAutomatic = false) {
   // Fail before global persona/history or portal evidence reads, not just the
   // model runner. Guardian has no independently trusted project authority.
-  if (legacyPersonaExecutionBlock("anthropic")) return null;
+  if (portalGuardianExecutionBlock()) return null;
   const [persona] = await db
     .select()
     .from(aiPersonasTable)
@@ -604,7 +604,7 @@ export async function runPortalAiGuardianTick(): Promise<void> {
 let scannerTimer: ReturnType<typeof setInterval> | null = null;
 
 export function startPortalAiGuardianScanner(intervalMs = 60_000): () => void {
-  if (scannerTimer) return stopPortalAiGuardianScanner;
+  if (portalGuardianExecutionBlock() || scannerTimer) return stopPortalAiGuardianScanner;
   void runPortalAiGuardianTick();
   scannerTimer = setInterval(() => {
     void runPortalAiGuardianTick();

@@ -1126,6 +1126,7 @@ router.post("/course-finder/apply", requireAuth, requireRole(...STAFF_ROLES, ...
   // student's existing files. This prevents an apparently-valid CRM
   // application from entering Inquiry only to fail silently in the worker.
   const routedPreflight = await prepareRoutedPortalDraftPreflight({
+    authority: { draft: "course_finder", request: req },
     universityId: program.universityId,
     universityName: program.universityName,
     draft: {

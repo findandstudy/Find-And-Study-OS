@@ -1244,6 +1244,8 @@ router.post("/applications", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_R
   const eligibilityPreview = await assessStudentApplicationEligibility(resolvedStudentId, resolvedProgramId, undefined, false, undefined, admissionScope);
   assertReviewableApplicationIntent(eligibilityPreview.assessment);
   const routedPreflight = await prepareRoutedPortalDraftPreflight({
+    authority: { draft: "applications", request: req },
+    autoEnrich: !req.apiTokenAuth,
     universityId: snapshotUniversityId ? Number(snapshotUniversityId) : null,
     universityName: snapshotUniversityName,
     draft: {

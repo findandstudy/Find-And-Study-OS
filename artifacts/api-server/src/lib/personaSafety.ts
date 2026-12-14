@@ -58,6 +58,12 @@ export function legacyPersonaExecutionBlock(provider: string): string {
   return "PERSONA_SCOPE_AND_BUDGET_BINDING_REQUIRED";
 }
 
+/** This background and manual path has no persisted tenant-bound Guardian
+ * authority. Enabling other personas must never open this separate path. */
+export function portalGuardianExecutionBlock(): string {
+  return legacyPersonaExecutionBlock("anthropic") || "PORTAL_GUARDIAN_AUTHORITY_REQUIRED";
+}
+
 export type PersonaApprovalIntent = PersonaScope & {
   accountId: string;
   action: string;

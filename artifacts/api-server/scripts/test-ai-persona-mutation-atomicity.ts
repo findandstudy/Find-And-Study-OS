@@ -113,10 +113,17 @@ test("actual legacy router denies list/history/mutations before any persona DB a
 });
 
 test("Guardian manual, scanner and lifecycle entry points cannot read around quarantine", async () => {
-  const { diagnosePortalSubmission, runPortalAiGuardianTick } = await import("../src/lib/portalAiGuardian");
+  const { diagnosePortalSubmission, runPortalAiGuardianTick, startPortalAiGuardianScanner } = await import("../src/lib/portalAiGuardian");
   const { queuePortalLifecycleReview } = await import("../src/lib/portalLifecycleGuardian");
   const reads = (db.select as any).mock.calls.length;
   await assert.rejects(diagnosePortalSubmission(1,{triggeredBy:"manual"}), /GUARDIAN_INACTIVE/);
+  await assert.rejects(diagnosePortalSubmission(1,{triggeredBy:"event"}), /GUARDIAN_INACTIVE/);
+  const timer = mock.method(globalThis, "setInterval");
+  try {
+    const stop = startPortalAiGuardianScanner();
+    stop();
+    assert.equal(timer.mock.calls.length, 0);
+  } finally { timer.mock.restore(); }
   await runPortalAiGuardianTick();
   const result = await queuePortalLifecycleReview({submissionId:1,applicationId:1,rawStatus:"synthetic",observationId:1,observationHash:"synthetic",identityVerified:true});
   assert.equal(result.queued,false);

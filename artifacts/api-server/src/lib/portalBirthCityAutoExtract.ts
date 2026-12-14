@@ -1,6 +1,7 @@
 import { and, desc, eq, isNull } from "drizzle-orm";
-import { db, documentsTable, studentsTable } from "@workspace/db";
+import { documentsTable, studentsTable } from "@workspace/db";
 import { requestDocumentProfileReview } from "./documentProfileReview.js";
+import { portalEvidencePredicate, withPortalEvidence, type EvidenceContext } from "./portalEvidenceScope.js";
 export interface PortalBirthCityAutoExtractResult {
     status: "review_required" | "updated" | "no_missing_city" | "no_documents" | "low_confidence" | "unreadable" | "ai_unavailable";
     fields: string[];
@@ -121,25 +122,29 @@ export function birthCityDocumentPriority(doc: BirthCityDocumentDescriptor): num
 export async function autoFillMissingBirthCityFromDocuments(opts: {
     studentId: number;
     actorUserId: number | null;
+    authority?: EvidenceContext;
     ip?: string;
     requiredFields?: readonly string[];
     allowAi?: boolean;
 }): Promise<PortalBirthCityAutoExtractResult> {
-    if (opts.requiredFields && !opts.requiredFields.includes("cityOfBirth"))
-        return { status: "no_missing_city", fields: [] };
-    const [student] = await db.select({ cityOfBirth: studentsTable.cityOfBirth }).from(studentsTable).where(and(eq(studentsTable.id, opts.studentId), isNull(studentsTable.deletedAt)));
-    if (!student)
-        return { status: "unreadable", fields: [] };
-    if (student.cityOfBirth?.trim())
-        return { status: "no_missing_city", fields: [] };
-    const rows = await db.select({ id: documentsTable.id, type: documentsTable.type, name: documentsTable.name }).from(documentsTable).where(and(eq(documentsTable.studentId, opts.studentId), isNull(documentsTable.deletedAt))).orderBy(desc(documentsTable.createdAt), desc(documentsTable.id)).limit(51);
-    if (rows.length > 50)
-        return { status: "review_required", fields: [] };
-    const docs = rows.map(doc => ({ ...doc, priority: birthCityDocumentPriority(doc) })).filter(doc => doc.priority >= 0).sort((a, b) => a.priority - b.priority || b.id - a.id).slice(0, 5);
-    if (!docs.length)
-        return { status: "no_documents", fields: [] };
-    const requested = await db.transaction(async (tx) => { let count = 0; for (const doc of docs)
-        if (await requestDocumentProfileReview(tx, opts.studentId, doc.id, opts.actorUserId))
-            count++; return count; });
-    return { status: requested ? "review_required" : "no_documents", fields: [] };
+    return withPortalEvidence<PortalBirthCityAutoExtractResult>(opts, async (tx, applicationId) => {
+        if (opts.requiredFields && !opts.requiredFields.includes("cityOfBirth"))
+            return { status: "no_missing_city", fields: [] };
+        const [student] = await tx.select({ cityOfBirth: studentsTable.cityOfBirth }).from(studentsTable).where(and(eq(studentsTable.id, opts.studentId), isNull(studentsTable.deletedAt)));
+        if (!student)
+            return { status: "unreadable", fields: [] };
+        if (student.cityOfBirth?.trim())
+            return { status: "no_missing_city", fields: [] };
+        const rows = await tx.select({ id: documentsTable.id, type: documentsTable.type, name: documentsTable.name }).from(documentsTable).where(portalEvidencePredicate(opts.studentId, applicationId)).orderBy(desc(documentsTable.createdAt), desc(documentsTable.id)).limit(51).for("share");
+        if (rows.length > 50)
+            return { status: "review_required", fields: [] };
+        const docs = rows.map(doc => ({ ...doc, priority: birthCityDocumentPriority(doc) })).filter(doc => doc.priority >= 0).sort((a, b) => a.priority - b.priority || b.id - a.id).slice(0, 5);
+        if (!docs.length)
+            return { status: "no_documents", fields: [] };
+        let requested = 0;
+        for (const doc of docs) {
+            if (await requestDocumentProfileReview(tx, opts.studentId, doc.id, opts.actorUserId)) requested++;
+        }
+        return { status: requested ? "review_required" : "no_documents", fields: [] };
+    });
 }

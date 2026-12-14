@@ -146,6 +146,7 @@ export async function enqueuePortalSubmissions(opts: {
       continue;
     }
     const preflight = await prepareApplicationPortalPreflight({
+      authority: { target: app, request: opts.request },
       applicationId: appId,
       adapterKey: portalUni.adapterKey,
       actorUserId: actor.id,

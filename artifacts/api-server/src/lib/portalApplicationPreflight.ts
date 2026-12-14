@@ -1,3 +1,5 @@
+import { applicationEvidence, type ApplicationEvidence } from "./portalEvidenceScope.js";
+import { WriteAuthorityChanged } from "./writeAuthority";
 import {
   evaluatePortalPreflight,
   type PortalPreflightResult,
@@ -32,13 +34,16 @@ export async function prepareApplicationPortalPreflight(opts: {
   applicationId: number;
   adapterKey: string;
   actorUserId: number | null;
+  authority?: ApplicationEvidence | import("express").Request;
   ip?: string;
   autoEnrich?: boolean;
 }): Promise<PreparedPortalPreflight> {
+  const authority = await applicationEvidence(opts.applicationId, opts.authority);
   let snapshot = await buildApplicationPreflightSnapshot(
     opts.applicationId,
     { adapterKey: opts.adapterKey },
   );
+  if (snapshot.studentId !== authority.target.studentId) throw new WriteAuthorityChanged();
   let result = evaluatePortalPreflight({
     adapterKey: opts.adapterKey,
     profile: snapshot.profile,
@@ -52,6 +57,7 @@ export async function prepareApplicationPortalPreflight(opts: {
 
   if (opts.autoEnrich !== false && result.supported && !result.ready) {
     const identity = await autoFillMissingProfileFromPassport({
+      authority,
       studentId: snapshot.studentId,
       actorUserId: opts.actorUserId,
       ip: opts.ip,
@@ -87,6 +93,7 @@ export async function prepareApplicationPortalPreflight(opts: {
 
     if (result.missingFields.includes("cityOfBirth")) {
       const birthCity = await autoFillMissingBirthCityFromDocuments({
+        authority,
         studentId: snapshot.studentId,
         actorUserId: opts.actorUserId,
         ip: opts.ip,
@@ -143,6 +150,7 @@ export async function prepareApplicationPortalPreflight(opts: {
   // A mismatch creates a student review request; readiness never changes profile facts.
   if (result.supported) {
     const identitySync = await autoSyncProfileIdentityFromPassport({
+      authority,
       studentId: snapshot.studentId,
       actorUserId: opts.actorUserId,
       ip: opts.ip,
@@ -175,6 +183,7 @@ export async function prepareApplicationPortalPreflight(opts: {
   // independently verified passport-identity contract.
   if (result.adapterKey === "sit" && invalidPassportDates.length > 0) {
     const repair = await autoRepairInvalidProfileDatesFromPassport({
+      authority,
       studentId: snapshot.studentId,
       actorUserId: opts.actorUserId,
       ip: opts.ip,
@@ -222,6 +231,7 @@ export async function prepareApplicationPortalPreflight(opts: {
     const identityProof = reusableIdentityFailure
       ? { status: reusableIdentityFailure, fields: [] }
       : await verifyStudentIdentityAgainstPassport({
+          authority,
           studentId: snapshot.studentId,
           actorUserId: opts.actorUserId,
           ip: opts.ip,

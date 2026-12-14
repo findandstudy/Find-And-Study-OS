@@ -230,7 +230,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/applications.ts",
-      "sha256": "7aad1ef6247d25afe196dacc1d6a8e5715f75fe91de1835824cebd6ced8b3b9c",
+      "sha256": "172cf72d3032d9cef8ca689e53a98e48aa660f26dbddaf9494d8aef453444328",
       "routeRegistrations": 14,
       "requireAuth": 15,
       "requireRole": 10,
@@ -455,7 +455,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/course-finder.ts",
-      "sha256": "578a5b5a311a605bb4e5645f3b69903d7690dbb289e5bf2be1c5fc860e9e7420",
+      "sha256": "4fa28c9cc5d98c51708a1f63e2506cf5bae33bc2f3eae11f81a151719b096474",
       "routeRegistrations": 11,
       "requireAuth": 9,
       "requireRole": 3,
@@ -935,7 +935,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/portalAutomation.ts",
-      "sha256": "14cb8da04a4a83bd59bb503151a303014c0308dc764120a6688cb08f833b63a2",
+      "sha256": "a4976e9c921fcadfbbb41fed293a3cfe89b16b8e96a2f590943767ad81962211",
       "routeRegistrations": 44,
       "requireAuth": 45,
       "requireRole": 38,
