@@ -17,10 +17,13 @@ export async function fixtureSession(actor?: { id: number; role: string } | "age
     ...(typeof actor === "string" ? { emailVerified: true } : {}),
   }).returning({ id: usersTable.id, role: usersTable.role }))[0];
   const user = { id: owner.id, role: owner.role, isActive: true };
-  const sid = randomUUID();
-  await db.insert(sessionsTable).values({
-    sid, userId: user.id, expire: new Date(Date.now() + 300000), sess: { user, issued_at: Date.now() },
-  });
+  // Bind the disposable session to the same branch and managing agency as a real login.
+  const { createSession } = await import("../src/lib/replitAuth");
+  const sid = await createSession({
+    access_token: "synthetic",
+    user: { ...user, replitId: "synthetic-" + user.id, email: null, firstName: null, lastName: null,
+      avatarUrl: null, language: "en", emailVerified: true },
+  }, user.id);
   return {
     user, cookies: { sid },
     async close() {

@@ -46,7 +46,7 @@ test("authenticated portal screens and student creation dialogs fit narrow and w
   assert.equal(process.env.DATABASE_URL, "postgresql://fas_migrator@127.0.0.1:5433/fasos_apply_local");
   const dist = resolve("../edcons/dist/public");
   assert.ok(existsSync(resolve(dist, "index.html")));
-  const { db, pool, agentsTable, studentsTable, usersTable, universitiesTable } = await import("@workspace/db");
+  const { db, pool, agentsTable, agentBranchesTable, branchesTable, studentsTable, usersTable, universitiesTable } = await import("@workspace/db");
   assert.deepEqual((await pool.query("SELECT current_database() AS name, current_user AS role, inet_server_port() AS port")).rows[0],
     { name: "fasos_apply_local", role: "fas_migrator", port: 5433 });
   const { default: app } = await import("../src/app");
@@ -61,6 +61,7 @@ test("authenticated portal screens and student creation dialogs fit narrow and w
   let views = 0;
   let dialogs = 0;
   try {
+    const [branch] = await db.insert(branchesTable).values({ name: "TEST layout " + randomUUID() }).returning();
     const [university] = await db.insert(universitiesTable).values({
       name: "Synthetic University", country: "Türkiye", city: "Istanbul", universityType: "Private", isActive: true, status: "open",
     }).returning();
@@ -69,6 +70,7 @@ test("authenticated portal screens and student creation dialogs fit narrow and w
       const email = "test-" + randomUUID() + "@example.invalid";
       const [user] = await db.insert(usersTable).values({
         email, role, passwordHash: await bcrypt.hash(randomUUID(), 10), firstName: "Synthetic", lastName: "Reviewer", emailVerified: true, isActive: true, language: "en",
+        branchId: role === "staff" || role === "admin" ? branch.id : null,
         managingAgentId: staff ? parent : null, agentStaffPermissions: staff ? ["students", "applications", "documents"] : null,
       }).returning();
       let agentId: number | undefined;
@@ -76,10 +78,11 @@ test("authenticated portal screens and student creation dialogs fit narrow and w
         const [agent] = await db.insert(agentsTable).values({
           userId: user.id, parentAgentId: parent, firstName: "Synthetic", lastName: "Agency", country: "Türkiye", status: "active",
         }).returning();
+        await db.insert(agentBranchesTable).values({ agentId: agent.id, branchId: branch.id });
         agentId = agent.id;
       }
       if (role === "student") {
-        await db.insert(studentsTable).values({ userId: user.id, firstName: "Synthetic", lastName: "Student", email });
+        await db.insert(studentsTable).values({ userId: user.id, branchId: branch.id, firstName: "Synthetic", lastName: "Student", email });
       }
       const sid = await createSession({ access_token: "synthetic", user: { ...user, replitId: "synthetic-" + user.id, language: "en" } }, user.id);
       const ctx = await browser.newContext({ viewport: { width: 1366, height: 870 }, serviceWorkers: "block", reducedMotion: "reduce" });
@@ -116,7 +119,7 @@ test("authenticated portal screens and student creation dialogs fit narrow and w
               errors.push(...await measure(page, "dialog", label));
               const disclosure = page.getByTestId("document-ai-disclosure");
               await disclosure.getByRole("alert").waitFor({ timeout: 5000 });
-              assert.ok(policies.length && policies.every(status => status === 503));
+              assert.ok(policies.length && policies.every(status => status === 503), `unexpected document provider responses ${JSON.stringify(policies)}`);
               // The UI discards non-OK response bodies. Check the same session's
               // JSON contract explicitly instead of awaiting a discarded body.
               const policy = await ctx.request.get(origin + "/api/ai/document-provider-policy", {
