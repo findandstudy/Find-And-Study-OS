@@ -194,6 +194,8 @@ async function runSocialOperationsContext<T>(
     ) {
       throw new Error("SOCIAL_OPERATIONS_CONTEXT_NOT_SET");
     }
+    // Shared by the SELECT-only worker and HTTP callers. SERIALIZABLE protects the
+    // scope snapshot. Interactive actor locks belong to withSocialRequest only.
     const authority = await client.query(
       `
       SELECT 1
@@ -202,7 +204,6 @@ async function runSocialOperationsContext<T>(
       JOIN users actor ON actor.id = $3 AND actor.is_active = true AND actor.deleted_at IS NULL
       WHERE organization.tenant_id = $1 AND organization.id = $2
         AND organization.status = 'ACTIVE' AND tenant.status = 'ACTIVE'
-      FOR SHARE OF actor,organization,tenant
     `,
       [tenantId, organizationId, legacyUserId],
     );

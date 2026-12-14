@@ -3,6 +3,7 @@ import test from "node:test";
 import { once } from "node:events";
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
+import pg from "pg";
 
 assert.equal(process.env.DATABASE_URL, "postgresql://fas_migrator@127.0.0.1:5433/fasos_apply_local");
 for (const [name, value] of Object.entries({
@@ -78,8 +79,22 @@ test("staging access boundaries with disposable organisations and sessions", asy
     const [user]=await db.select().from(usersTable).where(eq(usersTable.id,root.id));
     const req={user,cookies:{sid:root.sid},headers:{}} as any;
     const tid=config.SOCIAL_OPERATIONS_TENANT_ID, oid=config.SOCIAL_OPERATIONS_ORGANIZATION_ID;
-    await pool.query("INSERT INTO tenants(id,slug,legal_name,display_name,status,home_region) VALUES ($1,'test-social-access','Test','Test','ACTIVE','eu-test')",[tid]);
-    await pool.query("INSERT INTO organizations(id,tenant_id,legal_name,display_name,organization_type,status) VALUES ($1,$2,'Test','Test','OPERATING_ENTITY','ACTIVE')",[oid,tid]);
+    // Seed only the synthetic parent rows on the opt-in, isolated PG gate.
+    // Exercise all API and receipt operations with their ordinary connection.
+    const fixtureUrl=process.env.PG_GATE_ADMIN_URL;
+    assert.equal(fixtureUrl, "postgresql://postgres@127.0.0.1:5433/fasos_apply_local");
+    const fixture=new pg.Client({connectionString:fixtureUrl});
+    await fixture.connect();
+    try {
+      assert.deepEqual((await fixture.query("select current_database() db, current_user u, inet_server_port() p")).rows[0],
+        { db:"fasos_apply_local", u:"postgres", p:5433 });
+      await fixture.query("BEGIN");
+      await fixture.query("INSERT INTO tenants(id,slug,legal_name,display_name,status,home_region) VALUES ($1,'test-social-access','Test','Test','ACTIVE','eu-test')",[tid]);
+      await fixture.query("INSERT INTO organizations(id,tenant_id,legal_name,display_name,organization_type,status) VALUES ($1,$2,'Test','Test','OPERATING_ENTITY','ACTIVE')",[oid,tid]);
+      await fixture.query("COMMIT");
+    } finally {
+      await fixture.end();
+    }
     Object.assign(env,config);
     try {
       assert.equal((await request(root,"/social/accounts")).status,200);

@@ -880,10 +880,12 @@
     {
       "path": "artifacts/api-server/src/lib/portalUniversityLinker.ts",
       "ownership": "external_integration",
-      "enforcement": "quarantine_required",
+      "enforcement": "receipt_guarded",
       "risk": "critical",
       "owner": "Portal Automation",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Serializably bind manual writes to a direct settings administrator before and after reconcile. The internal scheduler can only fill empty, single-portal mappings. Reject ambiguous or unbacked matches. Compare generation and prior link, invalidate verification and record each change in the same transaction. Tested with disposable portal profiles. No external submission.",
+      "reviewSha256": "8acba4bf5b83409d3bc2c3b22beac774fad8eb29b95934ef5de7def277ef03b8"
     },
     {
       "path": "artifacts/api-server/src/lib/postgresActiveContextIssuanceRateLimiter.ts",
@@ -1186,7 +1188,7 @@
     },
     {
       "path": "artifacts/api-server/src/lib/socialOperationsStore.ts",
-      "reviewSha256": "264a14ebfd70f616142f1c339c1348516fc9e169300d0a2c39d2e98ce240d0e4",
+      "reviewSha256": "64dc64e57d1cd448ce4317524825520e1598b5df1628cefdaf5fda4af929cc28",
       "ownership": "tenant_owned",
       "enforcement": "db_enforced",
       "risk": "high",
