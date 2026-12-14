@@ -1827,11 +1827,13 @@ async function fanOutApplicationToUniversities(
               and(
                 eq(applicationsTable.studentId, srcApp.studentId),
                 eq(applicationsTable.universityId, crmUniversityId),
-                eq(applicationsTable.season, srcApp.season),
-                eq(applicationsTable.programId, program.id),
                 isNull(applicationsTable.deletedAt),
               ),
             )
+            // Never manufacture another application if the original destination
+            // has drifted. Prefer an exact match and recheck it under lock.
+            .orderBy(sql`case when ${applicationsTable.season} = ${srcApp.season}
+              and ${applicationsTable.programId} = ${program.id} then 0 else 1 end`, applicationsTable.id)
             .limit(1);
 
           await lockFanoutDestination(tx, {

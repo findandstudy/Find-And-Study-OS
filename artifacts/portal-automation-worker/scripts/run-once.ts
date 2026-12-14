@@ -26,12 +26,12 @@ import {
   writebackResult,
   runSubmission,
   resolveAdapterKey,
-  getPortalExecutionVerification,
+  getPortalExecutionVerification, bindPortalExecution, cleanupPortalProfile,
   recordPortalPartnerVerificationReceipt,
   samePortalPartnerVerificationBinding,
 } from "@workspace/portal-runner";
 import { buildStudentProfile } from "../src/profile.js";
-import { resolvePortalCreds } from "../src/credResolver.js";
+import { resolveVerifiedPortalCreds } from "../src/credResolver.js";
 
 // ---------------------------------------------------------------------------
 // Args
@@ -109,24 +109,9 @@ async function main(): Promise<void> {
     ` mode=${effectiveMode} attempt=${sub.attempts}/${sub.maxAttempts}`,
   );
 
-  // ----- 2. Build profile --------------------------------------------------
-  let profileResult: Awaited<ReturnType<typeof buildStudentProfile>>;
-  try {
-    profileResult = await buildStudentProfile(sub.id);
-    console.log(`[run-once] Profile built — email=${profileResult.profile.email} program="${profileResult.profile.programName}"`);
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    console.error(`[run-once] Profile build failed: ${msg}`);
-    await writebackResult(sub.id, null, msg);
-    process.exit(1);
-  }
-
-  // ----- 3. Run submission -------------------------------------------------
-  // Resolve credentials for both dry and real mode.
-  // Dry mode performs a real browser login + full form-fill smoke-test;
-  // only the final submit click is skipped (doSubmit=false).
   let runResult: Awaited<ReturnType<typeof runSubmission>>;
   let verificationBefore: Awaited<ReturnType<typeof getPortalExecutionVerification>> = null;
+  let profileDirectory: string | undefined;
   let adapterRunStarted = false;
   let executionUniversityKey = sub.universityKey;
   let executionAdapterKey = sub.adapterKey;
@@ -158,7 +143,13 @@ async function main(): Promise<void> {
           : "PARTNER_VERIFICATION_REQUIRED",
       );
     }
-    const creds = await resolvePortalCreds(routedVia ?? sub.universityKey, adapterKey);
+    const binding = verificationBefore?.binding;
+    if (!binding) throw new Error("PORTAL_VERIFICATION_REQUIRED");
+    const revalidateWorker = await bindPortalExecution(sub, WORKER_ID, binding, effectiveMode);
+    const profileResult = await buildStudentProfile(sub.id);
+    profileDirectory = profileResult.tempDir;
+    await revalidateWorker();
+    const creds = await resolveVerifiedPortalCreds(binding);
     adapterRunStarted = true;
     runResult = await runSubmission(
       { ...sub, mode: effectiveMode },
@@ -166,6 +157,7 @@ async function main(): Promise<void> {
       profileResult.files,
       profileResult.tempDir,
       creds,
+      { adapterKey, revalidateWorker },
     );
     if (effectiveMode === "dry" && runResult.meta["dryRun"] === true) {
       const verificationAfter = await getPortalExecutionVerification({
@@ -201,9 +193,6 @@ async function main(): Promise<void> {
     console.log("  submitted     :", runResult.result.submitted);
     console.log("  alreadyExists :", runResult.result.alreadyExists);
     console.log("  programMissing:", runResult.result.programMissing);
-    if (runResult.result.detail) console.log("  detail        :", runResult.result.detail);
-    console.log("  screenshots   :", runResult.screenshotUrls.length);
-    console.log("  meta          :", runResult.meta);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     if (effectiveMode === "dry" && adapterRunStarted && verificationBefore?.binding) {
@@ -234,24 +223,20 @@ async function main(): Promise<void> {
       }
     }
     console.error(`[run-once] Run failed: ${msg}`);
-    await writebackResult(sub.id, null, msg);
-    process.exit(1);
+    await writebackResult(sub.id, null, msg, WORKER_ID);
+    process.exitCode = 1;
+    return;
+  } finally {
+    if (profileDirectory) await cleanupPortalProfile(profileDirectory);
   }
 
   // ----- 4. Write back result ----------------------------------------------
-  await writebackResult(sub.id, runResult);
+  await writebackResult(sub.id, runResult, undefined, WORKER_ID);
   console.log(`[run-once] Writeback complete — submission #${sub.id} done`);
 
-  // Re-fetch final status
-  const [final] = await db
-    .select({ status: portalSubmissionsTable.status, error: portalSubmissionsTable.error })
-    .from(portalSubmissionsTable)
-    .where(eq(portalSubmissionsTable.id, sub.id));
-
-  console.log(`[run-once] Final status: ${final?.status ?? "unknown"}${final?.error ? ` | error: ${final.error}` : ""}`);
 }
 
-main().catch((err) => {
-  console.error("[run-once] Fatal:", err);
-  process.exit(1);
-});
+main().catch(() => {
+  console.error("[run-once] Execution failed");
+  process.exitCode = 1;
+}).finally(() => process.exit(process.exitCode ?? 0));

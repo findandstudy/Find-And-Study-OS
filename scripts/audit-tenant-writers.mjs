@@ -11,6 +11,9 @@ const sourceRoots = [
   join(repoRoot, "artifacts", "portal-automation-worker", "src"),
   // Shared admission commands are durable writers even outside API routes.
   join(repoRoot, "lib", "portal-runner", "src", "admission"),
+  // Monitor the implementations used at runtime as well as the worker tree.
+  join(repoRoot, "lib", "portal-runner", "src", "profile.ts"),
+  join(repoRoot, "lib", "portal-runner", "src", "runner.ts"),
 ];
 
 const surfacePatterns = [
@@ -78,6 +81,7 @@ const allowedRisk = new Set(["critical", "high", "medium", "low"]);
 const allowedExternalPilot = new Set(["allow", "quarantine"]);
 
 function walk(directory) {
+  if (extname(directory) === ".ts") return [directory];
   const result = [];
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
     const absolute = join(directory, entry.name);

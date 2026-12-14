@@ -23,7 +23,7 @@ import { db, pool, pipelineStagesTable, portalUniversitiesTable, portalAutomatio
 import { claimNextWithLaneLease, type ClaimedSubmission, type ClaimedSubmissionLease, cancelStaleIneligibleQueued, releaseStale, requeueStuck, buildStudentProfile, runSubmission, writebackResult, handleNeedsFallback, resolveAdapterKey, getNonGraduatedExperimentalAdapterKeys, portalEvidenceFromError, getApplicationMandatoryDocumentStatus, getPortalExecutionVerification, loadPortalPartnerVerificationStates, recordPortalPartnerVerificationReceipt, samePortalPartnerVerificationBinding, claimNextPortalWorkerJob, currentPortalRuntimeReleaseId, parsePortalWorkerExecutionModes, recordPortalWorkerHeartbeat } from "@workspace/portal-runner";
 import { isSitFamilyKey } from "@workspace/portal-adapters";
 import { requireGhostscript, resolveWritebackTarget } from "@workspace/portal-runner";
-import { cleanupPortalProfile, requirePortalWorkerScope } from "@workspace/portal-runner";
+import { cleanupPortalProfile, bindPortalExecution } from "@workspace/portal-runner";
 import { resolveVerifiedPortalCreds } from "./credResolver.js";
 import { loadPortalLanePolicy } from "./portalLanePolicy.js";
 import { buildPortalWorkerTargetSets } from "./targetPolicy.js";
@@ -274,15 +274,7 @@ async function processClaimedSubmission(sub: ClaimedSubmission): Promise<void> {
     }
     const binding = verificationBefore?.binding;
     if (!binding) throw new Error("PORTAL_VERIFICATION_REQUIRED");
-    const revision = await requirePortalWorkerScope(sub, WORKER_ID, binding);
-    const revalidateWorker = async () => {
-      await requirePortalWorkerScope(sub, WORKER_ID, binding, revision);
-      const current = await getPortalExecutionVerification({ universityKey: executionUniversityKey, adapterKey });
-      if (!current?.testLoginPassed || !samePortalPartnerVerificationBinding(binding, current.binding) ||
-          (sub.mode === "dry" ? !current.binding?.strictDryRunCapable : !current.strictDryRunPassed)) {
-        throw new Error("PORTAL_VERIFICATION_CHANGED");
-      }
-    };
+    const revalidateWorker = await bindPortalExecution(sub, WORKER_ID, binding);
     const profileResult = await buildStudentProfile(sub.id);
     profileDirectory = profileResult.tempDir;
     await revalidateWorker();

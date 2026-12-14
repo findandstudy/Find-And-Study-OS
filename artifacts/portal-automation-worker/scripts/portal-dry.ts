@@ -23,17 +23,14 @@
  *   1  — bad args / no adapter / profile build / credential / run error
  */
 
+import { resolveAdapterByKey } from "@workspace/portal-adapters";
 import {
-  resolveAdapterByKey,
-  resolveAdapterForUniversity,
-} from "@workspace/portal-adapters";
-import {
-  runSubmission,
+  runSubmission, bindDiagnosticDryRun, cleanupPortalProfile,
   buildProfileFromApplication,
   resolveAdapterKey,
   getPortalExecutionVerification,
 } from "@workspace/portal-runner";
-import { resolvePortalCreds } from "../src/credResolver.js";
+import { resolveVerifiedPortalCreds } from "../src/credResolver.js";
 
 // ---------------------------------------------------------------------------
 // Args
@@ -47,8 +44,8 @@ if (!universityKey || !appIdRaw) {
   process.exit(1);
 }
 
-const applicationId = parseInt(appIdRaw, 10);
-if (Number.isNaN(applicationId)) {
+const applicationId = Number(appIdRaw);
+if (!Number.isSafeInteger(applicationId) || applicationId <= 0 || String(applicationId) !== appIdRaw) {
   console.error(`Invalid applicationId: "${appIdRaw}" (must be a number)`);
   process.exit(1);
 }
@@ -63,25 +60,9 @@ async function main(): Promise<void> {
     ` — DRY (doSubmit=false), VISIBLE browser (headless=false)`,
   );
 
-  // ----- 1. Resolve adapter (mirrors the production runner semantics) -------
-  // The runner resolves the adapter via portal_universities.adapter_key
-  // (resolveAdapterKey), so aggregator keys map to their registered adapters
-  // (study_in_turkey → sit, united_education → united). Mirror that here so the
-  // CLI accepts an aggregator key, logs the real adapter, and loads creds under
-  // it. Raw-key / name lookups remain as fallbacks for standalone portals.
   const { adapterKey, routedVia } = await resolveAdapterKey(universityKey);
-  const adapter =
-    (await resolveAdapterByKey(adapterKey)) ??
-    (await resolveAdapterByKey(universityKey)) ??
-    (await resolveAdapterForUniversity(universityKey));
-  if (!adapter) {
-    console.error(
-      `[portal:dry] No adapter found for "${universityKey}". ` +
-      `Check the universityKey spelling / portal_universities mapping.`,
-    );
-    process.exit(1);
-  }
-  console.log(`[portal:dry] adapter=${adapter.key} (${adapter.label})`);
+  const adapter = await resolveAdapterByKey(adapterKey);
+  if (!adapter || adapter.key !== adapterKey) throw new Error("PORTAL_ADAPTER_UNAVAILABLE");
   const verification = await getPortalExecutionVerification({
     universityKey: routedVia ?? universityKey,
     adapterKey,
@@ -96,74 +77,27 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  // ----- 2. Build profile + documents from the application (CRM/DB) ---------
-  let profileResult: Awaited<ReturnType<typeof buildProfileFromApplication>>;
+  const binding = verification.binding;
+  const revalidateWorker = await bindDiagnosticDryRun(applicationId, universityKey, binding);
+  const profile = await buildProfileFromApplication(applicationId);
   try {
-    profileResult = await buildProfileFromApplication(applicationId);
-  } catch (err) {
-    console.error(`[portal:dry] Profile build failed: ${err instanceof Error ? err.message : String(err)}`);
-    process.exit(1);
+    await revalidateWorker();
+    const creds = await resolveVerifiedPortalCreds(binding);
+    const run = await runSubmission({
+      id: Date.now(), universityKey,
+      universityName: profile.profile.universityName ?? universityKey, mode: "dry",
+    }, profile.profile, profile.files, profile.tempDir, creds, { adapterKey, headless: false, revalidateWorker });
+    console.log("[portal:dry] Complete", {
+      dry: run.meta["dryRun"] === true,
+      missing: profile.missingSlots.length,
+      filled: profile.filledSlots.length,
+    });
+  } finally {
+    await cleanupPortalProfile(profile.tempDir);
   }
-  console.log(
-    `[portal:dry] profile — email=${profileResult.profile.email}` +
-    ` program="${profileResult.profile.programName}"` +
-    ` level="${profileResult.profile.level}"`,
-  );
-  console.log(
-    `[portal:dry] docs — filled=[${profileResult.filledSlots.join(", ")}]` +
-    ` missing=[${profileResult.missingSlots.join(", ")}]`,
-  );
-
-  // ----- 3. Resolve credentials (DB-first, .env fallback) ------------------
-  let creds: Awaited<ReturnType<typeof resolvePortalCreds>>;
-  try {
-    creds = await resolvePortalCreds(routedVia ?? universityKey, adapter.key);
-  } catch (err) {
-    console.error(`[portal:dry] ${err instanceof Error ? err.message : String(err)}`);
-    process.exit(1);
-  }
-  console.log(`[portal:dry] credentials resolved for user=${creds.user}`);
-
-  // ----- 4. Run via the SAME runner orchestration, forced dry + visible ----
-  let runResult: Awaited<ReturnType<typeof runSubmission>>;
-  try {
-    runResult = await runSubmission(
-      {
-        id: Date.now(), // synthetic id — used only for screenshot path naming
-        universityKey,
-        universityName: profileResult.profile.universityName ?? universityKey,
-        mode: "dry", // forces doSubmit=false inside runSubmission
-      },
-      profileResult.profile,
-      profileResult.files,
-      profileResult.tempDir,
-      creds,
-      { headless: false }, // visible browser for local residential-IP testing
-    );
-  } catch (err) {
-    console.error(`[portal:dry] Run failed: ${err instanceof Error ? err.message : String(err)}`);
-    process.exit(1);
-  }
-
-  // ----- 5. Print SubmitResult JSON + meta ---------------------------------
-  console.log("\n=== SubmitResult ===");
-  console.log(JSON.stringify(runResult.result, null, 2));
-  console.log("\n=== meta ===");
-  console.log(JSON.stringify(runResult.meta, null, 2));
-
-  const r = runResult.result;
-  console.log(
-    `\n[portal:dry] DONE — submitted=${r.submitted}` +
-    ` alreadyExists=${r.alreadyExists}` +
-    ` programMissing=${r.programMissing}` +
-    (r.detail ? ` detail="${r.detail}"` : ""),
-  );
-
-  // Always 0 on a completed dry run — the SubmitResult itself carries outcome.
-  process.exit(0);
 }
 
-main().catch((err) => {
-  console.error("[portal:dry] Fatal:", err);
+main().then(() => process.exit(0)).catch(() => {
+  console.error("[portal:dry] Verification or execution failed");
   process.exit(1);
 });

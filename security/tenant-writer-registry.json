@@ -769,10 +769,12 @@
     {
       "path": "artifacts/api-server/src/lib/portalAiGuardian.ts",
       "ownership": "external_integration",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Portal Automation",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "reviewSha256": "3c4a71e99fc955e8f8b87c487d9029fa95a909509f692d256a57c6f6223dbf8b",
+      "note": "Manual, scheduled and event-triggered Guardian paths deny before any data access when agent authority is absent. Runtime disabled. Covered by test-portal-ai-guardian and test-ai-persona-mutation-atomicity."
     },
     {
       "path": "artifacts/api-server/src/lib/portalApplicationReferenceSync.ts",
@@ -807,10 +809,12 @@
     {
       "path": "artifacts/api-server/src/lib/portalBirthCityAutoExtract.ts",
       "ownership": "external_integration",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Portal Automation",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "reviewSha256": "40680f2442655a13f988ffce307ae63d8ef67cc980809237662adf7eadf39dba",
+      "note": "Birth-city evidence uses locked student, active office, agency, application and fresh actor checks. Creates an idempotent review intent only. See test-portal-profile-review-postgres."
     },
     {
       "path": "artifacts/api-server/src/lib/portalCredentials.ts",
@@ -835,10 +839,12 @@
     {
       "path": "artifacts/api-server/src/lib/portalLifecycleGuardian.ts",
       "ownership": "external_integration",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Portal Automation",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "reviewSha256": "88a8cc1fd50d072f2a1eb49ff5dd571badfcf5ed1557bcafa76925b7c6a45bfa",
+      "note": "Lifecycle Guardian denies before reads, queue writes or AI execution. Disabled until explicit actor and project scope are implemented. Covered by test-postgres-portal-lifecycle-guardian."
     },
     {
       "path": "artifacts/api-server/src/lib/portalLifecycleObservationStore.ts",
@@ -863,10 +869,12 @@
     {
       "path": "artifacts/api-server/src/lib/portalProfileAutoExtract.ts",
       "ownership": "external_integration",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Portal Automation",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "reviewSha256": "42bd36fc067fa2882bd139e348e69dca161cf31adc5bc30e90c92e86df0f4ad0",
+      "note": "Passport review and cached proof are bound to the same student, current office, agency, actor and application under lock. Rejected and foreign documents excluded. See test-portal-profile-review-postgres."
     },
     {
       "path": "artifacts/api-server/src/lib/portalUniversityLinker.ts",
@@ -2217,10 +2225,12 @@
     {
       "path": "artifacts/portal-automation-worker/src/credResolver.ts",
       "ownership": "external_integration",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Portal Automation",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "reviewSha256": "1689600f1b8824e169acb3efef83307396d43d34f70e96fe13e7a7d0c547199e",
+      "note": "Only registered shared credential mappings and active encrypted records. Worker requires the matching deployment, verification generation and credential revision. See test-privileged-writes-postgres and test-portal-profile-review-postgres."
     },
     {
       "path": "artifacts/portal-automation-worker/src/managementJobs.ts",
@@ -2233,7 +2243,7 @@
       "note": "Management jobs are release-bound and idempotent; partner traffic remains outside the approved pilot scope."
     },
     {
-      "path": "artifacts/portal-automation-worker/src/profile.ts",
+      "path": "lib/portal-runner/src/profile.ts",
       "ownership": "external_integration",
       "enforcement": "quarantine_required",
       "risk": "critical",
@@ -2241,7 +2251,7 @@
       "externalPilot": "quarantine"
     },
     {
-      "path": "artifacts/portal-automation-worker/src/runner.ts",
+      "path": "lib/portal-runner/src/runner.ts",
       "ownership": "external_integration",
       "enforcement": "quarantine_required",
       "risk": "critical",

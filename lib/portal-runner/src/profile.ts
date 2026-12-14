@@ -33,7 +33,7 @@ import {
   studentEducationRecordsTable,
 } from "@workspace/db";
 import { eq, and, isNull, isNotNull, ne, or, desc } from "drizzle-orm";
-import { buildProfile, mapDocType, REQUIRED_DOCS, extractStudentDocumentRefs, selectPriorSchoolName, buildSignedStudentPhotoPath, buildSignedDocumentPath, docFetchUrl, validateIdentityFields, formatIdentityErrors, portalPreflightManifest, sitPassportIdentityProofFromDocument } from "@workspace/portal-adapters";
+import { buildProfile, mapDocType, REQUIRED_DOCS, extractStudentDocumentRefs, selectPriorSchoolName, buildSignedStudentPhotoPath, buildSignedDocumentPath, validateIdentityFields, formatIdentityErrors, portalPreflightManifest, sitPassportIdentityProofFromDocument } from "@workspace/portal-adapters";
 import type { SubmitProfile, SubmitFiles, StudentDocumentRef } from "@workspace/portal-adapters";
 import {
   resolveAltinbasPassportDates,
@@ -810,7 +810,7 @@ async function collectDocuments(
         // Only the configured object origin can serve CRM bytes. A row's public
         // URL may be obsolete or external. Prefer the short-lived document path.
         const signed = buildSignedDocumentPath(doc.id);
-        const candidates = [...new Set([signed, docFetchUrl(doc)].filter((u): u is string => !!u))];
+        const candidates = signed ? [signed] : [];
         const attemptErrors: string[] = [];
         for (const url of candidates) {
           try {

@@ -46,10 +46,10 @@ import {
   writebackResult,
   portalEvidenceFromError,
   getNonGraduatedExperimentalAdapterKeys,
-  getPortalExecutionVerification,
+  getPortalExecutionVerification, bindPortalExecution, cleanupPortalProfile, resolveAdapterKey,
   loadPortalPartnerVerificationStates,
 } from "@workspace/portal-runner";
-import { resolvePortalCreds } from "../src/lib/portalCreds.js";
+import { resolveVerifiedPortalCreds } from "../../portal-automation-worker/src/credResolver.js";
 import { db, pool, portalUniversitiesTable, portalAutomationSettingsTable } from "@workspace/db";
 import { and, eq, isNull } from "drizzle-orm";
 
@@ -263,29 +263,12 @@ async function drain(): Promise<void> {
       heartbeat(sub.id, WORKER_ID).catch(() => {});
     }, 30_000);
 
+    let profileDirectory: string | undefined;
     try {
-      const profileResult = await buildStudentProfile(sub.id);
 
-      // Resolve creds for both real and dry modes.
-      // Dry mode uses the browser (doSubmit=false), so credentials are needed.
-      // Credentials are stored under adapterKey (canonical); look it up from portal_universities.
-      let adapterKey = sub.universityKey; // fallback: same as universityKey
-      try {
-        const [uniRow] = await db
-          .select({ adapterKey: portalUniversitiesTable.adapterKey })
-          .from(portalUniversitiesTable)
-          .where(
-            and(
-              eq(portalUniversitiesTable.universityKey, sub.universityKey),
-              isNull(portalUniversitiesTable.deletedAt),
-            ),
-          )
-          .limit(1);
-        if (uniRow) adapterKey = uniRow.adapterKey;
-      } catch {}
-
+      const { adapterKey, routedVia } = await resolveAdapterKey(sub.universityKey);
       const verification = await getPortalExecutionVerification({
-        universityKey: sub.universityKey,
+        universityKey: routedVia ?? sub.universityKey,
         adapterKey,
       });
       if (!verification?.testLoginPassed || !verification.strictDryRunPassed) {
@@ -294,23 +277,20 @@ async function drain(): Promise<void> {
         );
       }
 
-      let creds: { user: string; password: string } | undefined;
-      try {
-        creds = await resolvePortalCreds(sub.universityKey, adapterKey);
-      } catch (credsErr) {
-        if (sub.mode === "real") throw credsErr; // required for real mode
-        // dry mode: missing creds → adapter will throw at login → caught below
-        console.warn(
-          `[drain-once] No creds for "${sub.universityKey}" (dry mode — will attempt env fallback)`,
-        );
-      }
-
+      const binding = verification?.binding;
+      if (!binding) throw new Error("PORTAL_VERIFICATION_REQUIRED");
+      const revalidateWorker = await bindPortalExecution(sub, WORKER_ID, binding, sub.mode);
+      const profileResult = await buildStudentProfile(sub.id);
+      profileDirectory = profileResult.tempDir;
+      await revalidateWorker();
+      const creds = await resolveVerifiedPortalCreds(binding);
       const runResult = await runSubmission(
         sub,
         profileResult.profile,
         profileResult.files,
         profileResult.tempDir,
         creds,
+        { adapterKey, revalidateWorker },
       );
 
       await writebackResult(sub.id, runResult, undefined, WORKER_ID);
@@ -328,7 +308,7 @@ async function drain(): Promise<void> {
       results.push({ id: sub.id, status: status as DrainResult["status"] });
       console.log(`[drain-once] #${sub.id} → ${status}`);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
+      const msg = "PORTAL_EXECUTION_FAILED";
       console.error(`[drain-once] #${sub.id} failed: ${msg}`);
       await writebackResult(
         sub.id,
@@ -340,6 +320,7 @@ async function drain(): Promise<void> {
       results.push({ id: sub.id, status: "failed", error: msg });
     } finally {
       clearInterval(hbInterval);
+      if (profileDirectory) await cleanupPortalProfile(profileDirectory);
     }
 
     processed++;

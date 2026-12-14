@@ -65,7 +65,7 @@ try{
  await assert.rejects(db.transaction(tx=>lockFanoutDestination(tx,guard)),WriteAuthorityChanged);
  await assert.rejects(autoFillMissingBirthCityFromDocuments(options),WriteAuthorityChanged);
  await db.update(usersTable).set({permissionOverrides:actors[0].permissionOverrides}).where(eq(usersTable.id,actors[0].id));
- const {requirePortalWorkerScope,loadPortalPartnerVerificationBinding,cleanupPortalProfile}=await import("@workspace/portal-runner");
+ const {bindPortalExecution,bindDiagnosticDryRun,requirePortalWorkerScope,loadPortalPartnerVerificationBinding,cleanupPortalProfile}=await import("@workspace/portal-runner");
  const worker=await import("../../portal-automation-worker/src/credResolver");
  const {setPortalCredentials}=await import("../src/lib/portalCredentials");
  process.env.ENCRYPTION_KEY=randomUUID();
@@ -84,6 +84,11 @@ try{
    lockedBy:tag,lockedAt:new Date(),status:"running",attempts:1,mode:"dry"}).returning();
  const claim={...job,studentId:student.id,attempts:0,mode:"dry" as const};
  const rev=await requirePortalWorkerScope(claim,tag,binding);
+ await assert.rejects(bindPortalExecution(claim,tag,binding,"real"),/MODE_CHANGED/);
+ await assert.rejects(bindPortalExecution(claim,tag,binding),/VERIFICATION_CHANGED|TARGET_CHANGED/);
+ await assert.rejects(bindDiagnosticDryRun(workerApp.id,"unmapped-"+tag,binding),/TARGET_CHANGED/);
+ await assert.rejects(bindDiagnosticDryRun(workerApp.id,destination.universityKey,binding),/VERIFICATION_CHANGED|TARGET_CHANGED/);
+ checks.push("manual and scheduled runs require current partner verification and cannot elevate a dry run");
  await assert.rejects(requirePortalWorkerScope(claim,"another",binding),/TARGET_CHANGED/);
  await assert.rejects(requirePortalWorkerScope({...claim,attempts:1},tag,binding),/TARGET_CHANGED/);
  await db.update(portalSubmissionsTable).set({organizationId:12}).where(eq(portalSubmissionsTable.id,job.id));
