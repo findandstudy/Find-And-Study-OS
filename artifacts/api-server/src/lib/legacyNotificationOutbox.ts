@@ -1,7 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { db, pool, usersTable } from "@workspace/db";
 import { sql, eq, and, isNull } from "drizzle-orm";
-import { agencyMemberSwitches } from "./permissions";
+import { agencyMemberSwitches, getEffectivePermissionSet } from "./permissions";
+import { notificationPreferenceAllows } from "@workspace/api-zod";
+import { scopedNotificationRecipients } from "./notifications/notificationScope";
+import { STAFF_ROLES } from "./roles";
 import { assertCanAccessStudent } from "./studentAccess";
 import type { DispatchContext, DurableNotificationDelivery } from "./notificationDispatcher";
 import { writeAuditInTransaction, type AuditTransaction } from "./transactionAudit";
@@ -18,7 +21,9 @@ export async function enqueueLegacyNotification(tx: AuditTransaction, context: D
   if (Buffer.byteLength(payload) > 60_000) throw new Error("Notification intent exceeds limit");
   const id = randomUUID();
   const inserted = await tx.execute(sql`INSERT INTO legacy_notification_outbox(id,kind,actor_user_id,actor_role,payload)
-    SELECT ${id}::uuid,${kind},id,role,${payload}::jsonb FROM users WHERE id=${context.actorUserId} AND is_active=true AND deleted_at IS NULL RETURNING id`);
+    SELECT ${id}::uuid,${kind},id,role,${payload}::jsonb || jsonb_build_object(
+      '_source',jsonb_build_object('branch',branch_id,'agency',managing_agent_id))
+    FROM users WHERE id=${context.actorUserId} AND is_active=true AND deleted_at IS NULL RETURNING id`);
   if (!inserted.rowCount) throw new Error("Durable intent actor is inactive");
   return id;
 }
@@ -33,12 +38,21 @@ export async function enqueueLegacyDocumentReconcile(tx: AuditTransaction, docum
   return enqueueLegacyNotification(tx,{event:"document.reconcile",title:"",body:"",actorUserId,data:{documentId,studentId,applicationId,type,respondingToNoteId}},"document_reconcile");
 }
 
-type Job = { id: string; kind: "notification" | "application_reconcile" | "student_reconcile" | "document_reconcile"; actor_user_id: number | null; actor_role: string; payload: DispatchContext; claim_token: string; attempts: number };
+type Job = { id: string; kind: "notification" | "application_reconcile" | "student_reconcile" | "document_reconcile"; actor_user_id: number | null; actor_role: string; payload: DispatchContext & { _source?: { branch:number|null; agency:number|null } }; claim_token: string; attempts: number };
 
 async function actorCanContinue(job: Job): Promise<boolean> {
   if (!job.actor_user_id || job.payload.actorUserId !== job.actor_user_id) return false;
   const [actor] = await db.select().from(usersTable).where(and(eq(usersTable.id,job.actor_user_id),eq(usersTable.isActive,true),isNull(usersTable.deletedAt)));
   if (!actor || actor.role !== job.actor_role) return false;
+  const source = job.payload._source;
+  if (source && (actor.branchId !== source.branch || actor.managingAgentId !== source.agency)) return false;
+  if (!source && actor.role !== "super_admin") return false;
+  const documentEvent = job.kind === "document_reconcile" || job.payload.event.startsWith("student.document_");
+  const grants = await getEffectivePermissionSet(actor);
+  if ((STAFF_ROLES as readonly string[]).includes(actor.role) &&
+      ((documentEvent && !grants.has("documents.view")) ||
+       (!documentEvent && job.payload.event.startsWith("application.") && !grants.has("applications.view")) ||
+       (!documentEvent && job.payload.event.startsWith("student.") && !grants.has("students.view")))) return false;
   if (actor.role === "agent_staff") {
     const permission = job.kind === "document_reconcile" || job.payload.event.startsWith("student.document_") ? "documents"
       : job.kind === "application_reconcile" || job.payload.event.startsWith("application.") ? "applications" : "students";
@@ -48,13 +62,25 @@ async function actorCanContinue(job: Job): Promise<boolean> {
   const path = job.payload.actionUrl?.match(/^\/(?:staff|admin)\/(students|applications)\/(\d+)(?:\/|$)/);
   if (!studentId && path?.[1] === "students") studentId = Number(path[2]);
   const applicationId = job.payload.data?.applicationId ?? (path?.[1] === "applications" ? Number(path[2]) : null);
-  if (!studentId && applicationId) {
-    const result = await pool.query("SELECT student_id FROM applications WHERE id=$1 AND deleted_at IS NULL",[applicationId]);
-    studentId = result.rows[0]?.student_id;
-    if (!studentId) return false;
+  if (applicationId != null) {
+    if (!Number.isSafeInteger(applicationId) || Number(applicationId) <= 0 ||
+        (path?.[1] === "applications" && Number(path[2]) !== applicationId)) return false;
+    const result = await pool.query(`SELECT a.student_id, a.agent_id, a.branch_id,
+        coalesce(a.assigned_to_id,s.assigned_to_id) as assignee
+      FROM applications a JOIN students s ON s.id=a.student_id AND s.deleted_at IS NULL AND s.branch_id=a.branch_id
+      JOIN branches b ON b.id=a.branch_id AND b.archived_at IS NULL
+      WHERE a.id=$1 AND a.deleted_at IS NULL AND s.agent_id IS NOT DISTINCT FROM a.agent_id`, [applicationId]);
+    const row = result.rows[0];
+    if (!row || (studentId != null && studentId !== row.student_id)) return false;
+    if ((STAFF_ROLES as readonly string[]).includes(actor.role) && actor.role !== "super_admin" &&
+        (actor.branchId !== row.branch_id || (row.assignee !== actor.id &&
+          !grants.has(row.assignee == null ? "records.view_unassigned" : "records.view_others")))) return false;
+    studentId = row.student_id;
   }
-  if (studentId) {
-    return (await assertCanAccessStudent({user:actor} as any,Number(studentId))).ok;
+  if (studentId != null) {
+    if (!Number.isSafeInteger(studentId) || Number(studentId) <= 0 ||
+        (path?.[1] === "students" && Number(path[2]) !== studentId)) return false;
+    return (await assertCanAccessStudent({user:actor} as any,Number(studentId), documentEvent ? "document" : "profile")).ok;
   }
   return job.kind === "notification";
 }
@@ -83,11 +109,26 @@ async function reconcileApplication(job: Job): Promise<void> {
 function delivery(job: Job): DurableNotificationDelivery {
   return {
     operationId: job.id,
-    async claimExternal(userId, channel) {
+    async claimExternal(userId, channel, destination) {
+      // Dispatch can spend time rendering templates. Revalidate the original
+      // actor and the proposed recipient again immediately before a claim.
+      const ctx = job.payload;
+      if (!destination || job.kind !== "notification" || userId === job.actor_user_id ||
+          (ctx.recipientUserIds !== undefined && (!Array.isArray(ctx.recipientUserIds) ||
+            !ctx.recipientUserIds.includes(userId))) || !await actorCanContinue(job) ||
+          (ctx.data?.documentId != null && !await documentBindingCurrent(ctx.data))) return false;
+      const [allowed] = await scopedNotificationRecipients(ctx,[userId]);
+      if (!allowed || !notificationPreferenceAllows(ctx.event,allowed.notificationPreferences) ||
+          !notificationPreferenceAllows(ctx.event,allowed.notificationPreferences,channel)) return false;
       return db.transaction(async tx => {
         const claimed = await tx.execute(sql`INSERT INTO legacy_notification_delivery_claims(outbox_id,user_id,channel)
           SELECT id,${userId},${channel} FROM legacy_notification_outbox
-          WHERE id=${job.id}::uuid AND status='running' AND claim_token=${job.claim_token}::uuid AND lease_until>now()
+          WHERE id=${job.id}::uuid AND status='running' AND claim_token=${job.claim_token}::uuid AND lease_until>clock_timestamp()
+            AND EXISTS (SELECT 1 FROM users u WHERE u.id=${userId} AND u.is_active AND u.deleted_at IS NULL
+              AND u.role=${allowed.role} AND u.branch_id IS NOT DISTINCT FROM ${allowed.branchId}
+              AND u.managing_agent_id IS NOT DISTINCT FROM ${allowed.managingAgentId}
+              AND ${channel === "email" ? sql`u.email` : sql`u.phone_e164`}=${destination}
+              AND u.notification_preferences IS NOT DISTINCT FROM ${allowed.notificationPreferences == null ? null : JSON.stringify(allowed.notificationPreferences)}::jsonb FOR SHARE)
           ON CONFLICT DO NOTHING RETURNING outbox_id`);
         if (!claimed.rowCount) return false;
         await writeAuditInTransaction(tx,job.actor_user_id,"legacy_outbox_external_attempt","notification_delivery",userId,{operationId:job.id,channel});
@@ -96,8 +137,11 @@ function delivery(job: Job): DurableNotificationDelivery {
     },
     async outcome(userId, channel, status) {
       if (status === "attempting" || status === "recorded") return;
-      await pool.query(`UPDATE legacy_notification_delivery_claims SET state=$4,outcome=$5 WHERE outbox_id=$1 AND user_id=$2 AND channel=$3`,
-        [job.id,userId,channel,status === "unknown" ? "review" : "settled",status]);
+      await pool.query(`UPDATE legacy_notification_delivery_claims SET state=$4,outcome=$5
+        WHERE outbox_id=$1 AND user_id=$2 AND channel=$3 AND state='attempting'
+          AND EXISTS (SELECT 1 FROM legacy_notification_outbox o WHERE o.id=$1
+            AND o.status='running' AND o.claim_token=$6 AND o.lease_until>clock_timestamp())`,
+        [job.id,userId,channel,status === "unknown" ? "review" : "settled",status,job.claim_token]);
     },
   };
 }

@@ -108,10 +108,23 @@ test("staging access boundaries with disposable organisations and sessions", asy
     const parent = await agency("agent"), sub = await agency("sub_agent",parent.id);
     const member = { ...sub.member, branchId:local.id, managingAgentId:sub.id };
     await db.insert(agentBranchesTable).values({agentId:sub.id, branchId:away.id});
+    const { currentApplicationAgencyAuthority } = await import("../src/lib/applicationAgencyAuthority");
+    const { portalApplicationScope } = await import("../src/lib/portalAccess");
+    const owner = { ...sub.owner, managingAgentId:null };
+    const [viewer] = await db.select().from(usersTable).where(eq(usersTable.id,sub.owner.id));
+    const [demo] = await db.insert(studentsTable).values({...person(),agentId:sub.id,branchId:away.id}).returning();
+    const [app] = await db.insert(applicationsTable).values({studentId:demo.id,agentId:sub.id,branchId:away.id}).returning();
+    const canSee = async () => (await db.select({id:applicationsTable.id}).from(applicationsTable)
+      .where(await portalApplicationScope(viewer))).some(row=>row.id===app.id);
+    const authority = () => db.transaction(tx=>currentApplicationAgencyAuthority(tx,owner,sub.id,away.id));
+    assert.equal(await canSee(),false);
+    await assert.rejects(authority(),{status:403});
     assert.deepEqual(await getVisibleBranchIds(member.id,member.role,member), [local.id]);
     assert.equal((await getAgentNotificationRecipientIds(sub.id,{branchId:away.id,permission:"applications"})).length,0);
     await db.update(agentBranchesTable).set({branchId:away.id}).where(eq(agentBranchesTable.agentId,parent.id));
     assert.deepEqual(await getVisibleBranchIds(member.id,member.role,member), [away.id]);
+    assert.equal(await canSee(),true);
+    assert.equal(await authority(),sub.id);
     await db.delete(agentBranchesTable).where(eq(agentBranchesTable.agentId,parent.id));
     await db.insert(agentBranchesTable).values({agentId:parent.id,branchId:local.id});
     await db.delete(agentBranchesTable).where(eq(agentBranchesTable.agentId,sub.id));

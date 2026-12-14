@@ -9,7 +9,7 @@ assert.equal(process.env.ALLOW_LIVE_INTEGRATIONS,"false");
 assert.equal(process.env.EMAIL_DELIVERY_DISABLED,"true");
 
 test("durable legacy intents: real rollback, crash recovery, dedup and external ambiguity",async t=>{
-  const {db,pool,usersTable,studentsTable,branchesTable,notificationRulesTable}=await import("@workspace/db");
+  const {db,pool,usersTable,studentsTable,applicationsTable,branchesTable,notificationRulesTable}=await import("@workspace/db");
   const {enqueueLegacyNotification,drainLegacyNotificationOutbox}=await import("../src/lib/legacyNotificationOutbox");
   const {writeAuditInTransaction}=await import("../src/lib/transactionAudit");
   const {dispatchNotification}=await import("../src/lib/notificationDispatcher");
@@ -22,7 +22,8 @@ test("durable legacy intents: real rollback, crash recovery, dedup and external 
     {email:`TEST-actor-${run}@findandstudy.com`,role:"super_admin",isActive:true},
     {email:`TEST-recipient-${run}@findandstudy.com`,role:"super_admin",isActive:true},
   ]).returning();
-  const [student]=await db.insert(studentsTable).values({firstName:"TEST",lastName:run}).returning();
+  const [office]=await db.insert(branchesTable).values({name:"TEST OUTBOX "+run}).returning();
+  const [student]=await db.insert(studentsTable).values({firstName:"TEST",lastName:run,branchId:office.id,assignedToId:actor.id}).returning();
   await db.insert(notificationRulesTable).values({event:"student.created",name:"TEST",channels:["in_app"],recipientType:"specific",isActive:true})
     .onConflictDoUpdate({target:notificationRulesTable.event,set:{channels:["in_app"],isActive:true}});
   const ctx={actorUserId:actor.id,event:"student.created",title:"TEST",body:"TEST",actionUrl:`/staff/students/${student.id}`,data:{studentId:student.id},recipientUserIds:[recipient.id]};
@@ -62,7 +63,7 @@ test("durable legacy intents: real rollback, crash recovery, dedup and external 
     });
     await t.test("uncertain external result is never automatically sent twice",async()=>{
       const id=await job(); let sends=0;
-      const send=async(_c:any,e:any)=>{if(await e.durable.claimExternal(recipient.id,"email")){sends++;throw Error("TEST PROCESS LOST AFTER PROVIDER ACCEPTANCE");}};
+      const send=async(_c:any,e:any)=>{if(await e.durable.claimExternal(recipient.id,"email",recipient.email)){sends++;throw Error("TEST PROCESS LOST AFTER PROVIDER ACCEPTANCE");}};
       await drainLegacyNotificationOutbox({limit:1,dispatch:send});
       await pool.query("UPDATE legacy_notification_outbox SET next_attempt_at=now() WHERE id=$1",[id]);
       await drainLegacyNotificationOutbox({limit:1,dispatch:send});
@@ -89,13 +90,50 @@ test("durable legacy intents: real rollback, crash recovery, dedup and external 
       let calls=0;await drainLegacyNotificationOutbox({limit:1,dispatch:async()=>{calls++;}});
       assert.equal(calls,0);assert.equal((await pool.query("SELECT status FROM legacy_notification_outbox WHERE id=$1",[id])).rows[0].status,"cancelled");
       await pool.query("UPDATE users SET role='super_admin',branch_id=NULL WHERE id=$1",[actor.id]);
-      await pool.query("UPDATE students SET branch_id=NULL WHERE id=$1",[student.id]);
+      await pool.query("UPDATE students SET branch_id=$2 WHERE id=$1",[student.id,office.id]);
     });
     await t.test("recipient revoked after enqueue receives no in-app record",async()=>{
       const id=await job();await pool.query("UPDATE users SET is_active=false WHERE id=$1",[recipient.id]);
       await drainLegacyNotificationOutbox({limit:1});
       assert.equal((await pool.query("SELECT count(*)::int n FROM notifications WHERE data->>'legacyOutboxId'=$1",[id])).rows[0].n,0);
       await pool.query("UPDATE users SET is_active=true WHERE id=$1",[recipient.id]);
+    });
+    await t.test("a change of the initiating office cancels the original job",async()=>{
+      const id=await job();let calls=0;
+      await pool.query("UPDATE users SET branch_id=$2 WHERE id=$1",[actor.id,office.id]);
+      try {await drainLegacyNotificationOutbox({limit:1,dispatch:async()=>{calls++;}});}
+      finally {await pool.query("UPDATE users SET branch_id=NULL WHERE id=$1",[actor.id]);}
+      assert.equal(calls,0);
+      assert.equal((await pool.query("SELECT status FROM legacy_notification_outbox WHERE id=$1",[id])).rows[0].status,"cancelled");
+    });
+    await t.test("a different student's application cannot be substituted in a notice",async()=>{
+      const [app]=await db.insert(applicationsTable).values({studentId:student.id,branchId:office.id}).returning();
+      const id=await db.transaction(tx=>enqueueLegacyNotification(tx,{...ctx, event:"application.created",
+        actionUrl:"/staff/applications/"+app.id,data:{applicationId:app.id,studentId:student.id+1}}));
+      let calls=0;
+      await drainLegacyNotificationOutbox({limit:1,dispatch:async()=>{calls++;}});
+      assert.equal(calls,0);
+      assert.equal((await pool.query("SELECT status FROM legacy_notification_outbox WHERE id=$1",[id])).rows[0].status,"cancelled");
+    });
+    await t.test("recheck recipient, destination, preferences and initiating actor at the last external claim",async()=>{
+      const id=await job(),claims:boolean[]=[];
+      try {
+        await drainLegacyNotificationOutbox({limit:1,dispatch:async(_c,e)=>{
+          const claim=async(address:string)=>claims.push(await e!.durable!.claimExternal(recipient.id,"email",address));
+          await claim("old@example.invalid");
+          await pool.query("UPDATE users SET is_active=false WHERE id=$1",[recipient.id]);
+          await claim(recipient.email);
+          await pool.query("UPDATE users SET is_active=true,notification_preferences=$2 WHERE id=$1",[recipient.id,{email:false}]);
+          await claim(recipient.email);
+          await pool.query("UPDATE users SET notification_preferences='{}' WHERE id=$1",[recipient.id]);
+          await pool.query("UPDATE users SET is_active=false WHERE id=$1",[actor.id]);
+          await claim(recipient.email);
+        }});
+      } finally {
+        await pool.query("UPDATE users SET is_active=true,notification_preferences='{}' WHERE id IN ($1,$2)",[actor.id,recipient.id]);
+      }
+      assert.deepEqual(claims,[false,false,false,false]);
+      assert.equal((await pool.query("SELECT * FROM legacy_notification_delivery_claims WHERE outbox_id=$1",[id])).rowCount,0);
     });
     await t.test("bounded retries end in dead state",async()=>{
       const id=await job(); await pool.query("UPDATE legacy_notification_outbox SET attempts=7 WHERE id=$1",[id]);

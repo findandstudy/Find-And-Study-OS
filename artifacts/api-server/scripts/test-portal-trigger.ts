@@ -328,6 +328,7 @@ test("queue and parking require a current student, branch, university and stage"
   const settings = await getSettings();
   const params = { applicationId:appId, studentId, newStage:TRIGGER_STAGE, universityName:UNI_NAME,
     universityId:catalog.universityId, actorUserId:admin.user.id };
+  const { WriteAuthorityChanged } = await import("../src/lib/writeAuthority");
   const { portalQueueTarget, lockQueueTarget } = await import("../src/lib/portalQueueScope");
   const { parkApplicationInMissingDocsStage } = await import("../src/lib/mandatoryDocs");
   const target = await portalQueueTarget(appId,"automatic");
@@ -337,10 +338,10 @@ test("queue and parking require a current student, branch, university and stage"
   }
   await db.update(studentsTable).set({branchId:null}).where(eq(studentsTable.id,studentId));
   assert.deepEqual(await enqueueIfEligible(params,settings),{status:"skipped",reason:"out_of_scope"});
-  await assert.rejects(db.transaction(tx => lockQueueTarget(tx,target,"automatic")));
+  await assert.rejects(db.transaction(tx => lockQueueTarget(tx,target,"automatic")), WriteAuthorityChanged);
   await db.update(studentsTable).set({branchId}).where(eq(studentsTable.id,studentId));
   await db.update(applicationsTable).set({stage:"inquiry"}).where(eq(applicationsTable.id,appId));
-  await assert.rejects(parkApplicationInMissingDocsStage(appId,{actor:admin.user.id,lock:tx=>lockQueueTarget(tx,target,"automatic")}));
+  await assert.rejects(parkApplicationInMissingDocsStage(appId,{actor:admin.user.id,lock:tx=>lockQueueTarget(tx,target,"automatic")}), WriteAuthorityChanged);
   assert.equal((await db.select().from(applicationsTable).where(eq(applicationsTable.id,appId)))[0].stage,"inquiry");
   assert.equal(await findSub(appId),null);
 });

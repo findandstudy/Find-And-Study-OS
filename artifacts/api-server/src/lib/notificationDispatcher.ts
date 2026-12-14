@@ -272,7 +272,7 @@ async function emailOutcome(sent:boolean,queueKey:string):Promise<DeliveryStatus
 
 export interface DurableNotificationDelivery {
   operationId: string;
-  claimExternal(userId: number, channel: "email" | "whatsapp"): Promise<boolean>;
+  claimExternal(userId: number, channel: "email" | "whatsapp", destination: string): Promise<boolean>;
   outcome(userId: number, channel: "email" | "whatsapp", status: DeliveryStatus): Promise<void>;
 }
 export async function dispatchNotification(ctx: DispatchContext, effects?: { sendExternal?: typeof sendEmail; durable?: DurableNotificationDelivery }): Promise<void | { externalEmailAccepted: boolean }> {
@@ -403,13 +403,12 @@ export async function dispatchNotification(ctx: DispatchContext, effects?: { sen
             try {
               if (!await allowGeneralStageDelivery(ctx, user, "email")) {await receipt(user.id,"email","blocked",undefined,"RECIPIENT_POLICY");continue;}
               if (!emailDeliveryAllowed()) {await receipt(user.id,"email","blocked",undefined,"DELIVERY_DISABLED");continue;}
-              if (effects?.durable && !await effects.durable.claimExternal(user.id,"email")) continue;
-              await receipt(user.id,"email","attempting");
               if (ctx.event === "application.stage_changed" && typeof ctx.data?.applicationId === "number" &&
                 typeof ctx.data.stage === "string" && await hasStageEmailForRecipient(ctx.data.applicationId, ctx.data.stage, user.id)) {await receipt(user.id,"email","blocked",undefined,"STAGE_DELIVERY_OWNED");continue;}
               if (!ctx.emailOverride && template?.emailTemplateVersionId) {
                 const approved = await renderApprovedEmailVersion(template.emailTemplateVersionId, vars);
                 if (!approved || !template.emailSenderAccountId || !template.emailSenderRevision) {await receipt(user.id,"email","blocked",undefined,"TEMPLATE_UNAVAILABLE");continue;}
+                if (effects?.durable && !await effects.durable.claimExternal(user.id,"email",user.email)) continue;
                 await receipt(user.id,"email","attempting");
                 const sent = await sendEmail(user.email, approved, { senderAccountId: template.emailSenderAccountId,
                   senderRevision: template.emailSenderRevision, templateVersionId: template.emailTemplateVersionId, idempotencyKey:queueKey });
@@ -434,6 +433,7 @@ export async function dispatchNotification(ctx: DispatchContext, effects?: { sen
                 });
               }
               const tenantSmtp = user.role === "student" ? await getStudentTenantSmtp(user.id) : null;
+              if (effects?.durable && !await effects.durable.claimExternal(user.id,"email",user.email)) continue;
               await receipt(user.id,"email","attempting");
               const sent = tenantSmtp ? await sendTenantEmail(tenantSmtp, user.email, emailContent) : await sendEmail(user.email, emailContent, {idempotencyKey:queueKey});
               // false may mean queued or ambiguous; never report false as sent.
@@ -486,13 +486,13 @@ export async function dispatchNotification(ctx: DispatchContext, effects?: { sen
                   ? replaceVars(localized.body, vars)
                   : ctx.body;
                 const text = stripHtml(rawBody) || ctx.title;
-                if (effects?.durable && !await effects.durable.claimExternal(user.id,"whatsapp")) continue;
-                await receipt(user.id,"whatsapp","attempting");
                 if (expiryNoticeKey(ctx, user.id) &&
                     !await expiryRecipientCurrent(ctx, user.id, "whatsapp", user.phoneE164!)) {
                   await receipt(user.id,"whatsapp","blocked",undefined,"RECIPIENT_POLICY");
                   continue;
                 }
+                if (effects?.durable && !await effects.durable.claimExternal(user.id,"whatsapp",user.phoneE164!)) continue;
+                await receipt(user.id,"whatsapp","attempting");
                 const result = await sendWhatsAppText({
                   config,
                   toPhoneE164: user.phoneE164!,

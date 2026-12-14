@@ -786,10 +786,12 @@
     {
       "path": "artifacts/api-server/src/lib/portalAutoTrigger.ts",
       "ownership": "external_integration",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Portal Automation",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "reviewSha256": "f8ce2001cd1c87bbb5f16d5fb1ffa425ec4920cabec7a13f7d6aea595ca4b275",
+      "note": "Automatic portal submission uses database target with current office, parent agency links, exact student and application, routing and stage. Lock and revalidate before parking or creating work and record the enqueue in the transaction. Staging trigger PG covers stale targets and parking. No external pilot."
     },
     {
       "path": "artifacts/api-server/src/lib/portalBirthCityAutoExtract.ts",
@@ -840,10 +842,12 @@
     {
       "path": "artifacts/api-server/src/lib/portalManualEnqueue.ts",
       "ownership": "external_integration",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Portal Automation",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "reviewSha256": "4233ce9af87f1677b4c4e23eb612c879a12c6a17dfe2c06859694c4a72444a67",
+      "note": "Direct staff request with current application grants. Recheck assignment, live office, student, agency tree and unchanged target under transaction locks before parking or inserting. Record the manual enqueue in the transaction. Staging manual submission and assignment boundary PG coverage. No external pilot."
     },
     {
       "path": "artifacts/api-server/src/lib/portalProfileAutoExtract.ts",

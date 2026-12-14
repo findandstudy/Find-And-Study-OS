@@ -24,7 +24,7 @@ export async function currentApplicationAgencyAuthority(executor: Executor, acto
         const [parent] = await executor.select(projection).from(agentsTable)
             .where(eq(agentsTable.id, ownAgency.parentAgentId)).for("share");
         if (!parent || parent.deletedAt || parent.parentAgentId != null || parent.status !== "active" ||
-            parent.accessTier !== "full" || !(await activeAgencyBranches(executor, parent.id)).length)
+            parent.accessTier !== "full" || !branchId || !(await activeAgencyBranches(executor, parent.id)).includes(branchId))
             throw Object.assign(new Error("Current agency authority is unavailable"), { status: 403 });
     }
     const [studentAgency] = studentAgentId == null ? [] : await executor.select(projection).from(agentsTable).where(eq(agentsTable.id, studentAgentId)).for("share");

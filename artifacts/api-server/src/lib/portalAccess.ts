@@ -56,7 +56,7 @@ export async function portalApplicationScope(user: Actor): Promise<SQL> {
       and (owner.parent_agent_id is null or exists (
         select 1 from agents parent join agent_branches pb on pb.agent_id=parent.id
         join branches pbranch on pbranch.id=pb.branch_id and pbranch.archived_at is null
-        where parent.id=owner.parent_agent_id and parent.parent_agent_id is null
+        where parent.id=owner.parent_agent_id and parent.parent_agent_id is null and pb.branch_id=ob.branch_id
           and parent.status='active' and parent.access_tier='full' and parent.deleted_at is null))
       and target.deleted_at is null and target.status = 'active' and target.access_tier = 'full'
   )`)!;
