@@ -848,15 +848,16 @@ try {
       return {
         focused: document.activeElement === input,
         font: parseFloat(getComputedStyle(input).fontSize),
-        outline: getComputedStyle(input).outlineWidth,
+        outline: getComputedStyle(input).outlineStyle,
         ring: getComputedStyle(frame).boxShadow,
         inset: Math.min(rect.top - panel.top, rect.left - panel.left, panel.right - rect.right),
         visible: panel.left >= 0 && panel.right <= innerWidth && panel.top >= 0 && panel.bottom <= innerHeight,
       };
     });
     assert.ok(bounds.focused && bounds.visible && bounds.inset >= 6, JSON.stringify(bounds));
-    assert.equal(bounds.outline, "0px");
-    assert.notEqual(bounds.ring, "none");
+    // Chromium can keep the global outline width even when no line is painted.
+    assert.equal(bounds.outline, "none");
+    assert.match(bounds.ring, /\b0px 0px 0px 2px\b/, "The whole search frame should have a focus ring");
     if (compact) assert.ok(bounds.font >= 16);
     await field.fill("/OFFER follow");
     const approved = menu.getByRole("option", { selected: true });
