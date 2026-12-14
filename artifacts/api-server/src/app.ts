@@ -1,3 +1,4 @@
+import { handleWriteAuthorityError } from "./lib/writeAuthority";
 import { operationalErrorHandler, logOperationalSlowRequest, runWithOperationalTrace } from "./lib/operationalLog";
 import crypto from "crypto";
 import express, { type Express, type Request, type Response, type NextFunction } from "express";
@@ -269,6 +270,9 @@ if (isPersonaTeamPreviewEnabled()) {
 
 app.use("/api", router);
 
+// A grant can be revoked while a handler awaits other services. Routes
+// without a dedicated conflict response must also return a safe denial.
+app.use(handleWriteAuthorityError);
 app.use(operationalErrorHandler);
 
 export default app;

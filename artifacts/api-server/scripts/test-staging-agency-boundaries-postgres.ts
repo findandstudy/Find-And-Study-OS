@@ -100,6 +100,10 @@ test("staging access boundaries with disposable organisations and sessions", asy
       return {content:"summary", model:"test"};
     });
     try {
+      const toggle = (who: typeof reviewer, enabled: boolean) => request(who, path + "/bot", "PATCH",{enabled});
+      assert.equal((await toggle(other,true)).status,404);
+      assert.equal((await toggle(reviewer,true)).status,200);
+      assert.equal((await toggle(reviewer,false)).status,200);
       assert.equal((await suggest(other)).status,404);
       assert.equal((await summarize(other)).status,404);
       assert.equal((await suggest()).status,200);
@@ -115,6 +119,7 @@ test("staging access boundaries with disposable organisations and sessions", asy
       assert.equal((await summarize()).status,404);
       assert.equal((await summarize(admin)).status,404);
       assert.equal((await suggest(admin)).status,404);
+      assert.equal((await toggle(admin,true)).status,404);
       assert.equal(seen.length,3);
       await db.update(studentsTable).set({branchId:local.id}).where(eq(studentsTable.id,student.id));
       await db.update(messagesTable).set({content:"revision3"}).where(eq(messagesTable.id,turn.id));
@@ -127,6 +132,13 @@ test("staging access boundaries with disposable organisations and sessions", asy
       assert.doesNotMatch(JSON.stringify(interrupted.data), /discarded/);
       const [after] = await db.select().from(conversationsTable).where(eq(conversationsTable.id,thread.id));
       assert.doesNotMatch(JSON.stringify(after.metadata), /discarded/);
+      __setAiLeadSuggestionOverrideForTests(async () => {
+        await db.update(externalContactsTable).set({isBlocked:true}).where(eq(externalContactsTable.id,contact.id));
+        return { fullName:"discarded", email:null, fullNameConfidence:"high", emailConfidence:"low" };
+      });
+      const revoked = await suggest(other);
+      assert.equal(revoked.status,403);
+      assert.doesNotMatch(JSON.stringify(revoked.data), /discarded/);
     } finally {
       __setAiLeadSuggestionOverrideForTests(null);
       __setAiSummaryOverrideForTests(null);

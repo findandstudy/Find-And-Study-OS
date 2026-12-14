@@ -419,6 +419,7 @@ function isAiSummary(value: unknown): value is ConversationAiSummary {
 // A cached summary is also a disclosure. Check the same current staff scope
 // on hits as on misses and never reuse a pre-filtering or re-linked summary.
 async function inboxAiScope(req: Request, id: number) {
+  if (req.apiTokenAuth || req.headers.authorization) return null;
   const scope = await loadStaffAssistScope(req, id).catch(error => {
     if (error instanceof WorkError && [403, 404].includes(error.status)) return null;
     throw error;
@@ -426,12 +427,35 @@ async function inboxAiScope(req: Request, id: number) {
   if (!scope || scope.record.archived || scope.record.blocked || !scope.record.contactId) return null;
   if (scope.lead && !(await getEffectivePermissionSet(req.user!)).has("leads.view")) return null;
   const { channel, contactId, accountId, threadId, assignedTo } = scope.record;
-  return { channel, contactId, key: JSON.stringify([
+  return { channel, contactId, studentId:scope.student?.id, leadId:scope.lead?.id, key: JSON.stringify([
     id, channel, accountId, threadId, contactId, assignedTo, scope.lead?.id, scope.student?.id,
   ]) };
 }
 
 type AiScope = NonNullable<Awaited<ReturnType<typeof inboxAiScope>>>;
+
+async function lockInboxAiScope(
+  tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+  req: Request,
+  conversationId: number,
+  expected: AiScope,
+) {
+  await lockWriteActor(tx, req, [
+    ...(expected.leadId ? ["leads.view"] : []),
+    ...(expected.studentId ? ["students.view"] : []),
+  ]);
+  const [locked] = await tx.select({ id: conversationsTable.id }).from(conversationsTable)
+    .where(and(eq(conversationsTable.id, conversationId),
+      eq(conversationsTable.externalContactId, expected.contactId))).for("update");
+  if (!locked) throw new WriteAuthorityChanged();
+  await tx.select({ id: externalContactsTable.id }).from(externalContactsTable)
+    .where(eq(externalContactsTable.id, expected.contactId)).for("share");
+  if (expected.leadId) await tx.select({ id: leadsTable.id }).from(leadsTable)
+    .where(eq(leadsTable.id, expected.leadId)).for("share");
+  if (expected.studentId) await tx.select({ id: studentsTable.id }).from(studentsTable)
+    .where(eq(studentsTable.id, expected.studentId)).for("share");
+  if ((await inboxAiScope(req, conversationId))?.key !== expected.key) throw new WriteAuthorityChanged();
+}
 
 async function summaryInput(id: number, scope: AiScope, executor?: Parameters<Parameters<typeof db.transaction>[0]>[0]) {
   const rows = await readInboxAiHistory(id, 50, { ...scope, executor });
@@ -2170,6 +2194,12 @@ router.patch(
       }
     }
 
+    const expected = conversation.channel === "internal" ? null : await inboxAiScope(req, id);
+    if (conversation.channel !== "internal" && !expected) {
+      res.status(404).json({ error: "Conversation not found" });
+      return;
+    }
+
     // Internal conversations can include students, agents and staff. Merely
     // knowing a conversation id must never grant control of its AI assistant.
     if (conversation.channel === "internal") {
@@ -2207,14 +2237,27 @@ router.patch(
     // any escalation and are handing the conversation back to the assistant.
     // Re-enabling resets the consecutive-reply counter so the handoff threshold
     // starts fresh for the next bot-led stretch.
-    const [updated] = await db.transaction(async tx => {
-    const [updated] = await tx.update(conversationsTable)
-      .set(enabled ? { botEnabled: true, needsHuman: false, botReplyCount: 0 } : { botEnabled: false })
-      .where(eq(conversationsTable.id, id))
-      .returning();
-    if (updated) await writeAuditInTransaction(tx, req.user!.id, "toggle_conversation_bot", "conversation", id, { enabled }, req.ip);
-    return [updated];
-  });
+    const updated = await db.transaction(async tx => {
+      if (expected) {
+        await lockInboxAiScope(tx, req, id, expected);
+      } else {
+        await lockWriteActor(tx, req, []);
+        const [member] = await tx.select({ id: conversationParticipantsTable.id })
+          .from(conversationParticipantsTable).where(and(
+            eq(conversationParticipantsTable.conversationId, id),
+            eq(conversationParticipantsTable.userId, req.user!.id),
+          )).for("share");
+        if (!member) throw new WriteAuthorityChanged();
+      }
+      const [row] = await tx.update(conversationsTable)
+        .set(enabled ? { botEnabled: true, needsHuman: false, botReplyCount: 0 } : { botEnabled: false })
+        .where(and(eq(conversationsTable.id, id), eq(conversationsTable.channel, conversation.channel),
+          sql`${conversationsTable.channelAccountId} is not distinct from ${conversation.channelAccountId}::integer`))
+        .returning({ id: conversationsTable.id, botEnabled: conversationsTable.botEnabled, needsHuman: conversationsTable.needsHuman });
+      if (!row) throw new WriteAuthorityChanged();
+      await writeAuditInTransaction(tx, req.user!.id, "toggle_conversation_bot", "conversation", id, { enabled }, req.ip);
+      return row;
+    });
     if (!updated) {
       res.status(404).json({ error: "Not found" });
       return;
@@ -2594,7 +2637,7 @@ router.get(
       // Swallow all AI / parse errors — return partial suggestion
     }
 
-    if ((await inboxAiScope(req, id))?.key !== scope.key) throw new WriteAuthorityChanged();
+    await db.transaction(tx => lockInboxAiScope(tx, req, id, scope));
     res.json({ suggestion });
   },
 );
@@ -4541,11 +4584,8 @@ router.post(
           const { content, model } = await generateConversationSummary({ messages: input.messages });
           next = { content, model, generatedAt: new Date().toISOString(), messageCount, generatedByUserId: userId };
         }
-        const [locked] = await tx.select({ id: conversationsTable.id }).from(conversationsTable)
-          .where(eq(conversationsTable.id, conversationId)).for("update");
-        if (!locked || (await inboxAiScope(req, conversationId))?.key !== scope.key ||
-            (await summaryInput(conversationId, scope, tx)).key !== input.key) throw new WriteAuthorityChanged();
-        await lockWriteActor(tx, req, []);
+        await lockInboxAiScope(tx, req, conversationId, scope);
+        if ((await summaryInput(conversationId, scope, tx)).key !== input.key) throw new WriteAuthorityChanged();
         if (!fromCache) {
           await tx.update(conversationsTable).set({
             metadata: sql`coalesce(${conversationsTable.metadata}, '{}'::jsonb) || jsonb_build_object('aiSummary', ${JSON.stringify(next)}::jsonb, 'aiHistoryKey', ${input.key}::text)`,
