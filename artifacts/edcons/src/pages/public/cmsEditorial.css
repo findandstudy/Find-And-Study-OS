@@ -618,7 +618,7 @@
 .public-home-utility-links svg { width: 14px; height: 14px; color: #76a9ff; }
 .public-home-utility-note { color: rgba(255,255,255,.62); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; }
 .public-site-header--home { border-color: #e9eef6 !important; background: rgba(255,255,255,.97) !important; box-shadow: 0 8px 32px rgba(25,57,96,.06); backdrop-filter: blur(18px); }
-.public-site-header--home > div { height: 76px; }
+.public-site-header--home > .public-site-toolbar { height: 76px; }
 .public-site-header--home nav a { position: relative; color: #26354b; }
 .public-site-header--home nav a::after { content: ""; position: absolute; inset: auto 50% -10px 50%; height: 2px; background: var(--home-electric,#276dea); transition: inset .25s ease; }
 .public-site-header--home nav a:hover::after { inset-inline: 0; }
@@ -771,7 +771,7 @@
   .public-home-utility-inner { width: min(100% - 24px,1240px); min-height: 38px; }
   .public-home-utility-links { justify-content: flex-start; overflow-x: auto; scrollbar-width: none; }
   .public-home-utility-links :is(a,span):nth-child(n+2) { display: none; }
-  .public-site-header--home > div { height: 68px; }
+  .public-site-header--home > .public-site-toolbar { height: 68px; }
   .home-future-page .home-future-hero-grid { gap: 28px; padding-top: 52px !important; padding-bottom: 112px !important; }
   .home-future-page .home-future-hero-copy h1 { font-size: clamp(43px,13vw,58px); }
   .home-future-page .home-future-hero-copy > p { font-size: 16px; }

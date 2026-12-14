@@ -1,6 +1,7 @@
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import { ReactNode, useState, useRef, useEffect, startTransition } from "react";
 import { createPortal } from "react-dom";
+import * as Dialog from "@radix-ui/react-dialog";
 import { Link, useLocation } from "wouter";
 import { useQueryClient } from "@tanstack/react-query";
 import { useI18n } from "@/hooks/use-i18n";
@@ -39,6 +40,19 @@ export function PublicLayout({ children, pageLanguages, pageLanguage, slots }: {
   const [langSwitchFailed, setLangSwitchFailed] = useState(false);
   const [headerLogoFailed, setHeaderLogoFailed] = useState(false);
   const langRef = useRef<HTMLDivElement>(null);
+  const [mobileSection, setMobileSection] = useState<"services" | "languages" | null>(null);
+  const closeMobileMenu = () => setMobileOpen(false);
+  const mobileLinkClass = "flex min-h-11 flex-1 items-center rounded-lg px-3 py-3 font-medium hover:bg-secondary aria-[current=page]:bg-primary/10 aria-[current=page]:text-primary";
+
+  useEffect(() => { setMobileOpen(false); }, [location]);
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const desktop = window.matchMedia("(min-width: 80rem)");
+    const closeOnDesktop = () => { if (desktop.matches) setMobileOpen(false); };
+    desktop.addEventListener("change", closeOnDesktop);
+    return () => desktop.removeEventListener("change", closeOnDesktop);
+  }, [mobileOpen]);
+
 
   const BASE_URL = import.meta.env.BASE_URL?.replace(/\/$/, "") || "";
   const hasLogo = resolvedTheme === "dark" && settings.logoDarkUrl
@@ -119,11 +133,114 @@ export function PublicLayout({ children, pageLanguages, pageLanguage, slots }: {
       // Keep the current URL, dictionary and complete page visible. A failed
       // prefetch must never turn a language change into a blank/error page.
       setLangSwitchFailed(true);
-      setLangOpen(true);
+      if (!mobileOpen) setLangOpen(true);
     } finally {
       setSwitchingTo(null);
     }
   }
+
+  const mobileMenu = (
+    <Dialog.Root open={mobileOpen} onOpenChange={(open) => {
+      setMobileOpen(open);
+      setMobileSection(null);
+      setLangOpen(false);
+      setServicesOpen(false);
+    }}>
+      <Dialog.Trigger asChild>
+        <Button variant="ghost" size="icon" className="h-11 w-11 xl:hidden" aria-label={translateUi(uiLanguage, "Open menu", "Menüyü aç")}>
+          <Menu aria-hidden="true" />
+        </Button>
+      </Dialog.Trigger>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-[120] bg-black/50" />
+        <Dialog.Content
+          dir={isRTL ? "rtl" : "ltr"}
+          aria-describedby={undefined}
+          className="fixed top-0 end-0 z-[121] flex h-screen w-full max-w-md flex-col overflow-hidden bg-background text-foreground shadow-2xl"
+          style={{ height: "100dvh", paddingTop: "env(safe-area-inset-top)", paddingBottom: "env(safe-area-inset-bottom)" }}
+        >
+          <div className="flex shrink-0 items-center justify-between gap-3 border-b px-4 py-3">
+            <Dialog.Title className="px-2 font-display text-lg font-semibold">
+              {translateUi(uiLanguage, "Main navigation", "Ana menü")}
+            </Dialog.Title>
+            <Dialog.Close asChild>
+              <Button variant="secondary" size="icon" className="h-11 w-11 shrink-0 rounded-full" aria-label={t("common.close")}>
+                <X aria-hidden="true" />
+              </Button>
+            </Dialog.Close>
+          </div>
+          <nav aria-label={translateUi(uiLanguage, "Main navigation", "Ana menü")}
+            className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3">
+            {navLinks.map((link) => (
+              <div key={link.href}>
+                <div className="flex items-center gap-1">
+                  <Link href={link.href} onClick={closeMobileMenu} className={mobileLinkClass}
+                    aria-current={publicPath === link.href ? "page" : undefined}>
+                    {link.label}
+                  </Link>
+                  {link.children && (
+                    <Button variant="ghost" size="icon" className="h-11 w-11 shrink-0"
+                      aria-label={translateUi(lang, "Service options", "Hizmet seçenekleri")}
+                      aria-expanded={mobileSection === "services"} aria-controls="mobile-services"
+                      onClick={() => setMobileSection(mobileSection === "services" ? null : "services")}>
+                      <ChevronDown aria-hidden="true" className={mobileSection === "services" ? "rotate-180" : ""} />
+                    </Button>
+                  )}
+                </div>
+                {link.children && (
+                  <div id="mobile-services" hidden={mobileSection !== "services"} className="ms-4 border-s ps-2">
+                    {link.children.map(child => (
+                      <Link key={child.href} href={child.href} onClick={closeMobileMenu}
+                        aria-current={publicPath === child.href ? "page" : undefined}
+                        className="flex min-h-11 items-center rounded-lg px-3 py-2 text-sm hover:bg-secondary aria-[current=page]:text-primary">
+                        {child.label}
+                      </Link>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ))}
+            {stagingDirectory && (
+              <a href={stagingDirectory.href} aria-current={publicPath === stagingDirectory.href ? "page" : undefined}
+                onClick={closeMobileMenu} className={mobileLinkClass}>{stagingDirectory.label}</a>
+            )}
+            <div className="mt-2 border-t pt-2">
+              <button type="button" className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 py-2 text-start hover:bg-secondary"
+                aria-expanded={mobileSection === "languages"} aria-controls="mobile-languages"
+                onClick={() => setMobileSection(mobileSection === "languages" ? null : "languages")}>
+                <CountryFlag code={languageOption(currentLanguage).country} size="sm" alt="" />
+                <span className="flex-1 font-medium">{t("nav.language")}</span>
+                <span className="text-sm text-muted-foreground">{currentLanguage.toUpperCase()}</span>
+                <ChevronDown aria-hidden="true" className={`h-4 w-4 ${mobileSection === "languages" ? "rotate-180" : ""}`} />
+              </button>
+              <div id="mobile-languages" hidden={mobileSection !== "languages"}>
+                <div className="grid grid-cols-2 gap-1 pt-2">
+                  {languageOptions.map((code) => {
+                    const meta = languageOption(code);
+                    return (
+                      <button type="button" key={code} disabled={Boolean(switchingTo)} aria-busy={switchingTo === code}
+                        aria-pressed={code === currentLanguage}
+                        onClick={() => { if (code === currentLanguage) closeMobileMenu(); else void handleLangSwitch(code); }}
+                        className="flex min-h-11 items-center gap-2 rounded-lg px-2 py-2 text-start text-sm hover:bg-secondary aria-pressed:bg-primary/10 aria-pressed:text-primary">
+                        <CountryFlag code={meta.country} size="sm" alt="" />
+                        <span className="min-w-0 break-words" lang={code}>{meta.nativeName}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                {langSwitchFailed && <p role="alert" className="p-2 text-sm text-destructive">{t("common.error")}</p>}
+              </div>
+            </div>
+          </nav>
+          <div className="shrink-0 border-t p-4">
+            <Button asChild className="min-h-11 w-full rounded-full">
+              <Link href={localePath("/login")} onClick={closeMobileMenu}>{t("nav.login")}</Link>
+            </Button>
+          </div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
 
   const header = (
     <>
@@ -153,7 +270,7 @@ export function PublicLayout({ children, pageLanguages, pageLanguage, slots }: {
         </div>
       ) : null}
       <header className={`sticky top-0 z-[100] w-full glass border-b public-site-header${isPublicHome ? " public-site-header--home" : ""}`}>
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between">
+        <div className="public-site-toolbar max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between">
           <Link href={localePath("/")} className="group relative flex h-12 w-11 min-w-0 items-center gap-2 sm:w-[220px]">
             <div className={`flex min-w-0 items-center gap-2 ${logoUrl && !headerLogoFailed ? "invisible" : ""}`} aria-hidden={Boolean(logoUrl && !headerLogoFailed)}>
               <div className="w-10 h-10 shrink-0 rounded-xl bg-gradient-to-br from-primary to-accent flex items-center justify-center text-white shadow-lg group-hover:scale-105 transition-transform duration-300">
@@ -237,58 +354,9 @@ export function PublicLayout({ children, pageLanguages, pageLanguage, slots }: {
               <Link href={localePath("/login")}>{t("nav.login")}</Link>
             </Button>
 
-            <Button variant="ghost" size="icon" className="xl:hidden" aria-label={translateUi(uiLanguage, "Open menu")} aria-expanded={mobileOpen} onClick={() => setMobileOpen(!mobileOpen)}>
-              {mobileOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
-            </Button>
+            {mobileMenu}
           </div>
         </div>
-
-        {mobileOpen && (
-          <div className="xl:hidden border-t bg-background/95 backdrop-blur-md">
-            <nav className="max-w-7xl mx-auto px-4 py-4 flex flex-col gap-1">
-              {navLinks.map((link) => (
-                <div key={link.href} className="flex flex-col">
-                <Link
-                  href={link.href}
-                  className="px-4 py-3 rounded-lg hover:bg-secondary/80 text-foreground font-medium transition-colors"
-                  onClick={() => setMobileOpen(false)}
-                >
-                  {link.label}
-                </Link>
-                {link.children && <div className="ms-4 border-s ps-2 flex flex-col">{link.children.map(child=><Link key={child.href} href={child.href} className="px-4 py-2 text-sm text-muted-foreground hover:text-primary" onClick={()=>setMobileOpen(false)}>{child.label}</Link>)}</div>}
-                </div>
-              ))}
-              {stagingDirectory && (
-                <a href={stagingDirectory.href} aria-current={publicPath === stagingDirectory.href ? "page" : undefined}
-                  className="px-4 py-3 rounded-lg hover:bg-secondary/80 text-foreground font-medium transition-colors aria-[current=page]:text-primary">
-                  {stagingDirectory.label}
-                </a>
-              )}
-              <div className="border-t mt-2 pt-2">
-                <p className="px-4 py-2 text-xs text-muted-foreground font-semibold uppercase tracking-wider">
-                  {t("nav.home") === "Home" ? translateUi(uiLanguage, "Language") : ""}
-                </p>
-                <div className="grid grid-cols-2 gap-1">
-                  {languageOptions.map((code) => {
-                    const meta = languageOption(code);
-                    return (
-                      <button
-                        key={code}
-                        onClick={() => { handleLangSwitch(code); setMobileOpen(false); }}
-                        className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm ${
-                          code === currentLanguage ? "bg-primary/10 text-primary font-semibold" : "text-foreground hover:bg-secondary/80"
-                        }`}
-                      >
-                        <CountryFlag code={meta.country} size="sm" alt="" />
-                        <span>{meta.nativeName}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </nav>
-          </div>
-        )}
       </header>
     </>
   );
