@@ -99,6 +99,9 @@ test("staging access boundaries with disposable organisations and sessions", asy
     try {
       assert.equal((await request(root,"/social/accounts")).status,200);
       assert.equal((await request(root,"/social/ad-campaigns")).status,200);
+      const reviewPath="/social/ad-operations/"+randomUUID()+"/review";
+      const review={decision:"APPROVE",requestKey:randomUUID()};
+      assert.equal((await request(root,reviewPath,"POST",review)).status,404);
       for (const permission of ["social.manage","social.view","social.approve"] as const)
         assert.equal(await withSocialRequest(req, permission, async (_c,ctx)=>ctx.organizationId),oid);
       const never=async()=>{throw Error("must not execute");};
@@ -109,6 +112,8 @@ test("staging access boundaries with disposable organisations and sessions", asy
       }),/ACCESS_DENIED/);
       assert.equal(await withSocialRequest(req,"social.manage",async()=>true),true);
       await db.update(usersTable).set({permissionOverrides:{"social.approve":false}}).where(eq(usersTable.id,root.id));
+      assert.equal((await request(root,reviewPath,"POST",review)).status,403);
+      assert.equal((await request(root,"/social/ad-campaigns")).status,200);
       await assert.rejects(withSocialRequest(req,"social.approve",never),/ACCESS_DENIED/);
       assert.equal(await withSocialRequest(req,"social.view",async()=>true),true);
       env.SOCIAL_OPERATIONS_V1_MODE="read";

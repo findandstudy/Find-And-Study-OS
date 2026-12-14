@@ -4,7 +4,7 @@ import { pipeline } from "node:stream/promises";
 import { createHash, randomUUID } from "crypto";
 import * as fsPromises from "node:fs/promises";
 import { close, constants, createReadStream as fsCreateReadStream, fstat, open, read, type Stats } from "node:fs";
-import { isValidLocalUploadPath, publishLocalUpload } from "./localUploadPublication";
+import { isValidLocalUploadPath, localUploadLockPath, LocalUploadBusyError, publishLocalUpload } from "./localUploadPublication";
 import * as nodePath from "node:path";
 import type { Request, Response as ExpressResponse } from "express";
 import {
@@ -207,28 +207,68 @@ export class LocalStorageFile {
   // into a Buffer and returns it as a one-element tuple, just like the GCS SDK.
   async download(opts?: { start?: number; end?: number }): Promise<[Buffer]> {
     const handle = await fsPromises.open(this.localPath, readFlags);
-    let raw: Buffer;
     try {
-      if (!matchesFile(await handle.stat(), this.identity)) throw new ObjectNotFoundError();
-      raw = await handle.readFile();
+      const stat = await handle.stat();
+      if (!matchesFile(stat, this.identity)) throw new ObjectNotFoundError();
+      if (opts?.start === undefined && opts?.end === undefined) return [await handle.readFile()];
+      const start = opts.start ?? 0;
+      const end = opts.end ?? stat.size - 1;
+      if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) ||
+          start < 0 || start >= stat.size || end < start) throw new InvalidObjectRangeError(stat.size);
+      const buffer = Buffer.alloc(Math.min(stat.size - 1, end) - start + 1);
+      let offset = 0;
+      while (offset < buffer.length) {
+        const { bytesRead } = await handle.read(buffer, offset, buffer.length - offset, start + offset);
+        if (!bytesRead) throw new ObjectNotFoundError();
+        offset += bytesRead;
+      }
+      return [buffer];
     } finally { await handle.close(); }
-    if (opts?.start !== undefined || opts?.end !== undefined) {
-      const s = opts.start ?? 0;
-      const e = opts.end !== undefined ? opts.end + 1 : raw.length;
-      return [raw.slice(s, e)];
-    }
-    return [raw];
   }
 
   // GCS File.delete() compatibility — removes the file and its sidecar.
   async delete(opts?: { ignoreNotFound?: boolean }): Promise<void> {
+    checkLocalKey(this.relPath);
+    const configured = getLocalStorageDir();
+    if (!this.identity || !nodePath.isAbsolute(configured) ||
+        !(await fsPromises.lstat(configured)).isDirectory() ||
+        nodePath.resolve(await fsPromises.realpath(configured), this.relPath) !== this.localPath)
+      throw new ObjectNotFoundError();
+    const lock = localUploadLockPath(nodePath.dirname(this.localPath), this.relPath);
     try {
       await this.current();
-      await fsPromises.unlink(this.localPath);
-      try { await fsPromises.unlink(`${this.localPath}.ct`); } catch { /* no sidecar is fine */ }
+      await fsPromises.mkdir(lock, { mode: 0o700 });
     } catch (err) {
-      if (opts?.ignoreNotFound && (err as NodeJS.ErrnoException).code === "ENOENT") return;
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code === "EEXIST") throw new LocalUploadBusyError();
+      if (opts?.ignoreNotFound && code === "ENOENT") return;
       throw err;
+    }
+    const owned = await fsPromises.lstat(lock);
+    const assertLock = async () => {
+      const current = await fsPromises.lstat(lock);
+      if (!current.isDirectory() || current.dev !== owned.dev || current.ino !== owned.ino ||
+          await fsPromises.realpath(lock) !== lock) throw new ObjectNotFoundError();
+    };
+    try {
+      await assertLock();
+      const ctPath = this.localPath + ".ct";
+      const ct = await fsPromises.lstat(ctPath).catch((err: NodeJS.ErrnoException) => {
+        if (err.code !== "ENOENT") throw err;
+        return null;
+      });
+      if (ct && !matchesFile(ct)) throw new ObjectNotFoundError();
+      // A queued delete cannot unlink a newer publication at the same location.
+      await this.current();
+      await fsPromises.unlink(this.localPath);
+      if (ct) {
+        await assertLock();
+        if (!matchesFile(await fsPromises.lstat(ctPath), ct)) throw new ObjectNotFoundError();
+        await fsPromises.unlink(ctPath);
+      }
+    } finally {
+      await assertLock();
+      await fsPromises.rmdir(lock);
     }
   }
 
@@ -487,6 +527,7 @@ export class ObjectStorageService {
     const objectId = randomUUID();
     const subdir = opts.subdir.replace(/^\/+|\/+$/g, "");
     const filename = opts.filename.replace(/[^A-Za-z0-9._-]/g, "_");
+    checkLocalKey(`${subdir}/${objectId}-${filename}`);
 
     if (isLocalDriver()) {
       const relPath = `${subdir}/${objectId}-${filename}`;
@@ -509,7 +550,8 @@ export class ObjectStorageService {
     });
     try {
       await Promise.race([
-        file.save(opts.buffer, {
+        file.save(Buffer.from(opts.buffer), {
+          preconditionOpts: { ifGenerationMatch: 0 },
           metadata: { contentType: opts.contentType },
           resumable: false,
           timeout: UPLOAD_TIMEOUT_MS,
@@ -551,14 +593,15 @@ export class ObjectStorageService {
     if (![".pdf", ".jpg", ".png", ".webp", ".mp4"].includes(opts.extension)) {
       throw new Error("content_addressed_extension_invalid");
     }
-    const actualHash = createHash("sha256").update(opts.buffer).digest("hex");
+    const payload = Buffer.from(opts.buffer);
+    const actualHash = createHash("sha256").update(payload).digest("hex");
     if (actualHash !== opts.contentSha256) {
       throw new Error("content_addressed_hash_mismatch");
     }
     const relPath = `${subdir}/${opts.contentSha256}${opts.extension}`;
 
     if (isLocalDriver()) {
-      await localPublish(relPath, opts.buffer, opts.contentType);
+      await localPublish(relPath, payload, opts.contentType);
       return `/objects/${relPath}`;
     }
 
@@ -579,7 +622,7 @@ export class ObjectStorageService {
       }
       return `/objects/${relPath}`;
     }
-    await file.save(opts.buffer, {
+    await file.save(payload, {
       preconditionOpts: { ifGenerationMatch: 0 },
       metadata: { contentType: opts.contentType },
       resumable: false,
@@ -592,9 +635,9 @@ export class ObjectStorageService {
 
   async getObjectEntityUploadURL(prefix?: string): Promise<string> {
     const objectId = randomUUID();
-    let cleanPrefix = (prefix ?? "uploads").replace(/^\/+|\/+$/g, "");
-    if (cleanPrefix.includes("..") || cleanPrefix.includes("\\"))
-      cleanPrefix = "uploads";
+    const cleanPrefix = (prefix ?? "uploads").replace(/^\/+|\/+$/g, "");
+    checkLocalKey(cleanPrefix);
+    checkLocalKey(`${cleanPrefix}/${objectId}`);
 
     if (isLocalDriver()) {
       // Return a relative URL handled by PUT /api/storage/local-upload/:encoded.
@@ -668,16 +711,19 @@ export class ObjectStorageService {
       return;
     }
 
-    const parts = objectPath.slice(1).split("/");
-    if (parts.length < 2) throw new ObjectNotFoundError();
-    const entityId = parts.slice(1).join("/");
-    let entityDir = this.getPrivateObjectDir();
-    if (!entityDir.endsWith("/")) entityDir = `${entityDir}/`;
-    const objectEntityPath = `${entityDir}${entityId}`;
-    const { bucketName, objectName } = parseObjectPath(objectEntityPath);
-    const bucket = getGcsClient().bucket(bucketName);
-    const file = bucket.file(objectName);
-    await file.save(buffer, { metadata: { contentType }, resumable: false, timeout: UPLOAD_TIMEOUT_MS });
+    const entityId = objectPath.slice("/objects/".length);
+    checkLocalKey(entityId);
+    const payload = Buffer.from(buffer);
+    const entityDir = this.getPrivateObjectDir().replace(/\/$/, "");
+    const { bucketName, objectName } = parseObjectPath(`${entityDir}/${entityId}`);
+    const file = getGcsClient().bucket(bucketName).file(objectName);
+    const [exists] = await file.exists();
+    const generation = exists ? (await file.getMetadata())[0].generation : 0;
+    if (exists && !/^[1-9][0-9]*$/.test(String(generation))) throw new ObjectNotFoundError();
+    await file.save(payload, {
+      preconditionOpts: { ifGenerationMatch: generation }, metadata: { contentType },
+      resumable: false, timeout: UPLOAD_TIMEOUT_MS,
+    });
   }
 
   // ── normalizeObjectEntityPath ─────────────────────────────────────────────

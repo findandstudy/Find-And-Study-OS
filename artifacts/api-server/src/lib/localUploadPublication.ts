@@ -27,6 +27,11 @@ export function isValidLocalUploadPath(relativePath: string): boolean {
       && !/^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(part));
 }
 
+/** Publish and delete must coordinate on the same per-object lock. */
+export function localUploadLockPath(parent: string, relativePath: string): string {
+  return path.join(parent, `${RESERVED_PREFIX}${createHash("sha256").update(relativePath).digest("hex")}`);
+}
+
 function sameIdentity(left: BigIntStats, right: BigIntStats): boolean {
   return left.dev === right.dev && left.ino === right.ino;
 }
@@ -140,7 +145,7 @@ export function createLocalUploadPublisher(fileSystem: FileSystem = fs) {
       throw new UnsafeLocalUploadPathError();
     }
     const sidecar = `${target}.ct`;
-    const lock = path.join(parent, `${RESERVED_PREFIX}${createHash("sha256").update(input.relativePath).digest("hex")}`);
+    const lock = localUploadLockPath(parent, input.relativePath);
     await assertDirectories(directories);
     try { await fileSystem.mkdir(lock, { mode: 0o700 }); }
     catch (error) {

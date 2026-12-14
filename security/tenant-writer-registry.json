@@ -575,7 +575,7 @@
       "owner": "Platform Engineering",
       "externalPilot": "quarantine",
       "note": "Exclusive local publication of one validated key under a pinned private root. test-local-upload-publication.ts covers alias, symlink, parent and staged replacement, retry and contention. test-upload-boundaries-postgres.ts verifies the caller holds the owner and grant and cannot replace an existing file.",
-      "reviewSha256": "cb00c873759951cc2a88fa2383d4dd473d483103b7227f3f48c2bc1d5052ef8e"
+      "reviewSha256": "24a5323dbeba02aac84183e6b6f0a0214aa9885542bbf7a447729b877aa55e7f"
     },
     {
       "path": "artifacts/api-server/src/lib/mandatoryDocs.ts",
@@ -1219,11 +1219,12 @@
     {
       "path": "artifacts/api-server/src/lib/socialPublisherAdapter.ts",
       "ownership": "external_integration",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Growth & Social",
       "externalPilot": "quarantine",
-      "note": "Managed provider access is HTTPS allowlisted and response-bounded, but no external provider pilot is authorized."
+      "note": "Each provider request requires live connection and provider gates, exact configured scope and an idempotency key. Publication assets must belong to the claimed tenant and organisation. Ad mutation checks the operation, provider reference and allowed budget. HTTPS host pin, deny redirects and bound input and response. Isolated provider mocks and orchestration PostgreSQL fixture only.",
+      "reviewSha256": "bf71f3abf472062d46befbc8a07eb04cfab8e2a9d3ee31f8ba719b4db13f840a"
     },
     {
       "path": "artifacts/api-server/src/lib/socialWorkerRuntime.ts",

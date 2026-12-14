@@ -5,11 +5,13 @@ import { Readable } from "node:stream";
 import { link, mkdir, mkdtemp, readFile, rename, rm, stat, symlink, truncate, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { buffer as collect } from "node:stream/consumers";
+import { localUploadLockPath, LocalUploadBusyError } from "../src/lib/localUploadPublication.js";
 import { recompressStoredObjectIfNeeded } from "../src/lib/documentBytes";
 import path from "node:path";
 import test, { after, before } from "node:test";
 import type { Request, Response } from "express";
 import {
+  InvalidObjectRangeError,
   LocalStorageFile,
   ObjectNotFoundError,
   ObjectStorageService,
@@ -232,6 +234,11 @@ test("publishing owns the payload, rejects unsafe locations and preserves audio 
   assert.equal((await file.getMetadata())[0].contentType,"audio/webm");
   assert.equal((await collect(file.createReadStream({start:1,end:3}))).toString(),"123");
   assert.equal((await file.download())[0].toString(),"0123456789");
+  assert.equal((await file.download({start:2,end:4}))[0].toString(),"234");
+  assert.equal((await file.download({start:8,end:40}))[0].toString(),"89");
+  for (const start of [-1,0.5,10,Number.NaN]) await assert.rejects(file.download({start}), InvalidObjectRangeError);
+  for (const invalid of ["../x", "uploads/.local-upload-hidden", "a//b", "a.ct", "aux"])
+    await assert.rejects(storage.getObjectEntityUploadURL(invalid), ObjectNotFoundError);
   await assert.rejects(storage.uploadBuffer({...opts,subdir:"../wrong"}));
   await assert.rejects(storage.uploadBuffer({...opts,subdir:"folder/.local-upload-private"}));
   await assert.rejects(storage.uploadBuffer({...opts,contentType:"audio/webm\r\nInvalid"}));
@@ -252,6 +259,28 @@ test("content keys are pinned to the original bytes and exact file type",async()
   await assert.rejects(storage.uploadContentAddressedBuffer({...replay,contentType:"image/png"}));
   await assert.rejects(storage.uploadContentAddressedBuffer({...replay,extension:".other" as ".pdf"}));
   assert.equal((await (await storage.getObjectEntityFile(key)).download())[0].toString(),"immutable");
+});
+
+test("delete needs a bound object, exclusive publisher lock and a private sidecar", async () => {
+  const key = "locked-object";
+  const body = path.join(directory,key);
+  await storage.overwriteObjectBuffer("/objects/"+key, Buffer.from("sample"), "text/plain");
+  const file = await storage.getObjectEntityFile("/objects/"+key);
+  await assert.rejects(new LocalStorageFile(body,key).delete(),ObjectNotFoundError);
+  const lock=localUploadLockPath(directory,key);
+  await mkdir(lock);
+  await assert.rejects(file.delete({ignoreNotFound:true}),LocalUploadBusyError);
+  assert.equal((await stat(lock)).isDirectory(),true);
+  await rm(lock,{recursive:true});
+  const alias=body+"-extra";
+  await link(body+".ct",alias);
+  await assert.rejects(file.delete({ignoreNotFound:true}),ObjectNotFoundError);
+  assert.equal(await readFile(body,"utf8"),"sample");
+  assert.equal(await readFile(alias,"utf8"),"text/plain");
+  await rm(alias);
+  await file.delete();
+  await file.delete({ignoreNotFound:true});
+  for (const p of [body,body+".ct",lock]) await assert.rejects(stat(p),{code:"ENOENT"});
 });
 
 test("an old handle cannot serve or remove a replacement",async()=>{
@@ -283,5 +312,6 @@ test("a key cannot follow an internal file alias, metadata alias or directory al
   await symlink(existing,path.join(directory,"metadata.ct"));
   const aliased = await storage.getObjectEntityFile("/objects/metadata");
   await assert.rejects(aliased.getMetadata(),ObjectNotFoundError);
+  await assert.rejects(aliased.delete(),ObjectNotFoundError);
   assert.equal(await readFile(existing,"utf8"),"%PDF-stream-fixture");
 });
