@@ -1,3 +1,4 @@
+import { useAuth } from "@/hooks/use-auth";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import { useCallback, useEffect, useState } from "react";
 import {
@@ -78,6 +79,8 @@ function time(value: string | null): string {
 }
 
 export default function PortalOperationsTab() {
+  const { user } = useAuth();
+  const canRunAllBranches = user?.role === "super_admin";
   const { lang: uiLanguage } = useUiLanguage();
   const { t } = useI18n();
   const { toast } = useToast();
@@ -115,6 +118,7 @@ export default function PortalOperationsTab() {
   }, [load]);
 
   const runStatusSync = async () => {
+    if (!canRunAllBranches) return;
     setRunning(true);
     try {
       await customFetch("/api/portal-automation/status-sync/run", { method: "POST" });
@@ -250,10 +254,12 @@ export default function PortalOperationsTab() {
             {loading ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}
             {t("portalAutomation.operations.refresh")}
           </Button>
-          <Button size="sm" onClick={runStatusSync} disabled={running} className="gap-1.5">
-            {running ? <Loader2 className="size-4 animate-spin" /> : <Play className="size-4" />}
-            {t("portalAutomation.operations.runCheck")}
-          </Button>
+          {canRunAllBranches && (
+            <Button size="sm" onClick={runStatusSync} disabled={running} className="gap-1.5">
+              {running ? <Loader2 className="size-4 animate-spin" /> : <Play className="size-4" />}
+              {t("portalAutomation.operations.runCheck")}
+            </Button>
+          )}
         </div>
       </div>
 

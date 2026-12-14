@@ -10,11 +10,11 @@
   "totals": {
     "routeRegistrations": 1128,
     "requireAuth": 857,
-    "requireRole": 550,
+    "requireRole": 548,
     "requirePermission": 175,
     "requireScope": 0,
     "directRoleChecks": 65,
-    "authOnlyRouteCandidates": 144,
+    "authOnlyRouteCandidates": 146,
     "publicRouteCandidates": 373
   },
   "files": [
@@ -935,14 +935,14 @@
     },
     {
       "path": "artifacts/api-server/src/routes/portalAutomation.ts",
-      "sha256": "f2916b13273b5fb8f2d2eb4b15ab8a3b3a1fa2ffe78d832d7cc6917c042fca47",
+      "sha256": "30b6e64877855bc639afe4cef1c0919f720cff5384f2b8ac61e5dbae09e85d45",
       "routeRegistrations": 44,
       "requireAuth": 45,
-      "requireRole": 40,
+      "requireRole": 38,
       "requirePermission": 0,
       "requireScope": 0,
       "directRoleChecks": 0,
-      "authOnlyRouteCandidates": 4,
+      "authOnlyRouteCandidates": 6,
       "publicRouteCandidates": 0,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",

@@ -1,3 +1,4 @@
+import { lockWriteActor } from "../lib/writeAuthority";
 import { requireActiveBranch } from "../lib/branchAssignment";
 import { writeAuditInTransaction } from "../lib/transactionAudit";
 import { Router, type IRouter, raw } from "express";
@@ -63,7 +64,7 @@ import {
 import { logAudit, requireAuth, requireRole } from "../lib/auth";
 import {
   portalRead, portalWrite, portalFanout, portalSettingsRead, portalSettingsWrite,
-  portalOperationsRead, portalOperationsWrite, portalApplicationScope, portalSubmissionScope, portalProjection, portalReadFields,
+  portalOperationsRead, portalOperationsWrite, portalGlobalRun, portalProposalScope, portalApplicationScope, portalSubmissionScope, portalProjection, portalReadFields,
 } from "../lib/portalAccess";
 import { ADMIN_ROLES, STAFF_ROLES } from "../lib/roles";
 import { transliterateToLatin } from "../lib/textNormalize";
@@ -1104,8 +1105,7 @@ router.post(
 // ---------------------------------------------------------------------------
 router.post(
   "/portal-automation/run-now",
-  requireAuth, ...portalOperationsWrite,
-  requireRole(...ADMIN_ROLES),
+  requireAuth, ...portalGlobalRun,
   async (req, res): Promise<void> => {
     const user = req.user!;
 
@@ -3167,7 +3167,8 @@ router.get(
         createdAt: portalLifecycleProposalsTable.createdAt,
       })
       .from(portalLifecycleProposalsTable)
-      .where(status ? eq(portalLifecycleProposalsTable.status, status) : undefined)
+      .where(and(portalProposalScope(req.user!),
+        status ? eq(portalLifecycleProposalsTable.status, status) : undefined))
       .orderBy(desc(portalLifecycleProposalsTable.createdAt), desc(portalLifecycleProposalsTable.id))
       .limit(limit);
     res.setHeader("Cache-Control", "private, no-store");
@@ -3191,6 +3192,10 @@ router.post(
       .digest("hex");
 
     const result = await db.transaction(async (tx) => {
+      await lockWriteActor(tx, req, [
+        "settings.view", "settings.edit", "applications.view", "applications.edit",
+        "records.view_others", "records.view_unassigned",
+      ]);
       const [proposal] = await tx
         .select({
           id: portalLifecycleProposalsTable.id,
@@ -3198,7 +3203,7 @@ router.post(
           proposedByUserId: portalLifecycleProposalsTable.proposedByUserId,
         })
         .from(portalLifecycleProposalsTable)
-        .where(eq(portalLifecycleProposalsTable.id, id))
+        .where(and(eq(portalLifecycleProposalsTable.id, id), portalProposalScope(req.user!, true)))
         .for("update")
         .limit(1);
       if (!proposal) return { kind: "not_found" as const };
@@ -3298,7 +3303,16 @@ router.get(
   "/portal-automation/operations",
   requireAuth, ...portalOperationsRead,
   requireRole(...ADMIN_ROLES),
-  async (_req, res): Promise<void> => {
+  async (req, res): Promise<void> => {
+    const scope = await portalSubmissionScope(req.user!);
+    const visible = sql`WITH visible_submissions AS (
+      SELECT id, application_id, adapter_key, university_key, status, external_ref, status_check_suspended_at,
+        status_check_next_at, status_check_locked_at, status_check_attempts, status_check_last_at, status_check_error
+      FROM ${portalSubmissionsTable} WHERE ${scope}
+    )`;
+    const recent = sql`FROM portal_lifecycle_observations observation
+      JOIN visible_submissions submission ON submission.id = observation.submission_id
+        AND submission.application_id = observation.application_id`;
     const [summaryResult, lanesResult, observationsResult, suspendedResult] =
       await Promise.all([
         db.execute<{
@@ -3313,19 +3327,20 @@ router.get(
           decisions24h: number;
           pendingReviews: number;
         }>(sql`
+          ${visible}
           SELECT
             count(*) FILTER (WHERE submission.status = 'submitted' AND submission.external_ref IS NOT NULL AND btrim(submission.external_ref) <> '')::int AS tracked,
             count(*) FILTER (WHERE submission.status = 'submitted' AND submission.external_ref IS NOT NULL AND btrim(submission.external_ref) <> '' AND submission.status_check_suspended_at IS NULL AND submission.status_check_next_at <= now())::int AS due,
             count(*) FILTER (WHERE submission.status = 'submitted' AND submission.external_ref IS NOT NULL AND btrim(submission.external_ref) <> '' AND submission.status_check_locked_at IS NOT NULL)::int AS checking,
             count(*) FILTER (WHERE submission.status = 'submitted' AND submission.external_ref IS NOT NULL AND btrim(submission.external_ref) <> '' AND submission.status_check_attempts > 0 AND submission.status_check_suspended_at IS NULL)::int AS retrying,
             count(*) FILTER (WHERE submission.status = 'submitted' AND submission.external_ref IS NOT NULL AND btrim(submission.external_ref) <> '' AND submission.status_check_suspended_at IS NOT NULL)::int AS suspended,
-            (SELECT count(*)::int FROM portal_lifecycle_observations observation WHERE observation.observed_at >= now() - interval '24 hours') AS "observations24h",
-            (SELECT count(*)::int FROM portal_lifecycle_observations observation WHERE observation.observed_at >= now() - interval '24 hours' AND NOT observation.identity_verified) AS "unverified24h",
-            (SELECT count(*)::int FROM portal_lifecycle_observations observation WHERE observation.observed_at >= now() - interval '24 hours' AND observation.disposition = 'MISSING_DOCUMENT') AS "missingDocuments24h",
-            (SELECT count(*)::int FROM portal_lifecycle_observations observation WHERE observation.observed_at >= now() - interval '24 hours' AND observation.disposition IN ('CONDITIONAL_OFFER', 'UNCONDITIONAL_OFFER', 'FINAL_ACCEPTANCE', 'REJECTED')) AS "decisions24h",
-            (SELECT count(*)::int FROM portal_lifecycle_proposals proposal WHERE proposal.status = 'pending_review') AS "pendingReviews"
-          FROM portal_submissions submission
-          WHERE submission.deleted_at IS NULL
+            (SELECT count(*)::int ${recent} WHERE observation.observed_at >= now() - interval '24 hours') AS "observations24h",
+            (SELECT count(*)::int ${recent} WHERE observation.observed_at >= now() - interval '24 hours' AND NOT observation.identity_verified) AS "unverified24h",
+            (SELECT count(*)::int ${recent} WHERE observation.observed_at >= now() - interval '24 hours' AND observation.disposition = 'MISSING_DOCUMENT') AS "missingDocuments24h",
+            (SELECT count(*)::int ${recent} WHERE observation.observed_at >= now() - interval '24 hours' AND observation.disposition IN ('CONDITIONAL_OFFER', 'UNCONDITIONAL_OFFER', 'FINAL_ACCEPTANCE', 'REJECTED')) AS "decisions24h",
+            (SELECT count(*)::int FROM ${portalLifecycleProposalsTable} WHERE ${portalLifecycleProposalsTable.status} = 'pending_review'
+              AND ${portalProposalScope(req.user!)} ) AS "pendingReviews"
+          FROM visible_submissions submission
         `),
         db.execute<{
           laneKey: string;
@@ -3339,6 +3354,7 @@ router.get(
           oldestDue: Date | null;
           lastCheckedAt: Date | null;
         }>(sql`
+          ${visible}
           SELECT
             lower(submission.adapter_key) || ':' || lower(submission.university_key) AS "laneKey",
             lower(submission.adapter_key) AS "adapterKey",
@@ -3350,9 +3366,8 @@ router.get(
             count(*) FILTER (WHERE submission.status_check_suspended_at IS NOT NULL)::int AS suspended,
             min(submission.status_check_next_at) FILTER (WHERE submission.status_check_suspended_at IS NULL AND submission.status_check_next_at <= now()) AS "oldestDue",
             max(submission.status_check_last_at) AS "lastCheckedAt"
-          FROM portal_submissions submission
+          FROM visible_submissions submission
           WHERE submission.status = 'submitted'
-            AND submission.deleted_at IS NULL
             AND submission.external_ref IS NOT NULL
             AND btrim(submission.external_ref) <> ''
             AND submission.adapter_key IS NOT NULL
@@ -3372,6 +3387,7 @@ router.get(
           missingDocumentCount: number;
           observedAt: Date;
         }>(sql`
+          ${visible}
           SELECT
             observation.id,
             observation.submission_id AS "submissionId",
@@ -3382,8 +3398,7 @@ router.get(
             observation.identity_verified AS "identityVerified",
             jsonb_array_length(observation.missing_documents)::int AS "missingDocumentCount",
             observation.observed_at AS "observedAt"
-          FROM portal_lifecycle_observations observation
-          JOIN portal_submissions submission ON submission.id = observation.submission_id
+          ${recent}
           ORDER BY observation.observed_at DESC, observation.id DESC
           LIMIT 50
         `),
@@ -3396,6 +3411,7 @@ router.get(
           suspendedAt: Date;
           errorCategory: string;
         }>(sql`
+          ${visible}
           SELECT
             submission.id AS "submissionId",
             submission.application_id AS "applicationId",
@@ -3413,9 +3429,8 @@ router.get(
               WHEN submission.status_check_error = 'STATUS_CHECK_ARTIFACT' THEN 'artifact'
               ELSE 'other'
             END AS "errorCategory"
-          FROM portal_submissions submission
+          FROM visible_submissions submission
           WHERE submission.status_check_suspended_at IS NOT NULL
-            AND submission.deleted_at IS NULL
           ORDER BY submission.status_check_suspended_at DESC
           LIMIT 50
         `),
@@ -3445,8 +3460,7 @@ router.get(
 
 router.post(
   "/portal-automation/status-sync/run",
-  requireAuth, ...portalOperationsWrite,
-  requireRole(...ADMIN_ROLES),
+  requireAuth, ...portalGlobalRun,
   async (req, res): Promise<void> => {
     const requestKey = `manual:${randomUUID()}`;
     try {
@@ -4673,7 +4687,7 @@ router.get(
       })
       .from(applicationsTable)
       .leftJoin(universitiesTable, eq(applicationsTable.universityId, universitiesTable.id))
-      .where(eq(applicationsTable.id, applicationId))
+      .where(and(eq(applicationsTable.id, applicationId), await portalApplicationScope(req.user!)))
       .limit(1);
     if (!app) {
       res.status(404).json({ error: "APPLICATION_NOT_FOUND" });

@@ -566,18 +566,37 @@ test("lifecycle review API requires an idempotency key and replays the same make
   );
   const proposalId = Number(proposal.rows[0]!.id);
 
+  const { createSession } = await import("../src/lib/replitAuth.js");
+  const { handleWriteAuthorityError } = await import("../src/lib/writeAuthority.js");
+  const offices = await pool.query<{ id: number }>(
+    "INSERT INTO branches(name) VALUES ($1),($2) RETURNING id", [suffix + "a", suffix + "b"]);
+  const officeId = offices.rows[0]!.id;
+  const otherId = offices.rows[1]!.id;
+  const grants = ["settings.view","settings.edit","applications.view","applications.edit",
+    "records.view_others","records.view_unassigned"];
+  const branchAdmin = await pool.query<{ id: number }>(
+    `INSERT INTO users(email,role,is_active,email_verified,branch_id,permission_overrides)
+     VALUES ($1,'admin',true,true,$2,$3::jsonb) RETURNING id`,
+    [`operator_${suffix}@example.invalid`, officeId, JSON.stringify(Object.fromEntries(grants.map(g => [g,true])))]);
+  const adminId = branchAdmin.rows[0]!.id;
+  const operator = async (id: number, role: string, branchId: number | null) => {
+    const user = { id, role, branchId, isActive: true, emailVerified: true, effectivePermissions: grants };
+    const sid = await createSession({ access_token:"synthetic", user: {
+      ...user, replitId:"synthetic-"+id, email:null, firstName:null, lastName:null, avatarUrl:null, language:"en",
+    } }, id);
+    return { user, cookies: { sid } };
+  };
+  const central = await operator(reviewerId, "super_admin", null);
+  const branch = await operator(adminId, "admin", officeId);
+  let current = branch;
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
-    (req as unknown as { user: unknown }).user = {
-      id: reviewerId,
-      role: "super_admin",
-      isActive: true,
-      emailVerified: true,
-    };
+    Object.assign(req, current);
     next();
   });
   app.use("/api", portalAutomationRouter);
+  app.use(handleWriteAuthorityError);
   const server = http.createServer(app);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
@@ -594,6 +613,40 @@ test("lifecycle review API requires an idempotency key and replays the same make
     return { status: response.status, body: await response.json() as Record<string, unknown> };
   };
   try {
+    const api = `http://127.0.0.1:${address.port}/api`;
+    const verifyScope = async (visible: boolean) => {
+      const list = await fetch(api + "/portal-lifecycle-proposals");
+      assert.equal(list.status, 200);
+      const { items } = await list.json() as { items: { id: number }[] };
+      assert.equal(items.some(p => Number(p.id) === proposalId), visible);
+      const dashboard = await fetch(api + "/portal-automation/operations");
+      assert.equal(dashboard.status, 200);
+      const data = await dashboard.json() as {
+        recentObservations: { applicationId: number }[], summary: { pendingReviews: number, observations24h: number }
+      };
+      assert.equal(data.recentObservations.some(o => o.applicationId === applicationId), visible);
+      assert.equal(data.summary.pendingReviews, Number(visible));
+      assert.equal(data.summary.observations24h, Number(visible));
+      const routing = await fetch(api + "/portal-automation/resolve?applicationId=" + applicationId);
+      assert.equal(routing.status, visible ? 200 : 404);
+    };
+    for (const path of ["run-now", "status-sync/run"]) {
+      const denied = await fetch(api + "/portal-automation/" + path, {method:"POST"});
+      assert.equal(denied.status, 403);
+    }
+    const check = { decision:"reject", requestKey:`scope:${suffix}` };
+    await verifyScope(false);
+    assert.equal((await request(check)).status, 404);
+    await pool.query("UPDATE students SET branch_id=$1 WHERE id=$2", [officeId,student.rows[0]!.id]);
+    await pool.query("UPDATE applications SET branch_id=$1 WHERE id=$2", [otherId,applicationId]);
+    await verifyScope(false);
+    assert.equal((await request(check)).status, 404);
+    await pool.query("UPDATE applications SET branch_id=$1 WHERE id=$2", [officeId,applicationId]);
+    await verifyScope(true);
+    await pool.query(`UPDATE users SET permission_overrides = permission_overrides::jsonb || '{"settings.edit":false}'::jsonb
+      WHERE id=$1`, [adminId]);
+    assert.equal((await request(check)).status, 403);
+    current = central;
     const missingKey = await request({ decision: "approve" });
     assert.equal(missingKey.status, 400);
 
@@ -611,6 +664,13 @@ test("lifecycle review API requires an idempotency key and replays the same make
     const replay = await request(body);
     assert.equal(replay.status, 200, JSON.stringify(replay.body));
     assert.equal(replay.body.replay, true);
+    await pool.query(`UPDATE users SET permission_overrides = permission_overrides::jsonb || '{"settings.edit":true}'::jsonb
+      WHERE id=$1`, [adminId]);
+    current = branch;
+    assert.equal((await request(check)).status, 409);
+    await pool.query("UPDATE students SET branch_id=$1 WHERE id=$2", [otherId,student.rows[0]!.id]);
+    assert.equal((await request(check)).status, 404);
+    current = central;
 
     const conflict = await request({
       decision: "reject",

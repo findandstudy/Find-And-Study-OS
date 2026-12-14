@@ -1,3 +1,4 @@
+import { useAuth } from "@/hooks/use-auth";
 import { AdminPageTitle } from "@/components/layout/AdminPage";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 /**
@@ -119,6 +120,8 @@ function ComingSoon() {
 // Otomasyon Kuralları tab
 // ---------------------------------------------------------------------------
 function AutomationRulesTab() {
+  const { user } = useAuth();
+  const canRunAllBranches = user?.role === "super_admin";
   const { lang: uiLanguage } = useUiLanguage();
   const { t } = useI18n();
   const { toast } = useToast();
@@ -239,6 +242,7 @@ function AutomationRulesTab() {
 
   // Run Now — enqueue + immediately process eligible trigger-stage applications.
   const runNow = async () => {
+    if (!canRunAllBranches) return;
     setConfirmRunOpen(false);
     setRunning(true);
     try {
@@ -746,18 +750,20 @@ function AutomationRulesTab() {
             ? t("portalAutomation.applyAllBulk.running")
             : t("portalAutomation.applyAllBulk.button")}
         </Button>
-        <Button
-          variant="outline"
-          onClick={() => setConfirmRunOpen(true)}
-          disabled={running || saving || stagesLoading || stagesLoadError || !settings.isEnabled}
-          className="gap-2"
-          title={!settings.isEnabled ? t("portalAutomation.runNow.disabled") : undefined}
-        >
-          <Play className="w-4 h-4" />
-          {running
-            ? t("portalAutomation.runNow.running")
-            : t("portalAutomation.runNow.button")}
-        </Button>
+        {canRunAllBranches && (
+          <Button
+            variant="outline"
+            onClick={() => setConfirmRunOpen(true)}
+            disabled={running || saving || stagesLoading || stagesLoadError || !settings.isEnabled}
+            className="gap-2"
+            title={!settings.isEnabled ? t("portalAutomation.runNow.disabled") : undefined}
+          >
+            <Play className="w-4 h-4" />
+            {running
+              ? t("portalAutomation.runNow.running")
+              : t("portalAutomation.runNow.button")}
+          </Button>
+        )}
         <Button
           onClick={save}
           disabled={saving || stagesLoading || stagesLoadError || !stageSnapshot}
@@ -803,24 +809,26 @@ function AutomationRulesTab() {
         </Card>
       )}
 
-      <AlertDialog open={confirmRunOpen} onOpenChange={setConfirmRunOpen}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("portalAutomation.runNow.confirmTitle")}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {settings.mode === "real"
-                ? t("portalAutomation.runNow.liveWarning")
-                : t("portalAutomation.runNow.confirmBody")}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
-            <AlertDialogAction onClick={runNow}>
-              {t("portalAutomation.runNow.confirmAction")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      {canRunAllBranches && (
+        <AlertDialog open={confirmRunOpen} onOpenChange={setConfirmRunOpen}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>{t("portalAutomation.runNow.confirmTitle")}</AlertDialogTitle>
+              <AlertDialogDescription>
+                {settings.mode === "real"
+                  ? t("portalAutomation.runNow.liveWarning")
+                  : t("portalAutomation.runNow.confirmBody")}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
+              <AlertDialogAction onClick={runNow}>
+                {t("portalAutomation.runNow.confirmAction")}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      )}
 
       <AlertDialog open={confirmBulkOpen} onOpenChange={setConfirmBulkOpen}>
         <AlertDialogContent>

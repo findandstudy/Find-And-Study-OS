@@ -1,6 +1,6 @@
 import type { Request } from "express";
 import { AGENT_ROLES, STAFF_ROLES, isAgentRole, isStaffRole } from "@workspace/roles";
-import { applicationsTable as apps, portalSubmissionsTable as submissions, studentsTable } from "@workspace/db";
+import { applicationsTable as apps, portalSubmissionsTable as submissions, portalLifecycleProposalsTable as proposals, studentsTable } from "@workspace/db";
 import { and, isNull, sql, type SQL } from "drizzle-orm";
 import { requireAgentStaffPermission, requirePermission, requireRole } from "./auth";
 import { getVisibleBranchIds } from "./branchScope";
@@ -16,6 +16,9 @@ export const portalSettingsRead = [privateSession, operators, requirePermission(
 export const portalSettingsWrite = [privateSession, operators, requirePermission("settings.view", "settings.edit")];
 export const portalOperationsRead = [...portalSettingsRead, requirePermission("applications.view", "records.view_others", "records.view_unassigned")];
 export const portalOperationsWrite = [...portalOperationsRead, requirePermission("settings.edit", "applications.edit")];
+// The worker runs a system-wide scan. Never accept a branch administrator for
+// a command that cannot be restricted to the caller's visible applications.
+export const portalGlobalRun = [...portalOperationsWrite, requireRole("super_admin")];
 export const portalRead = [privateSession, requireRole(...STAFF_ROLES, ...AGENT_ROLES),
   requireAgentStaffPermission("applications"), requirePermission("applications.view")];
 export const portalWrite = [privateSession, requireRole(...STAFF_ROLES), requirePermission("applications.view", "applications.edit")];
@@ -66,6 +69,28 @@ export async function portalSubmissionScope(user: Actor): Promise<SQL> {
   return and(isNull(submissions.deletedAt), isNull(submissions.organizationId),
     sql`exists (select 1 from ${apps} where ${apps.id} = ${submissions.applicationId}
       and (${submissions.studentId} is null or ${apps.studentId} = ${submissions.studentId}) and ${scope})`)!;
+}
+
+// Review data and its evidence must describe the same legacy submission.
+// Lock the linked records when recording (or replaying) a decision so a
+// concurrent transfer cannot move the proposal out of the reviewer's scope.
+export function portalProposalScope(user: Actor, lock = false): SQL {
+  if (user.role !== "super_admin" && (user.role !== "admin" || !user.branchId)) return sql`false`;
+  const branch = user.role === "super_admin" ? sql`` : sql`
+    and a.branch_id = ${user.branchId} and s.branch_id = a.branch_id
+    and exists (select 1 from branches b where b.id = a.branch_id and b.archived_at is null
+      ${lock ? sql`for share` : sql``})`;
+  return sql`exists (
+    select 1 from portal_submissions ps
+    join applications a on a.id = ps.application_id and a.deleted_at is null
+    join students s on s.id = a.student_id and s.deleted_at is null
+    join portal_lifecycle_observations obs on obs.submission_id = ps.id and obs.application_id = a.id
+    where ps.id = ${proposals.submissionId} and a.id = ${proposals.applicationId}
+      and obs.id = ${proposals.observationId} and obs.observation_hash = ${proposals.observationHash}
+      and ps.deleted_at is null and ps.organization_id is null
+      and (ps.student_id is null or ps.student_id = s.id) ${branch}
+    ${lock ? sql`for share of ps, a, s, obs` : sql``}
+  )`;
 }
 
 export async function portalReadFields(user: Actor) {
