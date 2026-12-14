@@ -11935,6 +11935,7 @@
     "inactive": "Bu muhitda avtomatik yuborish o‘chirilgan."
   },
   "visaWorkflow": {
+    "unavailable": "Bu hisob uchun vizaga tayyorgarlik xizmati hozircha mavjud emas.",
     "title": "Tayyorgarlik jarayoni",
     "notice": "Faqat TEST simulyatsiyasi. Haqiqiy talaba roziligi, hujjat yoki xabar yoʻq. Qoidalar tasdiqlangan manba tilida qoladi.",
     "stageRule": "Ushbu bosqichda viza tayyorgarligi",

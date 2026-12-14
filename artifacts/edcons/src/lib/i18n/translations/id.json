@@ -11936,6 +11936,7 @@
     "inactive": "Pengiriman otomatis dinonaktifkan di lingkungan ini."
   },
   "visaWorkflow": {
+    "unavailable": "Persiapan visa saat ini tidak tersedia untuk akun ini.",
     "title": "Alur persiapan",
     "notice": "Hanya simulasi TEST. Tidak ada persetujuan mahasiswa, dokumen, atau pesan nyata. Aturan tetap dalam bahasa sumber yang disetujui.",
     "stageRule": "Persiapan visa pada tahap ini",

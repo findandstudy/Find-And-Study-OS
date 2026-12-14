@@ -11935,6 +11935,7 @@
     "inactive": "El envío automático está desactivado en este entorno."
   },
   "visaWorkflow": {
+    "unavailable": "La preparación del visado no está disponible para esta cuenta en este momento.",
     "title": "Flujo de preparación",
     "notice": "Solo simulación TEST. Sin consentimiento estudiantil, documentos ni mensajes reales. Las reglas mantienen el idioma de la fuente aprobada.",
     "stageRule": "Preparación de visa en esta etapa",

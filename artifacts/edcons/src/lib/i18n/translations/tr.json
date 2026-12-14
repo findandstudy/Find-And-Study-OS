@@ -11935,6 +11935,7 @@
     "inactive": "Bu ortamda otomatik gönderim kapalıdır."
   },
   "visaWorkflow": {
+    "unavailable": "Vize hazırlığı şu anda bu hesap için kullanılamıyor.",
     "title": "Hazırlık iş akışı",
     "notice": "Yalnız TEST simülasyonu. Gerçek öğrenci onayı, belge veya mesaj yoktur. Kural metni onaylı kaynak dilinde kalır.",
     "stageRule": "Bu aşamada vize hazırlığı",

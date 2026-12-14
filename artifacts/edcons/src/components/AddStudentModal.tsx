@@ -4,7 +4,7 @@ import { splitGpa } from "@workspace/api-zod/grades";
 import { GpaPairInput } from "@/components/GpaInput";
 import { ExamScoreInput } from "@/components/ExamScoreInput";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
-import { useState, useCallback, useRef, useEffect } from "react";
+import { useId, useState, useCallback, useRef, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useCreateStudent, type Student } from "@workspace/api-client-react";
 import { createDocumentRecord, uploadDocumentFile } from "@/lib/uploadDocumentFile";
@@ -342,6 +342,7 @@ function FormField({
   required?: boolean;
   latinUppercase?: boolean;
 }) {
+  const inputId = useId();
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     let v = e.target.value;
     if (latinUppercase) v = v.toUpperCase().replace(/[^A-ZÀ-ÖØ-Þ\s'-]/g, "");
@@ -349,12 +350,13 @@ function FormField({
   };
   return (
     <div className="space-y-1.5">
-      <Label className="font-semibold text-sm flex items-center">
+      <Label htmlFor={inputId} className="font-semibold text-sm flex items-center">
         {label}
         {required && <span className="text-destructive ml-0.5">*</span>}
         {aiExtracted && <AiBadge />}
       </Label>
       <Input
+        id={inputId} aria-required={required}
         type={type}
         value={value}
         onChange={handleChange}
@@ -369,7 +371,8 @@ function FormField({
   );
 }
 
-export function NationalityCombobox({ value, onChange, countries }: {
+export function NationalityCombobox({ id, value, onChange, countries }: {
+  id?: string;
   value: string;
   onChange: (v: string) => void;
   countries: Array<{ id: number; name: string; code?: string }>;
@@ -395,7 +398,7 @@ export function NationalityCombobox({ value, onChange, countries }: {
 
   return (
     <div className="relative" ref={containerRef}>
-      <Input
+      <Input id={id}
         value={open ? searchVal : value}
         onChange={e => { setSearchVal(e.target.value); if (!open) setOpen(true); }}
         onFocus={() => { setSearchVal(""); setOpen(true); }}
@@ -472,6 +475,7 @@ export function AddStudentModal({
   onCreated?: (studentId: number, student: Student) => void;
 }) {
   const { lang: uiLanguage } = useUiLanguage();
+  const formId = useId();
   const { t } = useI18n();
   const { toast } = useToast();
   const createStudent = useCreateStudent();
@@ -904,12 +908,12 @@ export function AddStudentModal({
                   <FormField required label={t("studentsPage.lastName")} value={form.lastName} onChange={field("lastName")} placeholder={t("studentsPage.lastNamePlaceholder")} aiExtracted={ef.has("lastName")} latinUppercase />
                   <FormField required label={translateUi(uiLanguage, "Email")} value={form.email} onChange={field("email")} placeholder={translateUi(uiLanguage, "email@example.com")} type="email" aiExtracted={ef.has("email")} />
                   <div className="space-y-1.5">
-                    <Label className="font-semibold text-sm flex items-center"> {translateUi(uiLanguage, "Phone")}<span className="text-destructive ml-0.5">*</span>
+                    <Label htmlFor={formId + "-phone"} className="font-semibold text-sm flex items-center"> {translateUi(uiLanguage, "Phone")}<span className="text-destructive ml-0.5">*</span>
                       {ef.has("phone") && <AiBadge />}
                     </Label>
                     <div className="flex gap-1.5">
                       <PhoneCodePicker value={form.phoneCode} onChange={field("phoneCode")} triggerClassName="w-[100px] h-9 shrink-0" />
-                      <Input
+                      <Input id={formId + "-phone"} type="tel" autoComplete="tel-national"
                         value={form.phone}
                         onChange={(e) => setForm(f => ({ ...f, phone: e.target.value }))}
                         placeholder="555 000 0000"
@@ -919,8 +923,8 @@ export function AddStudentModal({
                   </div>
                   <FormField required label={translateUi(uiLanguage, "Date of Birth")} value={form.dateOfBirth} onChange={field("dateOfBirth")} type="date" aiExtracted={ef.has("dateOfBirth")} />
                   <div>
-                    <Label className="text-xs font-medium text-muted-foreground flex items-center gap-1">{translateUi(uiLanguage, "Gender")}<span className="text-destructive ml-0.5">*</span></Label>
-                    <select
+                    <Label htmlFor={formId + "-gender"} className="text-xs font-medium text-muted-foreground flex items-center gap-1">{translateUi(uiLanguage, "Gender")}<span className="text-destructive ml-0.5">*</span></Label>
+                    <select id={formId + "-gender"} aria-required="true"
                       value={form.gender}
                       onChange={(e) => field("gender")(e.target.value)}
                       className="mt-1 flex h-10 w-full rounded-xl border border-input bg-background px-3 py-2 text-sm"
@@ -931,11 +935,11 @@ export function AddStudentModal({
                     </select>
                   </div>
                   <div>
-                    <Label className="text-xs font-medium text-muted-foreground flex items-center gap-1"> {translateUi(uiLanguage, "Nationality")}<span className="text-destructive ml-0.5">*</span>
+                    <Label htmlFor={formId + "-nationality"} className="text-xs font-medium text-muted-foreground flex items-center gap-1"> {translateUi(uiLanguage, "Nationality")}<span className="text-destructive ml-0.5">*</span>
                       {ef.has("nationality") && <span className="text-xs bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded-full font-medium">AI ✓</span>}
                     </Label>
                     <div className="mt-1">
-                      <NationalityCombobox value={form.nationality} onChange={field("nationality")} countries={allCountries} />
+                      <NationalityCombobox id={formId + "-nationality"} value={form.nationality} onChange={field("nationality")} countries={allCountries} />
                     </div>
                   </div>
                   <FormField required label={t("studentsPage.motherName")} value={form.motherName} onChange={field("motherName")} placeholder={t("studentsPage.motherNamePlaceholder")} aiExtracted={ef.has("motherName")} latinUppercase />
@@ -967,9 +971,9 @@ export function AddStudentModal({
                 </div>
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div className="sm:col-span-2 space-y-1.5">
-                    <Label className="font-semibold text-sm">{translateUi(uiLanguage, "Interested Level")}</Label>
+                    <Label htmlFor={formId + "-level"} className="font-semibold text-sm">{translateUi(uiLanguage, "Interested Level")}</Label>
                     <Select value={form.interestedLevel} onValueChange={selectApplicationLevel}>
-                      <SelectTrigger className="rounded-xl h-9">
+                      <SelectTrigger id={formId + "-level"} className="rounded-xl h-9">
                         <SelectValue placeholder={translateUi(uiLanguage, "Select level...")} />
                       </SelectTrigger>
                       <SelectContent>
@@ -997,7 +1001,7 @@ export function AddStudentModal({
                     <GpaPairInput score={form.gpa} scale={form.gradingSystem} onChange={(gpa,gradingSystem)=>setForm(f=>({...f,gpa,gradingSystem}))}/>
                   </div>
                   <div className="sm:col-span-2">
-                    <div className="space-y-1 col-span-2"><Label>{t("exams.languageScore")}</Label><ExamScoreInput value={form.languageScore} onChange={value=>field("languageScore")(value)}/></div>
+                    <div className="space-y-1"><Label>{t("exams.languageScore")}</Label><ExamScoreInput value={form.languageScore} onChange={value=>field("languageScore")(value)}/></div>
                   </div>
                 </div>
               </section>

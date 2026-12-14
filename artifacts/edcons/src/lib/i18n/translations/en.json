@@ -11935,6 +11935,7 @@
     "inactive": "Automatic delivery is disabled in this environment."
   },
   "visaWorkflow": {
+    "unavailable": "Visa preparation is currently unavailable for this account.",
     "title": "Preparation workflow",
     "notice": "TEST simulation only. No real student consent, documents or messages. Rule text retains its approved source language.",
     "stageRule": "Visa preparation at this stage",

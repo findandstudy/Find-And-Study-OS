@@ -39,9 +39,9 @@ export function useDocumentAiDisclosure(active: boolean, documents: object, publ
     refreshMessage:t("studentIntake.refresh"),
     consent: accepted ? { providerPolicyHash: policy!.hash, providerConsent: true } : undefined,
     disclosure: active && <div className="w-full space-y-2 rounded-xl border p-3 text-sm" data-testid="document-ai-disclosure">
-      <p className="font-medium">{t("studentIntake.providers")}</p>
+      {!failed && <p className="font-medium">{t("studentIntake.providers")}</p>}
       {policy && <ol className="space-y-1 text-xs text-muted-foreground">{policy.providers.map((provider, index) => <li className="break-words" key={index}>{index + 1}. {provider.provider} · {provider.model}</li>)}</ol>}
-      {failed && <p role="alert">{t("common.error")}</p>}
+      {failed && <p role="alert" className="text-sm text-muted-foreground">{t("universityOnboarding.aiUnavailable")}</p>}
       <label className="flex items-start gap-2"><input type="checkbox" checked={accepted} disabled={!policy}
         onChange={event => setApproval(event.target.checked && policy ? { hash: policy.hash, context, documents } : null)} />
         <span>{t("studentIntake.readConsent")}</span></label>

@@ -4,7 +4,7 @@ import { splitGpa } from "@workspace/api-zod/grades";
 import { GpaPairInput } from "@/components/GpaInput";
 import { ExamScoreInput } from "@/components/ExamScoreInput";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
-import { useState, useCallback, useRef, useEffect, useMemo } from "react";
+import { useId, useState, useCallback, useRef, useEffect, useMemo } from "react";
 import { useCreateStudent, type Student } from "@workspace/api-client-react";
 import { createDocumentRecord, uploadDocumentFile } from "@/lib/uploadDocumentFile";
 import { useSeason } from "@/contexts/SeasonContext";
@@ -196,7 +196,7 @@ function DropZone({ docType, uploaded, onUpload, onRemove }: {
 
   if (uploaded) {
     return (
-      <div className="relative flex flex-col items-center gap-1.5 p-3 border-2 border-green-300 bg-green-50 rounded-2xl text-center min-h-[120px] justify-center">
+      <div className="relative flex flex-col items-center gap-1.5 p-3 border-2 border-green-300 bg-green-50 rounded-2xl text-center min-h-[120px] min-w-0 [overflow-wrap:anywhere] justify-center">
         <button type="button" onClick={onRemove}
           className="absolute top-2 right-2 w-5 h-5 bg-destructive/10 hover:bg-destructive/20 text-destructive rounded-full flex items-center justify-center">
           <X className="w-3 h-3" />
@@ -222,7 +222,7 @@ function DropZone({ docType, uploaded, onUpload, onRemove }: {
   return (
     <div
       className={cn(
-        "flex flex-col items-center gap-1.5 p-3 border-2 border-dashed rounded-2xl text-center cursor-pointer min-h-[120px] justify-center transition-all",
+        "flex flex-col items-center gap-1.5 p-3 border-2 border-dashed rounded-2xl text-center cursor-pointer min-h-[120px] min-w-0 [overflow-wrap:anywhere] justify-center transition-all",
         dragging ? "border-primary bg-primary/10"
           : docType.required ? "border-rose-200 hover:border-rose-400 hover:bg-rose-50/50" : "border-border hover:border-primary/50 hover:bg-secondary/50"
       )}
@@ -249,6 +249,7 @@ function FormField({ label, value, onChange, placeholder, type = "text", aiExtra
   label: string; value: string; onChange: (v: string) => void; placeholder?: string; type?: string;
   aiExtracted?: boolean; required?: boolean; latinUppercase?: boolean;
 }) {
+  const inputId = useId();
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     let v = e.target.value;
     if (latinUppercase) v = v.toUpperCase().replace(/[^A-ZÀ-ÖØ-Þ\s'-]/g, "");
@@ -256,12 +257,12 @@ function FormField({ label, value, onChange, placeholder, type = "text", aiExtra
   };
   return (
     <div className="space-y-1.5">
-      <Label className="font-semibold text-sm flex items-center">
+      <Label htmlFor={inputId} className="font-semibold text-sm flex items-center">
         {label}
         {required && <span className="text-destructive ml-0.5">*</span>}
         {aiExtracted && <AiBadge />}
       </Label>
-      <Input type={type} value={value} onChange={handleChange} placeholder={placeholder}
+      <Input id={inputId} aria-required={required} type={type} value={value} onChange={handleChange} placeholder={placeholder}
         className={cn("rounded-xl", latinUppercase && "uppercase", aiExtracted && "border-emerald-300 bg-emerald-50/40 focus-visible:ring-emerald-400")} />
     </div>
   );
@@ -269,7 +270,8 @@ function FormField({ label, value, onChange, placeholder, type = "text", aiExtra
 
 type Step = "upload" | "analyzing" | "review";
 
-function NationalityCombobox({ value, onChange, countries, aiExtracted }: {
+function NationalityCombobox({ id, value, onChange, countries, aiExtracted }: {
+  id?: string;
   value: string; onChange: (v: string) => void;
   countries: Array<{ id: number; name: string; code?: string }>; aiExtracted?: boolean;
 }) {
@@ -295,7 +297,7 @@ function NationalityCombobox({ value, onChange, countries, aiExtracted }: {
 
   return (
     <div className="relative" ref={containerRef}>
-      <Input value={open ? searchVal : value}
+      <Input id={id} value={open ? searchVal : value}
         onChange={e => { setSearchVal(e.target.value); if (!open) setOpen(true); }}
         onFocus={() => { setSearchVal(""); setOpen(true); }}
         onKeyDown={(event) => {
@@ -340,6 +342,7 @@ export function AddStudentModal({ open, onClose, onSuccess, defaultStatus, onCre
   onCreated?: (studentId: number, student: Student) => void;
 }) {
   const { lang: uiLanguage } = useUiLanguage();
+  const formId = useId();
   const { t } = useI18n();
   const { toast } = useToast();
   const createStudent = useCreateStudent();
@@ -558,23 +561,27 @@ export function AddStudentModal({ open, onClose, onSuccess, defaultStatus, onCre
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o && step !== "analyzing") handleClose(); }}>
       <DialogContent
-        className="sm:max-w-2xl max-h-[92vh] flex flex-col p-0 gap-0 overflow-hidden"
+        className="sm:max-w-2xl max-h-[92dvh] flex flex-col p-0 gap-0 overflow-hidden"
         onInteractOutside={(e) => { if (step === "analyzing") e.preventDefault(); }}
         onEscapeKeyDown={(e) => { if (step === "analyzing") e.preventDefault(); }}
       >
-        <DialogHeader className="px-6 pt-5 pb-4 border-b border-border/50 shrink-0">
+        <DialogHeader className="shrink-0 border-b border-border/50 px-4 pt-5 pb-4 pe-10 sm:px-6 sm:pe-12">
           <DialogTitle className="text-xl font-display">{translateUi(uiLanguage, "Add New Student")}</DialogTitle>
           <div className="mt-3 space-y-2">
             <Progress value={stepProgress} className="h-1.5" />
-            <div className="flex items-center gap-6 text-xs font-medium">
-              {[{ id: "upload", label: "1. Upload Documents" }, { id: "analyzing", label: "2. AI Analysis" }, { id: "review", label: "3. Review & Save" }].map((s) => (
-                <span key={s.id} className={cn(step === s.id ? "text-primary" : "text-muted-foreground")}>{s.label}</span>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-medium">
+              {[
+                { id: "upload", label: t("stageDocUpload.uploadDocuments") },
+                { id: "analyzing", label: translateUi(uiLanguage, "Analyzing") },
+                { id: "review", label: t("catalogPage.review") },
+              ].map((s, i) => (
+                <span key={s.id} aria-current={step === s.id ? "step" : undefined} className={cn(step === s.id ? "text-primary" : "text-muted-foreground")}>{i + 1}. {s.label}</span>
               ))}
             </div>
           </div>
         </DialogHeader>
 
-        <div className="overflow-y-auto flex-1 px-6 py-5">
+        <div className="min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
           {step === "upload" && (
             <div className="space-y-4">
               {analysisError && <p role="alert" className="rounded-xl border border-destructive/30 p-3 text-sm text-destructive">{analysisError}</p>}
@@ -588,10 +595,10 @@ export function AddStudentModal({ open, onClose, onSuccess, defaultStatus, onCre
                   <div className="mb-2 flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">
                     <AlertCircle className="h-3.5 w-3.5 shrink-0" /> {translateUi(uiLanguage, "Study levels could not be loaded from the catalog. Student creation is disabled.")} </div>
                 )}
-                <div className={cn("grid gap-2", canonicalStudyLevels.length <= 4 ? "grid-cols-4" : "grid-cols-3")}>
+                <div className={cn("grid gap-2", canonicalStudyLevels.length <= 4 ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-2 sm:grid-cols-3")}>
                   {canonicalStudyLevels.map((lv, index) => (
                     <button key={lv.key} type="button" onClick={() => selectApplicationLevel(lv.key)}
-                      className={cn("rounded-xl border-2 px-3 py-2.5 text-center transition-all", applicationLevel === lv.key ? "border-primary bg-primary/5 shadow-sm" : "border-border hover:border-primary/40 hover:bg-secondary/40")}>
+                      className={cn("min-w-0 [overflow-wrap:anywhere] rounded-xl border-2 px-3 py-2.5 text-center transition-all", applicationLevel === lv.key ? "border-primary bg-primary/5 shadow-sm" : "border-border hover:border-primary/40 hover:bg-secondary/40")}>
                       <span className={cn("text-[11px] font-bold px-1.5 py-0.5 rounded-md border", levelBadgeColor(index))}>{lv.label}</span>
                     </button>
                   ))}
@@ -622,7 +629,7 @@ export function AddStudentModal({ open, onClose, onSuccess, defaultStatus, onCre
                     <AlertCircle className="h-3.5 w-3.5 shrink-0" /> {translateUi(uiLanguage, "No reviewed document policy exists for this level. Student creation is disabled.")} </div>
                 )}
                 <p className="text-[11px] text-muted-foreground mb-2">{APPLICATION_DOCUMENT_HELP_TEXT}</p>
-                <div className={cn("grid gap-2", currentDocs.length <= 5 ? "grid-cols-5" : currentDocs.length <= 7 ? "grid-cols-4" : "grid-cols-3")}>
+                <div className={cn("grid gap-2", currentDocs.length <= 5 ? "grid-cols-2 sm:grid-cols-5" : currentDocs.length <= 7 ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-2 sm:grid-cols-3")}>
                   {currentDocs.map((dt) => (
                     <DropZone key={dt.key} docType={dt} uploaded={docs[dt.key]}
                       onUpload={(doc) => setDocs((d) => ({ ...d, [dt.key]: doc }))}
@@ -681,18 +688,18 @@ export function AddStudentModal({ open, onClose, onSuccess, defaultStatus, onCre
                   <User className="w-4 h-4 text-primary" />
                   <h3 className="text-sm font-bold uppercase tracking-wide text-foreground">{translateUi(uiLanguage, "Personal Information")}</h3>
                 </div>
-                <div className="grid grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <FormField required label={translateUi(uiLanguage, "First Name")} value={form.firstName} onChange={field("firstName")} placeholder={translateUi(uiLanguage, "First name")} aiExtracted={ef.has("firstName")} latinUppercase />
                   <FormField required label={translateUi(uiLanguage, "Last Name")} value={form.lastName} onChange={field("lastName")} placeholder={translateUi(uiLanguage, "Last name")} aiExtracted={ef.has("lastName")} latinUppercase />
                   <FormField required label={translateUi(uiLanguage, "Email")} value={form.email} onChange={field("email")} placeholder={translateUi(uiLanguage, "email@example.com")} type="email" aiExtracted={ef.has("email")} />
                   <div className="space-y-1.5">
-                    <Label className="font-semibold text-sm flex items-center">{translateUi(uiLanguage, "Phone")}<span className="text-destructive ml-0.5">*</span>{ef.has("phone") && <AiBadge />}</Label>
-                    <PhoneField value={form.phone} onChange={(v) => setForm(f => ({ ...f, phone: v }))} />
+                    <Label htmlFor={formId + "-phone"} className="font-semibold text-sm flex items-center">{translateUi(uiLanguage, "Phone")}<span className="text-destructive ml-0.5">*</span>{ef.has("phone") && <AiBadge />}</Label>
+                    <PhoneField id={formId + "-phone"} value={form.phone} onChange={(v) => setForm(f => ({ ...f, phone: v }))} />
                   </div>
                   <FormField required label={translateUi(uiLanguage, "Date of Birth")} value={form.dateOfBirth} onChange={field("dateOfBirth")} type="date" aiExtracted={ef.has("dateOfBirth")} />
                   <div>
-                    <Label className="text-xs font-medium text-muted-foreground flex items-center gap-1">{translateUi(uiLanguage, "Gender")}<span className="text-destructive ml-0.5">*</span></Label>
-                    <select value={form.gender} onChange={(e) => field("gender")(e.target.value)}
+                    <Label htmlFor={formId + "-gender"} className="text-xs font-medium text-muted-foreground flex items-center gap-1">{translateUi(uiLanguage, "Gender")}<span className="text-destructive ml-0.5">*</span></Label>
+                    <select id={formId + "-gender"} aria-required="true" value={form.gender} onChange={(e) => field("gender")(e.target.value)}
                       className="mt-1 flex h-10 w-full rounded-xl border border-input bg-background px-3 py-2 text-sm">
                       <option value="">{translateUi(uiLanguage, "Select…")}</option>
                       <option value="female">{translateUi(uiLanguage, "Female")}</option>
@@ -700,12 +707,12 @@ export function AddStudentModal({ open, onClose, onSuccess, defaultStatus, onCre
                     </select>
                   </div>
                   <div>
-                    <Label className="text-xs font-medium text-muted-foreground flex items-center gap-1">{translateUi(uiLanguage, "Nationality")}<span className="text-destructive ml-0.5">*</span>{ef.has("nationality") && <span className="text-xs bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded-full font-medium dark:bg-emerald-900/40 dark:text-emerald-300">AI ✓</span>}</Label>
-                    <div className="mt-1"><NationalityCombobox value={form.nationality} onChange={field("nationality")} countries={allCountries} /></div>
+                    <Label htmlFor={formId + "-nationality"} className="text-xs font-medium text-muted-foreground flex items-center gap-1">{translateUi(uiLanguage, "Nationality")}<span className="text-destructive ml-0.5">*</span>{ef.has("nationality") && <span className="text-xs bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded-full font-medium dark:bg-emerald-900/40 dark:text-emerald-300">AI ✓</span>}</Label>
+                    <div className="mt-1"><NationalityCombobox id={formId + "-nationality"} value={form.nationality} onChange={field("nationality")} countries={allCountries} /></div>
                   </div>
                   <FormField required label={translateUi(uiLanguage, "Mother's Name")} value={form.motherName} onChange={field("motherName")} placeholder={translateUi(uiLanguage, "Mother's name")} aiExtracted={ef.has("motherName")} latinUppercase />
                   <FormField required label={translateUi(uiLanguage, "Father's Name")} value={form.fatherName} onChange={field("fatherName")} placeholder={translateUi(uiLanguage, "Father's name")} aiExtracted={ef.has("fatherName")} latinUppercase />
-                  <div className="col-span-2"><FormField label={translateUi(uiLanguage, "Address")} value={form.address} onChange={field("address")} placeholder={translateUi(uiLanguage, "Full home address")} aiExtracted={ef.has("address")} /></div>
+                  <div className="sm:col-span-2"><FormField label={translateUi(uiLanguage, "Address")} value={form.address} onChange={field("address")} placeholder={translateUi(uiLanguage, "Full home address")} aiExtracted={ef.has("address")} /></div>
                 </div>
               </section>
 
@@ -714,8 +721,8 @@ export function AddStudentModal({ open, onClose, onSuccess, defaultStatus, onCre
                   <span className="text-base leading-none">🛂</span>
                   <h3 className="text-sm font-bold uppercase tracking-wide text-foreground">{translateUi(uiLanguage, "Passport / Identity")}</h3>
                 </div>
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="col-span-2"><FormField required label={translateUi(uiLanguage, "Passport Number")} value={form.passportNumber} onChange={field("passportNumber")} placeholder={translateUi(uiLanguage, "e.g. AB1234567")} aiExtracted={ef.has("passportNumber")} /></div>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div className="sm:col-span-2"><FormField required label={translateUi(uiLanguage, "Passport Number")} value={form.passportNumber} onChange={field("passportNumber")} placeholder={translateUi(uiLanguage, "e.g. AB1234567")} aiExtracted={ef.has("passportNumber")} /></div>
                   <FormField required label={translateUi(uiLanguage, "Issue Date")} value={form.passportIssueDate} onChange={field("passportIssueDate")} type="date" aiExtracted={ef.has("passportIssueDate")} />
                   <FormField required label={translateUi(uiLanguage, "Expiry Date")} value={form.passportExpiry} onChange={field("passportExpiry")} type="date" aiExtracted={ef.has("passportExpiry")} />
                 </div>
@@ -726,27 +733,27 @@ export function AddStudentModal({ open, onClose, onSuccess, defaultStatus, onCre
                   <GraduationCap className="w-4 h-4 text-primary" />
                   <h3 className="text-sm font-bold uppercase tracking-wide text-foreground">{translateUi(uiLanguage, "Education")}</h3>
                 </div>
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="col-span-2 space-y-1.5">
-                    <Label className="font-semibold text-sm">{translateUi(uiLanguage, "Interested Level")}</Label>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div className="sm:col-span-2 space-y-1.5">
+                    <Label htmlFor={formId + "-level"} className="font-semibold text-sm">{translateUi(uiLanguage, "Interested Level")}</Label>
                     <Select value={form.interestedLevel} onValueChange={selectInterestedLevel}>
-                      <SelectTrigger className="rounded-xl h-9"><SelectValue placeholder={translateUi(uiLanguage, "Select level...")} /></SelectTrigger>
+                      <SelectTrigger id={formId + "-level"} className="rounded-xl h-9"><SelectValue placeholder={translateUi(uiLanguage, "Select level...")} /></SelectTrigger>
                       <SelectContent>{canonicalStudyLevels.map((level) => <SelectItem key={level.key} value={level.key}>{level.label}</SelectItem>)}</SelectContent>
                     </Select>
                   </div>
-                  <div className="col-span-2"><FormField label={translateUi(uiLanguage, "High School")} value={form.highSchool} onChange={field("highSchool")} placeholder={translateUi(uiLanguage, "e.g. Ankara Fen Lisesi")} aiExtracted={ef.has("highSchool")} /></div>
+                  <div className="sm:col-span-2"><FormField label={translateUi(uiLanguage, "High School")} value={form.highSchool} onChange={field("highSchool")} placeholder={translateUi(uiLanguage, "e.g. Ankara Fen Lisesi")} aiExtracted={ef.has("highSchool")} /></div>
                   {isMasterOrHigher(applicationLevel) && (
-                    <div className="col-span-2"><FormField label={translateUi(uiLanguage, "University (Bachelor)")} value={form.universityBachelor} onChange={field("universityBachelor")} placeholder={translateUi(uiLanguage, "e.g. Istanbul University")} aiExtracted={ef.has("universityBachelor")} /></div>
+                    <div className="sm:col-span-2"><FormField label={translateUi(uiLanguage, "University (Bachelor)")} value={form.universityBachelor} onChange={field("universityBachelor")} placeholder={translateUi(uiLanguage, "e.g. Istanbul University")} aiExtracted={ef.has("universityBachelor")} /></div>
                   )}
                   {isDoctorate(applicationLevel) && (
-                    <div className="col-span-2"><FormField label={translateUi(uiLanguage, "University (Master)")} value={form.universityMaster} onChange={field("universityMaster")} placeholder={translateUi(uiLanguage, "e.g. Bogazici University")} aiExtracted={ef.has("universityMaster")} /></div>
+                    <div className="sm:col-span-2"><FormField label={translateUi(uiLanguage, "University (Master)")} value={form.universityMaster} onChange={field("universityMaster")} placeholder={translateUi(uiLanguage, "e.g. Bogazici University")} aiExtracted={ef.has("universityMaster")} /></div>
                   )}
                   <FormField label={translateUi(uiLanguage, "Graduation Year")} value={form.graduationYear} onChange={field("graduationYear")} placeholder="e.g. 2022" aiExtracted={ef.has("graduationYear")} />
                   <div className="space-y-1.5">
                     <Label className="font-semibold text-sm flex items-center">{translateUi(uiLanguage, "GPA")}{ef.has("gpa") && <AiBadge />}</Label>
                     <GpaPairInput score={form.gpa} scale={form.gradingSystem} onChange={(gpa,gradingSystem)=>setForm(f=>({...f,gpa,gradingSystem}))}/>
                   </div>
-                  <div className="col-span-2"><div className="space-y-1 col-span-2"><Label>{translateUi(uiLanguage, "Language Score")}</Label><ExamScoreInput value={form.languageScore} onChange={value=>field("languageScore")(value)}/></div></div>
+                  <div className="sm:col-span-2"><div className="space-y-1"><Label>{translateUi(uiLanguage, "Language Score")}</Label><ExamScoreInput value={form.languageScore} onChange={value=>field("languageScore")(value)}/></div></div>
                 </div>
               </section>
 
@@ -759,7 +766,7 @@ export function AddStudentModal({ open, onClose, onSuccess, defaultStatus, onCre
                   <p className="text-xs text-muted-foreground">{Object.keys(docs).length}/{currentDocs.length} {translateUi(uiLanguage, "uploaded")}</p>
                 </div>
                 <p className="text-[11px] text-muted-foreground mb-1">{APPLICATION_DOCUMENT_HELP_TEXT}</p>
-                <div className={cn("grid gap-2", currentDocs.length <= 5 ? "grid-cols-5" : currentDocs.length <= 7 ? "grid-cols-4" : "grid-cols-3")}>
+                <div className={cn("grid gap-2", currentDocs.length <= 5 ? "grid-cols-2 sm:grid-cols-5" : currentDocs.length <= 7 ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-2 sm:grid-cols-3")}>
                   {currentDocs.map((dt) => (
                     <DropZone key={dt.key} docType={dt} uploaded={docs[dt.key]}
                       onUpload={(doc) => setDocs((d) => ({ ...d, [dt.key]: doc }))}
@@ -779,14 +786,14 @@ export function AddStudentModal({ open, onClose, onSuccess, defaultStatus, onCre
           {providerDisclosure.disclosure}
         </div>
 
-        <div className="px-6 pb-5 pt-3 border-t border-border/50 flex flex-wrap items-center justify-between shrink-0 gap-3">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border/50 px-4 pt-3 pb-4 sm:px-6">
           {step === "upload" && (
             <>
               <Button variant="ghost" onClick={handleClose} className="rounded-xl">{translateUi(uiLanguage, "Cancel")}</Button>
-              <div className="flex gap-2">
-                <Button variant="outline" onClick={() => { setAnalysisError(null); setStep("review"); }} disabled={!canProceedToForm} className="rounded-xl text-muted-foreground">{translateUi(uiLanguage, "Skip AI Analysis")}</Button>
+              <div className="flex min-w-0 flex-wrap justify-end gap-2 max-sm:basis-full">
+                <Button variant="outline" onClick={() => { setAnalysisError(null); setStep("review"); }} disabled={!canProceedToForm} className="h-auto min-h-9 min-w-0 flex-1 whitespace-normal rounded-xl text-muted-foreground sm:flex-initial">{translateUi(uiLanguage, "Skip AI Analysis")}</Button>
                 <Button onClick={analyzeDocuments} disabled={!canProceedToForm || !providerDisclosure.accepted}
-                  className="rounded-xl gap-2 bg-gradient-to-r from-violet-600 to-blue-600 hover:from-violet-700 hover:to-blue-700 text-white border-0">
+                  className="h-auto min-h-9 min-w-0 flex-1 whitespace-normal rounded-xl gap-2 bg-gradient-to-r from-violet-600 to-blue-600 hover:from-violet-700 hover:to-blue-700 text-white border-0 sm:flex-initial">
                   <Sparkles className="w-4 h-4" /> {translateUi(uiLanguage, "Analyze")} {uploadedCount > 0 ? translateUi(uiLanguage, "{value0} Doc{value1}", undefined, { value0: String(uploadedCount), value1: String(uploadedCount !== 1 ? "s" : "") }) : translateUi(uiLanguage, "Documents")}
                 </Button>
               </div>
@@ -797,7 +804,7 @@ export function AddStudentModal({ open, onClose, onSuccess, defaultStatus, onCre
             <>
               <Button variant="outline" onClick={() => setStep("upload")} className="rounded-xl gap-2"><ChevronLeft className="w-4 h-4" /> {translateUi(uiLanguage, "Back")}</Button>
               <Button onClick={handleSubmit}
-                disabled={createStudent.isPending || !documentPolicyReady || !form.firstName.trim() || !form.lastName.trim() || !form.email.trim() || !form.phone.trim() || !form.dateOfBirth.trim() || !form.nationality.trim() || !form.motherName.trim() || !form.fatherName.trim() || !form.passportNumber.trim() || !form.passportIssueDate.trim() || !form.passportExpiry.trim() || !form.interestedLevel.trim()}
+                disabled={createStudent.isPending || !documentPolicyReady || !form.firstName.trim() || !form.lastName.trim() || !form.email.trim() || !form.phone.trim() || !form.dateOfBirth.trim() || !form.gender.trim() || !form.nationality.trim() || !form.motherName.trim() || !form.fatherName.trim() || !form.passportNumber.trim() || !form.passportIssueDate.trim() || !form.passportExpiry.trim() || !form.interestedLevel.trim()}
                 className="rounded-xl gap-2">
                 {createStudent.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />} {translateUi(uiLanguage, "Create Student")} </Button>
             </>

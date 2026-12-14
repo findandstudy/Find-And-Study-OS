@@ -11935,6 +11935,7 @@
     "inactive": "Gửi tự động đang tắt trong môi trường này."
   },
   "visaWorkflow": {
+    "unavailable": "Tính năng chuẩn bị hồ sơ thị thực hiện không khả dụng cho tài khoản này.",
     "title": "Quy trình chuẩn bị",
     "notice": "Chỉ mô phỏng TEST. Không có sự đồng ý, hồ sơ hay tin nhắn thực của sinh viên. Quy tắc giữ ngôn ngữ nguồn đã duyệt.",
     "stageRule": "Chuẩn bị thị thực ở giai đoạn này",

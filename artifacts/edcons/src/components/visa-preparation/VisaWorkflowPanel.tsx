@@ -248,6 +248,17 @@ export function VisaWorkflowPanel({
                   ? t("visaWorkflow.unreadable")
                   : t("common.unknown");
   if (query.isPending) return <p role="status">{t("common.loading")}</p>;
+  const failure = query.error as { status?: number; data?: { error?: string } } | null;
+  if (portal && !data && failure?.status === 404 && failure.data?.error === "not_available") {
+    return (
+      <div role="status" data-testid="visa-preparation-unavailable" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-muted/40 p-4 text-sm">
+        <span>{t("visaWorkflow.unavailable")}</span>
+        <Button variant="outline" onClick={() => void query.refetch()}>
+          {t("common.retry")}
+        </Button>
+      </div>
+    );
+  }
   if (!data)
     return (
       <p role="alert">

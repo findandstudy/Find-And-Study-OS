@@ -11935,6 +11935,7 @@
     "inactive": "L’invio automatico è disattivato in questo ambiente."
   },
   "visaWorkflow": {
+    "unavailable": "La preparazione della domanda di visto non è al momento disponibile per questo account.",
     "title": "Flusso di preparazione",
     "notice": "Solo simulazione TEST. Nessun consenso studente, documento o messaggio reale. Le regole mantengono la lingua della fonte approvata.",
     "stageRule": "Preparazione del visto in questa fase",

@@ -11935,6 +11935,7 @@
     "inactive": "Bu gurşawda awtomatik ibermek öçürilen."
   },
   "visaWorkflow": {
+    "unavailable": "Bu hasap üçin wiza taýýarlygy häzir elýeterli däl.",
     "title": "Taýýarlyk iş akymy",
     "notice": "Diňe TEST simulýasiýasy. Hakyky talyp razyçylygy, resminama ýa-da habar ýok. Düzgünler tassyklanan çeşmäniň dilinde galýar.",
     "stageRule": "Bu tapgyrda wiza taýýarlygy",

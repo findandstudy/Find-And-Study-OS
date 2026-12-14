@@ -7,6 +7,7 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { test } from "node:test";
 import express from "express";
+import bcrypt from "bcryptjs";
 import { chromium, type Page } from "playwright-core";
 
 const screens = [[390, 844], [768, 1024], [1024, 768], [1366, 870]] as const;
@@ -60,10 +61,10 @@ test("authenticated portal screens and student creation dialogs fit narrow and w
     }).returning();
     async function visit(role: string, paths: string[], parent?: number) {
       const staff = role === "agent_staff";
-      const email = randomUUID() + "@example.invalid";
+      const email = "test-" + randomUUID() + "@example.invalid";
       const [user] = await db.insert(usersTable).values({
-        email, role, firstName: "Synthetic", lastName: "Reviewer", emailVerified: true, isActive: true, language: "en",
-        managingAgentId: staff ? parent : null, agentStaffPermissions: staff ? ["students", "applications"] : null,
+        email, role, passwordHash: await bcrypt.hash(randomUUID(), 10), firstName: "Synthetic", lastName: "Reviewer", emailVerified: true, isActive: true, language: "en",
+        managingAgentId: staff ? parent : null, agentStaffPermissions: staff ? ["students", "applications", "documents"] : null,
       }).returning();
       let agentId: number | undefined;
       if (role === "agent" || role === "sub_agent") {
@@ -84,7 +85,12 @@ test("authenticated portal screens and student creation dialogs fit narrow and w
           const page = await ctx.newPage();
           const label = role + " " + path;
           page.on("pageerror", error => errors.push(label + " script " + error.name));
+          const policies: import("playwright-core").Response[] = [];
           page.on("response", response => {
+            if (path.endsWith("/students") && new URL(response.url()).pathname === "/api/ai/document-provider-policy") {
+              policies.push(response);
+              if (response.status() === 503) return; // Expected only for the disabled provider. Verify the response and consent state below.
+            }
             if (response.status() >= 500) errors.push(label + " HTTP " + response.status() + " " + new URL(response.url()).pathname);
           });
           try {
@@ -92,12 +98,25 @@ test("authenticated portal screens and student creation dialogs fit narrow and w
             await page.waitForFunction(() => (document.querySelector("main")?.innerText.trim().length ?? 0) > 5, undefined, { timeout: 6500 });
             await page.waitForLoadState("networkidle", { timeout: 3000 }).catch(() => {});
             assert.equal(new URL(page.url()).pathname, path);
+            if (path === "/student/visa-preparation") {
+              await page.getByTestId("visa-preparation-unavailable").waitFor({ timeout: 4000 });
+            }
             errors.push(...await measure(page, "main", label));
             views++;
             if (path.endsWith("/students")) {
               await page.getByRole("button", { name: "Add Student", exact: true }).first().click({ timeout: 3000 });
               await page.locator('[role="dialog"] input').first().waitFor({ timeout: 4000 });
               errors.push(...await measure(page, "dialog", label));
+              const disclosure = page.getByTestId("document-ai-disclosure");
+              await disclosure.getByRole("alert").waitFor({ timeout: 5000 });
+              assert.ok(policies.length);
+              for (const response of policies) {
+                assert.equal(response.status(), 503);
+                assert.equal((await response.json()).error, "AI_DOCUMENT_UNAVAILABLE");
+              }
+              const consent = disclosure.getByRole("checkbox");
+              assert.ok(await consent.isDisabled());
+              assert.equal(await consent.isChecked(), false);
               dialogs++;
             }
           } catch (e) {
