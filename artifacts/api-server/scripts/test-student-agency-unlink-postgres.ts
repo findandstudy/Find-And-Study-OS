@@ -28,6 +28,8 @@ async function fixture(tx: Tx) {
     INSERT INTO applications VALUES(8,12,6,'final_acceptance',NULL,NULL,'agency-acquisition'),(9,12,7,'custom-open',NULL,NULL,'other-agency'),
       (10,12,6,'enrolled',NULL,NULL,'history'),(11,12,6,'rejected',NULL,NULL,'history'),(12,12,6,'custom-closed',NULL,NULL,'history'),
       (13,12,6,'unknown',NULL,NULL,'unknown'),(14,12,6,'custom-open',now(),NULL,'deleted'),(15,13,6,'custom-open',NULL,NULL,'other-student');
+    ALTER TABLE students ADD COLUMN branch_id integer DEFAULT 3;
+    ALTER TABLE applications ADD COLUMN branch_id integer DEFAULT 3;
     INSERT INTO preserved_history VALUES('report','{"snapshotHash":"TEST-frozen","agency":6}'),('commission','{"agency":6,"paid":100}'),('document','{"hash":"TEST-document"}');`);
 }
 
@@ -44,7 +46,24 @@ test("explicit unlink detaches only known open applications, preserves provenanc
     assert.deepEqual(await detachOpenStudentApplications(tx,12,1),[]);
     const audit=(await tx.execute(sql`SELECT changes FROM audit_logs`)).rows;
     assert.equal(audit.length,1);
+    assert.equal(JSON.parse(audit[0].changes as string).branchId,3);
     assert.deepEqual(JSON.parse(audit[0].changes as string).applications,[{id:8,previous_agent_id:6},{id:9,previous_agent_id:7}]);
+  });
+});
+
+test("unknown or mismatched branches block the whole detach without an audit or partial update", async()=>{
+  await db.transaction(async tx=>{
+    await fixture(tx);
+    await tx.execute(sql`UPDATE students SET agent_id=NULL WHERE id=12`);
+    for (const branch of [4, null]) {
+      await tx.execute(sql`UPDATE applications SET branch_id=${branch} WHERE id=9`);
+      await assert.rejects(detachOpenStudentApplications(tx,12,1),/student_agency_unlink_conflict/);
+    }
+    await tx.execute(sql`UPDATE students SET branch_id=NULL WHERE id=12`);
+    await assert.rejects(detachOpenStudentApplications(tx,12,1),/student_agency_unlink_conflict/);
+    assert.deepEqual((await tx.execute(sql`SELECT agent_id FROM applications WHERE id IN (8,9) ORDER BY id`)).rows,
+      [{agent_id:6},{agent_id:7}]);
+    assert.deepEqual((await tx.execute(sql`SELECT * FROM audit_logs`)).rows,[]);
   });
 });
 

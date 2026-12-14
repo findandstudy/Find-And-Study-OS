@@ -8,7 +8,7 @@ import {
 } from "./limits";
 import { z } from "zod/v4";
 import type { VisaCatalog } from "@workspace/api-zod";
-import { workPipelineEnvironmentAllowed } from "../workPipelineEnvironment";
+import { workPipelineEnvironmentAllowed, workNamespaceMatches } from "../workPipelineEnvironment";
 import { emptyVisaCatalog, VisaPreparationError } from "./catalog";
 
 export function visaPreparationScope(env: NodeJS.ProcessEnv): string | null {
@@ -21,7 +21,7 @@ export function visaPreparationScope(env: NodeJS.ProcessEnv): string | null {
   )
     return null;
   const tenant = z.uuid().safeParse(env.WORK_PIPELINES_TENANT_ID);
-  return tenant.success ? tenant.data : null;
+  return tenant.success && workNamespaceMatches(env) ? tenant.data : null;
 }
 
 /** Exact separate disposable DB/port; never accepts arbitrary local targets or

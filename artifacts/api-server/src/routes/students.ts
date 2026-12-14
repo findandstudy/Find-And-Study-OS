@@ -1711,7 +1711,7 @@ router.patch("/students/:id", requireAuth, requireAgentStaffPermission("students
             eq(usersTable.managingAgentId, existing.agentId!))).for("share");
           if (!member) throw new WriteAuthorityChanged();
         }
-        if ("agentId" in normUpdates && normUpdates.agentId !== existing.agentId) {
+        if (unlinkStudentAgency || ("agentId" in normUpdates && normUpdates.agentId !== existing.agentId)) {
           if (!isAdmin && !grants.has("records.change_assigned")) throw new WriteAuthorityChanged();
           if (normUpdates.agentId !== null) {
             const targetId = Number(normUpdates.agentId);
@@ -1719,13 +1719,10 @@ router.patch("/students/:id", requireAuth, requireAgentStaffPermission("students
             const [target] = await tx.select().from(agentsTable).where(and(eq(agentsTable.id, targetId),
               isNull(agentsTable.deletedAt), eq(agentsTable.status, "active"), eq(agentsTable.accessTier, "full"))).for("share");
             if (!target) throw new WriteAuthorityChanged();
-            if (role !== "super_admin") {
-              const [link] = await tx.select().from(agentBranchesTable).where(and(
-                eq(agentBranchesTable.agentId, target.id), eq(agentBranchesTable.branchId, req.user!.branchId ?? -1))).for("share");
-              if (!link) throw new WriteAuthorityChanged();
-            }
+            if (!existing.branchId) throw new WriteAuthorityChanged();
+            await requireBranchLinks(tx, [existing.branchId], target.id);
           }
-          normUpdates.agencyAssignedToId = null;
+          if (existing.agentId !== normUpdates.agentId) normUpdates.agencyAssignedToId = null;
         }
         const [updatedStudent] = await tx.update(studentsTable).set(normUpdates).where(and(
           eq(studentsTable.id, id), isNull(studentsTable.deletedAt),

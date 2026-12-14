@@ -37,6 +37,7 @@ test("legacy receipt SQL validates identity, time, revocation and PDF evidence i
     assert.equal((await read(72, 8, async () => bytes)).state, "unconfirmed");
     assert.equal((await read(72, 7, async () => Buffer.from("%PDF-tampered"))).state, "unconfirmed");
     for (const update of [
+      "INSERT INTO public.signed_contract_deliveries SELECT * FROM public.signed_contract_deliveries",
       "UPDATE signing_sessions SET revoked_at=now()",
       "UPDATE signed_contracts SET signed_at='2026-12-02T11:00Z'",
       "UPDATE signed_contracts SET evidence_hash='OTHER'",

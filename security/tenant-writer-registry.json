@@ -86,18 +86,22 @@
     {
       "path": "artifacts/api-server/src/lib/auditLog.ts",
       "ownership": "mixed_legacy",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "medium",
       "owner": "Platform Engineering",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Only direct writer is the diagnostic audit insert. A shared descriptor-based projection restricts changes to bounded event fields, flags and record IDs, never grants access or substitutes for a transaction receipt. test-staging-agency-boundaries-postgres checks nested contact payloads and provider errors are dropped and branch identifiers survive. Audit consumption has separate subject authorization.",
+      "reviewSha256": "e229d027432ba39f9b7f1aaf46699a5c0ec9a99e529b3dae3ead50dde7e5b84c"
     },
     {
       "path": "artifacts/api-server/src/lib/auth.ts",
       "ownership": "mixed_legacy",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Platform Security",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Only direct writer is the diagnostic audit insert. A shared descriptor-based projection restricts changes to bounded event fields, flags and record IDs, never grants access or substitutes for a transaction receipt. test-staging-agency-boundaries-postgres checks nested contact payloads and provider errors are dropped and branch identifiers survive. Audit consumption has separate subject authorization.",
+      "reviewSha256": "15bf4a55ef644c1ede441a151f08a68cd8e61592df786d0ffb27160b45cd88dd"
     },
     {
       "path": "artifacts/api-server/src/lib/backgroundJobs.ts",
@@ -693,10 +697,12 @@
     {
       "path": "artifacts/api-server/src/lib/objectStorage.ts",
       "ownership": "mixed_legacy",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Evidence & Storage",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Storage adapter only. Local writes are root-confined and serialized against replacement and deletion, with identity-bound read and range handles and no implicit local ACL grant. The owning route still must authorize the resource. Staging local storage tests cover wrong handles, traversal, raced publication, stale deletion, preview and private chat ranges. Remote generation preconditions are source-reviewed only. Cloud operation and external pilot remain excluded.",
+      "reviewSha256": "736cd2628abb13f5c58a916696459864185c69560142973ed4cd5d9665770245"
     },
     {
       "path": "artifacts/api-server/src/lib/offerExpiryChecker.ts",
@@ -1403,7 +1409,7 @@
       "owner": "Visa Preparation",
       "externalPilot": "quarantine",
       "note": "Environment, database identity, role, tenant-bound transaction and row policies protect the catalogue. test-visa-store-boundaries-postgres.ts rejects unbound connections and mismatched tenants, verifies cross-tenant invisibility and rolls back catalogue writes on receipt failure.",
-      "reviewSha256": "aaa12912f5ab93bb29d14b04fd399dd5cbc06e0e2d828f061220ef8ff1576d65"
+      "reviewSha256": "81f2354f323f5aed8e3c54c17ee6578f0bc1ae44e087279f4fce1066649ef4bc"
     },
     {
       "path": "artifacts/api-server/src/lib/visaPreparation/workflow.ts",
@@ -1593,10 +1599,12 @@
     {
       "path": "artifacts/api-server/src/routes/auth.ts",
       "ownership": "public_ingress",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Platform Security",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Account ingress and recovery bind a verified subject to one current, locked identity and live branch before provisioning. One-use hash/code claim at the database clock, transactional session and grant retirement on password change, MFA before administrative sessions. test-student-intake-roles-postgres covers concurrent proof consumption, stale code after a link, and foreign archived profiles. Staging MFA checks deny stale and replayed proofs. No legacy role migration or real delivery approval.",
+      "reviewSha256": "81e70b82aab3c29f1e303ff78433fac81eff8dc9c8142db3e01dd131c3adc551"
     },
     {
       "path": "artifacts/api-server/src/routes/blogCategories.ts",

@@ -1,3 +1,15 @@
+import { hash } from "node:crypto";
+
+// Migration 0144 and Visa use a pre-CRM data namespace, not a CRM tenant
+// ID. Pin the reviewed staging namespace independently from the connection.
+// This is only a negative guard. It never establishes an actor's authority.
+const stagingNamespaceDigest = "ea77d3fce351e91dc9e7f7789fd3b95a261c082179a82e64707cfab02319498a";
+export function workNamespaceMatches(env: NodeJS.ProcessEnv): boolean {
+  const id = env.WORK_PIPELINES_TENANT_ID;
+  if (!id || !/^[a-f0-9-]{36}$/i.test(id)) return false;
+  return env.WORK_PIPELINES_ENV !== "staging" || hash("sha256", id.toLowerCase(), "hex") === stagingNamespaceDigest;
+}
+
 /** Explicit, fail-closed local/staging scope. Never enables the Apply runtime. */
 export function workPipelineEnvironmentAllowed(env: NodeJS.ProcessEnv): boolean {
   let db: URL;

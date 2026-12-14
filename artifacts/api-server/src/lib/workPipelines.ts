@@ -6,7 +6,7 @@ import { pool } from "@workspace/db";
 import type { PoolClient } from "pg";
 import { z } from "zod";
 import { STAFF_ROLES } from "./roles";
-import { workPipelineEnvironmentAllowed } from "./workPipelineEnvironment";
+import { workPipelineEnvironmentAllowed, workNamespaceMatches } from "./workPipelineEnvironment";
 
 export const WP_UUID = z.string().uuid();
 const text = (max: number) => z.string().trim().max(max);
@@ -134,7 +134,7 @@ export class WorkError extends Error {
 }
 export function workPipelineTenant(): string | null {
   if (process.env.WORK_PIPELINES_ENABLED !== "true") return null;
-  if (!workPipelineEnvironmentAllowed(process.env))
+  if (!workPipelineEnvironmentAllowed(process.env) || !workNamespaceMatches(process.env))
     throw new WorkError(
       503,
       "Work pipelines require the isolated local or explicit staging environment",
