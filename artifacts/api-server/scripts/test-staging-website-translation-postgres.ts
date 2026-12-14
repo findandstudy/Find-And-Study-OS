@@ -26,7 +26,8 @@ test("website translation leases, direct reviewers and atomic publication", asyn
   async function draft() {
     const [country] = await db.insert(countriesTable).values({ name: "TEST " + randomUUID(), code: randomUUID() }).returning();
     const value = parseDetailContent({ version: 1, kind: "destination", entityId: country.id, locale: "tr",
-      sections: [{ key: "faq", title: "Test", questions: [{ question: "When?", answer: "Test answer." }] }] });
+      sections: [{ key: "faq", title: "Test", reviewedOn: "2026-09-01",
+        sources: [{ label: "Institution", url: "https://example.org/info" }], questions: [{ question: "When?", answer: "Test answer." }] }] });
     assert.ok(value);
     const [page] = await db.insert(pages).values({ slug: detailContentSlug("destination", country.id, "tr"),
       template: "detail-content:destination", locale: "tr", title: "Test", status: "draft", createdBy: author.id, updatedBy: author.id }).returning();

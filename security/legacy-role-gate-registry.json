@@ -13,7 +13,7 @@
     "requireRole": 549,
     "requirePermission": 178,
     "requireScope": 0,
-    "directRoleChecks": 65,
+    "directRoleChecks": 64,
     "authOnlyRouteCandidates": 144,
     "publicRouteCandidates": 373
   },
@@ -1421,7 +1421,7 @@
       "requireRole": 1,
       "requirePermission": 0,
       "requireScope": 0,
-      "directRoleChecks": 1,
+      "directRoleChecks": 0,
       "authOnlyRouteCandidates": 0,
       "publicRouteCandidates": 3,
       "enforcement": "legacy_quarantine",
