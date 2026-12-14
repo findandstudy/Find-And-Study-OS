@@ -8,9 +8,7 @@ export const UPLOAD_GRANT_TTL_MS = 15 * 60 * 1000;
 
 function normalizedContentType(value: string): string {
   const mime = typeof value === "string" ? value.split(";", 1)[0].trim().toLowerCase() : "";
-  return mime.length <= 200 && /^[a-z0-9!#  return value.split(";", 1)[0].trim().toLowerCase();
-}^_.+-]+\/[a-z0-9!#  return value.split(";", 1)[0].trim().toLowerCase();
-}^_.+-]+$/.test(mime) ? mime : "";
+  return mime.length <= 200 && /^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/.test(mime) ? mime : "";
 }
 
 type GrantExecutor = Pick<typeof db, "execute">;
