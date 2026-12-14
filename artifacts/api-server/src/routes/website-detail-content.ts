@@ -11,7 +11,7 @@ import { WriteAuthorityChanged } from "../lib/writeAuthority";
 import { writeAuditInTransaction } from "../lib/transactionAudit";
 import { requireAuth, requireRole } from "../lib/auth";
 import { getSession, getSessionId } from "../lib/replitAuth";
-import { DETAIL_CONTENT_LOCALES, ensureDetailSeo, parseDetailContent } from "../lib/websiteDetailContentContract";
+import { ensureDetailSeo, parseDetailContent } from "../lib/websiteDetailContentContract";
 import {
   detailContentSlug,
   detailContentDigest,
@@ -20,10 +20,8 @@ import {
   readDetailContentEditorContext,
   readDetailContentDraft,
   publishDetailContentDraft,
-  readPublishedDetailContentLocales,
 } from "../lib/websiteDetailContent";
 import { invalidatePublicCatalogRenderCache } from "../lib/publicCatalogRenderReadModel";
-import { enqueuePublishedLocaleRefreshes } from "../lib/websiteTranslationQueue";
 
 const router = Router();
 router.use(
@@ -239,29 +237,7 @@ router.post("/publish", async (req, res) => {
     }
     const content = await publishDetailContentDraft(req.body.pageId, req.body.digest, req.user!.id, { request: req });
     invalidatePublicCatalogRenderCache({ detailTemplate: content.kind });
-    if (content.locale === "en") {
-      try {
-        const publishedLocales = await readPublishedDetailContentLocales(
-          content.kind,
-          content.entityId,
-          DETAIL_CONTENT_LOCALES.filter(locale => locale !== "en"),
-        );
-        await enqueuePublishedLocaleRefreshes({
-          kind: content.kind,
-          entityId: content.entityId,
-          locales: [...publishedLocales],
-          actorId: req.user!.id, request: req,
-        });
-      } catch (error) {
-        // Publishing English must remain reliable even when translation budget
-        // or provider configuration temporarily prevents a refresh enqueue.
-        console.warn("[website-detail-content] translation refresh enqueue failed", {
-          kind: content.kind,
-          entityId: content.entityId,
-          error: "REFRESH_NOT_QUEUED",
-        });
-      }
-    }
+    // Publishing is not a request to generate new translations.
     res.json(
       await readDetailContentDraft(
         content.kind,

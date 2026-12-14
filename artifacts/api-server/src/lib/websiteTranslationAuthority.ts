@@ -1,5 +1,5 @@
 import type { Request } from "express";
-import { db, usersTable, branchesTable, websiteTranslationJobsTable as jobs, settingsTable } from "@workspace/db";
+import { db, auditLogsTable, usersTable, branchesTable, websiteTranslationJobsTable as jobs, settingsTable } from "@workspace/db";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { checkSessionPackage } from "./crmCeiling";
 import { lockActorGrants, WriteAuthorityChanged } from "./writeAuthority";
@@ -63,6 +63,18 @@ export function currentTranslationLease(lease: TranslationLease) {
     sql`${jobs.generatedDigest} is not distinct from ${lease.generatedDigest}`);
 }
 
+type DraftRequest = Pick<typeof jobs.$inferSelect, "id" | "createdBy" | "batchId" | "kind" | "entityId" | "locale">;
+
+// A service loop cannot create this receipt. The direct admin request and
+// the queue item are recorded in one transaction, including manual retries.
+export function draftRequestReceipt(job: DraftRequest) {
+  return {
+    action: "website_translation_manual_request", resource: "website_translation_job",
+    resourceId: job.id, userId: job.createdBy,
+    changes: JSON.stringify({ batchId: job.batchId, kind: job.kind, entityId: job.entityId, locale: job.locale }),
+  };
+}
+
 export async function lockTranslationLease(tx: Tx, lease: TranslationLease) {
   const [row] = await tx.select().from(jobs).where(currentTranslationLease(lease)).for("update");
   if (!row) throw new Error("TRANSLATION_LEASE_LOST");
@@ -73,6 +85,13 @@ export async function lockTranslationLease(tx: Tx, lease: TranslationLease) {
     if (row.createdBy === row.reviewedBy && role !== "super_admin") throw new Error("REVIEWER_REQUIRED");
     return role;
   }
+  const expected = draftRequestReceipt(row);
+  const [receipt] = await tx.select({ id: auditLogsTable.id }).from(auditLogsTable).where(and(
+    eq(auditLogsTable.action, expected.action), eq(auditLogsTable.resource, expected.resource),
+    eq(auditLogsTable.userId, expected.userId), eq(auditLogsTable.resourceId, expected.resourceId),
+    eq(auditLogsTable.changes, expected.changes),
+  )).limit(1).for("share");
+  if (!receipt) throw new Error("MANUAL_REQUEST_REQUIRED");
   const role = await lockWebsiteAdmin(tx, row.createdBy);
   const [config] = await tx.select({ flags: settingsTable.featureFlags }).from(settingsTable).limit(1).for("share");
   const policy = readWebsiteAiSettings(config?.flags);

@@ -3418,10 +3418,8 @@ async function seedClaudeIntegration() {
       const { startProgramTranslationWorker } = await import("./lib/programTranslationWorker");
       return startProgramTranslationWorker();
     } },
-    { name: "websiteAiTranslationWorker", offsetMs: 51_000, start: async () => {
-      const { startWebsiteAiTranslationWorker } = await import("./lib/websiteAiTranslationWorker");
-      return startWebsiteAiTranslationWorker();
-    } },
+    // Draft scheduling stays disabled until it has a dedicated service identity.
+    // The queue below consumes explicit, authorized editor requests only.
     { name: "websiteTranslationQueueWorker", offsetMs: 52_000, start: async () => {
       const { startWebsiteTranslationQueueWorker } = await import("./lib/websiteTranslationQueue");
       return startWebsiteTranslationQueueWorker();

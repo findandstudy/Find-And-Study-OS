@@ -1415,7 +1415,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/website-detail-content.ts",
-      "sha256": "cd2bf064fafb5a3a72400c3233cd85ac8c4938cd20bba3254b759f4070a2328a",
+      "sha256": "8ee4fd3e00bfb8b4d49533083f3e7d9d6047d0e034e93fa63d572b7fd2319e1e",
       "routeRegistrations": 3,
       "requireAuth": 2,
       "requireRole": 1,
@@ -1430,7 +1430,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/website-translation-jobs.ts",
-      "sha256": "f19622c1c5e93ec94f74b29753ab97f78ae0757ff2b3392a954a00348f4d8048",
+      "sha256": "481e9fc550d2d3b7a38783c17585da15dbaa29e5fa52079215f4b9e2ac5d626b",
       "routeRegistrations": 3,
       "requireAuth": 2,
       "requireRole": 1,

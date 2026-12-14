@@ -1420,15 +1420,6 @@
       "reviewSha256": "b180a753097f022046d67d5bd5009bd2f8af76e2e4537dc9318726372ed07f50"
     },
     {
-      "path": "artifacts/api-server/src/lib/websiteAiTranslationWorker.ts",
-      "ownership": "external_integration",
-      "enforcement": "quarantine_required",
-      "risk": "high",
-      "owner": "Content Platform",
-      "externalPilot": "quarantine",
-      "note": "Schedules translation batches and updates global scheduler settings/audit state. Draft-only output and existing worker gates do not authorize external pilot execution."
-    },
-    {
       "path": "artifacts/api-server/src/lib/websiteDetailContent.ts",
       "ownership": "mixed_legacy",
       "enforcement": "quarantine_required",

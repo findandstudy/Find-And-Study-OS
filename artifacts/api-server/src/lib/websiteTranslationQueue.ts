@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import type { Request } from "express";
 import { WriteAuthorityChanged } from "./writeAuthority";
-import { lockTranslationLease, lockWebsiteAdmin, currentTranslationLease, type TranslationLease } from "./websiteTranslationAuthority";
+import { draftRequestReceipt, lockTranslationLease, lockWebsiteAdmin, currentTranslationLease, type TranslationLease } from "./websiteTranslationAuthority";
 import { writeAuditInTransaction } from "./transactionAudit";
 import { observeQueueCycle } from "./queueObservations";
 import { auditLogsTable, db, integrationsTable, pool, settingsTable, websiteTranslationJobsTable } from "@workspace/db";
@@ -52,7 +52,8 @@ export async function readWebsiteTranslationProviderStatus(): Promise<{
   };
 }
 
-export async function enqueueWebsiteTranslations(input: { request?: Request; kind: QueueKind; entityIds: number[]; locales: string[]; actorId: number }) {
+export async function enqueueWebsiteTranslations(input: { request: Request; kind: QueueKind; entityIds: number[]; locales: string[]; actorId: number }) {
+  if (!input.request || input.request.user?.id !== input.actorId) throw new WriteAuthorityChanged();
   return db.transaction(async tx => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('website-translation-enqueue-budget'))`);
     await lockWebsiteAdmin(tx, input.actorId, input.request);
@@ -65,7 +66,12 @@ export async function enqueueWebsiteTranslations(input: { request?: Request; kin
     const dayStartUtc = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
     const [recent, [pending]] = await Promise.all([
       tx.select({ changes: auditLogsTable.changes }).from(auditLogsTable).where(and(eq(auditLogsTable.action, "website_ai_content_execute"), gte(auditLogsTable.createdAt, dayStartUtc))),
-      tx.select({ count: sql<number>`count(*)::int` }).from(websiteTranslationJobsTable).where(inArray(websiteTranslationJobsTable.status, ["queued", "processing", "retrying"])),
+      tx.select({ count: sql<number>`count(*)::int` }).from(websiteTranslationJobsTable).where(and(
+        inArray(websiteTranslationJobsTable.status, ["queued", "processing", "retrying"]),
+        sql`exists (select 1 from audit_logs manual where manual.resource='website_translation_job'
+           and manual.resource_id=${websiteTranslationJobsTable.id} and manual.user_id=${websiteTranslationJobsTable.createdBy}
+           and manual.action='website_translation_manual_request')`,
+      )),
     ]);
     let requests = 0, estimatedTokens = 0;
     for (const entry of recent) try { const value = JSON.parse(entry.changes || "{}"); requests += Number(value.requests ?? 1); estimatedTokens += Number(value.estimatedTokens ?? 0); } catch { requests += 1; }
@@ -76,37 +82,30 @@ export async function enqueueWebsiteTranslations(input: { request?: Request; kin
     if (requests + reserved + requestedCalls > settings.dailyRequestLimit || estimatedTokens + (reserved + requestedCalls) * 4_000 > settings.dailyEstimatedTokenLimit) throw new Error("BUDGET_EXCEEDED");
     const batchId = crypto.randomUUID();
     const values = input.entityIds.flatMap(entityId => input.locales.map(locale => ({ batchId, kind: input.kind, entityId, locale, qualityMode: settings.qualityMode, createdBy: input.actorId })));
-    const inserted = values.length ? await tx.insert(websiteTranslationJobsTable).values(values).onConflictDoNothing().returning({ id: websiteTranslationJobsTable.id }) : [];
+    const inserted = values.length ? await tx.insert(websiteTranslationJobsTable).values(values).onConflictDoNothing().returning() : [];
+    if (inserted.length) await tx.insert(auditLogsTable).values(inserted.map(draftRequestReceipt));
     await tx.insert(auditLogsTable).values({ userId: input.actorId, action: "website_translation_batch_enqueue", resource: "website_translation_batch", changes: JSON.stringify({ batchId, kind: input.kind, entityCount: input.entityIds.length, locales: input.locales, queued: inserted.length }) });
     return { batchId, queued: inserted.length };
   });
 }
 
-/**
- * Refresh only language editions that already have a published page when the
- * canonical English page changes. This keeps English as the single editorial
- * source without unexpectedly creating every supported language or spending
- * model budget on locales that are not in use.
- */
-export async function enqueuePublishedLocaleRefreshes(input: { request: Request; kind: QueueKind; entityId: number; locales: string[]; actorId: number }) {
-  const [row] = await db.select({ featureFlags: settingsTable.featureFlags }).from(settingsTable).limit(1);
-  const settings = readWebsiteAiSettings(row?.featureFlags);
-  const publicKind = input.kind === "destination" ? "country" : input.kind;
-  if (!settings.enabled || !settings.allowedKinds.includes(publicKind)) return { batchId: null, queued: 0 };
-  const eligible = [...new Set(input.locales)]
-    .filter(locale => locale !== "en" && settings.allowedLocales.includes(locale));
-  if (!eligible.length) return { batchId: null, queued: 0 };
-  return enqueueWebsiteTranslations({ request: input.request, kind: input.kind, entityIds: [input.entityId], locales: eligible, actorId: input.actorId });
-}
-
+// Preserve legacy queued drafts without running them under an inferred
+// administrator. A separate, human-reviewed publication needs its own lease.
 export async function claimWebsiteTranslation(workerId: string): Promise<Claimed | null> {
   const result = await pool.query<any>(`WITH candidate AS (
     SELECT id, status AS original_status FROM website_translation_jobs
-     WHERE (status='publish_queued' OR (status='publishing' AND lease_expires_at <= now()) OR (attempts < 8 AND ((status IN ('queued','retrying') AND next_attempt_at <= now()) OR (status='processing' AND lease_expires_at <= now()))))
+     WHERE (status='publish_queued' OR (status='publishing' AND lease_expires_at <= now()) OR (attempts < 8 AND EXISTS (
+       SELECT 1 FROM audit_logs manual WHERE manual.resource='website_translation_job'
+         AND manual.resource_id=website_translation_jobs.id AND manual.user_id=website_translation_jobs.created_by
+         AND manual.action='website_translation_manual_request'
+     ) AND ((status IN ('queued','retrying') AND next_attempt_at <= now()) OR (status='processing' AND lease_expires_at <= now()))))
      ORDER BY CASE WHEN status IN ('processing','publishing') THEN 0 WHEN status='publish_queued' THEN 1 ELSE 2 END, next_attempt_at, id
      FOR UPDATE SKIP LOCKED LIMIT 1
   ), expired AS (
     SELECT id FROM website_translation_jobs WHERE status='processing' AND attempts >= 8 AND lease_expires_at <= now()
+      AND EXISTS (SELECT 1 FROM audit_logs manual WHERE manual.resource='website_translation_job'
+        AND manual.resource_id=website_translation_jobs.id AND manual.user_id=website_translation_jobs.created_by
+        AND manual.action='website_translation_manual_request')
     ORDER BY id FOR UPDATE SKIP LOCKED LIMIT 100
   ), recovered AS (
     UPDATE website_translation_jobs job SET status='failed',error_code='WORKER_LEASE_EXPIRED',leased_at=NULL,lease_expires_at=NULL,worker_id=NULL,updated_at=now()

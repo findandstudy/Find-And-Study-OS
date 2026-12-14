@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { lockWebsiteAdmin } from "../lib/websiteTranslationAuthority";
+import { draftRequestReceipt, lockWebsiteAdmin } from "../lib/websiteTranslationAuthority";
 import { WriteAuthorityChanged } from "../lib/writeAuthority";
 import { writeAuditInTransaction } from "../lib/transactionAudit";
 import {
@@ -8,7 +8,7 @@ import {
   db,
   programsTable,
   universitiesTable,
-  websiteTranslationJobsTable,
+  websiteTranslationJobsTable, auditLogsTable,
 } from "@workspace/db";
 import { and, desc, eq, getTableColumns, inArray, sql } from "drizzle-orm";
 import { requireAuth, requireRole } from "../lib/auth";
@@ -180,8 +180,11 @@ router.post("/bulk-action", async (req, res) => {
               sql`${websiteTranslationJobsTable.updatedAt}::text = ${job.writeVersion}`,
             )).returning({ id: websiteTranslationJobsTable.id, status: websiteTranslationJobsTable.status });
             if (!saved) throw new Error("JOB_CHANGED");
+            if (action === "retry") await tx.insert(auditLogsTable).values(draftRequestReceipt({
+              ...job, createdBy: req.user!.id,
+            }));
             await writeAuditInTransaction(tx, req.user!.id, `website_translation_bulk_${action}`, "website_translation_job",
-              job.id, { from: job.status, to: saved.status, digest: values.generatedDigest ?? job.generatedDigest }, req.ip);
+              job.id, { from: job.status, to: saved.status, previousActor: job.createdBy, digest: values.generatedDigest ?? job.generatedDigest }, req.ip);
             return saved;
           });
           results.push(updated);
@@ -197,7 +200,7 @@ router.post("/bulk-action", async (req, res) => {
           await updateJob({ status: "rejected", reviewedBy: req.user!.id, reviewedAt: new Date() });
         } else if (action === "retry") {
           if (!["failed", "rejected"].includes(job.status)) throw new Error("INVALID_STATE");
-          await updateJob({ status: "queued", attempts: 0, errorCode: null, nextAttemptAt: new Date(), reviewedBy: null, reviewedAt: null });
+          await updateJob({ status: "queued", createdBy: req.user!.id, generatedPageId: null, generatedDigest: null, attempts: 0, errorCode: null, nextAttemptAt: new Date(), reviewedBy: null, reviewedAt: null });
         } else if (action === "cancel") {
           if (!["queued", "retrying"].includes(job.status)) throw new Error("INVALID_STATE");
           await updateJob({ status: "cancelled" });

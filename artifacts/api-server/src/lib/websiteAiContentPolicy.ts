@@ -75,7 +75,8 @@ export function readWebsiteAiSettings(featureFlags: unknown): WebsiteAiContentSe
     dailyRequestLimit: integer(raw.dailyRequestLimit, 1, 10_000, 250),
     dailyEstimatedTokenLimit: integer(raw.dailyEstimatedTokenLimit, 1_000, 10_000_000, 500_000),
     editorialGuidance: typeof raw.editorialGuidance === "string" ? raw.editorialGuidance.trim().slice(0, 1_000) : "",
-    automaticTranslationEnabled: raw.automaticTranslationEnabled === true,
+    // A persisted legacy flag cannot grant service authority.
+    automaticTranslationEnabled: false,
     automaticRunHourUtc: integer(raw.automaticRunHourUtc, 0, 23, 0),
     automaticBatchSize: integer(raw.automaticBatchSize, 1, 50, 25),
     workerConcurrency: integer(raw.workerConcurrency, 1, 4, 2),
@@ -87,6 +88,8 @@ export function readWebsiteAiSettings(featureFlags: unknown): WebsiteAiContentSe
 
 export function parseWebsiteAiSettings(input: unknown): WebsiteAiContentSettings | null {
   if (!input || typeof input !== "object" || Array.isArray(input)) return null;
+  const auto = (input as Record<string, unknown>).automaticTranslationEnabled;
+  if (auto !== undefined && auto !== false) return null;
   const keys = Object.keys(input as Record<string, unknown>);
   const allowed = new Set(Object.keys(DEFAULT_WEBSITE_AI_SETTINGS));
   if (keys.some(key => !allowed.has(key))) return null;

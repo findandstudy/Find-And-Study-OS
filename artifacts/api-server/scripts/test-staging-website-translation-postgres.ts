@@ -14,7 +14,7 @@ test("website translation leases, direct reviewers and atomic publication", asyn
     websitePageBlocksTable: blocks, websiteTranslationJobsTable: jobs } = await import("@workspace/db");
   assert.deepEqual((await pool.query("SELECT current_database() n, current_user u, inet_server_port() p")).rows[0],
     { n: "fasos_apply_local", u: "fas_migrator", p: 5433 });
-  const { claimWebsiteTranslation, processWebsiteTranslation } = await import("../src/lib/websiteTranslationQueue");
+  const { claimWebsiteTranslation, processWebsiteTranslation, enqueueWebsiteTranslations } = await import("../src/lib/websiteTranslationQueue");
   const { detailContentSlug, readDetailContentDraft, publishDetailContentDraft } = await import("../src/lib/websiteDetailContent");
   const { parseDetailContent } = await import("../src/lib/websiteDetailContentContract");
   const run = randomUUID();
@@ -58,6 +58,40 @@ test("website translation leases, direct reviewers and atomic publication", asyn
   const held = { page: "draft", job: "review_required", versions: 0, receipts: 0 };
   const live = { page: "published", job: "published", versions: 1, receipts: 1 };
   try {
+    await t.test("legacy schedules and drafts without an admin receipt remain paused", async () => {
+      const { readWebsiteAiSettings, parseWebsiteAiSettings } = await import("../src/lib/websiteAiContentPolicy");
+      assert.equal(readWebsiteAiSettings({ aiContentTranslation: { automaticTranslationEnabled: true } }).automaticTranslationEnabled, false);
+      assert.equal(parseWebsiteAiSettings({ automaticTranslationEnabled: true }), null);
+      const { country } = await draft();
+      const input = { kind: "destination" as const, entityIds: [country.id], locales: ["tr"], actorId: author.id };
+      await assert.rejects(enqueueWebsiteTranslations(input as any));
+      const [old] = await db.insert(jobs).values({ batchId: randomUUID(), kind: input.kind, entityId: country.id,
+        locale: "tr", createdBy: author.id }).returning();
+      assert.equal(await claimWebsiteTranslation(worker), null);
+      const [saved] = await db.select().from(jobs).where(eq(jobs.id, old.id));
+      assert.equal(saved.status, "queued");
+      assert.equal(saved.attempts, 0);
+    });
+    await t.test("only the exact draft requested in a direct administrator session can run", async () => {
+      const { lockTranslationLease } = await import("../src/lib/websiteTranslationAuthority");
+      const { country } = await draft();
+      const own = await fixtureSession(author);
+      const request = { user: author, cookies: own.cookies, headers: {} } as any;
+      const input = { request, kind: "destination" as const, entityIds: [country.id], locales: ["tr"], actorId: author.id };
+      try {
+        await assert.rejects(enqueueWebsiteTranslations({ ...input, actorId: reviewer.id }));
+        const batch = await enqueueWebsiteTranslations(input);
+        assert.equal(batch.queued, 1);
+        const claim = await claimWebsiteTranslation(worker);
+        assert.ok(claim && claim.phase === "translate" && claim.entityId === country.id);
+        await db.transaction(tx => lockTranslationLease(tx, claim));
+        await db.update(jobs).set({ batchId: randomUUID() }).where(eq(jobs.id, claim.id));
+        await assert.rejects(db.transaction(tx => lockTranslationLease(tx, claim)), /MANUAL_REQUEST_REQUIRED/);
+      } finally {
+        await db.update(jobs).set({ status: "cancelled" }).where(eq(jobs.entityId, country.id));
+        await own.close();
+      }
+    });
     for (const change of ["suspended", "demoted", "archived branch", "changed content", "wrong entity", "review removed"]) {
       await t.test(change + " cannot publish", async () => {
         const { page, claim } = await queued();
