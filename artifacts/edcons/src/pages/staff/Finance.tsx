@@ -1,3 +1,4 @@
+import { useAuth } from "@/hooks/use-auth";
 import { useAppDialogs } from "@/components/AppDialogsProvider";
 import { TableRowActions } from "@/components/TableRowActions";
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
@@ -20,7 +21,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Checkbox, RowSelectionCheckbox } from "@/components/ui/checkbox";
 import { BulkSelectionBar } from "@/components/BulkActionBar";
@@ -32,7 +33,7 @@ import {
   CheckCircle, Clock, AlertCircle, Loader2, RefreshCw, ArrowUpRight,
   Upload, FileText, Download, BarChart3, AlertTriangle, Calendar,
   Landmark, CreditCard, PiggyBank, Eye, ArrowUpDown, ArrowUp, ArrowDown,
-  Filter as FilterIcon, X, Check, ChevronsUpDown,
+  Filter as FilterIcon, X, Check, ChevronsUpDown, Undo2,
 } from "lucide-react";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -820,6 +821,10 @@ function ServiceFeeModal({
         firstInstallmentPaidAt: form.firstInstallmentPaidAt || null,
         secondInstallmentPaidAt: form.secondInstallmentPaidAt || null,
       };
+      // Leave existing payment markers out of edits. A reversal is a
+      // separate action bound to the row version the operator reviewed.
+      if (initial?.firstInstallmentPaidAt || !form.firstInstallmentPaidAt) delete body.firstInstallmentPaidAt;
+      if (initial?.secondInstallmentPaidAt || !form.secondInstallmentPaidAt) delete body.secondInstallmentPaidAt;
       if (editId) {
         await customFetch(`${BASE}/api/service-fees/${editId}`, { method: "PATCH", body: JSON.stringify(body) });
       } else {
@@ -925,7 +930,7 @@ function ServiceFeeModal({
           )}
           <div>
             <Label>{t("financePage.payer")}</Label>
-            <Select value={form.payerType} onValueChange={set("payerType")}>
+            <Select value={form.payerType} onValueChange={set("payerType")} disabled={hasCollection}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="student">{t("financePage.student")}</SelectItem>
@@ -978,23 +983,29 @@ function ServiceFeeModal({
             <div className="col-span-2 rounded-lg border border-slate-200 bg-slate-50 p-3 grid grid-cols-2 gap-3">
               <div>
                 <Label className="text-xs">{translateUi(uiLanguage, "1st Installment (")}{installmentPreview ? fmt(installmentPreview.first, form.currency) : "—"})</Label>
-                <Input
-                  type="date"
-                  value={form.firstInstallmentPaidAt}
-                  onChange={set("firstInstallmentPaidAt")}
-                  placeholder={t("financePage.paidDate")}
-                />
-                <p className="text-xs text-slate-400 mt-1">{t("financePage.leaveBlankIfUnpaid")}</p>
+                {editId && <>
+                  <Input
+                    type="date"
+                    value={form.firstInstallmentPaidAt.slice(0, 10)}
+                    disabled={Boolean(initial?.firstInstallmentPaidAt)}
+                    onChange={set("firstInstallmentPaidAt")}
+                    placeholder={t("financePage.paidDate")}
+                  />
+                  {!initial?.firstInstallmentPaidAt && <p className="text-xs text-slate-400 mt-1">{t("financePage.leaveBlankIfUnpaid")}</p>}
+                </>}
               </div>
               <div>
                 <Label className="text-xs">{translateUi(uiLanguage, "2nd Installment (")}{installmentPreview ? fmt(installmentPreview.second, form.currency) : "—"})</Label>
-                <Input
-                  type="date"
-                  value={form.secondInstallmentPaidAt}
-                  onChange={set("secondInstallmentPaidAt")}
-                  placeholder={t("financePage.paidDate")}
-                />
-                <p className="text-xs text-slate-400 mt-1">{t("financePage.leaveBlankIfUnpaid")}</p>
+                {editId && <>
+                  <Input
+                    type="date"
+                    value={form.secondInstallmentPaidAt.slice(0, 10)}
+                    disabled={Boolean(initial?.secondInstallmentPaidAt)}
+                    onChange={set("secondInstallmentPaidAt")}
+                    placeholder={t("financePage.paidDate")}
+                  />
+                  {!initial?.secondInstallmentPaidAt && <p className="text-xs text-slate-400 mt-1">{t("financePage.leaveBlankIfUnpaid")}</p>}
+                </>}
               </div>
             </div>
           )}
@@ -1890,7 +1901,21 @@ function UniversityCollectionModal({ open, onClose }: { open: boolean; onClose: 
   );
 }
 
+type FeeReversal = {
+  feeId: number;
+  installment: 1 | 2;
+  expectedUpdatedAt: string;
+  label: string;
+  amount: string;
+  date: string;
+};
+
 export default function FinancePage() {
+  const { user } = useAuth();
+  const canReverse = user?.role === "super_admin";
+  const [reversal, setReversal] = useState<FeeReversal | null>(null);
+  const [reason, setReason] = useState("");
+  const [reversing, setReversing] = useState(false);
   const { confirmAction } = useAppDialogs();
   const { lang: uiLanguage } = useUiLanguage();
   const { t } = useI18n();
@@ -2247,6 +2272,28 @@ export default function FinancePage() {
 
   function handleFeeSort(key: string) {
     setFeeSort(prev => prev.key === key ? { key, dir: prev.dir === "asc" ? "desc" : "asc" } : { key, dir: "asc" });
+  }
+
+  async function reverseInstallment() {
+    if (!canReverse || !reversal || reversing || reason.trim().length < 3) return;
+    setReversing(true);
+    try {
+      const { feeId, installment, expectedUpdatedAt } = reversal;
+      await customFetch(`${BASE}/api/service-fees/${feeId}/reverse-installment`, {
+        method: "POST", body: JSON.stringify({ installment, expectedUpdatedAt, reason: reason.trim() }),
+      });
+      setReversal(null);
+      setReason("");
+      toast({ title: translateUi(uiLanguage, "Payment record reversed", "Tahsilat kaydı geri alındı") });
+    } catch {
+      toast({ variant: "destructive", title: translateUi(uiLanguage,
+        "Could not reverse this payment. Check the reason and reopen the latest record.",
+        "Tahsilat geri alınamadı. Gerekçeyi kontrol edip güncel kaydı yeniden açın.") });
+    } finally {
+      setReversing(false);
+      qc.invalidateQueries({ queryKey: ["service-fees"] });
+      qc.invalidateQueries({ queryKey: ["finance-summary"] });
+    }
   }
 
   async function markInstallment(fee: any, installment: 1 | 2) {
@@ -3525,6 +3572,22 @@ export default function FinancePage() {
                                     notes: f.notes || "",
                                   },
                                 })}><Pencil /> {t("common.edit")}</DropdownMenuItem>
+                              {canReverse && ([1, 2] as const).map(installment => {
+                                const paid = installment === 1 ? f.firstInstallmentPaidAt : f.secondInstallmentPaidAt;
+                                if (!paid) return null;
+                                const amount = installment === 1 ? f.firstInstallmentAmount : f.secondInstallmentAmount;
+                                return <DropdownMenuItem key={installment} onSelect={() => {
+                                  setReason("");
+                                  setReversal({
+                                    feeId: f.id, installment, expectedUpdatedAt: f.updatedAt,
+                                    label: f.studentName || `#${f.id}`, amount: fmt(toNum(amount), f.currency),
+                                    date: String(paid).slice(0, 10),
+                                  });
+                                }}>
+                                  <Undo2 />
+                                  {translateUi(uiLanguage, "Reverse installment {n}", "{n}. taksiti geri al", { n: installment })}
+                                </DropdownMenuItem>;
+                              })}
                               <DropdownMenuSeparator />
                               <DropdownMenuItem className="text-destructive focus:text-destructive"
                                 onSelect={() => deleteServiceFee(f.id)}
@@ -3748,6 +3811,35 @@ export default function FinancePage() {
           initial={commModal.initial}
           editId={commModal.id}
         />
+      )}
+      {canReverse && reversal && (
+        <Dialog open onOpenChange={open => { if (!open && !reversing) { setReversal(null); setReason(""); } }}>
+          <DialogContent className="max-w-md">
+            <DialogHeader>
+              <DialogTitle>{translateUi(uiLanguage, "Reverse installment {n}", "{n}. taksiti geri al", { n: reversal.installment })}</DialogTitle>
+              <DialogDescription>{translateUi(uiLanguage,
+                "This marks the installment as unpaid and saves your reason in the audit log. No refund is sent.",
+                "Taksit ödenmemiş olarak işaretlenir ve gerekçeniz işlem geçmişine kaydedilir. Para iadesi yapılmaz.")}</DialogDescription>
+            </DialogHeader>
+            <div className="rounded-lg border bg-muted/40 p-3">
+              <p className="break-words text-sm font-medium">{reversal.label}</p>
+              <p className="mt-1 text-sm tabular-nums">{reversal.amount} · {reversal.date}</p>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="fee-reversal-reason">{translateUi(uiLanguage, "Reason for reversal", "Geri alma gerekçesi")}</Label>
+              <Textarea id="fee-reversal-reason" required minLength={3} maxLength={400} rows={3}
+                disabled={reversing} value={reason} onChange={event => setReason(event.target.value)}
+                placeholder={translateUi(uiLanguage, "For example, duplicate entry", "Örneğin, mükerrer kayıt")} />
+            </div>
+            <DialogFooter>
+              <Button variant="outline" disabled={reversing} onClick={() => { setReversal(null); setReason(""); }}>{t("common.cancel")}</Button>
+              <Button variant="destructive" disabled={reversing || reason.trim().length < 3 || !/\p{L}/u.test(reason)} onClick={reverseInstallment}>
+                {reversing && <Loader2 className="mr-2 size-4 animate-spin" />}
+                {translateUi(uiLanguage, "Reverse payment record", "Tahsilat kaydını geri al")}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       )}
       {feeModal.open && (
         <ServiceFeeModal

@@ -653,6 +653,67 @@ test("staging access boundaries with disposable organisations and sessions", asy
     assert.equal(overview.status,200);
     assert.equal("monthlyRevenueByCurrency" in overview.data,false);
   });
+  await t.test("only direct super admins can reverse an installment, once and with atomic audit evidence", async () => {
+    const root = await actor("super_admin"), admin = await actor("admin"), book = await actor("accountant");
+    const [student] = await db.insert(studentsTable).values({ ...person(), branchId:local.id }).returning();
+    const [fee] = await db.insert(serviceFeesTable).values({
+      studentId:student.id, totalAmount:"100.01", firstInstallmentAmount:"50.01", secondInstallmentAmount:"50.00",
+      firstInstallmentPaidAt:new Date("2026-01-01T00:00:00Z"), secondInstallmentPaidAt:new Date("2026-02-01T00:00:00Z"),
+      status:"paid", currency:"USD", season:"2095",
+    }).returning();
+    const path = "/service-fees/" + fee.id, url = path + "/reverse-installment";
+    const data = { reason:"Duplicate payment", installment:1, expectedUpdatedAt:fee.updatedAt.toISOString() };
+    const getFee = async () => (await db.select().from(serviceFeesTable).where(eq(serviceFeesTable.id, fee.id)))[0];
+    const reverse = () => request(root, url, "POST", data);
+    for (const who of [book, admin]) assert.equal((await request(who, url, "POST", data)).status, 403);
+    for (const who of [root, book]) {
+      for (const firstInstallmentPaidAt of [null, "", "2026-03-01"]) {
+        assert.equal((await request(who, path, "PATCH", { firstInstallmentPaidAt })).status, 409);
+      }
+      assert.equal((await request(who, path, "PATCH", { totalAmount:80 })).status, 409);
+      assert.equal((await request(who, path, "DELETE")).status, 409);
+      assert.equal((await request(who, "/service-fees/bulk-delete", "POST", { ids:[fee.id] })).status, 409);
+    }
+    for (const invalid of [{reason:" "}, {installment:3}, {totalAmount:10}, {expectedUpdatedAt:"old"}]) {
+      assert.equal((await request(root, url, "POST", { ...data, ...invalid })).status, 400);
+    }
+    // Only this synthetic record in this disposable database can trigger the failure.
+    const name = "reject_test_reversal_" + fee.id;
+    await pool.query("CREATE FUNCTION " + name + "() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic audit failure'; END $$");
+    try {
+      await pool.query("CREATE TRIGGER " + name + " BEFORE INSERT ON audit_logs FOR EACH ROW WHEN " +
+        "(NEW.action='reverse_service_fee_installment' AND NEW.resource_id=" + fee.id + ") EXECUTE FUNCTION " + name + "()");
+      assert.equal((await reverse()).status, 500);
+      assert.deepEqual(await getFee(), fee);
+    } finally {
+      await pool.query("DROP TRIGGER IF EXISTS " + name + " ON audit_logs");
+      await pool.query("DROP FUNCTION " + name + "()");
+    }
+    const pair = await Promise.all([reverse(), reverse()]);
+    assert.deepEqual(pair.map(result => result.status).sort(), [200,409]);
+    const row = await getFee();
+    assert.equal(row.firstInstallmentPaidAt, null);
+    assert.deepEqual(row.secondInstallmentPaidAt, fee.secondInstallmentPaidAt);
+    assert.equal(row.totalAmount, fee.totalAmount);
+    assert.equal(row.status, "partial");
+    const audit = await pool.query("SELECT user_id,changes FROM audit_logs WHERE action='reverse_service_fee_installment' AND resource_id=$1", [fee.id]);
+    assert.equal(audit.rowCount, 1);
+    assert.equal(audit.rows[0].user_id, root.id);
+    const changes = JSON.parse(audit.rows[0].changes);
+    assert.equal(changes.reason, data.reason);
+    assert.equal(changes.amount, "50.01");
+    assert.equal(changes.previousPaidAt, fee.firstInstallmentPaidAt!.toISOString());
+    assert.equal((await request(root, url, "POST", { ...data, installment:2 })).status, 409);
+    assert.equal((await request(root, url, "POST", { ...data, installment:2, expectedUpdatedAt:row.updatedAt.toISOString() })).status, 200);
+    assert.equal((await getFee()).status, "pending");
+    for (const invalid of [{firstInstallmentAmount:90}, {firstInstallmentPaidAt:"2026-02-30"}, {totalAmount:"-1"}, {financeStatus:"random"}]) {
+      assert.equal((await request(book, path, "PATCH", invalid)).status, 400);
+    }
+    assert.equal((await request(book, path, "PATCH", {totalAmount:"99.99"})).status, 200);
+    assert.equal((await request(book, path, "PATCH", {firstInstallmentPaidAt:"2026-01-01"})).status, 200);
+    assert.equal((await reverse()).status, 409);
+  });
+
   await t.test("finance reads, receipts and corrections require a current unambiguous branch",async()=>{
     const { financialTransactionsTable, invoicesTable } = await import("@workspace/db");
     const { canAccessGenericObject } = await import("../src/lib/objectAuthz");

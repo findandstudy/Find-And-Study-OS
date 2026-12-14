@@ -1334,8 +1334,13 @@ router.delete("/commissions/:id", requireAuth, requireRole(...FINANCE_ROLES), re
 
 /* ─── SERVICE FEES ───────────────────────────────────────────── */
 
+function validFeeDecimal(value: unknown) {
+  return (typeof value === "string" || typeof value === "number") &&
+    /^\d{1,10}(?:\.\d{1,2})?$/.test(String(value).trim());
+}
+
 const SERVICE_FEE_PATCH_FIELDS = [
-  "status", "financeStatus", "season", "currency", "totalAmount", "payerType",
+  "financeStatus", "season", "currency", "totalAmount", "payerType",
   "studentName", "universityName", "isStateUniversity",
   "firstInstallmentAmount", "firstInstallmentPaidAt",
   "secondInstallmentAmount", "secondInstallmentPaidAt",
@@ -1395,6 +1400,12 @@ router.get("/service-fees", requireAuth, requireRole(...FINANCE_ROLES), requireP
 });
 
 router.post("/service-fees", requireAuth, requireRole(...FINANCE_ROLES), requirePermission(...manageFees), async (req, res): Promise<void> => {
+  if (!req.body || typeof req.body !== "object" || Array.isArray(req.body) ||
+      req.body.firstInstallmentPaidAt != null || req.body.secondInstallmentPaidAt != null ||
+      (req.body.notes != null && (typeof req.body.notes !== "string" || req.body.notes.length > 4000 || req.body.notes.includes("\0")))) {
+    res.status(400).json({ error: "Create the service fee before recording a payment" });
+    return;
+  }
   const {
     applicationId, studentId,
     payerType = "student",
@@ -1443,8 +1454,12 @@ router.post("/service-fees", requireAuth, requireRole(...FINANCE_ROLES), require
     return;
   }
 
+  if (!["student", "agent"].includes(payerType)) {
+    res.status(400).json({ error: "Invalid payer" });
+    return;
+  }
   const linkedAmount = toNum(application.serviceFeeAmount);
-  const total = linkedAmount > 0 ? linkedAmount : toNum(totalAmount);
+  const total = linkedAmount > 0 ? linkedAmount : (validFeeDecimal(totalAmount) ? Number(totalAmount) : NaN);
   if (total <= 0) { res.status(400).json({ error: "totalAmount must be positive" }); return; }
   let installments: ReturnType<typeof splitEvenMoneyInstallments>;
   try {
@@ -1494,7 +1509,6 @@ router.post("/service-fees", requireAuth, requireRole(...FINANCE_ROLES), require
     await writeAuditInTransaction(tx, req.user!.id, "create_service_fee", "service_fee", fee.id, {
     studentId: student.id,
     applicationId: application.id,
-    studentName,
     totalAmount: total,
   }, req.ip);
     return [fee];
@@ -1502,11 +1516,69 @@ router.post("/service-fees", requireAuth, requireRole(...FINANCE_ROLES), require
   res.status(201).json(fee);
 });
 
+// A reversal is a separate authenticated action, never an incidental
+// side effect of saving a fee form. It records no external payment or refund.
+const reversalBody = z.object({
+  installment: z.union([z.literal(1), z.literal(2)]),
+  reason: z.string().trim().min(3).max(400).refine(value =>
+    !/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/u.test(value) && /\p{L}/u.test(value)),
+  expectedUpdatedAt: z.string().datetime(),
+}).strict();
+
+router.post("/service-fees/:id/reverse-installment", requireAuth, requireRole("super_admin"),
+  requirePermission(...manageFees), async (req, res): Promise<void> => {
+  const id = recordId(req.params.id);
+  const parsed = reversalBody.safeParse(req.body);
+  if (id === null || !parsed.success) {
+    res.status(400).json({ error: "Select a recorded installment and enter a reason" });
+    return;
+  }
+  const { installment, reason, expectedUpdatedAt } = parsed.data;
+  try {
+    const result = await db.transaction(async tx => {
+      await lockWriteActor(tx, req, manageFees);
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`finance:service-fee:${id}`}, 0))`);
+      const [fee] = await tx.select().from(serviceFeesTable).where(and(
+        ledgerScope(req.user!, serviceFeesTable, true), eq(serviceFeesTable.id, id),
+      )).for("update");
+      if (!fee) throw new FinanceMutationError(404, "Service fee not found");
+      const first = installment === 1;
+      const previous = first ? fee.firstInstallmentPaidAt : fee.secondInstallmentPaidAt;
+      if (!previous || fee.updatedAt.toISOString() !== expectedUpdatedAt) {
+        throw new FinanceMutationError(409, "Installment changed. Reload before reversing.");
+      }
+      const status = (first ? fee.secondInstallmentPaidAt : fee.firstInstallmentPaidAt) ? "partial" : "pending";
+      const [updated] = await tx.update(serviceFeesTable).set({
+        ...(first ? { firstInstallmentPaidAt: null } : { secondInstallmentPaidAt: null }),
+        status, updatedAt: new Date(Math.max(Date.now(), fee.updatedAt.getTime() + 1)),
+      }).where(eq(serviceFeesTable.id, id)).returning({ id: serviceFeesTable.id, status: serviceFeesTable.status });
+      await writeAuditInTransaction(tx, req.user!.id, "reverse_service_fee_installment", "service_fee", id, {
+        installment, reason, previousPaidAt: previous.toISOString(),
+        amount: first ? fee.firstInstallmentAmount : fee.secondInstallmentAmount,
+        currency: fee.currency, previousStatus: fee.status, status, expectedUpdatedAt,
+      }, req.ip);
+      return updated;
+    });
+    res.json(result);
+  } catch (error) {
+    if (!sendFinanceMutationError(res, error)) throw error;
+  }
+});
+
 router.patch("/service-fees/:id", requireAuth, requireRole(...FINANCE_ROLES), requirePermission(...manageFees), async (req, res): Promise<void> => {
   const id = recordId(req.params.id);
   if (id === null) { res.status(400).json({ error: "Invalid id" }); return; }
 
   const updates: Record<string, unknown> = {};
+  if (!req.body || typeof req.body !== "object" || Array.isArray(req.body) ||
+      (req.body.isStateUniversity !== undefined && typeof req.body.isStateUniversity !== "boolean") ||
+      (req.body.season !== undefined && (typeof req.body.season !== "string" || !/^\d{4}$/.test(req.body.season))) ||
+      ["studentName", "universityName", "notes"].some(key => req.body[key] != null &&
+        (typeof req.body[key] !== "string" || req.body[key].includes("\0") || req.body[key].length > (key === "notes" ? 4000 : 500))) ||
+      (req.body.payerType !== undefined && !["student", "agent"].includes(req.body.payerType)) ||
+      (req.body.financeStatus !== undefined && !["potential", "confirmed", "excluded"].includes(req.body.financeStatus))) {
+    res.status(400).json({ error: "Invalid service fee update" }); return;
+  }
   for (const key of SERVICE_FEE_PATCH_FIELDS) {
     if (req.body[key] !== undefined) updates[key] = req.body[key];
   }
@@ -1518,8 +1590,9 @@ router.patch("/service-fees/:id", requireAuth, requireRole(...FINANCE_ROLES), re
       updates[key] = null;
       continue;
     }
-    const parsed = new Date(raw as string | number | Date);
-    if (isNaN(parsed.getTime())) {
+    const parsed = typeof raw === "string" && /^\d{4}-\d{2}-\d{2}(?:T\d\d:\d\d:\d\d(?:\.\d{1,3})?Z)?$/.test(raw)
+      ? new Date(raw) : null;
+    if (!parsed || !Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== String(raw).slice(0, 10)) {
       res.status(400).json({ error: `Invalid date for ${key}` });
       return;
     }
@@ -1534,16 +1607,31 @@ router.patch("/service-fees/:id", requireAuth, requireRole(...FINANCE_ROLES), re
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`finance:service-fee:${id}`}, 0))`);
       const [existing] = await tx.select().from(serviceFeesTable).where(and(ledgerScope(req.user!, serviceFeesTable, true), eq(serviceFeesTable.id, id))).for("update");
       if (!existing) throw new FinanceMutationError(404, "Service fee not found");
+      for (const key of ["firstInstallmentPaidAt", "secondInstallmentPaidAt"] as const) {
+        const current = existing[key];
+        if (!current || updates[key] === undefined) continue;
+        const next = updates[key];
+        if (!(next instanceof Date) || next.getTime() !== current.getTime()) {
+          throw new FinanceMutationError(409, "A recorded installment requires a separate super admin reversal");
+        }
+      }
       const firstPaid = updates.firstInstallmentPaidAt !== undefined ? !!updates.firstInstallmentPaidAt : !!existing.firstInstallmentPaidAt;
       const secondPaid = updates.secondInstallmentPaidAt !== undefined ? !!updates.secondInstallmentPaidAt : !!existing.secondInstallmentPaidAt;
       const hasCollection = !!existing.firstInstallmentPaidAt || !!existing.secondInstallmentPaidAt || firstPaid || secondPaid;
+      if (!existing.firstInstallmentPaidAt && !existing.secondInstallmentPaidAt &&
+          ["partial", "paid", "partially_paid", "fully_paid"].includes(existing.status)) {
+        throw new FinanceMutationError(409, "Reconcile the historical payment before editing this fee");
+      }
+      if (hasCollection && updates.payerType !== undefined && updates.payerType !== existing.payerType) {
+        throw new FinanceMutationError(409, "Collected service fee payer cannot be changed directly");
+      }
       if (validatePartyChanges(updates, existing, hasCollection)) {
         const next = { ...existing, ...updates };
         if (!next.studentId || !next.applicationId) throw new FinanceMutationError(400, "Student and application required");
         await lockLedgerParties(tx, req.user!, next);
       }
       const money = (value: unknown, field: string) => {
-        if ((typeof value !== "number" && typeof value !== "string") || String(value).trim() === "") {
+        if (!validFeeDecimal(value)) {
           throw new FinanceMutationError(400, `${field} must be a positive two-decimal amount`);
         }
         const amount = Number(value);
@@ -1571,12 +1659,28 @@ router.patch("/service-fees/:id", requireAuth, requireRole(...FINANCE_ROLES), re
       }
       if (updates.totalAmount !== undefined && Number(updates.totalAmount) !== Number(existing.totalAmount)) {
         const schedule = splitEvenMoneyInstallments(Number(updates.totalAmount));
+        if ((updates.firstInstallmentAmount !== undefined && updates.firstInstallmentAmount !== schedule.firstAmount) ||
+            (updates.secondInstallmentAmount !== undefined && updates.secondInstallmentAmount !== schedule.secondAmount)) {
+          throw new FinanceMutationError(400, "Installments conflict with the new fee schedule");
+        }
         updates.firstInstallmentAmount = schedule.firstAmount;
         updates.secondInstallmentAmount = schedule.secondAmount;
+      } else if (updates.firstInstallmentAmount !== undefined || updates.secondInstallmentAmount !== undefined ||
+                 (!existing.firstInstallmentPaidAt && firstPaid) || (!existing.secondInstallmentPaidAt && secondPaid)) {
+        const cents = (value: unknown) => Math.round(Number(value) * 100);
+        const first = cents(updates.firstInstallmentAmount ?? existing.firstInstallmentAmount);
+        const second = cents(updates.secondInstallmentAmount ?? existing.secondInstallmentAmount);
+        if (first < 0 || second < 0 || first + second !== cents(existing.totalAmount)) {
+          throw new FinanceMutationError(400, "Installments must match the total service fee");
+        }
       }
       updates.status = firstPaid && secondPaid ? "paid" : firstPaid || secondPaid ? "partial" : "pending";
+      updates.updatedAt = new Date(Math.max(Date.now(), existing.updatedAt.getTime() + 1));
       const [saved] = await tx.update(serviceFeesTable).set(updates).where(eq(serviceFeesTable.id, id)).returning();
-      await tx.insert(auditLogsTable).values({ userId: req.user!.id, action: "update_service_fee", resource: "service_fee", resourceId: id, changes: JSON.stringify(updates), ipAddress: req.ip });
+      await writeAuditInTransaction(tx, req.user!.id, "update_service_fee", "service_fee", id, {
+        fields: Object.keys(updates).sort(), previousTotal: existing.totalAmount, total: saved.totalAmount,
+        previousStatus: existing.status, status: saved.status, currency: saved.currency,
+      }, req.ip);
       return saved;
     });
     res.json(fee);

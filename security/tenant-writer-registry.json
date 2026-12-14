@@ -1726,10 +1726,12 @@
     {
       "path": "artifacts/api-server/src/routes/finance.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Finance & Contracts",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "reviewSha256": "0b3f7ee38883243c3dae174f9d54c2719196fb24a0b035f62fd39a5107d95664",
+      "note": "Single staging ledger. Lock current direct actor and live grants in each mutation. Branch and linked parties constrain entries, transactions, payout distribution, deletion and invoices. Require direct super admin for unattributed records and for a reasoned, versioned installment reversal. Staging agency-boundary PG covers conflicting branch, mixed deletion, idempotency, reversal races and audit rollback. Legacy role gate remains quarantined. No external pilot."
     },
     {
       "path": "artifacts/api-server/src/routes/followUps.ts",
