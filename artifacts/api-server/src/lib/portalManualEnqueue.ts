@@ -10,7 +10,10 @@ import { applicationSubmissionAdmissionGate } from "@workspace/portal-runner/adm
  * single source of truth for "already queued/running".
  */
 import { and, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
-import { db, applicationsTable, portalSubmissionsTable } from "@workspace/db";
+import type { Request } from "express";
+import { writeAuditInTransaction } from "./transactionAudit";
+import { portalQueueTarget, lockQueueTarget } from "./portalQueueScope";
+import { db, portalSubmissionsTable } from "@workspace/db";
 import {
   resolvePortalRouting,
   resolveStudentPortalRouting,
@@ -78,35 +81,29 @@ const PORTAL_MANUAL_ENQUEUE_LOCK_NAMESPACE = 4_602_019;
 export async function enqueuePortalSubmissions(opts: {
   applicationIds: number[];
   mode: "dry" | "real";
-  userId: number;
+  request: Request;
 }): Promise<PortalEnqueueResult> {
+  const actor = opts.request.user!;
   const uniqueIds = [...new Set(opts.applicationIds)];
-
-  const apps = await db
-    .select({
-      id: applicationsTable.id,
-      studentId: applicationsTable.studentId,
-      universityId: applicationsTable.universityId,
-      universityName: applicationsTable.universityName,
-    })
-    .from(applicationsTable)
-    .where(and(inArray(applicationsTable.id, uniqueIds), isNull(applicationsTable.deletedAt)));
-
-  const appMap = new Map(apps.map((a) => [a.id, a]));
 
   const queued: PortalEnqueueQueuedRow[] = [];
   const skipped: PortalEnqueueSkippedRow[] = [];
 
   for (const appId of uniqueIds) {
-    const app = appMap.get(appId);
+    const app = await portalQueueTarget(appId, opts.request);
     if (!app) {
       skipped.push({ applicationId: appId, reason: "NOT_FOUND" });
       continue;
     }
 
+    const parking = { actor: actor.id, lock: (tx: Parameters<typeof lockQueueTarget>[0]) => lockQueueTarget(tx,app,opts.request) };
     const docStatus = await checkMandatoryDocsForApplication(appId);
-    if (docStatus && docStatus.missing.length > 0) {
-      await parkApplicationInMissingDocsStage(appId);
+    if (!docStatus) {
+      skipped.push({ applicationId: appId, reason: "NOT_FOUND" });
+      continue;
+    }
+    if (docStatus.missing.length > 0) {
+      await parkApplicationInMissingDocsStage(appId,parking);
       skipped.push({
         applicationId: appId,
         reason: "MISSING_MANDATORY_DOCUMENTS",
@@ -151,12 +148,12 @@ export async function enqueuePortalSubmissions(opts: {
     const preflight = await prepareApplicationPortalPreflight({
       applicationId: appId,
       adapterKey: portalUni.adapterKey,
-      actorUserId: opts.userId,
+      actorUserId: actor.id,
     });
     if (preflight.supported && !preflight.ready) {
       // Only real file gaps may move an inquiry to Missing Documents.
       if (preflight.missingDocuments.length > 0) {
-        await parkApplicationInMissingDocsStage(appId);
+        await parkApplicationInMissingDocsStage(appId,parking);
       }
       skipped.push({
         applicationId: appId,
@@ -188,8 +185,9 @@ export async function enqueuePortalSubmissions(opts: {
         )`,
       );
 
+      await lockQueueTarget(tx,app,opts.request);
       const [existing] = await tx
-        .select({ id: portalSubmissionsTable.id })
+        .select({ id: portalSubmissionsTable.id, owner: portalSubmissionsTable.studentId, organization: portalSubmissionsTable.organizationId })
         .from(portalSubmissionsTable)
         .where(
           and(
@@ -209,12 +207,13 @@ export async function enqueuePortalSubmissions(opts: {
         .limit(1);
 
       if (existing) {
+        if (existing.owner !== app.studentId || existing.organization !== null) return {kind:"hidden" as const};
         return { kind: "existing" as const, id: existing.id };
       }
 
       if (opts.mode === "real") {
         const [submitted] = await tx
-          .select({ id: portalSubmissionsTable.id })
+          .select({ id: portalSubmissionsTable.id, owner: portalSubmissionsTable.studentId, organization: portalSubmissionsTable.organizationId })
           .from(portalSubmissionsTable)
           .where(and(
             eq(portalSubmissionsTable.applicationId, appId),
@@ -238,6 +237,7 @@ export async function enqueuePortalSubmissions(opts: {
             isNull(portalSubmissionsTable.deletedAt),
           ))
           .limit(1);
+        if (submitted && (submitted.owner !== app.studentId || submitted.organization !== null)) return {kind:"hidden" as const};
         if (submitted) return { kind: "reconciliation" as const, id: submitted.id };
       }
 
@@ -258,7 +258,7 @@ export async function enqueuePortalSubmissions(opts: {
           adapterKey: portalUni.adapterKey,
           mode: opts.mode,
           status: "queued",
-          enqueuedBy: opts.userId,
+          enqueuedBy: actor.id,
           submitIntentKey: intent.submitIntentKey,
           targetIdentitySha256: intent.targetIdentitySha256,
           targetIdentity: intent.targetIdentity,
@@ -283,9 +283,15 @@ export async function enqueuePortalSubmissions(opts: {
         })
         .returning({ id: portalSubmissionsTable.id });
 
+      await writeAuditInTransaction(tx,actor.id,"portal.enqueue_manual","portal_submission",row.id,
+        {applicationId:appId,branchId:app.branchId,mode:opts.mode},opts.request.ip);
       return { kind: "inserted" as const, id: row.id };
     });
 
+    if (outcome.kind === "hidden") {
+      skipped.push({applicationId:appId,reason:"NOT_FOUND"});
+      continue;
+    }
     if (outcome.kind === "admission_review") {
       skipped.push({applicationId:appId,reason:"ADMISSION_REVIEW_REQUIRED",missingFields:["admissionEligibility"]});
       continue;

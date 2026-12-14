@@ -38,7 +38,8 @@ import {
   universitiesTable,
   studentsTable,
 } from "@workspace/db";
-import { logAudit } from "./auth.js";
+import { writeAuditInTransaction } from "./transactionAudit";
+import { portalQueueTarget, lockQueueTarget } from "./portalQueueScope";
 import { checkHasPortalCredentials } from "./portalCreds.js";
 import {
   isSitExcludedUniversity,
@@ -451,6 +452,13 @@ export async function enqueueIfEligible(
     return { status: "skipped", reason: "stage_not_trigger" };
   }
 
+  const targetApp = await portalQueueTarget(applicationId,"automatic");
+  if (!targetApp || targetApp.studentId !== studentId || targetApp.stage !== newStage ||
+      targetApp.universityId !== universityId || targetApp.universityName !== universityName) {
+    return { status:"skipped", reason:"out_of_scope" };
+  }
+  const parking = { actor:actorUserId, lock:(tx: Parameters<typeof lockQueueTarget>[0]) => lockQueueTarget(tx,targetApp,"automatic") };
+
   // ----- Gate 2: mandatory documents -----------------------------------
   // This is deliberately repeated at the final queue boundary. UI gates can
   // be bypassed by stale clients and creation flows can race with document
@@ -463,7 +471,7 @@ export async function enqueueIfEligible(
       );
     }
     if (docStatus?.missing.length) {
-      await parkApplicationInMissingDocsStage(applicationId);
+      await parkApplicationInMissingDocsStage(applicationId,parking);
     }
     return { status: "skipped", reason: "missing_mandatory_documents" };
   }
@@ -512,7 +520,7 @@ export async function enqueueIfEligible(
     );
     // Profile/identity blockers still deny enqueue, but are not missing files.
     if (preflight.missingDocuments.length > 0) {
-      await parkApplicationInMissingDocsStage(applicationId);
+      await parkApplicationInMissingDocsStage(applicationId,parking);
     }
     return { status: "skipped", reason: "preflight_not_ready" };
   }
@@ -591,6 +599,7 @@ export async function enqueueIfEligible(
       sql`SELECT pg_advisory_xact_lock(${applicationId}, hashtext(${portalUni.universityKey}))`,
     );
 
+    await lockQueueTarget(tx,targetApp,"automatic");
     const [existing] = await tx
       .select({
         id: portalSubmissionsTable.id,
@@ -690,23 +699,11 @@ export async function enqueueIfEligible(
       })
       .returning({ id: portalSubmissionsTable.id });
 
+    await writeAuditInTransaction(tx, actorUserId, "auto_enqueue_portal_submission",
+      "portal_submission", row.id, {applicationId, branchId:targetApp.branchId,
+        universityKey:portalUni.universityKey, newStage, mode:settings.mode});
     return { status: "queued", submissionId: row.id, universityKey: portalUni.universityKey };
   });
-
-  if (outcome.status === "queued") {
-    logAudit(
-      actorUserId,
-      "auto_enqueue_portal_submission",
-      "portal_submission",
-      outcome.submissionId,
-      {
-        applicationId,
-        universityKey: portalUni.universityKey,
-        newStage,
-        mode: settings.mode,
-      },
-    );
-  }
 
   return outcome;
 }

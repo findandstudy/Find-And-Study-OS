@@ -29,7 +29,7 @@ import http from "http";
 import express, { type Express } from "express";
 import { and, eq, isNull } from "drizzle-orm";
 import {
-  db,
+  db, branchesTable,
   applicationsTable,
   studentsTable,
   portalAutomationSettingsTable,
@@ -65,6 +65,7 @@ const OTHER_STAGE   = `rnt_other_${RUN}`;
 
 const WORKER_ID = "rnt-worker-" + RUN;
 let catalog: Awaited<ReturnType<typeof seedApplicationTarget>>;
+let branchId: number;
 let admin: Awaited<ReturnType<typeof fixtureSession>>;
 let studentActor: Awaited<ReturnType<typeof fixtureSession>>;
 
@@ -94,6 +95,8 @@ async function getSettings(): Promise<PortalSettings> {
 // ---------------------------------------------------------------------------
 before(async () => {
   catalog = await seedApplicationTarget(UNI_NAME, RUN);
+  const [office] = await db.insert(branchesTable).values({name:"Trigger " + RUN}).returning();
+  branchId = office.id;
   admin = await fixtureSession();
   studentActor = await fixtureSession("student");
   const [triggerStage] = await db.insert(pipelineStagesTable).values({
@@ -193,6 +196,7 @@ after(async () => {
     await db.delete(pipelineStagesTable).where(eq(pipelineStagesTable.id, id)).catch(() => {});
   }
   await db.delete(portalWorkerHeartbeatsTable).where(eq(portalWorkerHeartbeatsTable.workerId, WORKER_ID));
+  if (branchId) await db.delete(branchesTable).where(eq(branchesTable.id,branchId));
   await studentActor?.close();
   await admin?.close();
   setImmediate(() => process.exit(process.exitCode ?? 0));
@@ -209,7 +213,7 @@ async function seedApp(opts?: {
   const [student] = await db
     .insert(studentsTable)
     .values({
-      ...await catalog.applicant(),
+      ...await catalog.applicant(), branchId,
       firstName: "RNT",
       lastName:  `Test_${RUN}`,
       email:     `rnt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}@test.local`,
@@ -220,7 +224,7 @@ async function seedApp(opts?: {
   const [app] = await db
     .insert(applicationsTable)
     .values({
-      studentId:      student.id,
+      studentId:      student.id, branchId,
       ...(!opts?.universityName ? { universityId: catalog.universityId, programId: catalog.programId } : {}),
       universityName: opts?.universityName ?? UNI_NAME,
       stage:          opts?.stage ?? TRIGGER_STAGE,
@@ -319,6 +323,28 @@ function sendReq(
 }
 
 // ---------------------------------------------------------------------------
+test("queue and parking require a current student, branch, university and stage", async () => {
+  const { appId, studentId } = await seedApp();
+  const settings = await getSettings();
+  const params = { applicationId:appId, studentId, newStage:TRIGGER_STAGE, universityName:UNI_NAME,
+    universityId:catalog.universityId, actorUserId:admin.user.id };
+  const { portalQueueTarget, lockQueueTarget } = await import("../src/lib/portalQueueScope");
+  const { parkApplicationInMissingDocsStage } = await import("../src/lib/mandatoryDocs");
+  const target = await portalQueueTarget(appId,"automatic");
+  assert.ok(target);
+  for (const change of [{studentId:studentId+1},{universityId:null},{universityName:"TEST OTHER"}]) {
+    assert.deepEqual(await enqueueIfEligible({...params,...change},settings), {status:"skipped",reason:"out_of_scope"});
+  }
+  await db.update(studentsTable).set({branchId:null}).where(eq(studentsTable.id,studentId));
+  assert.deepEqual(await enqueueIfEligible(params,settings),{status:"skipped",reason:"out_of_scope"});
+  await assert.rejects(db.transaction(tx => lockQueueTarget(tx,target,"automatic")));
+  await db.update(studentsTable).set({branchId}).where(eq(studentsTable.id,studentId));
+  await db.update(applicationsTable).set({stage:"inquiry"}).where(eq(applicationsTable.id,appId));
+  await assert.rejects(parkApplicationInMissingDocsStage(appId,{actor:admin.user.id,lock:tx=>lockQueueTarget(tx,target,"automatic")}));
+  assert.equal((await db.select().from(applicationsTable).where(eq(applicationsTable.id,appId)))[0].stage,"inquiry");
+  assert.equal(await findSub(appId),null);
+});
+
 // RN1 — scan enqueues an eligible trigger-stage application
 // ---------------------------------------------------------------------------
 test("RN1: scanAndEnqueueTriggerStageApplications enqueues an eligible application", async () => {

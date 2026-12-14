@@ -24,7 +24,7 @@ import express, { type Express } from "express";
 import { eq, inArray } from "drizzle-orm";
 import {
   db,
-  usersTable,
+  branchesTable,
   studentsTable,
   applicationsTable,
   portalUniversitiesTable,
@@ -39,6 +39,9 @@ import {
   seedVerifiedPortalPartnerFixture,
 } from "./portalVerificationFixture.js";
 
+import { fixtureSession } from "./privileged-write-fixture";
+import { authMiddleware } from "../src/middlewares/authMiddleware";
+import cookieParser from "cookie-parser";
 assertDisposablePortalVerificationTarget();
 
 // ---------------------------------------------------------------------------
@@ -51,8 +54,9 @@ const UNI_KEY = `uni_${RUN}`;
 let studentId = 0;
 let portalUniId = 0;
 let unverifiedPortalUniId = 0;
-let authUserId = 0;
-let rlUserId = 0;
+let officeId = 0;
+let operator: Awaited<ReturnType<typeof fixtureSession>>;
+let learner: Awaited<ReturnType<typeof fixtureSession>>;
 let appA = 0; // dry single + dedup
 let appB = 0; // bulk
 let appC = 0; // real-confirm
@@ -79,23 +83,22 @@ after(async () => {
   if (studentId > 0) {
     await db.delete(studentsTable).where(eq(studentsTable.id, studentId)).catch(() => {});
   }
-  if (authUserId > 0) {
-    await db.delete(usersTable).where(eq(usersTable.id, authUserId)).catch(() => {});
-  }
+  if (officeId) await db.delete(branchesTable).where(eq(branchesTable.id,officeId));
+  await learner?.close();
+  await operator?.close();
   setImmediate(() => process.exit(process.exitCode ?? 0));
 });
 
 // ---------------------------------------------------------------------------
-// Auth stub — role/id parametrized so RBAC + rate-limit can use distinct users
-// ---------------------------------------------------------------------------
-function buildApp(role = "super_admin", id = authUserId): Express {
+// Use direct disposable sessions so commit-time authority is exercised.
+function buildApp(role = "super_admin"): Express {
   const app = express();
   app.use(express.json());
+  const actor = role === "student" ? learner : operator;
   app.use((req, _res, next) => {
-    (req as any).user = { id, role, isActive: true, emailVerified: true };
-    if (!("cookies" in req)) (req as any).cookies = {};
+    req.headers.cookie = "sid=" + actor.cookies.sid;
     next();
-  });
+  }, cookieParser(), authMiddleware);
   app.use("/api", portalAutomationRouter);
   return app;
 }
@@ -148,24 +151,14 @@ function close(server: http.Server): Promise<void> {
 // Fixture setup (runs first as a test so node:test ordering is deterministic)
 // ---------------------------------------------------------------------------
 test("MSUB0: seed fixtures", async () => {
-  const [authUser] = await db
-    .insert(usersTable)
-    .values({
-      email: `${RUN}.admin@example.com`,
-      firstName: "Portal",
-      lastName: "Admin",
-      role: "super_admin",
-      isActive: true,
-      emailVerified: true,
-    })
-    .returning({ id: usersTable.id });
-  authUserId = authUser.id;
-  rlUserId = authUser.id;
-
+  operator = await fixtureSession();
+  learner = await fixtureSession("student");
+  const [office] = await db.insert(branchesTable).values({name:"Manual " + RUN}).returning();
+  officeId = office.id;
   const catalog = await seedApplicationTarget(UNI_NAME, RUN);
   const [stu] = await db
     .insert(studentsTable)
-    .values({ ...await catalog.applicant(), firstName: `Manual${RUN}`, lastName: "Tester", email: `${RUN}@example.com` })
+    .values({ ...await catalog.applicant(), branchId:officeId, firstName: `Manual${RUN}`, lastName: "Tester", email: `${RUN}@example.com` })
     .returning({ id: studentsTable.id });
   studentId = stu.id;
 
@@ -184,7 +177,7 @@ test("MSUB0: seed fixtures", async () => {
     const [a] = await db
       .insert(applicationsTable)
       .values({
-        studentId,
+        studentId, branchId:officeId,
         universityId: catalog.universityId, programId: catalog.programId,
         universityName: UNI_NAME,
         stage:          "offer",
@@ -203,7 +196,7 @@ test("MSUB0: seed fixtures", async () => {
   // appE: a non-deleted app whose university matches NO active portal_universities row.
   const [e] = await db
     .insert(applicationsTable)
-    .values({ studentId, universityName: `No Portal Uni ${RUN}`, stage: "offer" })
+    .values({ studentId, branchId:officeId, universityName: `No Portal Uni ${RUN}`, stage: "offer" })
     .returning({ id: applicationsTable.id });
   appE = e.id;
 
@@ -221,7 +214,7 @@ test("MSUB0: seed fixtures", async () => {
   const [unverifiedApplication] = await db
     .insert(applicationsTable)
     .values({
-      studentId,
+      studentId, branchId:officeId,
       universityName: unverifiedUniversityName,
       stage: "offer",
     })
@@ -294,7 +287,7 @@ test("MSUB2: POST submit single dry → 201, queued mode=dry", async () => {
     assert.equal(row.mode, "dry");
     assert.equal(row.status, "queued");
     assert.equal(row.universityKey, UNI_KEY, "universityKey resolved from app's own record");
-    assert.equal(row.enqueuedBy, authUserId);
+    assert.equal(row.enqueuedBy, operator.user.id);
     assert.equal((row.meta as Record<string, unknown> | null)?.manual, true);
   } finally {
     await close(server);
@@ -429,7 +422,7 @@ test("MSUB8: deleted app single → 404; bulk → 404 NOT_FOUND", async () => {
 // MSUB9 — RBAC: non-admin role → 403
 // ---------------------------------------------------------------------------
 test("MSUB9: non-admin role → 403", async () => {
-  const server = await listen(buildApp("student", 2));
+  const server = await listen(buildApp("student"));
   try {
     const res = await sendReq(server, "POST", "/api/portal-automation/submit", {
       applicationIds: [appA],
@@ -568,7 +561,7 @@ test("MSUB14: concurrent submits create one row and reuse it", async () => {
 test("MSUB13: burst submits → 429", async () => {
   // Use an existing user id so the fire-and-forget audit insert doesn't violate
   // the audit_logs → users FK (which would only produce harmless stderr noise).
-  const server = await listen(buildApp("super_admin", rlUserId));
+  const server = await listen(buildApp());
   try {
     let got429 = false;
     for (let i = 0; i < 25; i++) {

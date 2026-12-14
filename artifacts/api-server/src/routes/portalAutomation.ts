@@ -1,4 +1,4 @@
-import { lockWriteActor } from "../lib/writeAuthority";
+import { lockWriteActor, handleWriteAuthorityError } from "../lib/writeAuthority";
 import { requireActiveBranch } from "../lib/branchAssignment";
 import { writeAuditInTransaction } from "../lib/transactionAudit";
 import { Router, type IRouter, raw } from "express";
@@ -446,7 +446,7 @@ router.post(
     const { queued, skipped } = await enqueuePortalSubmissions({
       applicationIds: uniqueIds,
       mode,
-      userId: user.id,
+      request: req,
     });
 
     // Single-application strictness: surface the precise failure instead of an
@@ -5363,4 +5363,5 @@ router.patch(
   },
 );
 
+router.use(handleWriteAuthorityError);
 export default router;

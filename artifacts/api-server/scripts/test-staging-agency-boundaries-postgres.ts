@@ -352,6 +352,47 @@ test("staging access boundaries with disposable organisations and sessions", asy
     } finally { c.release(); await config({enabled:false}); }
   });
 
+  await t.test("application commands bind branch, assignee and current grants for bulk and single writes", async () => {
+    const editor=await actor("admin"), other=await actor("staff"), remote=await actor("staff");
+    await db.update(usersTable).set({branchId:away.id}).where(eq(usersTable.id,remote.id));
+    const [s] = await db.insert(studentsTable).values({...person(),branchId:local.id,assignedToId:editor.id}).returning();
+    const [own,peer,misplaced] = await db.insert(applicationsTable).values([
+      {studentId:s.id,branchId:local.id,assignedToId:editor.id},
+      {studentId:s.id,branchId:local.id,assignedToId:other.id},
+      {studentId:s.id,branchId:away.id,assignedToId:editor.id},
+    ]).returning();
+    const grants = { "applications.view":true, "applications.edit":true, "applications.delete":true,
+      "records.view_others":false, "records.view_unassigned":false };
+    const set = async (changes:Record<string,boolean>) => {
+      await db.update(usersTable).set({permissionOverrides:{...grants,...changes}}).where(eq(usersTable.id,editor.id));
+    };
+    const assign = (id:number, assignedToId:number) => request(editor,"/applications/bulk-action","POST",{ids:[id],action:"assign",assignedToId});
+    const path = "/applications/"+own.id;
+    await set({"applications.edit":false,"applications.delete":false});
+    assert.equal((await request(editor,path,"PATCH",{notes:"blocked"})).status,403);
+    assert.equal((await assign(own.id,other.id)).status,403);
+    for (const action of ["delete","run_portal_automation","move"]) {
+      assert.equal((await request(editor,"/applications/bulk-action","POST",{ids:[own.id],action,stage:"inquiry"})).status,403);
+    }
+    await set({});
+    for (const row of [peer,misplaced]) {
+      const url = "/applications/"+row.id;
+      assert.equal((await request(editor,url,"PATCH",{notes:"blocked"})).status,404);
+      assert.equal((await request(editor,url+"/origin","PATCH",{originType:"direct"})).status,404);
+      assert.equal((await request(editor,url+"/notes")).status,404);
+      assert.equal((await assign(row.id,editor.id)).data.updated,0);
+    }
+    assert.equal((await request(editor,path,"PATCH",{notes:"permitted"})).status,200);
+    assert.equal((await request(editor,path+"/origin","PATCH",{originType:"direct"})).status,200);
+    assert.equal((await assign(own.id,remote.id)).status,403);
+    const [same] = await db.select().from(applicationsTable).where(eq(applicationsTable.id,own.id));
+    assert.equal(same.assignedToId,editor.id);
+    assert.equal((await request(editor,path,"PATCH",{assignedToId:remote.id,expectedUpdatedAt:same.updatedAt.toISOString()})).status,403);
+    assert.equal((await assign(own.id,other.id)).data.updated,1);
+    assert.equal((await request(editor,path,"PATCH",{notes:"stale"})).status,404);
+    assert.equal((await db.select().from(applicationsTable).where(eq(applicationsTable.id,own.id)))[0].notes,"permitted");
+  });
+
   await t.test("application notes need both matching records, branch, current session and active agency", async () => {
     const [own, other, otherBranch, moved, inconsistent] = await db.insert(applicationsTable).values([
       {studentId:mine.id, agentId:first.id, branchId:local.id},

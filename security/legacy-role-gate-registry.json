@@ -230,7 +230,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/applications.ts",
-      "sha256": "4a6f1dbe47459523aa4e981afc1a71b5bae30b7c35f041c01e539ec73b2808fa",
+      "sha256": "c733b072777756b067a2b32f7771b28f4422827342950d0d6066855d8b2bb4cf",
       "routeRegistrations": 14,
       "requireAuth": 15,
       "requireRole": 10,
@@ -935,7 +935,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/portalAutomation.ts",
-      "sha256": "8d733f4c30e2099d443c2a11f6e015f6b1d65b53fce1011f99decd5e88b1fee2",
+      "sha256": "14cb8da04a4a83bd59bb503151a303014c0308dc764120a6688cb08f833b63a2",
       "routeRegistrations": 44,
       "requireAuth": 45,
       "requireRole": 38,

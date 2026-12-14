@@ -149,17 +149,22 @@ export async function checkMandatoryDocsForApplication(
  */
 export async function parkApplicationInMissingDocsStage(
   applicationId: number,
+  portal?: { actor: number | null; lock: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => Promise<void> },
 ): Promise<boolean> {
-  const rows = await db
-    .update(applicationsTable)
-    .set({ stage: "missing_docs", updatedAt: new Date() })
-    .where(and(
-      eq(applicationsTable.id, applicationId),
-      eq(applicationsTable.stage, "inquiry"),
-      isNull(applicationsTable.deletedAt),
-    ))
-    .returning({ id: applicationsTable.id });
-  return rows.length > 0;
+  return db.transaction(async tx => {
+    if (portal) await portal.lock(tx);
+    const rows = await tx.update(applicationsTable)
+      .set({ stage: "missing_docs", updatedAt: new Date() })
+      .where(and(
+        eq(applicationsTable.id, applicationId),
+        eq(applicationsTable.stage, "inquiry"),
+        isNull(applicationsTable.deletedAt),
+      ))
+      .returning({ id: applicationsTable.id, branchId: applicationsTable.branchId });
+    if (rows.length) await writeAuditInTransaction(tx, portal?.actor ?? null,
+      "application.park_missing_docs", "application", applicationId, {branchId:rows[0].branchId});
+    return rows.length > 0;
+  });
 }
 
 /**

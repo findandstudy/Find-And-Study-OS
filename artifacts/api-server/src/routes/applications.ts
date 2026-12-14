@@ -1,6 +1,6 @@
 import { applicationCommissionScope } from "../lib/financeBranchScope";
 import { lockIntakeActor, lockWriteActor, WriteAuthorityChanged, handleWriteAuthorityError } from "../lib/writeAuthority";
-import { requireActiveBranch, requireBranchLinks } from "../lib/branchAssignment";
+import { activeAgencyBranches, requireActiveBranch, requireBranchLinks } from "../lib/branchAssignment";
 import { normalizeCatalogCurrency } from "@workspace/api-zod/currencies";
 import { currentApplicationAgencyAuthority } from "../lib/applicationAgencyAuthority";
 import { positiveApplicationCommandId } from "../lib/applicationCommandIdentity";
@@ -37,6 +37,8 @@ import { isSeason, resolveRecordSeason } from "../lib/season";
 import { maybeEnqueuePortalSubmission } from "../lib/portalAutoTrigger.js";
 import { syncPassportRenewalTask } from "../lib/passportRenewal";
 import { maybeFanOutSitStudentForApplication } from "./portalAutomation.js";
+import { staffCommandScope, lockStaffCommands, lockAssignmentTarget } from "../lib/applicationWriteScope";
+import { privateSession } from "../lib/sensitiveRecordAccess";
 import { enqueuePortalSubmissions } from "../lib/portalManualEnqueue.js";
 import { getDocLabel } from "../lib/docNaming";
 import { checkMandatoryDocsForStudent } from "../lib/mandatoryDocs";
@@ -1540,10 +1542,20 @@ router.get("/applications/:id", requireAuth, requireAgentStaffPermission("applic
   res.json(row);
 });
 
-router.patch("/applications/:id", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("applications"), async (req, res): Promise<void> => {
-  const id = parseInt(String(req.params.id), 10);
+router.patch("/applications/:id", requireAuth, privateSession, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("applications"), async (req, res): Promise<void> => {
+  const id = positiveApplicationCommandId(req.params.id);
+  if (!id || id > 2147483647 || !req.body || typeof req.body !== "object" || Array.isArray(req.body)) {
+    res.status(400).json({error:"Invalid application"}); return;
+  }
   const user = req.user!;
   const isStaff = STAFF_ROLES.includes(user.role as any);
+  const required = ["applications.view", isStaff ? "applications.edit" : "applications.change_student_app_stage"];
+  const perms = await getEffectivePermissionSet(user);
+  if (!required.every(key => perms.has(key))) { res.status(403).json({error:"Permission denied"}); return; }
+  const available = await db.transaction(async tx => isStaff
+    ? (await lockStaffCommands(tx,req,[id],required)).rows[0]
+    : await lockNoteApplication(tx,req,id,required));
+  if (!available) { res.status(404).json({error:"Application not found"}); return; }
   const changesConcurrencySensitiveState = req.body.stage !== undefined || req.body.assignedToId !== undefined;
   const expectedUpdatedAtRaw = req.body.expectedUpdatedAt;
   let expectedUpdatedAt: Date | null = null;
@@ -1563,9 +1575,6 @@ router.patch("/applications/:id", requireAuth, requireRole(...STAFF_ROLES, ...AG
   }
 
   const isAdmin = (ADMIN_ROLES as readonly string[]).includes(user.role);
-  const perms = isAdmin || !isStaff
-    ? new Set<string>()
-    : await getEffectivePermissionSet(user);
   const AGENT_PATCH_FIELDS: string[] = [];
   let allowedFields = isStaff ? [...APP_PATCH_FIELDS] : [...AGENT_PATCH_FIELDS];
   // Task #167 — admin-tier (super_admin/admin/manager) can always move stage.
@@ -1670,6 +1679,16 @@ router.patch("/applications/:id", requireAuth, requireRole(...STAFF_ROLES, ...AG
     } else {
       updates[key] = req.body[key];
     }
+  }
+  if (updates.stage !== undefined && isStaff && !stageGovernedAllowed) required.push("applications.change_stage");
+  if (updates.stage !== undefined && !required.every(key => perms.has(key))) {
+    res.status(403).json({error:"Permission denied"}); return;
+  }
+  for (const key of ["assignedToId","agentId"]) {
+    if (updates[key] == null) continue;
+    const ref = positiveApplicationCommandId(updates[key]);
+    if (!ref || ref > 2147483647) { res.status(400).json({error:"Invalid assignment"}); return; }
+    updates[key] = ref;
   }
   if (isAdmin && req.body.originType !== undefined) {
     const validOrigin = ["direct", "agent", "sub_agent"];
@@ -1917,9 +1936,7 @@ router.patch("/applications/:id", requireAuth, requireRole(...STAFF_ROLES, ...AG
     Object.prototype.hasOwnProperty.call(updates, "assignedToId") &&
     preUpdateApp != null &&
     updates.assignedToId !== preUpdateApp.assignedToId;
-  const canCascadeAssignment = appAssignmentChanged
-    ? await userHasPermission({ id: req.user!.id, role: req.user!.role }, "records.cascade_assignment")
-    : false;
+
   const auditChanges = updates.universityApplicationId !== undefined
     ? {
         ...updates,
@@ -1930,6 +1947,30 @@ router.patch("/applications/:id", requireAuth, requireRole(...STAFF_ROLES, ...AG
       }
     : updates;
   const app = await db.transaction(async (tx) => {
+        const locked = isStaff ? await lockStaffCommands(tx,req,[id],required) : null;
+        const current = locked ? locked.rows[0] : await lockNoteApplication(tx,req,id,required);
+        if (!current || current.studentId !== available.studentId || current.branchId !== available.branchId ||
+            current.agentId !== available.agentId) throw new WriteAuthorityChanged();
+        if (isStaff && isAgentSourcedAndBlockedForStaff(user,current.agentId) &&
+            !locked?.grants.has("records.view_others")) throw new WriteAuthorityChanged();
+        if (appAssignmentChanged) {
+          if (!isAdmin && current.assignedToId !== user.id &&
+              !(current.assignedToId == null && updates.assignedToId === user.id) &&
+              !locked?.grants.has("records.change_assigned")) throw new WriteAuthorityChanged();
+          await lockAssignmentTarget(tx,updates.assignedToId as number | null,[current]);
+        }
+        if (updates.agentId !== undefined && updates.agentId !== current.agentId) {
+          if (!isAdmin || !current.branchId) throw new WriteAuthorityChanged();
+          if (updates.agentId !== null) {
+            const [owner] = await tx.select({id:agentsTable.id}).from(agentsTable)
+              .innerJoin(studentsTable,eq(studentsTable.agentId,agentsTable.id))
+              .where(and(eq(agentsTable.id,updates.agentId as number),eq(studentsTable.id,current.studentId),
+                eq(studentsTable.branchId,current.branchId),isNull(studentsTable.deletedAt),
+                eq(agentsTable.status,"active"),eq(agentsTable.accessTier,"full"),isNull(agentsTable.deletedAt))).for("share");
+            if (!owner || !(await activeAgencyBranches(tx,owner.id)).includes(current.branchId)) throw new WriteAuthorityChanged();
+          }
+        }
+        const canCascadeAssignment = locked?.grants.has("records.cascade_assignment") === true;
         const [updatedApp] = await tx.update(applicationsTable).set(updates).where(and(...conditions)).returning();
         if (!updatedApp) return null;
         const newAssignedToId = typeof updatedApp.assignedToId === "number" ? updatedApp.assignedToId : null;
@@ -1942,6 +1983,7 @@ router.patch("/applications/:id", requireAuth, requireRole(...STAFF_ROLES, ...AG
             actorUserId: req.user!.id,
             ipAddress: req.ip,
             nullFillOnly: !canCascadeAssignment,
+            visibleBranchIds: current.branchId ? [current.branchId] : [],
             throwOnError: true,
             executor: tx,
           });
@@ -1981,6 +2023,11 @@ router.patch("/applications/:id", requireAuth, requireRole(...STAFF_ROLES, ...AG
           // committed; callers may safely retry with the same version.
           await syncApplicationFinance(updatedApp.id, tx);
         }
+  const recipient = updatedApp.assignedToId && updatedApp.branchId
+    ? (await tx.select({id:usersTable.id}).from(usersTable).where(and(
+      eq(usersTable.id,updatedApp.assignedToId),eq(usersTable.branchId,updatedApp.branchId),
+      eq(usersTable.isActive,true),isNull(usersTable.deletedAt),inArray(usersTable.role,STAFF_ROLES),
+    )).for("share"))[0]?.id : undefined;
   if (updates.stage !== undefined) {
     const stageStr = String(updates.stage);
     const [stageMeta] = await tx.select({ label: pipelineStagesTable.label })
@@ -2005,23 +2052,23 @@ router.patch("/applications/:id", requireAuth, requireRole(...STAFF_ROLES, ...AG
     } else if (studentRec3?.userId) {
       recipientIds.push(studentRec3.userId);
     }
-    if (updatedApp.assignedToId && !recipientIds.includes(updatedApp.assignedToId)) recipientIds.push(updatedApp.assignedToId);
+    if (recipient && !recipientIds.includes(recipient)) recipientIds.push(recipient);
 
-    await enqueueLegacyNotification(tx, {
+    if (recipientIds.length) await enqueueLegacyNotification(tx, {
       actorUserId: req.user!.id,
       event: "application.stage_changed",
       title: "Application Status Changed",
       body: `Application for ${sName3 || "student"} — ${updatedApp.universityName || "University"} has moved to "${stageLabel}".`,
       actionUrl: `/staff/applications/${updatedApp.id}`,
       icon: "ArrowRight",
-      recipientUserIds: recipientIds.length > 0 ? recipientIds : undefined,
+      recipientUserIds: recipientIds,
       templateVars: { studentName: sName3, universityName: updatedApp.universityName || "", programName: updatedApp.programName || "", newStage: stageLabel, newStageKey: stageStr },
       data: { applicationId: updatedApp.id, stage: stageStr, stageLabel },
       createdSource: updatedApp.createdSource,
     });
   }
 
-  if (updates.assignedToId && preUpdateApp && updates.assignedToId !== preUpdateApp.assignedToId) {
+  if (recipient && updates.assignedToId && preUpdateApp && updates.assignedToId !== preUpdateApp.assignedToId) {
     const [studentRec4] = await tx.select({ firstName: studentsTable.firstName, lastName: studentsTable.lastName }).from(studentsTable).where(eq(studentsTable.id, updatedApp.studentId));
     const sName4 = studentRec4 ? `${studentRec4.firstName || ""} ${studentRec4.lastName || ""}`.trim() : "student";
     await enqueueLegacyNotification(tx, {
@@ -2037,7 +2084,7 @@ router.patch("/applications/:id", requireAuth, requireRole(...STAFF_ROLES, ...AG
     });
   }
 
-  if (updates.agentId !== undefined && preUpdateApp && updates.agentId !== preUpdateApp.agentId) {
+  if (recipient && updates.agentId !== undefined && preUpdateApp && updates.agentId !== preUpdateApp.agentId) {
     const [studentRec5] = await tx.select({ firstName: studentsTable.firstName, lastName: studentsTable.lastName }).from(studentsTable).where(eq(studentsTable.id, updatedApp.studentId));
     const sName5 = studentRec5 ? `${studentRec5.firstName || ""} ${studentRec5.lastName || ""}`.trim() : "student";
     if (updates.agentId) {
@@ -2048,7 +2095,7 @@ router.patch("/applications/:id", requireAuth, requireRole(...STAFF_ROLES, ...AG
         body: `Application for ${sName5} — ${updatedApp.universityName || "University"} has been linked to an agent.`,
         actionUrl: `/staff/applications/${updatedApp.id}`,
         icon: "Building2",
-        recipientUserIds: updatedApp.assignedToId ? [updatedApp.assignedToId] : undefined,
+        recipientUserIds: [recipient],
         templateVars: { studentName: sName5, universityName: updatedApp.universityName || "" },
         createdSource: updatedApp.createdSource,
       });
@@ -2060,7 +2107,7 @@ router.patch("/applications/:id", requireAuth, requireRole(...STAFF_ROLES, ...AG
         body: `Application for ${sName5} — ${updatedApp.universityName || "University"} has been unlinked from their agent.`,
         actionUrl: `/staff/applications/${updatedApp.id}`,
         icon: "Unlink",
-        recipientUserIds: updatedApp.assignedToId ? [updatedApp.assignedToId] : undefined,
+        recipientUserIds: [recipient],
         templateVars: { studentName: sName5, universityName: updatedApp.universityName || "" },
         createdSource: updatedApp.createdSource,
       });
@@ -2103,16 +2150,22 @@ router.patch("/applications/:id", requireAuth, requireRole(...STAFF_ROLES, ...AG
   res.json(app);
 });
 
-router.post("/applications/bulk-action", requireAuth, requireRole(...STAFF_ROLES), async (req, res): Promise<void> => {
+router.post("/applications/bulk-action", requireAuth, privateSession, requireRole(...STAFF_ROLES), async (req, res): Promise<void> => {
   const user = req.user!;
   const isAdmin = (ADMIN_ROLES as readonly string[]).includes(user.role);
-  const { ids, action, assignedToId, stage } = req.body;
+  const { ids, action, assignedToId, stage } = req.body ?? {};
   if (!Array.isArray(ids) || ids.length === 0) { res.status(400).json({ error: "ids required" }); return; }
   if (ids.length > 500) { res.status(413).json({ error: "A maximum of 500 applications can be changed at once", code: "BULK_APPLICATION_LIMIT" }); return; }
   if (!["delete", "assign", "move", "run_portal_automation"].includes(action)) { res.status(400).json({ error: "Invalid action" }); return; }
-  // Task #494: non-admin may only bulk-assign their own records; delete/move remain admin-only.
-  // run_portal_automation is staff-accessible (same gate as the rest of the Applications
-  // list bulk toolbar) — it only enqueues portal_submissions rows, it never deletes/moves data.
+  const required = ["applications.view", action === "delete" ? "applications.delete" : "applications.edit"];
+  if (action === "move") required.push("applications.change_stage");
+  const permissions = await getEffectivePermissionSet(user);
+  if (!required.every(key => permissions.has(key))) {
+    res.status(403).json({ error: "Permission denied" }); return;
+  }
+  if (ids.some(value => !positiveApplicationCommandId(value) || Number(value) > 2147483647)) {
+    res.status(400).json({ error: "Invalid application selection" }); return;
+  }
   if (!isAdmin && !["assign", "run_portal_automation"].includes(action)) {
     res.status(403).json({ error: "Only admins can bulk delete or move applications" }); return;
   }
@@ -2121,14 +2174,12 @@ router.post("/applications/bulk-action", requireAuth, requireRole(...STAFF_ROLES
   const branchIds = GLOBAL_APPLICATION_STAFF_ROLES.has(user.role)
     ? null : await getVisibleBranchIds(user.id, user.role, user);
   const selectionScope = and(
-    inArray(applicationsTable.id, numericIds), isNull(applicationsTable.deletedAt),
-    branchIds === null ? undefined : applicationInStaffBranchScope(branchIds),
+    inArray(applicationsTable.id, numericIds), staffCommandScope(user, permissions),
   );
   let updated = 0;
   if (action === "delete") {
     updated = await db.transaction(async (tx) => {
-      const existing = await tx.select({ id: applicationsTable.id }).from(applicationsTable)
-        .where(selectionScope).orderBy(asc(applicationsTable.id)).for("update");
+      const { rows: existing } = await lockStaffCommands(tx,req,numericIds,required);
       const liveIds = existing.map(r => r.id);
       if (!liveIds.length) return 0;
       const count = await softDelete(applicationsTable, liveIds, { actorUserId: user.id, tx });
@@ -2147,11 +2198,18 @@ router.post("/applications/bulk-action", requireAuth, requireRole(...STAFF_ROLES
       return count;
     });
   } else if (action === "assign" && assignedToId !== undefined) {
-    const newAssignedToId = assignedToId ? Number(assignedToId) : null;
-    const canCascadeApps = await userHasPermission(user, "records.cascade_assignment");
+    const newAssignedToId = positiveApplicationCommandId(assignedToId);
+    if (assignedToId !== null && (!newAssignedToId || newAssignedToId > 2147483647)) {
+      res.status(400).json({error:"Invalid assignment target"}); return;
+    }
     updated = await db.transaction(async (tx) => {
+      const { rows, grants } = await lockStaffCommands(tx,req,numericIds,required);
+      const eligible = rows.filter(row => isAdmin || row.assignedToId === user.id);
+      if (!eligible.length) return 0;
+      await lockAssignmentTarget(tx,newAssignedToId,eligible);
+      const canCascadeApps = grants.has("records.cascade_assignment");
       const affectedApps = await tx.update(applicationsTable).set({ assignedToId: newAssignedToId, updatedAt: new Date() })
-        .where(and(selectionScope, isAdmin ? undefined : eq(applicationsTable.assignedToId, user.id)))
+        .where(inArray(applicationsTable.id,eligible.map(row => row.id)))
         .returning({ id: applicationsTable.id, studentId: applicationsTable.studentId });
       if (!affectedApps.length) return 0;
       for (const app of affectedApps) await syncPassportRenewalTask(tx, app.id, newAssignedToId);
@@ -2257,6 +2315,8 @@ router.post("/applications/bulk-action", requireAuth, requireRole(...STAFF_ROLES
     const mappedStudentStage = lostCascadeTargets ? null : targetMappedStudentStage;
     for (const app of apps) {
       const moved = await db.transaction(async (tx) => {
+        const {rows} = await lockStaffCommands(tx,req,[app.id],required);
+        if (!rows.length) return false;
         const [saved] = await tx.update(applicationsTable).set({ stage, updatedAt: new Date() })
           .where(and(selectionScope, eq(applicationsTable.id, app.id), sql`${applicationsTable.updatedAt} = ${app.writeVersion}::timestamp`))
           .returning({ id: applicationsTable.id });
@@ -2317,7 +2377,7 @@ router.post("/applications/bulk-action", requireAuth, requireRole(...STAFF_ROLES
     const { queued, skipped } = await enqueuePortalSubmissions({
       applicationIds: allowedIds,
       mode: "real",
-      userId: user.id,
+      request: req,
     });
     await logAudit(
       user.id,
@@ -2335,8 +2395,9 @@ router.post("/applications/bulk-action", requireAuth, requireRole(...STAFF_ROLES
   res.json({ success: true, updated, skipped: numericIds.length - updated });
 });
 
-router.delete("/applications/:id", requireAuth, requirePermission("applications.delete"), requireRole(...STAFF_ROLES), requireAgentStaffPermission("applications"), async (req, res): Promise<void> => {
-  const id = parseInt(String(req.params.id), 10);
+router.delete("/applications/:id", requireAuth, privateSession, requirePermission("applications.delete"), requireRole(...STAFF_ROLES), requireAgentStaffPermission("applications"), async (req, res): Promise<void> => {
+  const id = positiveApplicationCommandId(req.params.id);
+  if (!id || id > 2147483647) { res.status(400).json({error:"Invalid application"}); return; }
   const [existing] = await db
     .select({ id: applicationsTable.id, studentId: applicationsTable.studentId, agentId: applicationsTable.agentId })
     .from(applicationsTable)
@@ -2353,7 +2414,9 @@ router.delete("/applications/:id", requireAuth, requirePermission("applications.
   // Soft-delete the application; cascade soft-delete on documents (which has
   // its own deletedAt). Notes and application_stage_documents are hidden via
   // the parent.deletedAt filter on listing endpoints (no orphan exposure).
-  await db.transaction(async (tx) => {
+  const deleted = await db.transaction(async (tx) => {
+    const {rows:[locked]} = await lockStaffCommands(tx,req,[id],["applications.view","applications.delete"]);
+    if (!locked || locked.studentId !== existing.studentId || locked.agentId !== existing.agentId) return false;
     await softDelete(applicationsTable, [id], { actorUserId: req.user!.id, tx });
     await tx.update(documentsTable)
       .set({ deletedAt: sql`now()` })
@@ -2363,19 +2426,22 @@ router.delete("/applications/:id", requireAuth, requirePermission("applications.
       action: "delete_application",
       resource: "application",
       resourceId: id,
-      changes: JSON.stringify({ soft: true }),
+      changes: JSON.stringify({ soft: true, branchId: locked.branchId }),
       ipAddress: req.ip || null,
     });
+    return true;
   });
+  if (!deleted) { res.status(404).json({error:"Application not found"}); return; }
   res.sendStatus(204);
 });
 
 // Hard-delete (purge) — super_admin only. Permanently removes the row and all
 // child rows. Use only when retention is no longer required.
 router.post("/applications/:id/purge", requireAuth, requireRole("super_admin"), async (req, res): Promise<void> => {
-  const id = parseInt(String(req.params.id), 10);
-  if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
+  const id = positiveApplicationCommandId(req.params.id);
+  if (!id || id > 2147483647) { res.status(400).json({ error: "Invalid id" }); return; }
   const purged = await db.transaction(async (tx) => {
+    await lockWriteActor(tx, req, ["applications.view", "applications.delete"]);
     const [existing] = await tx.select({ id: applicationsTable.id })
       .from(applicationsTable)
       .where(eq(applicationsTable.id, id))
@@ -2401,9 +2467,9 @@ router.post("/applications/:id/purge", requireAuth, requireRole("super_admin"), 
 
 // Lock both sides of the dossier before returning or appending any notes.
 // A current branch never substitutes for a current agency relationship.
-async function lockNoteApplication(tx: DbTx, req: Request, id: number) {
+async function lockNoteApplication(tx: DbTx, req: Request, id: number, required = ["applications.view"]) {
   const user = req.user!;
-  await lockWriteActor(tx, req, ["applications.view"]);
+  const grants = await lockWriteActor(tx, req, required);
   if (user.role === "agent_staff") {
     const [member] = await tx.select({ switches: usersTable.agentStaffPermissions, overrides: usersTable.permissionOverrides })
       .from(usersTable).where(eq(usersTable.id, user.id));
@@ -2414,8 +2480,9 @@ async function lockNoteApplication(tx: DbTx, req: Request, id: number) {
     agentId: applicationsTable.agentId, studentId: applicationsTable.studentId, studentAgentId: studentsTable.agentId,
   }).from(applicationsTable).innerJoin(studentsTable, eq(studentsTable.id, applicationsTable.studentId))
     .where(and(eq(applicationsTable.id, id), isNull(applicationsTable.deletedAt), isNull(studentsTable.deletedAt),
-      GLOBAL_APPLICATION_STAFF_ROLES.has(user.role) ? undefined : eq(studentsTable.branchId, applicationsTable.branchId)))
-    .for("share");
+      eq(studentsTable.branchId, applicationsTable.branchId),
+      isAgentRole(user.role) ? undefined : staffCommandScope(user,grants,true)))
+    .for(required.length > 1 ? "update" : "share");
   if (!app || user.role === "super_admin") return app;
   if (!app.branchId) return;
   if (isAgentRole(user.role)) {
@@ -2531,29 +2598,27 @@ router.post("/applications/:id/notes", requireAuth, requireRole(...STAFF_ROLES, 
 });
 
 router.patch("/applications/:id/origin", requireAuth, requireRole("super_admin", "admin"), async (req, res): Promise<void> => {
-  const id = parseInt(String(req.params.id), 10);
-  if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
-  const { originType, originEntityType, originEntityId, originDisplayName } = req.body;
+  const id = positiveApplicationCommandId(req.params.id);
+  if (!id || id > 2147483647) { res.status(400).json({ error: "Invalid id" }); return; }
+  const { originType, originEntityType, originEntityId, originDisplayName } = req.body ?? {};
   if (!originType || !["direct", "agent", "sub_agent"].includes(originType)) {
     res.status(400).json({ error: "originType must be direct, agent, or sub_agent" });
     return;
   }
-  const [existing] = await db.select().from(applicationsTable).where(and(eq(applicationsTable.id, id), isNull(applicationsTable.deletedAt)));
-  if (!existing) { res.status(404).json({ error: "Application not found" }); return; }
-
-  const oldOrigin = { originType: existing.originType, originEntityType: existing.originEntityType, originEntityId: existing.originEntityId, originDisplayName: existing.originDisplayName };
-
-  const [updated] = await db.transaction(async (tx) => {
-    const [updated] = await tx.update(applicationsTable).set({
-    originType,
-    originEntityType: originEntityType || null,
-    originEntityId: originEntityId || null,
-    originDisplayName: originDisplayName || null,
-    originLocked: true,
-  }).where(eq(applicationsTable.id, id)).returning();
-    await writeAuditInTransaction(tx, req.user!.id, "override_origin", "application", id, { old: oldOrigin, new: { originType, originEntityType, originEntityId, originDisplayName } }, req.ip);
-    return [updated];
+  const updated = await db.transaction(async tx => {
+    const { rows } = await lockStaffCommands(tx,req,[id],["applications.view","applications.edit"]);
+    if (!rows.length) return;
+    const [existing] = await tx.select().from(applicationsTable).where(eq(applicationsTable.id,id));
+    const oldOrigin = { originType: existing.originType, originEntityType: existing.originEntityType, originEntityId: existing.originEntityId };
+    const [saved] = await tx.update(applicationsTable).set({
+      originType, originEntityType: originEntityType || null, originEntityId: originEntityId || null,
+      originDisplayName: originDisplayName || null, originLocked: true,
+    }).where(eq(applicationsTable.id, id)).returning();
+    await writeAuditInTransaction(tx,req.user!.id,"override_origin","application",id,
+      {old:oldOrigin,new:{originType,originEntityType,originEntityId},branchId:existing.branchId},req.ip);
+    return saved;
   });
+  if (!updated) { res.status(404).json({error:"Application not found"}); return; }
   res.json(updated);
 });
 
