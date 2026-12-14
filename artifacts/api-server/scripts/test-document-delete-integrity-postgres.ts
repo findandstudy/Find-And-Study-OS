@@ -216,7 +216,7 @@ test("document boundaries, delete races and atomic audit on real PostgreSQL", as
         assert.equal(await state(),"missing_docs");
 
         const fn = "test_review_" + run.replaceAll("-","");
-        await pool.query(`CREATE FUNCTION ${fn}() RETURNS trigger LANGUAGE plpgsql AS $ BEGIN IF NEW.action='auto_stage_advance_missing_docs_fulfilled' THEN RAISE EXCEPTION 'TEST INJECTED'; END IF; RETURN NEW; END $; CREATE TRIGGER ${fn} BEFORE INSERT ON audit_logs FOR EACH ROW EXECUTE FUNCTION ${fn}()`);
+        await pool.query(`CREATE FUNCTION ${fn}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action='auto_stage_advance_missing_docs_fulfilled' THEN RAISE EXCEPTION 'TEST INJECTED'; END IF; RETURN NEW; END $$; CREATE TRIGGER ${fn} BEFORE INSERT ON audit_logs FOR EACH ROW EXECUTE FUNCTION ${fn}()`);
         try {
           assert.equal((await review(second)).status,500);
           assert.equal((await note(custom.id)).fulfilled_at,null);
@@ -234,6 +234,34 @@ test("document boundaries, delete races and atomic audit on real PostgreSQL", as
       } finally {
         await db.update(usersTable).set({permissionOverrides:before}).where(eq(usersTable.id,branchAdmin.id));
       }
+    });
+    await t.test("a pending mandatory response and an approved sibling cannot start a parked application", async () => {
+      const { eq } = await import("drizzle-orm");
+      const { catalogOptionsTable,degreeDocumentRequirementsTable } = await import("@workspace/db");
+      const { reEvaluateMandatoryDocs } = await import("../src/lib/mandatoryDocs");
+      const [student] = await db.insert(studentsTable).values({
+        firstName:"TEST review",lastName:run,branchId:branchA.id,assignedToId:staff.id,
+      }).returning();
+      const degree = "degree-" + run.slice(0,8);
+      const [opt] = await db.insert(catalogOptionsTable).values({category:"degree",value:degree}).returning();
+      await db.insert(degreeDocumentRequirementsTable).values({catalogOptionId:opt.id,documentType:"passport",mandatory:true});
+      const primary = await stageFile(student.id);
+      const sibling = await stageFile(student.id);
+      const appId = primary.application.id;
+      await db.update(applicationsTable).set({level:degree,stage:"missing_docs"}).where(eq(applicationsTable.id,appId));
+      const [pending] = await db.insert(documentsTable).values([
+        {studentId:student.id,applicationId:appId,type:"passport",name:"Test",fileUrl:"https://example.invalid/test",status:"pending"},
+        {studentId:student.id,applicationId:sibling.application.id,type:"passport",name:"Test",fileUrl:"https://example.invalid/test",status:"approved"},
+        {studentId:student.id,type:"other",name:"Other",fileUrl:"https://example.invalid/other",status:"approved"},
+      ]).returning();
+      assert.equal(await reEvaluateMandatoryDocs(appId,admin.id),false);
+      const url = "/api/documents/"+pending.id;
+      assert.equal((await call("PATCH",url,{fileUrl:"https://example.invalid/new",status:"approved"},true)).status,409);
+      assert.equal((await call("PATCH",url,{status:"approved"},true)).status,200);
+      assert.equal(await reEvaluateMandatoryDocs(appId,admin.id),true);
+      assert.equal(await reEvaluateMandatoryDocs(appId,admin.id),false);
+      const approval = (await pool.query("SELECT reviewed_by,status FROM documents WHERE id=$1",[pending.id])).rows[0];
+      assert.deepEqual(approval,{reviewed_by:admin.id,status:"approved"});
     });
     await t.test("stage upload stops when another visible student becomes the owner during validation", async () => {
       const { pipelineStagesTable } = await import("@workspace/db");

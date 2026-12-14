@@ -571,6 +571,11 @@ router.post("/documents", requireAuth, requireAgentStaffPermission("documents"),
       await tx.update(documentsTable).set({ deletedAt: new Date() }).where(and(
         eq(documentsTable.studentId, resolvedStudentId), eq(documentsTable.type, type),
         scopeCondition, isNull(documentsTable.deletedAt),
+        // Keep a submitted response reviewable until the reviewer rejects
+        // it or an authorized operator removes it explicitly.
+        targetApplicationId ? sql`NOT EXISTS (SELECT 1 FROM application_stage_documents n
+          WHERE n.application_id=${targetApplicationId} AND n.is_missing_doc_note
+            AND n.fulfilled_at IS NULL AND n.responded_document_id=${documentsTable.id})` : undefined,
       ));
     }
     const [inserted] = await tx.insert(documentsTable).values({
@@ -951,7 +956,7 @@ router.patch("/documents/:id", requireAuth, requireRole(...STAFF_ROLES), readDoc
     const permissions = await lockWriteActor(tx, req, required);
     if (binding.student && !studentBindings.has(binding.student.id)) studentBindings.set(binding.student.id, binding.student);
     await lockDocumentTargets(tx, req, permissions, studentBindings, [existingDoc, binding], false, updates.status === "approved");
-    const review = updates.status !== undefined ? { reviewedBy: updates.status === "pending" ? null : req.user!.id } : {};
+    const review = updates.status !== undefined && updates.status !== existingDoc.status ? { reviewedBy: updates.status === "pending" ? null : req.user!.id } : {};
     const [changed] = await tx.update(documentsTable).set({ ...updates, ...review })
       .where(and(authorizedDocumentBinding(existingDoc), sql`xmin::text = ${existingDoc.rev}`)).returning(documentFields(permissions));
     if (!changed) throw new DocumentBindingChanged();
