@@ -36,7 +36,10 @@ test("shared API validation, AI persistence and manager-only catalog definitions
  assert.match(source("routes/catalog"),/grading-systems\/defaults", requireAuth, requireRole\(\.\.\.MANAGER_ROLES\)/);
  assert.match(source("routes/catalog"),/updateCatalogOption\(tx, id, req\.body/);
  assert.match(source("lib/catalogOptionWrites"),/denominator is immutable/);
- assert.match(source("routes/student-document-intake"),/normalizeExtractedGpa\(raw.gpaRaw/);
+ assert.match(source("routes/student-document-intake"),/await normalizeApplicationDocumentDraft\(raw,\s*exams,\s*grades\)/);
+ const review = source("lib/applicationDocumentReview");
+ assert.match(review,/const gpaSource = raw\.gpaRaw \?\? raw\.gpa/);
+ assert.match(review,/normalizeExtractedGpa\([\s\S]*?raw\.gpaRaw == null \? raw\.gpaScale : undefined,\s*grades,/);
  assert.match(source("routes/student-document-intake"),/invalidGpaPath\(changes, definitions.filter/);
  assert.doesNotMatch(source("lib/educationAutoExtract"),/\.update\(studentsTable\)|\.insert\(studentEducationRecordsTable\)|messages\.create/);
  assert.doesNotMatch(source("routes/ai-extract"),/\.insert\(educationRecordsTable\)|\.update\(studentsTable\)/);

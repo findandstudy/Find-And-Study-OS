@@ -801,9 +801,16 @@ test("Pages draft and preview HTTP routes enforce roles and use current PostgreS
         .status,
       200,
     );
+    const title = `${country} | Find & Study`;
+    const description = `Explore ${country}, compare study options and plan your next step with Find & Study.`;
+    const publishedContent = {
+      ...content,
+      seoMode: "auto",
+      seo: { title, description, ogTitle: title, ogDescription: description, twitterTitle: title, twitterDescription: description },
+    };
     assert.deepEqual(
       await readPublishedDetailContent("destination", countryId, "en"),
-      content,
+      publishedContent,
     );
     assert.equal(
       await readPublishedDetailContent("destination", countryId, "tr"),
@@ -833,7 +840,7 @@ test("Pages draft and preview HTTP routes enforce roles and use current PostgreS
     );
     assert.deepEqual(
       await readPublishedDetailContent("destination", countryId, "en"),
-      content,
+      publishedContent,
       "new draft preserves approved version",
     );
     const nextDraft = await (
@@ -895,7 +902,7 @@ test("Pages draft and preview HTTP routes enforce roles and use current PostgreS
     );
     assert.deepEqual(
       await readPublishedDetailContent("destination", countryId, "en"),
-      content,
+      publishedContent,
     );
   } finally {
     await new Promise<void>((resolve, reject) =>

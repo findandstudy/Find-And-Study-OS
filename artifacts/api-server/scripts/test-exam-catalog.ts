@@ -50,7 +50,9 @@ test("self/staff/agent/education/public/AI persistence routes retain server vali
   assert.match(catalog,/updateCatalogOption\(tx, id, req\.body/);
   assert.match(readFileSync(new URL("../src/lib/catalogOptionWrites.ts", import.meta.url),"utf8"),/code is immutable/);
   assert.match(catalog,/Deactivate an exam instead of deleting/);
-  assert.match(route("student-document-intake"),/await normalizeExtractedExamScore/);
+  assert.match(route("student-document-intake"),/await normalizeApplicationDocumentDraft\(raw,\s*exams,\s*grades\)/);
+  assert.match(readFileSync(new URL("../src/lib/applicationDocumentReview.ts", import.meta.url),"utf8"),/normalizeExtractedExamScore\(examSource, exams\)/);
+  assert.match(route("student-document-intake"),/invalidExamPath\(changes, definitions\.filter/);
   assert.doesNotMatch(route("ai-extract"),/\.insert\(educationRecordsTable\)/);
 });
 
