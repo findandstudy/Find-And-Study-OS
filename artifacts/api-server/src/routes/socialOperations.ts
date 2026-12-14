@@ -1,3 +1,4 @@
+import { logOperationalError } from "../lib/operationalLog";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { readBoundedDocumentStream } from "../lib/documentByteLimits";
 import { Router, type IRouter, type Response } from "express";
@@ -367,7 +368,7 @@ function sendFailure(res: Response, error: unknown): void {
   const code =
     error instanceof Error ? error.message : "SOCIAL_OPERATIONS_FAILED";
   const status = failureStatus(error);
-  if (status === 500) console.error("[social-operations] request failed");
+  if (status === 500) logOperationalError("http.request_failed", error, status);
   const publicCode = status === 500 ? "SOCIAL_OPERATIONS_FAILED" : code;
   res.status(status).json({ error: publicCode, code: publicCode });
 }

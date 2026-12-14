@@ -1,5 +1,5 @@
 import { CrmApprovalRequired, type LoginAccess } from "../lib/crmCeiling";
-import { intakeBranch, requireActiveBranch } from "../lib/branchAssignment";
+import { branchRequired, intakeBranch, requireActiveBranch } from "../lib/branchAssignment";
 import { publicRegistrationConditions } from "../lib/publicCatalogQueryPolicy";
 import { getCurrentSeason } from "../lib/season";
 import { admissionRuleSelection } from "../lib/applicationEligibilityRepository";
@@ -185,6 +185,7 @@ function generateVerificationCode(): string {
 
 function buildVerificationCodeEmail(firstName: string, code: string): { subject: string; html: string; text: string } {
   const subject = "Your Verification Code — Find And Study OS";
+  const display = firstName.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
   const html = `<!DOCTYPE html>
 <html>
 <head><meta charset="utf-8"></head>
@@ -197,7 +198,7 @@ function buildVerificationCodeEmail(firstName: string, code: string): { subject:
     <div style="padding:32px;">
       <h2 style="margin:0 0 16px;color:#111827;font-size:20px;">Verify Your Email</h2>
       <p style="margin:0 0 24px;color:#374151;font-size:15px;line-height:1.6;">
-        Hi ${firstName}, use the code below to verify your email address. This code expires in 15 minutes.
+        Hi ${display}, use the code below to verify your email address. This code expires in 15 minutes.
       </p>
       <div style="text-align:center;margin:0 0 24px;">
         <div style="display:inline-block;background:#f0f0ff;border:2px solid #6366f1;border-radius:12px;padding:16px 32px;letter-spacing:8px;font-size:32px;font-weight:700;color:#6366f1;">${code}</div>
@@ -436,7 +437,7 @@ router.post("/auth/register", async (req: Request, res: Response) => {
   const [existing] = await db.select().from(usersTable).where(eq(usersTable.email, normalizedEmail));
   if (existing) {
     if (existing.role !== "student") {
-      res.status(409).json({ error: "This email is already in use by a staff/admin account" });
+      res.status(409).json({ error: "An account with this email already exists" });
       return;
     }
 
@@ -446,16 +447,20 @@ router.post("/auth/register", async (req: Request, res: Response) => {
       const hash = await bcrypt.hash(password, 10);
       const code = generateVerificationCode();
       const restored = await db.transaction(async tx => {
-        const [archived] = await tx.select({ id: studentsTable.id }).from(studentsTable).where(and(
-          eq(studentsTable.id, archivedStudent.id), eq(studentsTable.userId, existing.id),
-          isNotNull(studentsTable.deletedAt),
-        )).for("update");
-        if (!archived) return false;
         const [account] = await tx.select().from(usersTable).where(and(
           eq(usersTable.id, existing.id), eq(usersTable.email, normalizedEmail),
           eq(usersTable.role, "student"), isNull(usersTable.deletedAt),
         )).for("update");
         if (!account || account.passwordHash !== existing.passwordHash) return false;
+        const archives = await tx.select({ id: studentsTable.id, branchId: studentsTable.branchId,
+          email: studentsTable.email }).from(studentsTable).where(and(
+          eq(studentsTable.userId, existing.id), isNotNull(studentsTable.deletedAt),
+        )).limit(2).for("update");
+        const [archived] = archives;
+        if (archives.length !== 1 || archived.id !== archivedStudent.id ||
+            archived.email?.trim().toLowerCase() !== normalizedEmail || !archived.branchId ||
+            (account.branchId !== null && account.branchId !== archived.branchId)) return false;
+        await requireActiveBranch(tx, archived.branchId);
         const [active] = await tx.select({ id: studentsTable.id }).from(studentsTable)
           .where(and(eq(studentsTable.userId, account.id), isNull(studentsTable.deletedAt))).limit(1);
         if (active) return false;
@@ -477,6 +482,8 @@ router.post("/auth/register", async (req: Request, res: Response) => {
         }).where(eq(usersTable.id, account.id));
         await revokeAccountAccess(tx, account.id);
         await tx.update(studentsTable).set({ deletedAt: null, deletedBy: null }).where(eq(studentsTable.id, archived.id));
+        await tx.insert(auditLogsTable).values({ userId: account.id, action: "auth.registration_restore_pending",
+          resource: "student", resourceId: archived.id, changes: JSON.stringify({branchId:archived.branchId}) });
         if (matchingProfile?.success) {
           const profile = {
             ...matchingProfile.data,
@@ -561,9 +568,81 @@ router.post("/auth/register", async (req: Request, res: Response) => {
   });
 });
 
+// Both paths hold the account row lock until the verification and related
+// CRM writes commit. No existing dossier is selected by email.
+async function provisionVerifiedRegistration(
+  tx: Parameters<Parameters<typeof db.transaction>[0]>[0], user: typeof usersTable.$inferSelect, method: "code" | "link",
+) {
+  let createdLead: typeof leadsTable.$inferSelect | undefined;
+  if (user.role === "student" && user.email) {
+    const [profile] = await tx.select().from(studentRegistrationProfilesTable)
+      .where(eq(studentRegistrationProfilesTable.userId, user.id)).limit(1).for("share");
+    // A link issued for a different onboarding flow must not create CRM data.
+    if (method === "link" && !profile) return;
+    const season = await getCurrentSeason(tx);
+    const dossiers = await tx.select({ branchId: studentsTable.branchId }).from(studentsTable)
+      .where(and(eq(studentsTable.userId, user.id), isNull(studentsTable.deletedAt))).limit(2).for("share");
+    const [prior] = dossiers;
+    if (dossiers.length > 1 || (prior && user.branchId !== null && user.branchId !== prior.branchId))
+      throw branchRequired();
+    const branchId = prior ? await requireActiveBranch(tx, prior.branchId) : await intakeBranch(tx, null, user.branchId);
+    if (profile) {
+      const [country] = profile.nationalityCode
+        ? await tx.select({ name: countriesTable.name }).from(countriesTable).where(eq(countriesTable.code, profile.nationalityCode)).limit(1)
+        : [];
+      if (!prior) {
+        await tx.insert(studentsTable).values({
+          season, branchId,
+          userId: user.id,
+          firstName: toLatinUpper((user.firstName || "").trim()).slice(0, 100) || "STUDENT",
+          lastName: toLatinUpper((user.lastName || "").trim()).slice(0, 100) || "REGISTRATION",
+          email: user.email.slice(0, 255),
+          phone: user.phone ? normalizePhoneField(user.phone).slice(0, 30) : null,
+          phoneE164: toE164(user.phone ? normalizePhoneField(user.phone) : null),
+          nationality: country?.name ?? profile.nationalityCode,
+          interestedLevel: profile.targetEducationLevel,
+          ...registrationScoreSnapshot(profile, await loadGradingSystems(tx), await loadExams(tx)),
+          ...directOrigin(),
+        });
+      }
+    }
+    const [existingLead] = await tx
+      .select({ id: leadsTable.id })
+      .from(leadsTable)
+      .where(and(eq(leadsTable.email, user.email), isNull(leadsTable.deletedAt)))
+      .limit(1);
+    if (!existingLead) {
+      const phone = user.phone ? normalizePhoneField(user.phone).slice(0, 30) : null;
+      [createdLead] = await tx.insert(leadsTable).values({
+        branchId,
+        season,
+        firstName: toLatinUpper((user.firstName || "").trim()).slice(0, 100) || "STUDENT",
+        lastName: toLatinUpper((user.lastName || "").trim()).slice(0, 100) || "REGISTRATION",
+        email: user.email.slice(0, 255),
+        phone,
+        phoneE164: toE164(phone),
+        source: "student_registration",
+        status: "new",
+        ...directOrigin(),
+      }).returning();
+    }
+  }
+  return createdLead;
+}
+
+async function assignRegisteredLead(createdLead: typeof leadsTable.$inferSelect | undefined, ip?: string) {
+  if (createdLead) {
+    try {
+      await applyLeadAssignmentRules(createdLead, ip);
+    } catch {
+      console.error("[AUTH VERIFY-EMAIL] Lead assignment could not be completed");
+    }
+  }
+}
+
 router.post("/auth/verify-email", async (req: Request, res: Response) => {
   const { email, code } = req.body ?? {};
-  if (typeof email !== "string" || typeof code !== "string" || !/^\d{6}$/.test(code.trim())) {
+  if (typeof email !== "string" || !email.trim() || email.length > 320 || typeof code !== "string" || !/^\d{6}$/.test(code.trim())) {
     res.status(400).json({ error: "Email and verification code are required" });
     return;
   }
@@ -595,7 +674,7 @@ router.post("/auth/verify-email", async (req: Request, res: Response) => {
         eq(emailVerificationCodesTable.code, code.trim()),
         eq(emailVerificationCodesTable.used, false),
         isNull(emailVerificationCodesTable.token),
-        gt(emailVerificationCodesTable.expiresAt, new Date()),
+        gt(emailVerificationCodesTable.expiresAt, sql`clock_timestamp()`),
       )).returning({ id: emailVerificationCodesTable.id });
     if (!consumed) return null;
     await tx.update(emailVerificationCodesTable).set({ used: true })
@@ -608,55 +687,7 @@ router.post("/auth/verify-email", async (req: Request, res: Response) => {
       activationPending: account.activationPending && !activate,
       emailVerificationToken: null,
     }).where(eq(usersTable.id, account.id)).returning();
-    let createdLead: typeof leadsTable.$inferSelect | undefined;
-    if (user.role === "student" && user.email) {
-      const season = await getCurrentSeason(tx);
-      const [prior] = await tx.select({ branchId: studentsTable.branchId }).from(studentsTable)
-        .where(and(eq(studentsTable.userId, user.id), isNull(studentsTable.deletedAt))).limit(1).for("share");
-      const branchId = prior ? await requireActiveBranch(tx, prior.branchId) : await intakeBranch(tx);
-      const [profile] = await tx.select().from(studentRegistrationProfilesTable)
-        .where(eq(studentRegistrationProfilesTable.userId, user.id)).limit(1);
-      if (profile) {
-        const [country] = profile.nationalityCode
-          ? await tx.select({ name: countriesTable.name }).from(countriesTable).where(eq(countriesTable.code, profile.nationalityCode)).limit(1)
-          : [];
-        if (!prior) {
-          await tx.insert(studentsTable).values({
-            season, branchId,
-            userId: user.id,
-            firstName: toLatinUpper((user.firstName || "").trim()).slice(0, 100) || "STUDENT",
-            lastName: toLatinUpper((user.lastName || "").trim()).slice(0, 100) || "REGISTRATION",
-            email: user.email.slice(0, 255),
-            phone: user.phone ? normalizePhoneField(user.phone).slice(0, 30) : null,
-            phoneE164: toE164(user.phone ? normalizePhoneField(user.phone) : null),
-            nationality: country?.name ?? profile.nationalityCode,
-            interestedLevel: profile.targetEducationLevel,
-            ...registrationScoreSnapshot(profile, await loadGradingSystems(), await loadExams()),
-            ...directOrigin(),
-          });
-        }
-      }
-      const [existingLead] = await tx
-        .select({ id: leadsTable.id })
-        .from(leadsTable)
-        .where(and(eq(leadsTable.email, user.email), isNull(leadsTable.deletedAt)))
-        .limit(1);
-      if (!existingLead) {
-        const phone = user.phone ? normalizePhoneField(user.phone).slice(0, 30) : null;
-        [createdLead] = await tx.insert(leadsTable).values({
-          branchId,
-          season,
-          firstName: toLatinUpper((user.firstName || "").trim()).slice(0, 100) || "STUDENT",
-          lastName: toLatinUpper((user.lastName || "").trim()).slice(0, 100) || "REGISTRATION",
-          email: user.email.slice(0, 255),
-          phone,
-          phoneE164: toE164(phone),
-          source: "student_registration",
-          status: "new",
-          ...directOrigin(),
-        }).returning();
-      }
-    }
+    const createdLead = await provisionVerifiedRegistration(tx, user, "code");
     await tx.insert(auditLogsTable).values({
       userId: user.id, action: "auth.email_verify", resource: "user", resourceId: user.id,
       changes: JSON.stringify({ method: "code" }), ipAddress: req.ip ?? null,
@@ -677,13 +708,7 @@ router.post("/auth/verify-email", async (req: Request, res: Response) => {
     return;
   }
   const { user, createdLead } = confirmed;
-  if (createdLead) {
-    try {
-      await applyLeadAssignmentRules(createdLead, req.ip);
-    } catch {
-      console.error("[AUTH VERIFY-EMAIL] Lead assignment could not be completed");
-    }
-  }
+  await assignRegisteredLead(createdLead, req.ip);
   if (confirmed.sid) {
     setSessionCookie(req, res, confirmed.sid);
     res.set("Cache-Control","private, no-store");
@@ -695,7 +720,7 @@ router.post("/auth/verify-email", async (req: Request, res: Response) => {
 
 router.post("/auth/resend-code", async (req: Request, res: Response) => {
   const { email } = req.body ?? {};
-  if (typeof email !== "string" || !email.trim()) {
+  if (typeof email !== "string" || !email.trim() || email.length > 320) {
     res.status(400).json({ error: "Email is required" });
     return;
   }
@@ -731,13 +756,8 @@ router.post("/auth/resend-code", async (req: Request, res: Response) => {
     });
     return account;
   });
-  if (!user) {
+  if (!user || user.emailVerified) {
     res.json({ message: "If an account exists, a new code has been sent." });
-    return;
-  }
-
-  if (user.emailVerified) {
-    res.status(400).json({ error: "Email is already verified" });
     return;
   }
 
@@ -748,7 +768,7 @@ router.post("/auth/resend-code", async (req: Request, res: Response) => {
     console.error("[EMAIL VERIFICATION] Failed to send verification email:", err);
   }
 
-  res.json({ message: "A new verification code has been sent to your email." });
+  res.json({ message: "If an account exists, a new code has been sent." });
 });
 
 router.post("/auth/forgot-password", async (req: Request, res: Response) => {
@@ -921,18 +941,21 @@ router.get("/auth/verify-email-token/:token", async (req: Request, res: Response
   }
 
   const rawToken = String(token);
+  res.set("Cache-Control","private, no-store");
+  res.set("Referrer-Policy","no-referrer");
   const verifiedEmail = await findEmailVerificationRecipient(rawToken);
+  if (!verifiedEmail) {
+    res.redirect("/login?verifyError=invalid");
+    return;
+  }
   const user = await db.transaction(async tx => {
-    // Transitional compatibility for raw links on recently created accounts.
-    const identity = verifiedEmail
-      ? eq(usersTable.email, verifiedEmail)
-      : and(eq(usersTable.emailVerificationToken, rawToken),
-            gt(usersTable.createdAt, new Date(Date.now() - 7 * 24 * 60 * 60 * 1000)));
     const [account] = await tx.select().from(usersTable).where(and(
-      identity, isNull(usersTable.deletedAt), eq(usersTable.emailVerified, false),
+      eq(usersTable.email, verifiedEmail), isNull(usersTable.deletedAt), eq(usersTable.emailVerified, false),
       or(eq(usersTable.isActive, true), eq(usersTable.activationPending, true)),
     )).for("update");
-    if (!account || (verifiedEmail && !await consumeEmailVerificationToken(rawToken, verifiedEmail, tx))) return null;
+    if (!account || !await consumeEmailVerificationToken(rawToken, verifiedEmail, tx)) return null;
+    await tx.update(emailVerificationCodesTable).set({used:true})
+      .where(and(eq(emailVerificationCodesTable.email,verifiedEmail),eq(emailVerificationCodesTable.used,false)));
     const activate = account.activationPending && account.role === "student" && Boolean(account.passwordHash);
     await tx.update(usersTable).set({
       emailVerified: true,
@@ -944,18 +967,20 @@ router.get("/auth/verify-email-token/:token", async (req: Request, res: Response
       userId: account.id, action: "auth.email_verify", resource: "user", resourceId: account.id,
       changes: JSON.stringify({ method: "token" }), ipAddress: req.ip ?? null,
     });
-    return account.id;
+    return { createdLead: await provisionVerifiedRegistration(tx, account, "link") };
   });
   if (!user) {
     res.redirect("/login?verifyError=invalid");
     return;
   }
 
+  await assignRegisteredLead(user.createdLead, req.ip);
   res.redirect("/login?verified=true");
 });
 
 router.post("/auth/resend-verification-email", async (req: Request, res: Response) => {
-  const emailParam = req.body?.email?.toLowerCase?.()?.trim?.();
+  const input = req.body?.email;
+  const emailParam = typeof input === "string" && input.length <= 320 ? input.trim().toLowerCase() : undefined;
 
   if (!req.user && !emailParam) {
     res.status(401).json({ error: "Authentication required" });

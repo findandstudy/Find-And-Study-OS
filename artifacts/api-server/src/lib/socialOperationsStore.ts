@@ -2,6 +2,7 @@ import type { Request } from "express";
 import { discardAfterRollback } from "./rollbackConnection";
 import type { PoolClient } from "pg";
 import { pool } from "@workspace/db";
+import { DrizzleQueryError } from "drizzle-orm";
 import {
   resolveSocialOperationsConfiguration,
   type SocialOperationsMode,
@@ -227,10 +228,12 @@ async function runSocialOperationsContext<T>(
 }
 
 function retryableTransactionError(error: unknown): boolean {
-  const code =
-    typeof error === "object" && error !== null && "code" in error
-      ? String((error as { code?: unknown }).code ?? "")
-      : "";
+  // A query executed by Drizzle wraps the original pg error in cause. A
+  // concurrent session touch can defeat FOR SHARE under SERIALIZABLE. Retry
+  // only aborted database transactions, with fresh actor and permission checks.
+  const pg = error instanceof DrizzleQueryError
+    ? error.cause : error;
+  const code = (pg as { code?: unknown } | null)?.code;
   return code === "40001" || code === "40P01";
 }
 

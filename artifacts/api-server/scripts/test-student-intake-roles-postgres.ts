@@ -82,6 +82,43 @@ test("student intake through real HTTP and disposable accounts", async t => {
     assert.equal((await read(archived.id)).userId,null);
     assert.ok((await read(archived.id)).deletedAt);
   });
+  await t.test("a verification link creates the same single owned student as a code and invalidates all stale proofs", async ()=>{
+    const { issueEmailVerificationToken }=await import("../src/lib/emailVerificationToken");
+    const form={...person(),password:randomUUID()+"Aa1!",matchingProfile:{targetEducationLevel:"Bachelor"}};
+    assert.equal((await post("/auth/register",form)).status,201);
+    const [user]=await db.select().from(usersTable).where(eq(usersTable.email,form.email));
+    const [code]=await db.select().from(emailVerificationCodesTable).where(eq(emailVerificationCodesTable.email,form.email));
+    const open=async (value:string)=>{
+      const response=await fetch(origin+"/api/auth/verify-email-token/"+value,{redirect:"manual"});
+      assert.equal(response.status,302);
+      assert.equal(response.headers.get("referrer-policy"),"no-referrer");
+      assert.match(response.headers.get("cache-control")??"",/no-store/);
+      return response.headers.get("location");
+    };
+    const raw=randomUUID();
+    await db.update(usersTable).set({emailVerificationToken:raw}).where(eq(usersTable.id,user.id));
+    assert.equal(await open(raw),"/login?verifyError=invalid");
+    const token=await issueEmailVerificationToken(form.email);
+    const locations=await Promise.all([open(token),open(token)]);
+    assert.deepEqual(locations.sort(),["/login?verified=true","/login?verifyError=invalid"].sort());
+    const rows=await db.select().from(studentsTable).where(eq(studentsTable.userId,user.id));
+    assert.equal(rows.length,1);
+    assert.equal(rows[0].branchId,local.id);
+    assert.equal(rows[0].email,form.email);
+    assert.equal((await db.select().from(leadsTable).where(eq(leadsTable.email,form.email))).length,1);
+    assert.equal((await post("/auth/verify-email",{email:form.email,code:code.code})).status,400);
+    assert.ok((await db.select().from(emailVerificationCodesTable).where(eq(emailVerificationCodesTable.email,form.email))).every(row=>row.used));
+  });
+  await t.test("a new registration cannot pick an archived profile from another branch",async()=>{
+    const form={...person(),password:randomUUID()+"Aa9!"};
+    const bcrypt=(await import("bcryptjs")).default;
+    const [account]=await db.insert(usersTable).values({...person(),email:form.email,role:"student",branchId:local.id,
+      passwordHash:await bcrypt.hash(form.password,10),isActive:true,emailVerified:true}).returning();
+    const [archived]=await db.insert(studentsTable).values({...person(),email:form.email,userId:account.id,branchId:away.id,deletedAt:new Date()}).returning();
+    assert.equal((await post("/auth/register",form)).status,409);
+    assert.ok((await read(archived.id)).deletedAt);
+    assert.ok((await db.select().from(usersTable).where(eq(usersTable.id,account.id)))[0].emailVerified);
+  });
   for(const [who,agencyId,kind] of [[admin,null,"direct"],[staff,null,"direct"],[main.owner,main.id,"agent"],
     [sub.owner,sub.id,"sub_agent"],[main.member,main.id,"agent"],[sub.member,sub.id,"sub_agent"]] as const){
     await t.test(who.role+" creates a "+kind+" record with correct ownership",async()=>{

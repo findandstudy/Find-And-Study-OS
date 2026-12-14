@@ -122,6 +122,16 @@ test("staging access boundaries with disposable organisations and sessions", asy
     }
     Object.assign(env,config);
     try {
+      // Force a real serialization conflict between the actor snapshot and
+      // the first lock. The second attempt must acquire a fresh context.
+      const { withSocialOperationsContext }=await import("../src/lib/socialOperationsStore");
+      const { lockInteractiveActor }=await import("../src/lib/writeAuthority");
+      let attempts=0;
+      await withSocialOperationsContext(root.id,"read",async c=>{
+        if (++attempts===1) await pool.query("UPDATE users SET is_active = is_active WHERE id=$1",[root.id]);
+        assert.equal((await lockInteractiveActor(c,req)).actor.id,root.id);
+      });
+      assert.equal(attempts,2);
       assert.equal((await request(root,"/social/accounts")).status,200);
       assert.equal((await request(root,"/social/ad-campaigns")).status,200);
       const reviewPath="/social/ad-operations/"+randomUUID()+"/review";

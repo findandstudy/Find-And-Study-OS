@@ -275,7 +275,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/auth.ts",
-      "sha256": "ec7eb11b873c3c4090bd2750a4d271ff8d2336e5fe40456ca2561fc0f417160f",
+      "sha256": "7630cf1e6dc81f539ba43b58d0eb99b234a50f9c36906423f613840fe2793b7f",
       "routeRegistrations": 11,
       "requireAuth": 0,
       "requireRole": 0,
@@ -1145,7 +1145,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/socialAdvertising.ts",
-      "sha256": "ef64635116eea493124806cc73a3245b34180b935f0a204e5e224b13ec1e438e",
+      "sha256": "4839f30d33b91f56679d0435d1881cdb96127b238cac2af0a7522b5d56e39ccc",
       "routeRegistrations": 6,
       "requireAuth": 7,
       "requireRole": 0,
@@ -1160,7 +1160,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/socialOperations.ts",
-      "sha256": "99062f0393ead4c51cab8ad054f0ae7ad27d6407c28fe135fd32e6ec58e1d889",
+      "sha256": "9278bfa4349ff57094f0a0d318349e8bdda11b6ff908e4d48890ca11c08543a2",
       "routeRegistrations": 25,
       "requireAuth": 26,
       "requireRole": 0,

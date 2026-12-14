@@ -1188,7 +1188,7 @@
     },
     {
       "path": "artifacts/api-server/src/lib/socialOperationsStore.ts",
-      "reviewSha256": "64dc64e57d1cd448ce4317524825520e1598b5df1628cefdaf5fda4af929cc28",
+      "reviewSha256": "4ff8b4160c9a6882ebf3e833cbbea8a74ab507d9c4a64033f92851729da317da",
       "ownership": "tenant_owned",
       "enforcement": "db_enforced",
       "risk": "high",

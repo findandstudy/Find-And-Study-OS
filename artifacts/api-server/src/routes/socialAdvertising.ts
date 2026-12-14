@@ -1,3 +1,4 @@
+import { logOperationalError } from "../lib/operationalLog";
 import { Router, type IRouter, type Response } from "express";
 import { z } from "zod";
 import { requireAuth, requirePermission, logAudit } from "../lib/auth";
@@ -165,7 +166,7 @@ function failureStatus(error: unknown): number {
 function sendFailure(res: Response, error: unknown): void {
   const code = error instanceof Error ? error.message : "SOCIAL_AD_FAILED";
   const status = failureStatus(error);
-  if (status === 500) console.error("[social-advertising] request failed");
+  if (status === 500) logOperationalError("http.request_failed", error, status);
   const publicCode = status === 500 ? "SOCIAL_AD_FAILED" : code;
   res.status(status).json({ error: publicCode, code: publicCode });
 }

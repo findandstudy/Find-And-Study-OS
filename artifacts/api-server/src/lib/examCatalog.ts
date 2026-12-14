@@ -36,7 +36,7 @@ export async function normalizeExtractedExamScore(raw: unknown, options?: ExamOp
   return matches.length===1?matches[0]:null;
 }
 
-export async function loadGradingSystems():Promise<GradeOption[]>{return db.select().from(catalogOptionsTable).where(eq(catalogOptionsTable.category,"grading_systems"));}
+export async function loadGradingSystems(executor: CatalogReadExecutor = db):Promise<GradeOption[]>{return executor.select().from(catalogOptionsTable).where(eq(catalogOptionsTable.category,"grading_systems"));}
 export async function normalizeExtractedGpa(raw:unknown,scale?:unknown,options?:GradeOption[]):Promise<string|null>{
   const grades=options||await loadGradingSystems(),parsed=splitGpa(raw,scale);
   return parsed&&validGpa(raw,grades,scale)?`${parsed.score} / ${parsed.scale}`:null;
