@@ -173,7 +173,7 @@
       "owner": "Platform Security",
       "externalPilot": "quarantine",
       "note": "Staging-only CRM read guard. Signed principal and exact version constrained by live branch, self or partner joins under transaction-local RLS. Disposable enrollment checks tampered capabilities, revoked assignments, suspended principals and changed subjects. No enrollment endpoint.",
-      "reviewSha256": "37a62f69b22ef7d01bc0b7f5345a52422220d2ac8450f28a0bf0951e2dce48af"
+      "reviewSha256": "30211caecf2b103ce3ee19f0fd425eee75ee0adc62baf9d6b3957ddb73f7db69"
     },
     {
       "path": "artifacts/api-server/src/lib/crmExcelExport.ts",
@@ -1115,7 +1115,7 @@
       "owner": "Platform Security",
       "externalPilot": "quarantine",
       "note": "Branch and managing agency binding at issuance and lookup (test-staging-agency-boundaries-postgres). Direct session ownership, quota serialization, immutable issue/role binding and expiry-conditional refresh or revocation. test-critical-writes-postgres covers concurrent issuance, subject mismatch, stale roles, revocation and expired refresh. Parent authority remains checked in authMiddleware. test-privileged-writes-postgres verifies password recovery, pending challenge and token revocation. No external pilot. The staging administrator session is bound to the confirmed factor version, checked at issue and lookup including stream lookups. See test-admin-mfa-postgres.",
-      "reviewSha256": "93fb6ae1dc962b24925d24f65beffa8407b38c83bd691e72eaa256e8459c9d66"
+      "reviewSha256": "77ee9c36ddc9d887eb4621e47605edde2536873e298120d8dd890708561df4ca"
     },
     {
       "path": "artifacts/api-server/src/lib/requestPerformance.ts",
@@ -2328,7 +2328,7 @@
       "owner": "Platform Security",
       "externalPilot": "quarantine",
       "note": "Bound to a locked, eligible account and current credential. The isolated staging test-admin-mfa-postgres suite verifies password-only and bearer denial, interrupted setup, concurrent verification, one-use recovery, rate limiting and revocation for both admin roles. No external pilot.",
-      "reviewSha256": "604d92c157b8b510522346d95b394748aff2ee46d587fd448365ca3b9a4eb7a9"
+      "reviewSha256": "0f69d17306b44c10f1d43f2b214b6d751938b935ee0011c2715bafad3620afb6"
     },
     {
       "path": "artifacts/api-server/src/lib/catalogOptionWrites.ts",
@@ -2435,11 +2435,12 @@
     {
       "path": "artifacts/api-server/src/lib/studentMergeReview.ts",
       "ownership": "mixed_legacy",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Platform Engineering",
       "externalPilot": "quarantine",
-      "note": "Review, merge and reversal can move student references and change deletion state. Review audit and transaction boundaries."
+      "note": "Staging synthetic-only merge and reversal. The caller locks the direct actor, active package, session and grants in the business transaction. Both people need the same active office and assignee, branch-consistent application, lead and document links and independent approval. test-staging-agency-boundaries-postgres.ts exercises mismatched ownership, revoked maker, self approval, valid approval and reversal. External pilot remains denied.",
+      "reviewSha256": "783702ba2f1959e13747a640e6203293d597ec1f8d873d9a76c3946ef4e868f3"
     },
     {
       "path": "artifacts/api-server/src/lib/universityPartnerAdmissionPublication.ts",

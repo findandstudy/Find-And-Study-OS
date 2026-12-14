@@ -1,3 +1,4 @@
+import { CrmApprovalRequired, type LoginAccess } from "../lib/crmCeiling";
 import { intakeBranch, requireActiveBranch } from "../lib/branchAssignment";
 import { publicRegistrationConditions } from "../lib/publicCatalogQueryPolicy";
 import { getCurrentSeason } from "../lib/season";
@@ -21,7 +22,7 @@ import {
   clearSession, revokeAccountAccess, revokeAccountGrants,
   getSession,
   getSessionId,
-  createSession,
+  issueSession,
   SESSION_COOKIE,
   SESSION_TTL,
   type SessionData,
@@ -213,6 +214,7 @@ function buildVerificationCodeEmail(firstName: string, code: string): { subject:
 }
 
 router.get("/auth/me", async (req: Request, res: Response) => {
+  res.set("Cache-Control","private, no-store");
   if (!req.user) {
     res.status(401).json({ error: "Not authenticated" });
     return;
@@ -245,8 +247,9 @@ router.get("/auth/me", async (req: Request, res: Response) => {
 });
 
 async function finishPasswordLogin(
-  req: Request, res: Response, user: typeof usersTable.$inferSelect, sid: string, recoveryCodes?: string[],
+  req: Request, res: Response, user: typeof usersTable.$inferSelect, sid: string, access: LoginAccess | undefined, recoveryCodes?: string[],
 ) {
+  res.set("Cache-Control","private, no-store");
   setSessionCookie(req, res, sid);
   const ip = getRateLimitIp(req);
   const email = user.email ?? "";
@@ -258,8 +261,8 @@ async function finishPasswordLogin(
   const maskedEmail = email.replace(/(.{2}).*(@.*)/, "$1***$2");
   await logAudit(user.id, "auth.login.success", "user", user.id, { email: maskedEmail }, ip);
   const sessionUser = buildSessionUser(user);
-  const permissions = Array.from(await getEffectivePermissionSet({ id: sessionUser.id, role: sessionUser.role }));
-  res.json({ user: { ...sessionUser, permissions }, ...(recoveryCodes ? { recoveryCodes } : {}) });
+  const permissions = access?.permissions ?? Array.from(await getEffectivePermissionSet({ id: sessionUser.id, role: sessionUser.role }));
+  res.json({ user: { ...sessionUser, permissions, ...access }, ...(recoveryCodes ? { recoveryCodes } : {}) });
 }
 
 router.post("/auth/mfa/verify", async (req, res) => {
@@ -287,7 +290,7 @@ router.post("/auth/mfa/verify", async (req, res) => {
   });
   if (result.status === "verified") {
     res.clearCookie(ADMIN_MFA_CHALLENGE_COOKIE, { path: "/", httpOnly: true, secure: true, sameSite: "strict" });
-    await finishPasswordLogin(req, res, result.user, result.sid, result.recoveryCodes);
+    await finishPasswordLogin(req, res, result.user, result.sid, result.access, result.recoveryCodes);
   } else if (result.status === "rate_limited") {
     res.status(429).json({ error: "MFA_RATE_LIMITED" });
   } else {
@@ -369,18 +372,23 @@ router.post("/auth/login", validate({ body: loginBodySchema }), async (req: Requ
           current.passwordHash !== user.passwordHash || current.isActive !== user.isActive ||
           current.activationPending !== user.activationPending || current.emailVerified !== user.emailVerified ||
           current.createdFromSource !== user.createdFromSource || adminMfaRequired(current)) return null;
-      const sid = await createSession({
+      const { sid, access } = await issueSession({
         user: buildSessionUser(current),
         access_token: `local-${crypto.randomBytes(16).toString("hex")}`,
       }, current.id, tx);
-      return { current, sid };
+      return { current, sid, access };
     });
     if (!login) {
       res.status(401).json({ error: "Invalid email or password" });
       return;
     }
-    await finishPasswordLogin(req, res, login.current, login.sid);
+    await finishPasswordLogin(req, res, login.current, login.sid, login.access);
   } catch (err) {
+    if (err instanceof CrmApprovalRequired) {
+      res.set("Cache-Control","private, no-store");
+      res.status(403).json({error:"Access is pending approval.",code:"PACKAGE_REQUIRED"});
+      return;
+    }
     console.error("[auth/login] authentication could not be completed");
     if (!res.headersSent) {
       res.status(500).json({ error: "Server is temporarily unavailable. Please try again in a moment." });
@@ -655,10 +663,14 @@ router.post("/auth/verify-email", async (req: Request, res: Response) => {
     });
     // Only a verified student can start a session via email code. Other
     // roles must complete their normal sign-in, including any configured MFA.
-    const sid = user.role === "student" && user.isActive && user.passwordHash
-      ? await createSession({ user: buildSessionUser(user), access_token: "local-" + crypto.randomBytes(16).toString("hex") }, user.id, tx)
+    const issued = user.role === "student" && user.isActive && user.passwordHash
+      ? await issueSession({ user: buildSessionUser(user), access_token: "local-" + crypto.randomBytes(16).toString("hex") }, user.id, tx)
+        .catch(error => {
+          if (error instanceof CrmApprovalRequired) return null; // Verification succeeds without portal access.
+          throw error;
+        })
       : null;
-    return { user, createdLead, sid };
+    return { user, createdLead, sid: issued?.sid, access: issued?.access };
   });
   if (!confirmed) {
     res.status(400).json({ error: "Invalid or expired verification code" });
@@ -674,7 +686,8 @@ router.post("/auth/verify-email", async (req: Request, res: Response) => {
   }
   if (confirmed.sid) {
     setSessionCookie(req, res, confirmed.sid);
-    res.json({ user: buildSessionUser(user), verified: true });
+    res.set("Cache-Control","private, no-store");
+    res.json({ user: { ...buildSessionUser(user), ...confirmed.access }, verified: true });
     return;
   }
   res.json({ verified: true });

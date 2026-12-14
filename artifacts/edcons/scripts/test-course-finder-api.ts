@@ -9,6 +9,8 @@ import {
   waitForCourseFinderRetry,
 } from "../src/components/course-finder/api.js";
 
+import { firstMatchingPrograms } from "../src/components/course-finder/proposalBatch.js";
+
 const noWait = async () => {};
 const client = (fetcher: typeof fetch) => createCourseFinderApiClient({ fetch: fetcher, wait: noWait });
 
@@ -169,4 +171,43 @@ test("invalid JSON is not hidden as a transient or automatically retried", async
   let calls = 0;
   await assert.rejects(client(async () => { calls++; return new Response("not JSON"); })("/api/course-finder"), SyntaxError);
   assert.equal(calls, 1);
+});
+
+function catalogue(total: number, page: number, limit: number) {
+  return {
+    meta: {total, page, limit, totalPages: Math.ceil(total/limit)},
+    data: Array.from({length:Math.min(limit, total-(page-1)*limit)},(_,i)=>({id:(page-1)*limit+i+1})),
+  };
+}
+
+test("proposal selection keeps catalogue order through 5000 and honours the partial final page", async () => {
+  for (const total of [1, 500, 501, 513, 4999, 5000, 5001, 148564]) {
+    let calls=0;
+    const sizes:number[]=[];
+    const result=await firstMatchingPrograms(total,new AbortController().signal,async (page,limit)=>{
+      calls++;
+      assert.equal(limit,500);
+      if (page===1) await new Promise(resolve=>setImmediate(resolve));
+      return catalogue(total,page,limit);
+    },n=>sizes.push(n));
+    assert.equal(calls,Math.ceil(Math.min(total,5000)/500));
+    assert.equal(sizes.at(-1),Math.min(total,5000));
+    assert.deepEqual(result.map(row=>row.id),Array.from({length:Math.min(total,5000)},(_,i)=>i+1));
+  }
+});
+
+test("a duplicate, short page, total change or abort cannot become a partial proposal",async()=>{
+  for (const kind of ["duplicate","short","changed","cancel"]) {
+    const stop=new AbortController();
+    await assert.rejects(firstMatchingPrograms(5001,stop.signal,async(page,limit)=>{
+      const batch=catalogue(5001,page,limit);
+      if (page===2) {
+        if (kind==="duplicate") batch.data[0].id=1;
+        if (kind==="short") batch.data.pop();
+        if (kind==="changed") batch.meta.total++;
+        if (kind==="cancel") stop.abort();
+      }
+      return batch;
+    },()=>{}));
+  }
 });

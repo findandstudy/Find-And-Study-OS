@@ -3,7 +3,8 @@ import { and, eq, sql } from "drizzle-orm";
 import { db, adminMfaChallengesTable, adminMfaCredentialsTable, auditLogsTable, usersTable } from "@workspace/db";
 import { decryptString, encryptString, isEncrypted, isEncryptionKeyConfigured } from "./encryption";
 import { checkAndIncrementRateLimit } from "./pgRateLimiter";
-import { createSession, deleteSessionsForUser, type SessionData } from "./replitAuth";
+import { checkSessionPackage, type LoginAccess } from "./crmCeiling";
+import { issueSession, deleteSessionsForUser, type SessionData } from "./replitAuth";
 import {
   ADMIN_MFA_CHALLENGE_MS, ADMIN_MFA_PILOT_EMAIL, ADMIN_MFA_PILOT_IDENTITY,
   adminMfaDigest, adminMfaPilotAvailable, adminMfaRequired, adminMfaStagingAvailable, authenticatorUri, createAuthenticatorKey,
@@ -44,6 +45,7 @@ export async function beginAdminMfa(user: Account) {
   return db.transaction(async tx => {
     const [current] = await tx.select().from(usersTable).where(eq(usersTable.id, user.id)).for("update");
     if (!eligible(current) || challengeBinding(current) !== challengeBinding(user)) return null;
+    await checkSessionPackage(tx,current,false);
     const [credential] = await tx.select({ version: adminMfaCredentialsTable.version })
       .from(adminMfaCredentialsTable).where(eq(adminMfaCredentialsTable.userId, user.id));
     const token = randomBytes(32).toString("hex");
@@ -70,7 +72,7 @@ export async function beginAdminMfa(user: Account) {
 
 type Verification =
   | { status: "expired" | "invalid" | "rate_limited" }
-  | { status: "verified"; user: Account; sid: string; recoveryCodes: string[] | undefined };
+  | { status: "verified"; user: Account; sid: string; access: LoginAccess | undefined; recoveryCodes: string[] | undefined };
 
 export async function verifyAdminMfa(input: {
   token: string;
@@ -132,10 +134,12 @@ export async function verifyAdminMfa(input: {
       .returning({ userId: adminMfaChallengesTable.userId });
     if (!consumed) throw new Error("MFA challenge no longer valid");
     await tx.execute(sql`DELETE FROM pg_rate_limits WHERE key = ${rateKey}`);
-    const sid = await createSession(input.makeSession(user, version), user.id, tx);
+    // Recheck approval inside the same transaction. A denial rolls back the
+    // challenge, factor, recovery-code use and any session rotation together.
+    const { sid, access } = await issueSession(input.makeSession(user, version), user.id, tx);
     await auditAdminMfa(tx, user.id, setup ? "auth.mfa.enrolled"
       : recovered ? "auth.mfa.recovery_used" : "auth.mfa.challenge.success", input.ip);
-    return { status: "verified", user, sid, recoveryCodes };
+    return { status: "verified", user, sid, access, recoveryCodes };
   });
 }
 

@@ -13,7 +13,7 @@ import {
 } from "../lib/replitAuth";
 import { getSessionCookieOptions } from "../lib/cookieOptions";
 import { extractBearerToken, lookupApiToken } from "../lib/apiTokenAuth";
-import { bindCrmCeiling, pendingSelf, pendingSelfRoute } from "../lib/crmCeiling";
+import { bindCrmCeiling, pendingSelf, pendingSelfRoute, crmRequired, readCrmCeiling } from "../lib/crmCeiling";
 import { agencyMemberSwitches, applyPermissionOverrides, bindRequestPackage, defaultRoleGrants } from "../lib/permissions";
 import { verifyStudentPhotoSignature } from "@workspace/portal-adapters";
 import { studentPhotoSignatureInput } from "../lib/studentPhoto";
@@ -214,7 +214,8 @@ export async function authMiddleware(
           }
         : null,
     );
-    if (!parentStillAuthoritative || (parentAuthRow && parentSession
+    if (!parentStillAuthoritative || (crmRequired() && (!parentAuthRow ||
+      !await db.transaction(tx=>readCrmCeiling(tx,parentAuthRow.dbUser)))) || (parentAuthRow && parentSession
       && (!sameSessionAuthority(parentSession, parentAuthRow.dbUser) || !await adminMfaSessionAllowed(parentAuthRow.dbUser, parentSession)))) {
       await clearSession(res, sid, req);
       next();
@@ -284,6 +285,11 @@ export async function authMiddleware(
         res.json({...self,accessMode:"self_read_only"});
         return;
       }
+    }
+    // Revocation ends the old session. Do not discard a verified student's
+    // limited session merely because an older client polled another endpoint.
+    if (dbUser.role !== "student" || req.impersonatedSession || req.path === "/api/auth/me") {
+      await clearSession(res, sid, req);
     }
     res.status(403).json({ error:"Permission denied", code:"PACKAGE_REQUIRED" });
     return;

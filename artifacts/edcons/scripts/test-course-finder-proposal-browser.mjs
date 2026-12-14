@@ -24,7 +24,7 @@ async function run(locale, width, mode, role = "super_admin", forced = false) {
   const messages = JSON.parse(await readFile(new URL("../src/lib/i18n/translations/" + locale + ".json", import.meta.url)));
   const ui = messages.proposalTools;
   const page = await browser.newPage({ viewport: { width, height: 915 }, serviceWorkers: "block" });
-  const errors = [], writes = [];
+  const errors = [], writes = [], batches = [];
   const label = [role, locale, width, mode, forced].join("-");
   const shot = async kind => {
     if (evidence) await page.screenshot({ path: path.join(evidence, label + "-" + kind + ".png") });
@@ -56,7 +56,8 @@ async function run(locale, width, mode, role = "super_admin", forced = false) {
     else if (p === "/api/course-finder/filters") body = facets;
     else if (p === "/api/course-finder") {
       const pageNumber = Number(url.searchParams.get("page")), limit = Number(url.searchParams.get("limit"));
-      const total = url.searchParams.has("search") ? 2 : 513;
+      const total = url.searchParams.has("search") ? 2 : 148564;
+      if (limit !== 24 && !url.searchParams.has("search")) batches.push([pageNumber, limit]);
       const start = (pageNumber - 1) * limit;
       body = { meta: { page: pageNumber, limit, total, totalPages: Math.ceil(total / limit) },
         data: Array.from({ length: Math.min(limit, total - start) }, (_, i) => ({
@@ -93,13 +94,16 @@ async function run(locale, width, mode, role = "super_admin", forced = false) {
     await page.goto(base + "/" + (role === "super_admin" ? "staff" : role) + "/course-finder");
     await toolbar.waitFor();
     assert.equal(await download.isDisabled(), true);
-    await button(ui.first.replace("{n}", "500")).click();
-    await toolbar.getByText(messages.common.selectedCount.replace("{n}", "500"), { exact: true }).waitFor();
+    await button(ui.first.replace("{n}", "5000")).click();
+    await toolbar.getByText(messages.common.selectedCount.replace("{n}", "5000"), { exact: true }).waitFor();
+    assert.deepEqual(batches.sort((a, b) => a[0] - b[0]), Array.from({length:10}, (_,i)=>[i+1,500]));
     if (locale === "en" && role === "super_admin") {
       const text = await readPdf();
-      assert.equal((text.match(/Service fee /g) ?? []).length, 500);
+      assert.equal((text.match(/Service fee /g) ?? []).length, 5000);
+      assert.equal(new Set([...text.matchAll(/Business (\d+)\b/g)].map(m => Number(m[1]))).size, 5000);
       assert.match(text, /Business 500\b/);
-      assert.doesNotMatch(text, /Business 501\b/);
+      assert.match(text, /Business 5000\b/);
+      assert.doesNotMatch(text, /Business 5001\b/);
     }
     await clear.click();
     if (forced) {

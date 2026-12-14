@@ -814,7 +814,9 @@ function Router() {
   return <ErrorBoundary><Suspense fallback={<PageLoader />}><NotFound /></Suspense></ErrorBoundary>;
 }
 
-function AuthPrefetch() {
+const LimitedProfile = lazyRetry(() => import("@/components/auth/LimitedProfile"));
+
+function AuthPrefetch({ children }: { children: React.ReactNode }) {
   const [initialUser] = useState(() => getStickyUser() ?? getAuthCache());
   const result = useGetMe({
     query: {
@@ -837,10 +839,7 @@ function AuthPrefetch() {
     } as any,
   });
   useEffect(() => {
-    if (result.data) {
-      setAuthCache(result.data);
-      setStickyUser(result.data);
-    } else if (result.error) {
+    if (result.error) {
       // Only clear the auth cache (and sticky user) on confirmed auth errors.
       // Do NOT clear on transient network errors — that would wipe the
       // sticky user and cause white flashes on the next navigation.
@@ -848,12 +847,17 @@ function AuthPrefetch() {
       if (status === 401 || status === 403) {
         clearAuthCache();
       }
+    } else if (result.data) {
+      setAuthCache(result.data);
+      setStickyUser(result.data);
     }
   }, [result.data, result.error]);
 
-  // Route components load on navigation, without speculative post-login downloads.
-
-  return null;
+  // Mount no workspace, trackers or branding requests for a limited session.
+  const denied = (result.error as { status?:number } | null)?.status === 403;
+  const limited = (result.data as { accessMode?:string } | undefined)?.accessMode === "self_read_only";
+  if (denied || limited) return <LimitedProfile denied={denied} />;
+  return <>{children}</>;
 }
 
 // Listen for 401 responses from the shared API client. When the server
@@ -966,13 +970,14 @@ function RouteScopeProviders({ children }: { children: React.ReactNode }) {
   if (isPortal) {
     return (
       <Suspense fallback={<PageLoader />}>
-        <AuthPrefetch />
-        <AgencyBrandingApplier />
-        <SeasonProvider>
-          <UserLanguageSyncer />
-          <TooltipProvider><ActivityTrackerProvider>{children}</ActivityTrackerProvider></TooltipProvider>
-          <LazyToaster />
-        </SeasonProvider>
+        <AuthPrefetch>
+          <AgencyBrandingApplier />
+          <SeasonProvider>
+            <UserLanguageSyncer />
+            <TooltipProvider><ActivityTrackerProvider>{children}</ActivityTrackerProvider></TooltipProvider>
+            <LazyToaster />
+          </SeasonProvider>
+        </AuthPrefetch>
       </Suspense>
     );
   }

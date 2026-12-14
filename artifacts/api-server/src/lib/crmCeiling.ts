@@ -208,6 +208,52 @@ export async function pendingSelf(user:User) {
   return db.transaction(tx=>pendingStudentProfile(tx,user),{isolationLevel:"repeatable read"});
 }
 
+export class CrmApprovalRequired extends Error {
+  readonly status = 403;
+}
+
+export type LoginAccess = {
+  accessMode: "approved" | "self_read_only" | "verify_email" | "institution";
+  permissions: string[];
+  agentStaffPermissions: string[];
+};
+
+// Called with the subject row locked, before the session cap or any credential
+// is changed. Session projections are display hints and never re-used as grants.
+export async function crmLoginAccess(tx:Tx,user:User,delegated:boolean):Promise<LoginAccess|null> {
+  const body=await readCrmCeiling(tx,user);
+  if (!body) {
+    if (!delegated && user.role==="student" && await pendingStudentProfile(tx,user)) {
+      return {accessMode:"self_read_only",permissions:[],agentStaffPermissions:[]};
+    }
+    return null;
+  }
+  const rows=await tx.execute<{permissions:unknown}>(sql`select permissions from roles where name=${user.role} for share`);
+  if (rows.rows.length>1) return null;
+  const live=crmKeys(user,rows.rows[0]?.permissions);
+  const permissions=live.grants.filter(key=>body.grants.includes(key));
+  const switches=live.switches.filter(key=>body.switches.includes(key));
+  return {accessMode:"approved",permissions,agentStaffPermissions:[...permissions,...switches]};
+}
+
+export async function checkSessionPackage(tx:Tx,user:typeof usersTable.$inferSelect,delegated:boolean) {
+  if (!crmRequired()) return undefined;
+  if (!adminMfaStagingAvailable() || user.deletedAt) throw new CrmApprovalRequired();
+  if (!user.isActive) {
+    if (!delegated && user.role==="student" && user.createdFromSource==="public_apply" &&
+      user.activationPending && user.emailVerified===false && user.passwordHash) {
+      return {accessMode:"verify_email",permissions:[],agentStaffPermissions:[]} satisfies LoginAccess;
+    }
+    throw new CrmApprovalRequired();
+  }
+  if (user.role==="institution_user" && !delegated) {
+    return {accessMode:"institution",permissions:[],agentStaffPermissions:[]} satisfies LoginAccess;
+  }
+  const projection=await crmLoginAccess(tx,user,delegated);
+  if (!projection) throw new CrmApprovalRequired();
+  return projection;
+}
+
 const proofs = new WeakMap<object,string>();
 export async function bindCrmCeiling(actor:object, user:User, grants:Set<string>, switches:Set<string>) {
   if (!crmRequired()) return true;

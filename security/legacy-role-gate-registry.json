@@ -95,7 +95,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/agentOnboarding.ts",
-      "sha256": "7d02bb246b45ee1349cb2c30c17c0b67a8ec32804f8768e6c25bfb4af8051d39",
+      "sha256": "072461978c0b215558f25e59fb17b956f42eff3990ad78b0fec35fbdb01872e2",
       "routeRegistrations": 14,
       "requireAuth": 14,
       "requireRole": 1,
@@ -275,7 +275,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/auth.ts",
-      "sha256": "4bd3330a87c3b46f6e21af5650a14225a3fa5c42bce392d1644825545c443956",
+      "sha256": "ec7eb11b873c3c4090bd2750a4d271ff8d2336e5fe40456ca2561fc0f417160f",
       "routeRegistrations": 11,
       "requireAuth": 0,
       "requireRole": 0,
@@ -455,7 +455,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/course-finder.ts",
-      "sha256": "2b71f2220f928244d75a80194d64c8130f3335654018b1b92c8b803b56bca357",
+      "sha256": "578a5b5a311a605bb4e5645f3b69903d7690dbb289e5bf2be1c5fc860e9e7420",
       "routeRegistrations": 11,
       "requireAuth": 9,
       "requireRole": 3,

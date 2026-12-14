@@ -9,7 +9,7 @@ import { canonicalJson } from "../src/lib/jsonCanonical";
 import { adminMfaStagingAvailable } from "../src/lib/adminMfaPolicy";
 import {
   tenant,organization,crmKeys,packageKey,packageBytes,packageCapabilities,packageDigest,
-  bindCrmCeiling,revalidateCrmCeiling,crmRequired,pendingStudentProfile,pendingSelfRoute,
+  bindCrmCeiling,revalidateCrmCeiling,crmRequired,crmLoginAccess,pendingStudentProfile,pendingSelfRoute,
   signedPackage,readCrmCeiling,currentCrmScope,type CrmCeiling,
 } from "../src/lib/crmCeiling";
 
@@ -92,6 +92,10 @@ async function main() {
       phase="binding-"+user.role;
       if (fixture) {
         const profile=await pendingStudentProfile(tx,user);
+        const pending=await crmLoginAccess(tx,user,false);
+        assert.deepEqual(pending, user.role==="student" ?
+          {accessMode:"self_read_only",permissions:[],agentStaffPermissions:[]} : null);
+        assert.equal(await crmLoginAccess(tx,user,true),null);
         if (user.role==="student") {
           assert.ok(profile);
           assert.ok(!("passportNumber" in profile) && !("branchId" in profile) && !("agentId" in profile));
@@ -166,6 +170,10 @@ async function main() {
       phase="verify-"+scope.kind;
       const actual=await readCrmCeiling(tx,user);
       assert.ok(actual);
+      const access=await crmLoginAccess(tx,user,false);
+      assert.equal(access?.accessMode,"approved");
+      assert.deepEqual(access?.permissions,permissions.grants);
+      assert.deepEqual(access?.agentStaffPermissions,[...permissions.grants,...permissions.switches]);
       assert.deepEqual(actual.grants,permissions.grants);
       assert.deepEqual(actual.switches,permissions.switches);
       assert.equal(!!actual.membership,internal);
@@ -193,6 +201,8 @@ async function main() {
           await tx.execute(sql`update students set branch_id=${next.id} where user_id=${user.id}`);
           assert.equal(await readCrmCeiling(tx,user),null);
           assert.ok(await pendingStudentProfile(tx,user));
+          assert.equal((await crmLoginAccess(tx,user,false))?.accessMode,"self_read_only");
+          assert.equal(await crmLoginAccess(tx,user,true),null);
           await tx.execute(sql`update principals set status='SUSPENDED' where id=${actual.principal}`);
           assert.equal(await pendingStudentProfile(tx,user),null);
           await tx.execute(sql`rollback to savepoint tamper`);
@@ -209,6 +219,7 @@ async function main() {
           await tx.execute(sql`update principals set status='SUSPENDED' where id=${actual.principal}`);
           assert.equal(await readCrmCeiling(tx,user),null);
         }
+        assert.equal(await crmLoginAccess(tx,user,false),null);
         await tx.execute(sql`rollback to savepoint tamper`);
         await tx.execute(sql`release savepoint tamper`);
       }

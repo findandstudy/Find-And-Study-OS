@@ -22,7 +22,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { MultiSelectFilter } from "@/components/ui/multi-select-filter";
 import { RowSelectionCheckbox, pageSelectionState } from "@/components/ui/checkbox";
 import { ProposalToolbar } from "@/components/course-finder/ProposalToolbar";
-import { PROPOSAL_LIMIT, useProposalSelection } from "@/components/course-finder/useProposalSelection";
+import { useProposalSelection } from "@/components/course-finder/useProposalSelection";
+import { firstMatchingPrograms, PROPOSAL_LIMIT, PROPOSAL_PAGE_SIZE } from "@/components/course-finder/proposalBatch";
 import { ColumnHeader } from "@/components/ui/column-header";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
@@ -378,14 +379,14 @@ export default function CourseFinder() {
     p.set("limit", "24");
     if (debouncedIntake) p.set("intake", debouncedIntake);
     if (colStatus !== "all") p.set("universityStatus", colStatus);
-    if (sortField === "tuition") p.set("sort", sortDir === "asc" ? "price_asc" : "price_desc");
+    if (sortField) p.set("sort", `${sortField === "tuition" ? "price" : sortField}_${sortDir}`);
     return p.toString();
   }, [filterParams, lang, sortField, sortDir, debouncedIntake, colStatus]);
 
   const queryParams = useMemo(() => buildQueryParams(page), [buildQueryParams, page]);
   const viewer = `${user?.id}:${user?.role}:${!!showCommission}:${!!canViewServiceFee}`;
   const proposal = useProposalSelection<Program>(
-    JSON.stringify([viewer, lang, applicantNationality.params, canLoadPrograms, filters, colIntakes, colStatus]),
+    JSON.stringify([viewer, lang, applicantNationality.params, canLoadPrograms, filters, colIntakes, colStatus, sortField, sortDir]),
     () => toast({ title: t("proposalTools.limit", { n: PROPOSAL_LIMIT }), variant: "destructive" }),
     () => toast({ title: t("common.error"), variant: "destructive" }),
   );
@@ -474,21 +475,19 @@ export default function CourseFinder() {
     if (!changingFilters && !generatingPdf) proposal.toggle(programs);
   }
 
-  function buildProposalSelectionParams(): URLSearchParams {
-    const allParams = new URLSearchParams(buildQueryParams(1));
-    allParams.set("limit", String(PROPOSAL_LIMIT));
-    return allParams;
+  function batchParams(targetPage: number, size: number): URLSearchParams {
+    const params = new URLSearchParams(buildQueryParams(targetPage));
+    params.set("limit", String(size));
+    return params;
   }
 
   function selectMatchingResults() {
-    if (!meta || changingFilters || generatingPdf) return;
-    void proposal.selectAll(async signal => {
+    if (!meta || changingFilters || generatingPdf || proposal.selecting || isFetching || isError) return;
+    void proposal.selectAll(async (signal, progress) => {
       if (programs.length === meta.total) return programs;
-      const result = await apiFetch(
-        `${BASE_URL}/api/course-finder?${buildProposalSelectionParams()}`, { signal },
-      ) as CourseFinderPage;
-      if (result.data.length !== Math.min(result.meta.total, PROPOSAL_LIMIT)) throw new Error("Incomplete selection");
-      return result.data;
+      return firstMatchingPrograms<Program>(meta.total, signal, (page, size, pageSignal) =>
+        apiFetch(`${BASE_URL}/api/course-finder?${batchParams(page, size)}`, { signal: pageSignal }),
+        progress);
     });
   }
 
@@ -647,6 +646,7 @@ export default function CourseFinder() {
   const hasActiveFilters = filters.country.length || filters.city.length || filters.universityType.length || filters.universityId.length || filters.level.length || filters.language.length || filters.field.length || filters.search || filters.feeMin || filters.feeMax || colIntakes.trim() || colStatus !== "all";
 
   function handleSort(field: string) {
+    setPage(1);
     if (sortField === field) {
       setSortDir(d => d === "asc" ? "desc" : "asc");
     } else {
@@ -666,24 +666,8 @@ export default function CourseFinder() {
     setPage(1);
   }
 
-  const sortedPrograms = useMemo(() => {
-    if (!sortField) return programs;
-    const sorted = [...programs].sort((a, b) => {
-      let va: any, vb: any;
-      switch (sortField) {
-        case "name": va = a.name; vb = b.name; break;
-        case "university": va = a.universityName; vb = b.universityName; break;
-        case "country": va = a.universityCountry || ""; vb = b.universityCountry || ""; break;
-        case "tuition": va = a.discountedFee ?? a.tuitionFee ?? 0; vb = b.discountedFee ?? b.tuitionFee ?? 0; break;
-        case "degree": va = a.degree || ""; vb = b.degree || ""; break;
-        case "language": va = a.language || ""; vb = b.language || ""; break;
-        default: return 0;
-      }
-      if (typeof va === "string") return sortDir === "asc" ? va.localeCompare(vb) : vb.localeCompare(va);
-      return sortDir === "asc" ? (va - vb) : (vb - va);
-    });
-    return sorted;
-  }, [programs, sortField, sortDir]);
+  // Server ordering applies to the whole result, including later batches.
+  const sortedPrograms = programs;
 
   async function exportToExcel() {
     const excelImport = import("xlsx");
@@ -691,7 +675,7 @@ export default function CourseFinder() {
     const total = meta?.total ?? 0;
     if (total > programs.length) {
       try {
-        const allParams = buildProposalSelectionParams();
+        const allParams = batchParams(1, PROPOSAL_PAGE_SIZE);
         const allData = await apiFetch(`${BASE_URL}/api/course-finder?${allParams.toString()}`) as { data: Program[] };
         exportPrograms = allData.data;
       } catch {}
@@ -954,6 +938,8 @@ export default function CourseFinder() {
             total={meta?.total ?? 0}
             limit={PROPOSAL_LIMIT}
             selecting={proposal.selecting}
+            progress={proposal.progress}
+            onCancel={proposal.cancel}
             downloading={generatingPdf}
             pending={isFetching || isError || changingFilters}
             canDownload={canDownload}

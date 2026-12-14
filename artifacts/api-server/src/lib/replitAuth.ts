@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import { checkSessionPackage } from "./crmCeiling";
 import { type Request, type Response } from "express";
 import { db, sessionsTable, usersTable, apiTokensTable, adminMfaChallengesTable, adminMfaCredentialsTable } from "@workspace/db";
 import { adminMfaRequired, adminMfaStagingAvailable } from "./adminMfaPolicy";
@@ -82,12 +83,14 @@ export interface SessionData {
  * Impersonation sessions (userId = undefined) bypass the limit and are not
  * counted toward any user's quota.
  */
-export async function createSession(
-  data: SessionData,
-  userId?: number,
-  executor?: Pick<typeof db, "select" | "insert" | "delete">,
-): Promise<string> {
+type SessionTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+export async function createSession(data: SessionData, userId?: number, executor?: SessionTx): Promise<string> {
   if (!executor) return db.transaction(tx => createSession(data, userId, tx));
+  return (await issueSession(data, userId, executor)).sid;
+}
+
+export async function issueSession(data: SessionData, userId: number | undefined, executor: SessionTx) {
   if (!Number.isSafeInteger(data.user.id) || data.user.id <= 0 || (userId ?? data.user.id) !== data.user.id) {
     throw new Error("Invalid session subject");
   }
@@ -99,20 +102,17 @@ export async function createSession(
   }
   // Capture both normal and delegated users. A change of organisation must
   // require fresh authentication even when the user's role stays the same.
-  const [owner] = await executor.select({
-    role: usersTable.role, deletedAt: usersTable.deletedAt,
-    email: usersTable.email, replitId: usersTable.replitId,
-    active: usersTable.isActive, verified: usersTable.emailVerified,
-    branchId: usersTable.branchId, managingAgentId: usersTable.managingAgentId,
-  }).from(usersTable).where(eq(usersTable.id, data.user.id)).for(userId === undefined ? "share" : "update");
+  const [owner] = await executor.select().from(usersTable)
+    .where(eq(usersTable.id, data.user.id)).for(userId === undefined ? "share" : "update");
   if (!owner || owner.deletedAt || owner.role !== data.user.role) throw new Error("Session subject changed");
   if (adminMfaRequired(owner)) {
-    if (!userId || !owner.active || !owner.verified || !data.adminMfaVersion ||
+    if (!userId || !owner.isActive || !owner.emailVerified || !data.adminMfaVersion ||
         owner.email !== data.user.email || !adminMfaStagingAvailable()) throw new Error("Administrator proof required");
     const [proof] = await executor.select({ version: adminMfaCredentialsTable.version })
       .from(adminMfaCredentialsTable).where(eq(adminMfaCredentialsTable.userId, userId)).for("share");
     if (proof?.version !== data.adminMfaVersion) throw new Error("Administrator proof expired");
   } else if (data.adminMfaVersion !== undefined) throw new Error("Unexpected administrator proof");
+  const access = await checkSessionPackage(executor, owner, userId === undefined);
   if (userId !== undefined) {
     const existing = await executor
       .select({ sid: sessionsTable.sid })
@@ -144,7 +144,7 @@ export async function createSession(
     expire: new Date(getBoundedSessionExpiry(issuedAt, IDLE_TIMEOUT)),
     userId: userId ?? null,
   });
-  return sid;
+  return { sid, access };
 }
 
 export function sameSessionAuthority(session: SessionData, actor: {

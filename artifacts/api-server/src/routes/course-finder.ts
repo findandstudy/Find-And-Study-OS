@@ -289,11 +289,19 @@ router.get("/course-finder", async (req, res): Promise<void> => {
   }
 
   const effectiveFee = sql`COALESCE(${programsTable.discountedFee}, ${programsTable.tuitionFee})`;
-  const orderBy = sort === "price_asc"
-    ? [sql`${effectiveFee} ASC NULLS LAST`, universitiesTable.name, programsTable.name]
-    : sort === "price_desc"
-      ? [sql`${effectiveFee} DESC NULLS LAST`, universitiesTable.name, programsTable.name]
-      : [universitiesTable.name, localizedProgramName];
+  // Page-level and bulk selection must agree even when programmes have
+  // identical names or tuition. Only fixed column expressions reach SQL.
+  const sortColumns = {
+    price: effectiveFee, name: localizedProgramName, university: universitiesTable.name,
+    country: universitiesTable.country, degree: programsTable.degree, language: programsTable.language,
+  };
+  const match = /^(price|name|university|country|degree|language)_(asc|desc)$/.exec(sort ?? "");
+  const orderBy: SQL[] = [];
+  if (match) {
+    const column = sortColumns[match[1] as keyof typeof sortColumns];
+    orderBy.push(match[2] === "desc" ? sql`${column} DESC NULLS LAST` : sql`${column} ASC NULLS LAST`);
+  }
+  orderBy.push(sql`${universitiesTable.name}`, localizedProgramName, sql`${programsTable.id}`);
 
   const user = req.user;
   const member = user?.role === "agent_staff" ? await currentMemberSwitches(user) : null;

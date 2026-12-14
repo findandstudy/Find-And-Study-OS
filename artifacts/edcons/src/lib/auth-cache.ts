@@ -37,6 +37,7 @@ const CACHE_TTL_MS = 2 * 60 * 60 * 1000; // 2 hours
 // An old browser profile must not redirect past sign-in while the server
 // is checking the session and second factor. Only keep admins in memory.
 function isAdministrator(data: unknown): boolean {
+  if ((data as { accessMode?: unknown } | null)?.accessMode === "self_read_only") return true;
   const role = (data as { role?: unknown } | null)?.role;
   return role === "admin" || role === "super_admin";
 }

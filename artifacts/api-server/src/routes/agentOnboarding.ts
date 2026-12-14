@@ -25,7 +25,8 @@ import { RateLimiterPostgres } from "rate-limiter-flexible";
 import { pool } from "@workspace/db";
 import bcrypt from "bcryptjs";
 import { validatePassword } from "../lib/passwordPolicy";
-import { createSession, revokeAccountAccess, getSessionId, SESSION_COOKIE, SESSION_TTL, type SessionUser } from "../lib/replitAuth";
+import { CrmApprovalRequired } from "../lib/crmCeiling";
+import { issueSession, revokeAccountAccess, getSessionId, SESSION_COOKIE, SESSION_TTL, type SessionUser } from "../lib/replitAuth";
 import { isTrustedOrigin } from "../lib/requestOrigin";
 import { getSessionCookieOptions } from "../lib/cookieOptions";
 
@@ -108,10 +109,13 @@ async function confirmInvitation(input: {token?: string; email: string; code: st
       firstName:user.firstName, lastName:user.lastName, role:user.role, avatarUrl:user.avatarUrl,
       language:user.language, isActive:true, emailVerified:true, phone:user.phone,
     };
-    const sid = signIn ? await createSession({
+    const issued = signIn ? await issueSession({
       user:sessionUser, access_token:"local-"+crypto.randomBytes(16).toString("hex"),
-    },user.id,tx) : null;
-    return {sid, sessionUser, passwordSet:!!user.passwordHash};
+    },user.id,tx).catch(error => {
+      if (error instanceof CrmApprovalRequired) return null;
+      throw error;
+    }) : null;
+    return {sid:issued?.sid, sessionUser:{...sessionUser,...issued?.access}, passwordSet:!!user.passwordHash};
   });
 }
 
@@ -415,7 +419,12 @@ router.post("/agents/onboarding/verify-with-link", async (req: Request, res: Res
   const INVALID = { status: 400, body: { error: "Invalid or expired link. Request a new code on the verification page." } };
 
   const verified = await confirmInvitation({token:tokenInput,email:emailInput,code:codeInput},req,true);
-  if (!verified?.sid) { res.status(INVALID.status).json(INVALID.body); return; }
+  if (!verified) { res.status(INVALID.status).json(INVALID.body); return; }
+  if (!verified.sid) {
+    res.set("Cache-Control","private, no-store");
+    res.status(403).json({error:"Email verified. Portal access is pending approval.",code:"PACKAGE_REQUIRED"});
+    return;
+  }
   res.setHeader("Cache-Control", "private, no-store");
   res.cookie(SESSION_COOKIE, verified.sid, getSessionCookieOptions(req, SESSION_TTL));
   res.json({success:true,user:verified.sessionUser,passwordSet:verified.passwordSet});

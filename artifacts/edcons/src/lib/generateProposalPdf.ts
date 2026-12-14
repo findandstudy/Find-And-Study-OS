@@ -874,7 +874,7 @@ export async function buildProposalPdf(options: ProposalOptions): Promise<jsPDF>
 
     const middleY = y + height / 2;
     setFill(primary);
-    doc.circle(marginX + (compact ? 4.6 : 6), middleY, compact ? 2.25 : 3.25, "F");
+    doc.circle(marginX + (compact ? 4.6 : 6), middleY, compact ? 2.25 : rank >= 1000 ? 4.1 : 3.25, "F");
     setText(WHITE);
     doc.setFont("helvetica", "bold");
     setReadableFontSize(compact ? 4.8 : 6.1);
@@ -1220,7 +1220,10 @@ export async function buildProposalPdf(options: ProposalOptions): Promise<jsPDF>
     }
   }
 
-  pages.forEach((pagePrograms, pageIndex) => {
+  let rendered = 0;
+  for (const [pageIndex, pagePrograms] of pages.entries()) {
+    // Give the browser a paint opportunity during long proposal exports.
+    if (pageIndex && pageIndex % 8 === 0) await new Promise<void>(resolve => setTimeout(resolve, 0));
     if (pageIndex > 0) doc.addPage();
     const pageNumber = pageIndex + 1;
     drawHeader(pageNumber);
@@ -1241,16 +1244,15 @@ export async function buildProposalPdf(options: ProposalOptions): Promise<jsPDF>
       drawProgramsLabel(35, true);
       let rowY = 38;
       pagePrograms.forEach((program, index) => {
-        const absoluteRank =
-          pages.slice(0, pageIndex).reduce((total, page) => total + page.length, 0) + index + 1;
-        drawProgramRow(program, absoluteRank, rowY, false);
+        drawProgramRow(program, rendered + index + 1, rowY, false);
         rowY += 19.2;
       });
       if (pageNumber === pages.length && documentPages.length === 0) {
         drawCallToAction(Math.min(267, rowY + 1.5));
       }
     }
-  });
+    rendered += pagePrograms.length;
+  }
 
   documentPages.forEach((page, index) => {
     doc.addPage();

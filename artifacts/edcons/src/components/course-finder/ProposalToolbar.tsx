@@ -11,6 +11,8 @@ type Props = {
   total: number;
   limit: number;
   selecting: boolean;
+  progress: number | null;
+  onCancel: () => void;
   downloading: boolean;
   pending: boolean;
   canDownload: boolean;
@@ -48,10 +50,15 @@ export function ProposalToolbar(props: Props) {
         {(count < Math.min(total, limit) || selecting) && (
           <Button type="button" size="sm" variant="ghost" className={cn(button, "text-primary")} disabled={busy} onClick={props.onSelect}>
             {selecting ? <Loader2 className="animate-spin" /> : <ListChecks />}
-            {total > limit ? t("proposalTools.first", { n: limit }) : `${t("common.selectAll")} (${total})`}
+            {selecting ? <span className="tabular-nums" role="status" dir="ltr">{props.progress} / {Math.min(total, limit)}</span>
+              : total > limit ? t("proposalTools.first", { n: limit }) : `${t("common.selectAll")} (${total})`}
           </Button>
         )}
-        {count > 0 && (
+        {selecting ? (
+          <Button type="button" size="sm" variant="ghost" className={button} onClick={props.onCancel}>
+            <X />{t("common.cancel")}
+          </Button>
+        ) : count > 0 && (
           <Button type="button" size="sm" variant="ghost" className={cn(button, "text-muted-foreground")}
             onClick={props.onClear} disabled={downloading}>
             <X />{t("teamPage.deselectAll")}

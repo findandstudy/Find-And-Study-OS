@@ -215,6 +215,11 @@ export default function Login() {
       }, 0);
       const data = await safeJson(res);
       if (!res.ok) {
+        if (data.code === "PACKAGE_REQUIRED") {
+          clearAuthCache();
+          setError(lang === "tr" ? "Erişim için yönetici onayı bekleniyor." : "Your portal access is awaiting approval.");
+          return;
+        }
         if (data.error === "MFA_UNAVAILABLE" || data.error === "MFA_ORIGIN_REQUIRED") {
           setError(lang === "tr" ? "İki adımlı doğrulama başlatılamadı. Giriş sayfasını yenileyip tekrar dene."
             : "Two-step sign-in is unavailable. Refresh the sign-in page and try again.");
