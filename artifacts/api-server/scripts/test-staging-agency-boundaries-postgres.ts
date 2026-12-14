@@ -178,7 +178,7 @@ test("staging access boundaries with disposable organisations and sessions", asy
     assert.deepEqual(JSON.parse(rows[2].changes),{ready:false,missingDocuments:["passport"],incompatibleFields:[{field:"passportNumber"}]});
   });
   await t.test("social requests bind each permission to the current direct actor and roll back a late denial", async () => {
-    const { withSocialRequest } = await import("../src/lib/socialOperationsStore");
+    const { withSocialRequest, requireSocialMaker } = await import("../src/lib/socialOperationsStore");
     const env=process.env;
     const config={SOCIAL_OPERATIONS_TENANT_ID:"0199a200-0000-7000-8000-000000000091",
       SOCIAL_OPERATIONS_ORGANIZATION_ID:"0199a200-0000-7000-8000-000000000092",SOCIAL_OPERATIONS_V1_MODE:"manage"};
@@ -217,6 +217,23 @@ test("staging access boundaries with disposable organisations and sessions", asy
       assert.equal(attempts,2);
       assert.equal((await request(root,"/social/accounts")).status,200);
       assert.equal((await request(root,"/social/ad-campaigns")).status,200);
+      const originator=await actor("super_admin");
+      const content={requestKey:randomUUID(),title:"TEST",objective:"local approval",audience:"synthetic",
+        contentKind:"POST",locales:["en"],channels:["linkedin"],caption:"Test only"};
+      const draft=await request(originator,"/social/briefs","POST",content);
+      assert.equal(draft.status,201,draft.data?.code);
+      const path="/social/briefs/"+draft.data.id;
+      assert.equal((await request(originator,path+"/submit","POST",{requestKey:randomUUID()})).status,200);
+      const accept={requestKey:randomUUID(),decision:"APPROVE"};
+      assert.equal((await request(originator,path+"/review","POST",accept)).status,409);
+      await db.update(usersTable).set({permissionOverrides:{"social.manage":false}}).where(eq(usersTable.id,originator.id));
+      assert.equal((await request(root,path+"/review","POST",accept)).status,403);
+      await db.update(usersTable).set({permissionOverrides:{},isActive:false}).where(eq(usersTable.id,originator.id));
+      assert.equal((await request(root,path+"/review","POST",accept)).status,403);
+      await db.update(usersTable).set({isActive:true}).where(eq(usersTable.id,originator.id));
+      assert.equal((await request(root,path+"/review","POST",accept)).status,200);
+      assert.equal((await request(root,path+"/review","POST",accept)).data.replay,true);
+      await assert.rejects(withSocialRequest(req,"social.approve",(c,ctx)=>requireSocialMaker(c,ctx,first.owner.id)),/ACCESS_DENIED/);
       const reviewPath="/social/ad-operations/"+randomUUID()+"/review";
       const review={decision:"APPROVE",requestKey:randomUUID()};
       assert.equal((await request(root,reviewPath,"POST",review)).status,404);

@@ -2,6 +2,7 @@ import type { Request } from "express";
 import { discardAfterRollback } from "./rollbackConnection";
 import type { PoolClient } from "pg";
 import { pool } from "@workspace/db";
+import { isStaffRole } from "./roles";
 import { DrizzleQueryError } from "drizzle-orm";
 import {
   resolveSocialOperationsConfiguration,
@@ -104,7 +105,7 @@ export async function withSocialRequest<T>(req: Request, permission: SocialPermi
   operation: (client: PoolClient, context: SocialOperationsContext) => Promise<T>,
 ) {
   const user = req.user;
-  if (!user || req.impersonatedSession || req.apiTokenAuth || req.headers.authorization !== undefined)
+  if (!user || !isStaffRole(user.role) || req.impersonatedSession || req.apiTokenAuth || req.headers.authorization !== undefined)
     throw new Error("SOCIAL_ACCESS_DENIED");
   const { lockInteractiveActor, WriteAuthorityChanged } = await import("./writeAuthority");
   const { crmRequired, tenant, organization } = await import("./crmCeiling");
@@ -126,6 +127,37 @@ export async function withSocialRequest<T>(req: Request, permission: SocialPermi
     await check();
     return result;
   });
+}
+
+// A reviewer cannot turn a former user's draft into an executable operation.
+// Rejections stay available for cleanup. No login session is issued to the maker.
+export async function requireSocialMaker(client: PoolClient, context: SocialOperationsContext, makerId: number) {
+  const deny = () => new Error("SOCIAL_ACCESS_DENIED");
+  if (!Number.isSafeInteger(makerId) || makerId <= 0 || context.legacyUserId === makerId ||
+      context.mode !== "manage") throw deny();
+  const { drizzle } = await import("drizzle-orm/node-postgres");
+  const { eq, isNull, and } = await import("drizzle-orm");
+  const { usersTable, branchesTable, rolesTable, DEFAULT_ROLE_PERMISSIONS } = await import("@workspace/db");
+  const { crmRequired, crmKeys, crmLoginAccess, tenant, organization } = await import("./crmCeiling");
+  const tx = drizzle(client);
+  const [maker] = await tx.select().from(usersTable).where(eq(usersTable.id, makerId)).for("share");
+  if (!maker?.isActive || maker.deletedAt || !maker.emailVerified || !isStaffRole(maker.role) ||
+      maker.managingAgentId != null) throw deny();
+  if (maker.branchId != null) {
+    const [branch] = await tx.select({ id: branchesTable.id }).from(branchesTable)
+      .where(and(eq(branchesTable.id, maker.branchId), isNull(branchesTable.archivedAt))).for("share");
+    if (!branch) throw deny();
+  } else if (maker.role !== "super_admin") throw deny();
+  if (crmRequired()) {
+    if (context.tenantId !== tenant || context.organizationId !== organization) throw deny();
+    const current = await crmLoginAccess(tx, maker, false);
+    if (current?.accessMode !== "approved" || !current.permissions.includes("social.manage")) throw deny();
+  } else {
+    const [role] = await tx.select({ grants: rolesTable.permissions }).from(rolesTable)
+      .where(eq(rolesTable.name, maker.role)).for("share");
+    if ((!role && !Object.hasOwn(DEFAULT_ROLE_PERMISSIONS, maker.role) && maker.role !== "super_admin") ||
+        (role && !Array.isArray(role.grants)) || !crmKeys(maker, role?.grants).grants.includes("social.manage")) throw deny();
+  }
 }
 
 async function runSocialOperationsContext<T>(

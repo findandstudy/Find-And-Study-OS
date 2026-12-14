@@ -19,6 +19,7 @@ import {
   socialHash,
   socialOperationsConfiguration,
   withSocialRequest,
+  requireSocialMaker,
 } from "../lib/socialOperationsStore";
 import {
   assertSocialCreativeOutputCompatible,
@@ -786,6 +787,8 @@ router.post(
             throw new Error("SOCIAL_CREATIVE_REVIEW_STATE_CONFLICT");
           if (current.rows[0].created_by_legacy_user_id === context.legacyUserId)
             throw new Error("SOCIAL_CREATIVE_MAKER_CHECKER_REQUIRED");
+          if (body.data.decision === "APPROVE")
+            await requireSocialMaker(client, context, current.rows[0].created_by_legacy_user_id);
           if (body.data.decision === "REJECT" && !body.data.reason)
             throw new Error("SOCIAL_CREATIVE_REJECTION_REASON_REQUIRED");
           const status = body.data.decision === "APPROVE" ? "APPROVED" : "REJECTED";
@@ -1843,6 +1846,8 @@ router.post(
             throw new Error("SOCIAL_REVIEW_STATE_CONFLICT");
           if (current.created_by_legacy_user_id === context.legacyUserId)
             throw new Error("SOCIAL_REVIEW_MAKER_CHECKER_REQUIRED");
+          if (body.data.decision === "APPROVE")
+            await requireSocialMaker(client, context, current.created_by_legacy_user_id);
           await client.query(
             `INSERT INTO social_content_reviews (id,tenant_id,organization_id,brief_id,brief_version,reviewer_legacy_user_id,decision,reason,request_key,evidence_sha256) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
             [
@@ -2174,6 +2179,8 @@ router.post(
             throw new Error("SOCIAL_PUBLICATION_REVIEW_STATE_CONFLICT");
           if (current.created_by_legacy_user_id === context.legacyUserId)
             throw new Error("SOCIAL_PUBLICATION_MAKER_CHECKER_REQUIRED");
+          if (body.data.decision === "APPROVE")
+            await requireSocialMaker(client, context, current.created_by_legacy_user_id);
           await client.query(
             `INSERT INTO social_publication_reviews
                (id,tenant_id,organization_id,publication_intent_id,reviewer_legacy_user_id,decision,reason,request_key,evidence_sha256)

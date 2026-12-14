@@ -15,6 +15,7 @@ import {
   appendSocialOperationReceipt,
   findSocialOperationReplay,
   withSocialRequest,
+  requireSocialMaker,
 } from "../lib/socialOperationsStore";
 
 const router: IRouter = Router();
@@ -636,6 +637,8 @@ router.post(
             throw new Error("SOCIAL_AD_REVIEW_STATE_CONFLICT");
           if (current.created_by_legacy_user_id === context.legacyUserId)
             throw new Error("SOCIAL_AD_MAKER_CHECKER_REQUIRED");
+          if (body.data.decision === "APPROVE")
+            await requireSocialMaker(client, context, current.created_by_legacy_user_id);
           if (
             current.operation_type === "CREATE"
               ? current.campaign_status !== "PENDING_APPROVAL"

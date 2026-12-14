@@ -19,7 +19,7 @@ function fixture(t, name) {
     mkdirSync(join(root, dir), { recursive: true });
   }
   const implementation = (file, code) => writeFileSync(join(root, "lib/portal-runner/src", file), code);
-  for (const file of ["profile.ts", "runner.ts"]) implementation(file, "");
+  for (const file of ["profile.ts", "runner.ts", "stageWriteback.ts"]) implementation(file, "");
   const script = join(root, "scripts", "audit-" + name + ".mjs");
   copyFileSync(new URL("./audit-" + name + ".mjs", import.meta.url), script);
   const registry = join(root, "security", name.slice(0, -1) + "-registry.json");
@@ -71,13 +71,14 @@ test("inventory regeneration cannot carry a review over changed code", t => {
   }
 });
 
-test("both shared portal implementations must be classified even with an empty worker directory", t => {
+test("all monitored portal implementations must be classified even with an empty worker directory", t => {
   const f = fixture(t, "tenant-writers");
   f.save({ schemaVersion: 1, files: [] });
   f.implementation("profile.ts", "await fs.writeFile(dest, bytes);");
   f.implementation("runner.ts", "await fs.rm(dir);");
+  f.implementation("stageWriteback.ts", "await tx.update(applicationsTable).set(values);");
   const { errors } = f.run(1);
-  for (const file of ["profile.ts", "runner.ts"]) {
+  for (const file of ["profile.ts", "runner.ts", "stageWriteback.ts"]) {
     assert.ok(errors.includes("unclassified writer file: lib/portal-runner/src/" + file));
   }
 });
