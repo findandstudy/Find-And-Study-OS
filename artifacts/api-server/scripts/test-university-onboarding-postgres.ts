@@ -189,10 +189,18 @@ try {
     ENCRYPTION_KEY: randomBytes(32).toString("hex"), DATABASE_URL: "postgresql://fas_app@db:5432/fasos_staging",
     WORK_PIPELINES_ENV: "staging", BASE_URL: "https://staging.findandstudy.com", ALLOW_LIVE_INTEGRATIONS: "false",
     EMAIL_DELIVERY_DISABLED: "true", BACKGROUND_JOBS_ENABLED: "false", UNIVERSITY_ONBOARDING_AI_ENABLED: "true" };
-  assert.equal(isStagingOnboardingDocumentAiEnabled(testEnv), true);
-  for (const [key, value] of Object.entries({ UNIVERSITY_ONBOARDING_AI_ENABLED: "false", WORK_PIPELINES_ENV: "local",
-    BASE_URL: origin, ALLOW_LIVE_INTEGRATIONS: "true", EMAIL_DELIVERY_DISABLED: "false", BACKGROUND_JOBS_ENABLED: "true" })) {
-    assert.equal(isStagingOnboardingDocumentAiEnabled({ ...testEnv, [key]: value }), false, key);
+  // Check both mail modes without enabling an actual transport in the fixture.
+  for (const disabled of ["true", "false"]) {
+    const env = { ...testEnv, EMAIL_DELIVERY_DISABLED: disabled };
+    assert.equal(isStagingOnboardingDocumentAiEnabled(env), true);
+    for (const [key, value] of Object.entries({ UNIVERSITY_ONBOARDING_AI_ENABLED: "false", WORK_PIPELINES_ENV: "local",
+      BASE_URL: origin, ALLOW_LIVE_INTEGRATIONS: "true", EMAIL_DELIVERY_DISABLED: "invalid", BACKGROUND_JOBS_ENABLED: "true" })) {
+      assert.equal(isStagingOnboardingDocumentAiEnabled({ ...env, [key]: value }), false, key);
+    }
+  }
+  for (const invalid of [{ APP_BASE_URL: origin }, { DATABASE_URL: "postgresql://fas_app@db/other" },
+    { NODE_ENV: "test" }, { RELEASE_ID: "unverified" }]) {
+    assert.equal(isStagingOnboardingDocumentAiEnabled({ ...testEnv, EMAIL_DELIVERY_DISABLED: "false", ...invalid }), false);
   }
   const [adminRow] = await db.select().from(usersTable).where(eq(usersTable.id, admin.id));
   const previousAiEnv = Object.fromEntries(Object.keys(testEnv).map(key => [key, process.env[key]]));
