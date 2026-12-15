@@ -5,7 +5,7 @@ import { and, asc, eq, isNull } from "drizzle-orm";
 import { db, pool, usersTable, rolesTable } from "@workspace/db";
 import { adminMfaStagingAvailable } from "../src/lib/adminMfaPolicy";
 import {
-  bindCrmCeiling, crmActionAllowed, crmKeys, crmRequired, readCrmCeiling, revalidateCrmCeiling
+  bindCrmCeiling, crmActionAllowed, crmStudentTarget, crmKeys, crmRequired, readCrmCeiling, revalidateCrmCeiling
 } from "../src/lib/crmCeiling";
 
 async function readback() {
@@ -23,6 +23,7 @@ async function readback() {
   for (const user of active) {
     const actor = { id: user.id, role: user.role, branchId: user.branchId, managingAgentId: user.managingAgentId };
     assert.equal(crmActionAllowed(actor, ["session.self"]), false);
+    assert.equal(crmStudentTarget(actor), null);
     const body = await db.transaction(tx => readCrmCeiling(tx, user));
     const live = crmKeys(user, user.roleName == null ? undefined : user.permissions);
     const grants = new Set([...live.grants, "no.such.grant"]);
@@ -40,6 +41,17 @@ async function readback() {
     assert.deepEqual([...grants], live.grants.filter(key => body.grants.includes(key)));
     assert.deepEqual([...switches], live.switches.filter(key => body.switches.includes(key)));
     assert.equal(crmActionAllowed(actor, ["session.self"]), true);
+    assert.equal(crmActionAllowed(actor, ["student.self"]), body.scope.kind === "STUDENT_SELF");
+    assert.equal(crmStudentTarget({ ...actor }), null);
+    if (body.scope.kind === "STUDENT_SELF") {
+      const id = String(body.scope.subject);
+      assert.deepEqual(crmStudentTarget(actor, id), { id: body.scope.subject, branch: body.scope.branches[0] });
+      assert.equal(crmStudentTarget(actor, String(body.scope.subject + 1)), null);
+      assert.equal(crmStudentTarget(actor, id + "extra"), null);
+      assert.equal(crmStudentTarget(actor, [id]), null);
+    } else {
+      assert.equal(crmStudentTarget(actor), null);
+    }
     assert.equal(crmActionAllowed(actor, ["no.such.grant"]), false);
     assert.equal(crmActionAllowed({ ...actor }, ["session.self"]), false);
     for (const key of ["dashboard.view", "settings.edit", "users.manage_roles", "finance.commissions_manage"]) {
@@ -47,9 +59,11 @@ async function readback() {
     }
     assert.ok(await db.transaction(tx => revalidateCrmCeiling(tx, actor, user)));
     actor.branchId = -1;
+    assert.equal(crmStudentTarget(actor), null);
     assert.equal(crmActionAllowed(actor, ["session.self"]), false);
     actor.branchId = user.branchId;
     actor.role = "changed";
+    assert.equal(crmStudentTarget(actor), null);
     assert.equal(crmActionAllowed(actor, ["session.self"]), false);
     totals.approved++;
     switch (body.scope.kind) {

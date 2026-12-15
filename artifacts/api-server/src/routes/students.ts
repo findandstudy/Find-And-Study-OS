@@ -60,7 +60,7 @@ import { getStudentPhotoThumbnail, studentPhotoThumbnailResponsePolicy } from ".
 import { studentHasServablePhotoSql, studentThumbnailPath } from "../lib/studentPhoto";
 import { buildStudentJourneyProjection } from "../lib/studentJourneyProjection";
 import { isStudentJourneyEnabled } from "../lib/studentJourneyFeature";
-import { crmActionAllowed, crmRequired } from "../lib/crmCeiling";
+import { crmActionAllowed, crmRequired, crmStudentTarget, revalidateCrmCeiling } from "../lib/crmCeiling";
 import { STUDENT_JOURNEY_READ_CAPABILITY } from "../lib/studentJourneyAuthorization";
 
 const router: IRouter = Router();
@@ -112,9 +112,12 @@ function addDateRangeCondition(conditions: any[], column: any, range?: string): 
 
 const selfProfileVersion = sql<string>`to_char(${studentsTable.updatedAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
 
-router.get("/students/me", crmAction("session.self"), requireAuth, async (req, res): Promise<void> => {
+router.get("/students/me", crmAction("student.self"), requireAuth, async (req, res): Promise<void> => {
   const userId = req.user!.id;
-  const [student] = await db.select({ ...getTableColumns(studentsTable), profileVersion: selfProfileVersion }).from(studentsTable).where(and(eq(studentsTable.userId, userId), isNull(studentsTable.deletedAt)));
+  const target = crmStudentTarget(req.user!);
+  const [student] = await db.select({ ...getTableColumns(studentsTable), profileVersion: selfProfileVersion })
+    .from(studentsTable).where(and(eq(studentsTable.userId, userId), isNull(studentsTable.deletedAt),
+      target ? eq(studentsTable.id, target.id) : undefined, target ? eq(studentsTable.branchId, target.branch) : undefined));
   if (!student) { res.status(404).json({ error: "Student profile not found" }); return; }
   res.setHeader("Cache-Control", "private, no-store");
   const sat = req.user!.role === "student" ? await readVerifiedStudentSat(db, student.id) : null;
@@ -335,6 +338,9 @@ router.put("/students/me", crmAction("session.self"), requireAuth, async (req, r
     // NO KEY UPDATE stays compatible with FK KEY SHARE checks in other commands.
     const [user] = await tx.select().from(usersTable).where(eq(usersTable.id, userId)).for("no key update");
     if (!user) return { status: 404, body: { error: "User not found" } };
+    if (crmRequired() && (!user.isActive || user.deletedAt || !await revalidateCrmCeiling(tx, req.user!, user))) {
+      return { status: 403, body: { error: "Permission denied" } };
+    }
     const existingRows = await tx.select({ ...getTableColumns(studentsTable), profileVersion: selfProfileVersion })
       .from(studentsTable).where(eq(studentsTable.userId, userId)).for("no key update");
     if (existingRows.length > 1 || existingRows[0]?.deletedAt) {
@@ -394,6 +400,10 @@ const photoAccessGuard = [
         return;
       }
     }
+    if (crmStudentTarget(req.user!) &&
+        (!crmActionAllowed(req.user!, ["documents.view"]) || !crmActionAllowed(req.user!, ["documents.download"]))) {
+      res.status(403).json({ error: "Access denied" }); return;
+    }
     res.locals.photoBranchId = access.student.branchId;
     next();
   },
@@ -408,7 +418,7 @@ async function photoScope(req: Request, res: Response, studentId: number) {
     await documentApplicationScope(req));
 }
 
-router.get("/students/:id/photo", crmAction("students.view"), photoAccessGuard, async (req: Request, res: Response): Promise<void> => {
+router.get("/students/:id/photo", crmAction("students.view", "student.self"), photoAccessGuard, async (req: Request, res: Response): Promise<void> => {
   const studentId = parseInt(String(req.params.id), 10);
   const [photoDoc] = await db.select({
       id: documentsTable.id,
@@ -462,7 +472,7 @@ function redirectToStudentPhotoSource(req: Request, res: Response, studentId: nu
   res.redirect(302, req.baseUrl + "/students/" + studentId + "/photo" + (query.size ? "?" + query.toString() : ""));
 }
 
-router.get("/students/:id/photo/thumbnail", crmAction("students.view"), photoAccessGuard, async (req: Request, res: Response): Promise<void> => {
+router.get("/students/:id/photo/thumbnail", crmAction("students.view", "student.self"), photoAccessGuard, async (req: Request, res: Response): Promise<void> => {
   const studentId = parseInt(String(req.params.id), 10);
   const [photoDoc] = await db.select({
       id: documentsTable.id,
@@ -522,7 +532,7 @@ router.get("/students/:id/photo/thumbnail", crmAction("students.view"), photoAcc
   }
 });
 
-router.get("/students", crmAction("students.view"), requireAuth, requireRole(...STAFF_ROLES, "student", ...AGENT_ROLES), requireAgentStaffPermission("students"), (req, res) => listStudents(req, res));
+router.get("/students", crmAction("students.view", "student.self"), requireAuth, requireRole(...STAFF_ROLES, "student", ...AGENT_ROLES), requireAgentStaffPermission("students"), (req, res) => listStudents(req, res));
 
 export async function listStudents(req: Request, res: Response, exportIds?: number[]): Promise<void> {
   const user = req.user!;
@@ -562,6 +572,8 @@ export async function listStudents(req: Request, res: Response, exportIds?: numb
     conditions.push(inArray(studentsTable.agentId, agentVisibleIds));
   } else if (user.role === "student") {
     conditions.push(eq(studentsTable.userId, user.id));
+    const target = crmStudentTarget(user);
+    if (target) conditions.push(eq(studentsTable.id, target.id), eq(studentsTable.branchId, target.branch));
   } else if (!(ADMIN_ROLES as readonly string[]).includes(user.role)) {
     // Non-admin staff: visibility driven by records.* keys. Always see own
     // records; view_unassigned adds the unassigned pool; view_others adds
@@ -1316,7 +1328,7 @@ router.post("/students/bulk", crmAction("students.import"), requireAuth, require
   res.status(201).json({ inserted, errors, total: students.length, success: inserted.length });
 });
 
-router.get("/students/:id", crmAction("students.view"), requireAuth, requireAgentStaffPermission("students"), async (req, res): Promise<void> => {
+router.get("/students/:id", crmAction("students.view", "student.self"), requireAuth, requireAgentStaffPermission("students"), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   const access = await assertCanAccessStudent(req, id);
   if (!access.ok) { res.status(access.status).json({ error: access.error }); return; }
@@ -1327,7 +1339,7 @@ router.get("/students/:id", crmAction("students.view"), requireAuth, requireAgen
 // --- Education records (FAZ 2) -------------------------------------------
 const EDUCATION_LEVELS = ["high_school", "bachelor", "master", "doctorate"] as const;
 
-router.get("/students/:id/education", crmAction("students.view"), requireAuth, requireAgentStaffPermission("students"), async (req, res): Promise<void> => {
+router.get("/students/:id/education", crmAction("students.view", "student.self"), requireAuth, requireAgentStaffPermission("students"), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   const access = await assertCanAccessStudent(req, id);
   if (!access.ok) { res.status(access.status).json({ error: access.error }); return; }
@@ -2303,7 +2315,7 @@ router.post("/students/:id/set-password", crmAction("students.edit"), requireAut
   res.json(result);
 });
 
-router.get("/students/:id/notes", crmAction("students.view"), requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES, "student"), requireAgentStaffPermission("students"), async (req, res): Promise<void> => {
+router.get("/students/:id/notes", crmAction("students.view", "student.self"), requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES, "student"), requireAgentStaffPermission("students"), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
   const { page = "1", limit = "50", internal } = req.query as Record<string, string>;

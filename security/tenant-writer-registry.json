@@ -105,8 +105,8 @@
       "risk": "critical",
       "owner": "Platform Security",
       "externalPilot": "quarantine",
-      "note": "Only direct writer is the diagnostic audit insert. A shared descriptor-based projection restricts changes to bounded event fields, flags and record IDs, never grants access or substitutes for a transaction receipt. test-staging-agency-boundaries-postgres checks nested contact payloads and provider errors are dropped and branch identifiers survive. Audit consumption has separate subject authorization. Legacy role checks now also require a server-bound signed proof in the CRM rollout. A copied role or permission list is insufficient.",
-      "reviewSha256": "3c35b24499eb1f0247e6077617517ee81aab38a35bd35d30720aeeb89d5bcf99"
+      "note": "Only direct writer is the diagnostic audit insert. A shared descriptor-based projection restricts changes to bounded event fields, flags and record IDs, never grants access or substitutes for a transaction receipt. test-staging-agency-boundaries-postgres checks nested contact payloads and provider errors are dropped and branch identifiers survive. Audit consumption has separate subject authorization. Legacy role checks now also require a server-bound signed proof in the CRM rollout. A copied role or permission list is insufficient. Signed STUDENT_SELF subject applies only to scoped reads. Self profile writes revalidate under lock.",
+      "reviewSha256": "b744222bb7b0e56f6dbce6812014307b5842af1a8d19f7b37ece46085c6b9ac0"
     },
     {
       "path": "artifacts/api-server/src/lib/backgroundJobs.ts",
@@ -182,8 +182,8 @@
       "risk": "critical",
       "owner": "Platform Security",
       "externalPilot": "quarantine",
-      "note": "Staging-only CRM read guard. Signed principal and exact version constrained by live branch, self or partner joins under transaction-local RLS. Disposable enrollment checks tampered capabilities, revoked assignments, suspended principals and changed subjects. No enrollment endpoint. Student intake: pending registrations require an active exact branch, direct ownership and no conflicting principal or package. No CRM grants are issued. Identity, branch and agency are bound to a request-local, immutable permission intersection. Readback checks copied identities, altered subjects and unknown grants without changing enrollment.",
-      "reviewSha256": "edd561cc79e4e564f0eda827ffa755cf8fc5683b27f9268cb2a3facad8eb8735"
+      "note": "Staging-only CRM read guard. Signed principal and exact version constrained by live branch, self or partner joins under transaction-local RLS. Disposable enrollment checks tampered capabilities, revoked assignments, suspended principals and changed subjects. No enrollment endpoint. Student intake: pending registrations require an active exact branch, direct ownership and no conflicting principal or package. No CRM grants are issued. Identity, branch and agency are bound to a request-local, immutable permission intersection. Readback checks copied identities, altered subjects and unknown grants without changing enrollment. Signed STUDENT_SELF subject applies only to scoped reads. Self profile writes revalidate under lock.",
+      "reviewSha256": "8bd436c17cf851d784df113486b569f26c9dbf8568243e3faf1ab08d832e5f60"
     },
     {
       "path": "artifacts/api-server/src/lib/crmExcelExport.ts",
@@ -2233,8 +2233,8 @@
       "risk": "high",
       "owner": "Admissions Platform",
       "externalPilot": "quarantine",
-      "note": "Self and administrative views remain distinct. A CRM self grant alone cannot activate Journey. Profile, stage, document and deletion rights remain separate. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
-      "reviewSha256": "29fb89ec4d187b67eeb27918a37f6be32807d5deec4049674c2670f22d12a1ff"
+      "note": "Self and administrative views remain distinct. A CRM self grant alone cannot activate Journey. Profile, stage, document and deletion rights remain separate. Staging only. See STAGING_CRM_ENFORCEMENT.md. Signed STUDENT_SELF subject applies only to scoped reads. Self profile writes revalidate under lock.",
+      "reviewSha256": "485646ce411c42df97fa272ff14049a01cda78af2bccc0a72e3f3e68b7b1c622"
     },
     {
       "path": "artifacts/api-server/src/routes/tasks.ts",

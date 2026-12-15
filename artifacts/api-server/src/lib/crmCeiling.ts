@@ -323,6 +323,7 @@ export async function checkSessionPackage(tx:Tx,user:typeof usersTable.$inferSel
 type Identity = {id:number;role:string;branchId?:number|null;managingAgentId?:number|null};
 type Proof = {
   digest: string;
+  self: Readonly<{id: number; branch: number}> | null;
   principal: number;
   role: string;
   branch: number | null;
@@ -338,11 +339,22 @@ function currentProof(actor: Identity) {
     ? proof : undefined;
 }
 
+// The subject comes from the live, signed STUDENT_SELF scope. A caller cannot
+// substitute a different student ID even when both students share a branch.
+export function crmStudentTarget(actor: Identity, requestedId?: unknown) {
+  const proof = currentProof(actor);
+  if (!proof?.self || proof.role !== "student") return null;
+  if (requestedId !== undefined && requestedId !== String(proof.self.id)) return null;
+  return proof.self;
+}
+
 // Only bindCrmCeiling, after signature, membership, receipt and live scope
 // verification, may issue this proof. No session or JSON claims are consulted.
 export function crmActionAllowed(actor: Identity, alternatives: readonly string[]) {
   const proof = currentProof(actor);
-  return !!proof && permitsApprovedAction(proof, alternatives);
+  if (!proof) return false;
+  if (alternatives.includes("student.self") && proof.role === "student") return !!proof.self;
+  return permitsApprovedAction(proof, alternatives);
 }
 
 // Decision only. A value passed here cannot create a request proof.
@@ -382,6 +394,8 @@ export async function bindCrmCeiling(actor:object, user:User, grants:Set<string>
   if (proofs.has(actor)) return false;
   proofs.set(actor, {
     digest:packageDigest(body),principal:body.user,role:body.role,branch:body.branch,
+    self:body.scope.kind === "STUDENT_SELF" && body.scope.branches.length === 1
+      ? Object.freeze({ id:body.scope.subject, branch:body.scope.branches[0] }) : null,
     agency:body.managingAgent,grants:new Set(grants),switches:new Set(switches),
   });
   return true;

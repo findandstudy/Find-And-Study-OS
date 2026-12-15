@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import { db, auditLogsTable } from "@workspace/db";
-import { crmRequired, crmActionAllowed } from "./crmCeiling";
+import { crmRequired, crmActionAllowed, crmStudentTarget } from "./crmCeiling";
 import { isScopeList } from "./apiToken";
 import { currentMemberSwitches, getEffectivePermissionSet, matchesRequestPackage } from "./permissions";
 import { diagnosticAuditFields } from "./diagnosticAudit";
@@ -46,6 +46,12 @@ export function crmAction(first: string, ...others: string[]) {
       return next();
     }
     if (!activeActor(req, res)) return;
+    if (alternatives.includes("student.self") &&
+        (!["GET", "HEAD"].includes(req.method) ||
+         (req.user.role === "student" && !crmStudentTarget(req.user, req.params.id)))) {
+      res.status(403).json({ error: "Permission denied" });
+      return;
+    }
     if (!crmActionAllowed(req.user, alternatives)) {
       res.status(403).json({ error: "Permission denied" });
       return;

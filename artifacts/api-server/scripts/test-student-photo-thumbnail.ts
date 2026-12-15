@@ -123,7 +123,7 @@ test("only successful identical representations get conditional304; legacy place
 test("thumbnail route checks both permissions and the document revision before returning 304", async () => {
   const source = await readFile(new URL("../src/routes/students.ts", import.meta.url), "utf8");
   const route = source.slice(source.indexOf('router.get("/students/:id/photo/thumbnail"'), source.indexOf('router.get("/students",'));
-  assert.ok(route.includes('"/students/:id/photo/thumbnail", crmAction("students.view"), photoAccessGuard'));
+  assert.ok(route.includes('"/students/:id/photo/thumbnail", crmAction("students.view", "student.self"), photoAccessGuard'));
   const guard = source.slice(source.indexOf("const photoAccessGuard ="), source.indexOf('router.get("/students/:id/photo"'));
   assert.match(guard, /await assertCanAccessStudent/);
   assert.match(guard, /documents\.download/);
@@ -131,6 +131,9 @@ test("thumbnail route checks both permissions and the document revision before r
   const access = route.indexOf("await photoScope");
   const recheck = route.indexOf("const [stillVisible]");
   const render = route.indexOf("await getStudentPhotoThumbnail");
+  assert.ok(guard.includes("crmStudentTarget(req.user!)"));
+  assert.ok(guard.includes('crmActionAllowed(req.user!, ["documents.view"])'));
+  assert.ok(guard.includes('crmActionAllowed(req.user!, ["documents.download"])'));
   const policy = route.indexOf("studentPhotoThumbnailResponsePolicy(thumbnail");
   const conditional = route.indexOf("res.status(304)");
   assert.ok(access >= 0 && access < render && render < recheck && recheck < policy && policy < conditional);

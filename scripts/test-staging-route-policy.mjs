@@ -12,7 +12,7 @@ const registry = JSON.parse(read("security/legacy-role-gate-registry.json"));
 const methods = new Set(["post", "put", "patch", "delete", "get", "all", "head", "route", "options"]);
 const capabilities = new Set([...read("lib/db/src/schema/roles.ts")
   .matchAll(/"([a-z_]+\.[a-z_]+)"\s*:/g)].map(m => m[1]));
-for (const key of ["session.self", "inbox.member", "agency.commissions", "optional.catalog", "optional.editorial"])
+for (const key of ["session.self", "student.self", "inbox.member", "agency.commissions", "optional.catalog", "optional.editorial"])
   capabilities.add(key);
 
 // These are exact method/path pairs. Tokens, signed media, public read models
@@ -150,6 +150,11 @@ function registrations(name, code) {
         assert.ok(arg.arguments.length, name + " empty guard " + key);
         if (gate === "crmAction") for (const item of arg.arguments) {
           assert.ok(ts.isStringLiteral(item) && capabilities.has(item.text), name + " unknown capability " + item.getText(source));
+          if (item.text === "student.self") {
+            assert.equal(name, routes + "students.ts");
+            assert.ok(["get /students", "get /students/me", "get /students/:id", "get /students/:id/photo",
+              "get /students/:id/photo/thumbnail", "get /students/:id/education", "get /students/:id/notes"].includes(key), key);
+          }
           if (item.text.startsWith("optional.")) assert.equal(node.expression.name.text, "get");
         }
         granted = true;
@@ -170,6 +175,9 @@ test("a removed or ineffective action guard fails independently of source hashes
   assert.equal(sample('crmAction("settings.edit"), requireAuth'), true);
   assert.throws(() => sample('crmAction("settings.typo")'));
   assert.throws(() => sample('crmAction("optional.catalog")'));
+  assert.throws(() => sample('crmAction("student.self")'));
+  assert.throws(() => registrations(routes + "students.ts", 'router.patch("/students/:id", crmAction("student.self"), handler)'));
+  assert.throws(() => registrations(routes + "students.ts", 'router.get("/students/:id/follow-ups", crmAction("student.self"), handler)'));
 });
 
 test("all CRM routes use signed action guards or exact, separately reviewed entry points", t => {

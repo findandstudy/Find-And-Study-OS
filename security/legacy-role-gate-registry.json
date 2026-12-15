@@ -1265,7 +1265,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/students.ts",
-      "sha256": "29fb89ec4d187b67eeb27918a37f6be32807d5deec4049674c2670f22d12a1ff",
+      "sha256": "485646ce411c42df97fa272ff14049a01cda78af2bccc0a72e3f3e68b7b1c622",
       "routeRegistrations": 27,
       "requireAuth": 27,
       "requireRole": 16,
@@ -1276,7 +1276,7 @@
       "publicRouteCandidates": 2,
       "enforcement": "corridor_migrated",
       "owner": "Platform Engineering",
-      "note": "Staging CRM. Self and administrative views remain distinct. A CRM self grant alone cannot activate Journey. Profile, stage, document and deletion rights remain separate. See test-staging-route-policy and STAGING_CRM_ENFORCEMENT.md."
+      "note": "Staging CRM. Self and administrative views remain distinct. A CRM self grant alone cannot activate Journey. Profile, stage, document and deletion rights remain separate. See test-staging-route-policy and STAGING_CRM_ENFORCEMENT.md. Signed STUDENT_SELF subject applies only to scoped reads. Self profile writes revalidate under lock."
     },
     {
       "path": "artifacts/api-server/src/routes/studentVerifiedSat.ts",
