@@ -206,6 +206,29 @@ test("student intake through real HTTP and disposable accounts", async t => {
     const sessionUser=await me.json();
     assert.equal(sessionUser.role,"student");
     assert.equal(sessionUser.id,verified.id);
+    assert.notEqual(login.data.user.accessMode,"self_read_only");
+    assert.notEqual(sessionUser.accessMode,"self_read_only");
+    const portal=async(path:string)=>{
+      const res=await fetch(origin+"/api"+path,{headers:{cookie:"sid="+login.sid}});
+      assert.equal(res.status,200,path);
+      return res.json();
+    };
+    const profile=await portal("/students/me");
+    assert.equal(profile.id,profiles[0].id);
+    const list=await portal("/applications");
+    assert.deepEqual(list.data.map((item:{id:number})=>item.id),[apps[0].id]);
+    assert.equal(list.data[0].commissionAmount,null);
+    const files=await portal("/documents");
+    assert.ok(files.length && files.every((file:{id:number})=>docs.some(d=>d.id===file.id)));
+    const csrf=randomUUID();
+    const saved=await fetch(origin+"/api/students/me",{method:"PUT",headers:{
+      "content-type":"application/json",origin,"x-csrf-token":csrf,cookie:"sid="+login.sid+"; csrf_token="+csrf
+    },body:JSON.stringify({expectedProfileVersion:profile.profileVersion,address:"TEST PORTAL",branchId:away.id})});
+    assert.equal(saved.status,200);
+    const updated=await portal("/students/me");
+    assert.equal(updated.address,"TEST PORTAL");
+    assert.equal(updated.branchId,local.id);
+    assert.ok((await db.select().from(documentsTable).where(eq(documentsTable.studentId,profile.id))).every(d=>d.status==="pending"));
     assert.equal((await db.select().from(leadsTable).where(eq(leadsTable.email,form.email))).length,2);
     assert.equal((await db.select().from(applicationsTable).where(eq(applicationsTable.leadId,lead.id))).length,1);
     assert.equal((await db.select().from(studentsTable).where(eq(studentsTable.userId,account.id))).length,1);

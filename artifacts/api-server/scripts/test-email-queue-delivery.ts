@@ -155,9 +155,14 @@ test("verification has one recipient, text fallback, distinct resend ID and head
     assert.equal(message.dsn.ret,"HDRS");
     assert.deepEqual(message.dsn.notify,["FAILURE","DELAY"]);
     assert.ok(message.text.includes("/api/auth/verify-email-token/"+[first,second][index]));
+    assert.match(message.text,/Find & Study/);
+    assert.equal(message.text.split("/api/auth/verify-email-token/").length,2);
+    assert.match(message.text,/24 hours/);
     assert.ok(!message.messageId.includes([first,second][index]));
   }
   assert.ok(sends[0].html.includes(first));
+  assert.match(sends[0].text,/sign in .* while we review your documents/);
+  assert.match(sends[1].text,/replaces the previous link/);
   assert.doesNotMatch(sends[0].html,/<img/i);
   assert.equal(sends[1].html,undefined);
   assert.ok(!sends[1].text.includes(first));

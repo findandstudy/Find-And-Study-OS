@@ -12060,6 +12060,7 @@
     "visaProcess": "Procédure de visa"
   },
   "studentIntake": {
+    "portalAfterVerification": "Votre candidature est enregistrée. Confirmez votre adresse e-mail pour accéder au portail. Vous pouvez l’utiliser pendant l’examen de vos documents.",
     "reviewDetails": "Vérifiez vos informations et corrigez les erreurs.",
     "conflictingFields": "Certaines pièces se contredisent. Vérifiez et complétez les champs vides.",
     "analysisFailed": "Échec de l’analyse des documents. Réessayez ou saisissez vos informations manuellement.",

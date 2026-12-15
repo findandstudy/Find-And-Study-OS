@@ -12060,6 +12060,7 @@
     "visaProcess": "Procedura di visto"
   },
   "studentIntake": {
+    "portalAfterVerification": "La tua domanda è stata salvata. Verifica la tua email per accedere al portale. Puoi usarlo mentre esaminiamo i tuoi documenti.",
     "reviewDetails": "Verifica i tuoi dati e correggi gli errori.",
     "conflictingFields": "Alcuni documenti riportano dati diversi. Controlla e compila i campi vuoti.",
     "analysisFailed": "Analisi dei documenti non riuscita. Riprova o inserisci i dati manualmente.",

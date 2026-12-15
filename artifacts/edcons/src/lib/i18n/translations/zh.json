@@ -12060,6 +12060,7 @@
     "visaProcess": "签证流程"
   },
   "studentIntake": {
+    "portalAfterVerification": "申请已保存。验证邮箱后即可登录学生门户。我们审核材料期间，您也可以使用门户。",
     "reviewDetails": "请核对个人信息并更正错误。",
     "conflictingFields": "部分文件的信息不一致。请核对并填写空白字段。",
     "analysisFailed": "文件分析失败。请重试或手动填写信息。",

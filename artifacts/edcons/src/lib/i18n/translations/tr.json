@@ -12060,10 +12060,11 @@
     "visaProcess": "Vize Süreci"
   },
   "studentIntake": {
+    "portalAfterVerification": "Başvurun kaydedildi. E-postanı doğruladıktan sonra hemen giriş yapabilirsin. Belgelerin incelenirken de portalını kullanabilirsin.",
     "reviewDetails": "Bilgilerini kontrol et ve varsa hataları düzelt.",
     "conflictingFields": "Bazı belgelerde bilgiler farklı. Boş kalan alanları kontrol edip doğru bilgileri gir.",
     "analysisFailed": "Belgeler analiz edilemedi. Tekrar dene veya bilgilerini elle gir.",
-    "checkLink": "Gelen kutunu ve spam klasörünü kontrol et. Yalnızca son bağlantı 24 saat geçerli. E-posta ulaşmazsa destek ekibine başvur.",
+    "checkLink": "Gelen kutunda ve spam klasöründe “Find & Study” diye ara. En son e-postadaki bağlantı 24 saat geçerli. E-postayı bulamazsan destek ekibine ulaş.",
     "mailUnconfirmed": "Bağlantının gönderildiği doğrulanamadı. Başvurun kayıtlı. Daha sonra tekrar dene veya destek ekibine başvur.",
     "resendLink": "Doğrulama bağlantısını tekrar gönder",
     "hint": "Dosyalar belge arşivinize kaydedilir. Profilinizi değiştirmeden önce bilgileri inceleyip seçin. AI okuması belge doğrulaması değildir.",

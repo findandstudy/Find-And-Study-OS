@@ -109,7 +109,7 @@
       "risk": "critical",
       "owner": "Platform Security",
       "externalPilot": "quarantine",
-      "note": "Only direct writer is the diagnostic audit insert. A shared descriptor-based projection restricts changes to bounded event fields, flags and record IDs, never grants access or substitutes for a transaction receipt. test-staging-agency-boundaries-postgres checks nested contact payloads and provider errors are dropped and branch identifiers survive. Audit consumption has separate subject authorization. Legacy role checks now also require a server-bound signed proof in the CRM rollout. A copied role or permission list is insufficient. Signed STUDENT_SELF subject applies only to scoped reads. Self profile writes revalidate under lock.",
+      "note": "Only direct writer is the diagnostic audit insert. A shared descriptor-based projection restricts changes to bounded event fields, flags and record IDs, never grants access or substitutes for a transaction receipt. test-staging-agency-boundaries-postgres checks nested contact payloads and provider errors are dropped and branch identifiers survive. Audit consumption has separate subject authorization. Legacy role checks now also require a server-bound signed proof in the CRM rollout. A copied role or permission list is insufficient. Signed STUDENT_SELF or direct verified registration only. The latter binds one active account to the converted direct lead, student, declared program and submitted application in one active CRM branch without any prior principal or package. Six student actions bound by live grants, never delegated. Profile writes revalidate the same subject and registration under lock.",
       "reviewSha256": "b744222bb7b0e56f6dbce6812014307b5842af1a8d19f7b37ece46085c6b9ac0"
     },
     {
@@ -189,8 +189,8 @@
       "risk": "critical",
       "owner": "Platform Security",
       "externalPilot": "quarantine",
-      "note": "Staging-only CRM read guard. Signed principal and exact version constrained by live branch, self or partner joins under transaction-local RLS. Disposable enrollment checks tampered capabilities, revoked assignments, suspended principals and changed subjects. No enrollment endpoint. Student intake: pending registrations require an active exact branch, direct ownership and no conflicting principal or package. No CRM grants are issued. Identity, branch and agency are bound to a request-local, immutable permission intersection. Readback checks copied identities, altered subjects and unknown grants without changing enrollment. Signed STUDENT_SELF subject applies only to scoped reads. Self profile writes revalidate under lock.",
-      "reviewSha256": "8bd436c17cf851d784df113486b569f26c9dbf8568243e3faf1ab08d832e5f60"
+      "note": "Staging-only CRM read guard. Signed principal and exact version constrained by live branch, self or partner joins under transaction-local RLS. Disposable enrollment checks tampered capabilities, revoked assignments, suspended principals and changed subjects. No enrollment endpoint. Student intake: pending registrations require an active exact branch, direct ownership and no conflicting principal or package. No CRM grants are issued. Identity, branch and agency are bound to a request-local, immutable permission intersection. Readback checks copied identities, altered subjects and unknown grants without changing enrollment. Signed STUDENT_SELF or direct verified registration only. The latter binds one active account to the converted direct lead, student, declared program and submitted application in one active CRM branch without any prior principal or package. Six student actions bound by live grants, never delegated. Profile writes revalidate the same subject and registration under lock.",
+      "reviewSha256": "8f36b8461ee941bb318dad39c087f15e5706b73db5c518d9fa4b348927400ff9"
     },
     {
       "path": "artifacts/api-server/src/lib/crmExcelExport.ts",
@@ -279,8 +279,8 @@
       "risk": "high",
       "owner": "AI Platform",
       "externalPilot": "quarantine",
-      "note": "Delivery policy and tenant SMTP destination validation precede transport. Test domains and disabled delivery apply independently of CRM login. See email delivery policy. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
-      "reviewSha256": "ba3d83099658de428e61d3e754bfdcd7123635c8b7e7469e46071070f458fe27"
+      "note": "Delivery policy and tenant SMTP destination validation precede transport. Test domains and disabled delivery apply independently of CRM login. One-time verification mail uses one URL and a clear portal sign-in instruction. Destination policy, SMTP receipt and replay guards are unchanged. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "757b842d13d762632bae6884282bd430fe4bbda13d037694f21309b75dfe5ec7"
     },
     {
       "path": "artifacts/api-server/src/lib/emailVerificationToken.ts",
@@ -2278,7 +2278,7 @@
       "risk": "high",
       "owner": "Admissions Platform",
       "externalPilot": "quarantine",
-      "note": "Self and administrative views remain distinct. A CRM self grant alone cannot activate Journey. Profile, stage, document and deletion rights remain separate. Staging only. See STAGING_CRM_ENFORCEMENT.md. Signed STUDENT_SELF subject applies only to scoped reads. Self profile writes revalidate under lock.",
+      "note": "Self and administrative views remain distinct. A CRM self grant alone cannot activate Journey. Profile, stage, document and deletion rights remain separate. Staging only. See STAGING_CRM_ENFORCEMENT.md. Signed STUDENT_SELF or direct verified registration only. The latter binds one active account to the converted direct lead, student, declared program and submitted application in one active CRM branch without any prior principal or package. Six student actions bound by live grants, never delegated. Profile writes revalidate the same subject and registration under lock.",
       "reviewSha256": "485646ce411c42df97fa272ff14049a01cda78af2bccc0a72e3f3e68b7b1c622"
     },
     {

@@ -12060,6 +12060,7 @@
     "visaProcess": "Processo de visto"
   },
   "studentIntake": {
+    "portalAfterVerification": "Sua candidatura foi salva. Confirme seu e-mail para entrar no portal. Você pode usá-lo enquanto analisamos seus documentos.",
     "reviewDetails": "Confira os seus dados e corrija os erros.",
     "conflictingFields": "Alguns documentos têm dados divergentes. Confira e preencha os campos em branco.",
     "analysisFailed": "Não foi possível analisar os documentos. Tente novamente ou insira os dados manualmente.",

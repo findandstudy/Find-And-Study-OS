@@ -100,7 +100,8 @@ export default function CandidateApplication({candidate,intent,onSignIn}:{
       {message&&<div role="alert" className="space-y-2 text-sm text-destructive"><p>{message}</p>
         {!intent&&<Button type="button" variant="outline" onClick={refresh}>{tr?"Durumu kontrol et":"Check status"}</Button>}</div>}
       {submitted ? <div className="space-y-4" role="status">
-        <p>{tr?"Başvurun kaydedildi. Belgelerin inceleme bekliyor.":"Your application is saved. Your documents are awaiting review."}</p>
+        <p>{intent ? t("studentIntake.portalAfterVerification") :
+          (tr?"Başvurun kaydedildi. Belgelerin incelenirken portalını kullanabilirsin.":"Your application is saved. You can use your portal while we review your documents.")}</p>
         {intent?<div className="space-y-3">
           <RegistrationVerificationLink email={candidate.email} receipt={intent} initialSent={sent}/>
           <Button className="w-full" onClick={onSignIn}>{t("login.signIn")}</Button>

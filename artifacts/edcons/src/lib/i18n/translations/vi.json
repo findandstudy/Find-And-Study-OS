@@ -12060,6 +12060,7 @@
     "visaProcess": "Quy trình thị thực"
   },
   "studentIntake": {
+    "portalAfterVerification": "Hồ sơ của bạn đã được lưu. Hãy xác minh email để đăng nhập vào cổng sinh viên. Bạn có thể sử dụng cổng trong khi chúng tôi xét duyệt tài liệu.",
     "reviewDetails": "Kiểm tra thông tin và sửa các lỗi.",
     "conflictingFields": "Thông tin giữa các tài liệu không khớp. Hãy điền thông tin đúng vào các ô trống.",
     "analysisFailed": "Không thể phân tích tài liệu. Hãy thử lại hoặc nhập thủ công.",

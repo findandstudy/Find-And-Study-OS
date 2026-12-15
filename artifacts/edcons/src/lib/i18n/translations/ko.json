@@ -12060,6 +12060,7 @@
     "visaProcess": "비자 절차"
   },
   "studentIntake": {
+    "portalAfterVerification": "지원서가 저장되었습니다. 이메일을 인증하면 포털에 로그인할 수 있습니다. 서류 검토 중에도 포털을 이용할 수 있습니다.",
     "reviewDetails": "정보를 확인하고 오류를 수정하세요.",
     "conflictingFields": "서류 간 정보가 일치하지 않습니다. 빈칸에 올바른 정보를 입력하세요.",
     "analysisFailed": "서류를 분석하지 못했습니다. 다시 시도하거나 직접 입력하세요.",

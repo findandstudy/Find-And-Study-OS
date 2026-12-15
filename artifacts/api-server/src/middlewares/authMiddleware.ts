@@ -58,6 +58,7 @@ async function enrichWithEffectivePerms(
   user: SessionUser,
   dbUser: typeof usersTable.$inferSelect,
   permissionsFromAuthQuery?: unknown,
+  directStudent=false,
 ): Promise<boolean> {
   Object.defineProperties(user, {
     branchId: { value: dbUser.branchId, enumerable: false },
@@ -77,7 +78,7 @@ async function enrichWithEffectivePerms(
     applyPermissionOverrides(rolePerms, dbUser.permissionOverrides as Record<string, boolean> | null);
   const member = user.role === "agent_staff" && !!dbUser.managingAgentId;
   const switches = member ? agencyMemberSwitches(dbUser.agentStaffPermissions,dbUser.permissionOverrides) : new Set<string>();
-  if (!await bindCrmCeiling(user,dbUser,effective,switches)) return false;
+  if (!await bindCrmCeiling(user,dbUser,effective,switches,directStudent)) return false;
   const current = bindRequestPackage(user,effective,switches);
   Object.defineProperty(user, "effectivePermissions", {
     value: Object.freeze(current.grants), enumerable: false,
@@ -298,7 +299,11 @@ export async function authMiddleware(
     res.status(403).json({ error:"Registration access required" });
     return;
   }
-  if (!isPublicApplyPendingVerification && !leaveSession && !await enrichWithEffectivePerms(req.user,dbUser,rolePermissions)) {
+  const directStudent = dbUser.role === "student" && dbUser.createdFromSource === "student_registration" &&
+    !req.impersonatedSession && !req.headers.authorization && session.user.emailVerified === true &&
+    session.user.email === dbUser.email && session.authority?.branchId === dbUser.branchId &&
+    session.authority?.managingAgentId === null;
+  if (!isPublicApplyPendingVerification && !leaveSession && !await enrichWithEffectivePerms(req.user,dbUser,rolePermissions,directStudent)) {
     res.set("Cache-Control","private, no-store");
     if (dbUser.role === "student" && !req.impersonatedSession && !req.headers.authorization &&
         anonymousStudentPage(req.method, req.path)) {

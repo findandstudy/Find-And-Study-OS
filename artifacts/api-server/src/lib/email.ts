@@ -822,11 +822,11 @@ export async function sendRegistrationVerification(email:string, token:string, r
   if (!emailDeliveryAllowed() || !/^[a-zA-Z0-9_-]{43}$/.test(token)) return false;
   const url = getAppBaseUrl()+"/api/auth/verify-email-token/"+token;
   const subject = resend ? "Find & Study — New verification link" : "Find & Study — Verify your email";
-  const intro = resend ? "Use this new link to verify your email. It replaces your previous link." :
-    "Your application has been saved. Verify your email to access your student portal.";
+  const intro = resend ? "Use the latest link below to verify your email for Find & Study. It replaces the previous link." :
+    "Your application is saved. Verify your email, then sign in to your Find & Study student portal while we review your documents.";
   const footer = "This link expires in 24 hours. If you did not request this, ignore this email.";
-  const text = [intro,url,footer].join("\n\n");
-  const html = resend ? "" : `<p>${intro}</p><p><a href="${escapeNotifText(url)}">Verify email</a></p><p>${footer}</p>`;
+  const text = [intro,url,footer,"Find & Study"].join("\n\n");
+  const html = resend ? "" : `<p>${escapeNotifText(intro)}</p><p><a href="${escapeNotifText(url)}">Verify my email</a></p><p>${footer}</p><p>Find &amp; Study</p>`;
   const hash = crypto.createHash("sha256").update(token).digest("hex");
   return sendEmail(email,{subject,html,text},{idempotencyKey:"verify-link:"+(resend?"text:":"html:")+hash});
 }

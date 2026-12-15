@@ -12061,6 +12061,7 @@
     "visaProcess": "Proses Visa"
   },
   "studentIntake": {
+    "portalAfterVerification": "Pendaftaran Anda sudah tersimpan. Verifikasi email untuk masuk ke portal. Anda dapat menggunakannya selama kami meninjau dokumen.",
     "reviewDetails": "Periksa data Anda dan perbaiki kesalahan.",
     "conflictingFields": "Beberapa dokumen berbeda. Periksa kolom kosong dan isi dengan data yang benar.",
     "analysisFailed": "Dokumen gagal dianalisis. Coba lagi atau masukkan data secara manual.",

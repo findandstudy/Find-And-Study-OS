@@ -233,7 +233,7 @@ export function registrationLeadId(source: string | null) {
 
 // Shared by a first public submission and an existing candidate session.
 // This read grants no actor rights or access to existing dossiers.
-export async function registrationBranchAllowed(tx:Tx,user:typeof usersTable.$inferSelect) {
+export async function registrationBranchAllowed(tx:Tx,user:User & {deletedAt?:Date|null}) {
   if (!user.branchId || user.role !== "student" || user.managingAgentId!=null || user.deletedAt) return false;
   if (crmRequired()) {
     if (!adminMfaStagingAvailable()) return false;
@@ -242,8 +242,8 @@ export async function registrationBranchAllowed(tx:Tx,user:typeof usersTable.$in
     if (prior && prior !== tenant) return false;
     await tx.execute(sql`select set_config('app.tenant_id',${tenant},true)`);
     const scope = await tx.execute(sql`select 1 from tenant_organization_legacy_branches l
-      join organizations o on o.id=l.organization_id and o.tenant_id=l.tenant_id and o.id=${organization} and o.status='ACTIVE'
-      join tenants t on t.id=l.tenant_id and t.status='ACTIVE' and t.policy_version=1
+      join organizations o on o.id=l.organization_id and o.tenant_id=l.tenant_id and o.id=${organization} and o.status='ACTIVE' and o.version=1
+      join tenants t on t.id=l.tenant_id and t.status='ACTIVE' and t.policy_version=1 and t.version=1
       where l.tenant_id=${tenant} and l.legacy_branch_id=${user.branchId}
         and not exists(select 1 from principals where legacy_user_id=${user.id})
         and not exists(select 1 from role_package_versions where constraint_document->'body'->>'kind'='crm_ceiling_v1'
@@ -279,10 +279,59 @@ export async function registrationAccess(tx:Tx, user:typeof usersTable.$inferSel
   return { accessMode:"registration", registration:owned.rows[0], permissions:[], agentStaffPermissions:[] };
 }
 
+// A completed direct registration establishes a non-delegable relationship,
+// not a staff membership. Never manufacture a signed package, or fall back
+// from a missing/revoked package for a previously enrolled principal.
+const portalKeys = [
+  "dashboard.view", "applications.view", "documents.view", "documents.upload",
+  "documents.download", "course_finder.access",
+] as const;
+
+async function registeredStudentLimit(tx:Tx,user:User) {
+  if (user.role!=="student" || !user.branchId || user.managingAgentId!==null ||
+      !crmRequired() || !adminMfaStagingAvailable()) return null;
+  if (!await registrationBranchAllowed(tx,user)) return null;
+  // The submitted chain, including the original program, is allocated in a
+  // single server transaction. Email is a consistency check, never a lookup.
+  const rows=await tx.execute<{student:number;lead:number;application:number;program:number}>(sql`
+    select s.id student,l.id lead,a.id application,a.program_id program
+    from users u
+      join branches b on b.id=u.branch_id and b.archived_at is null
+      join students s on s.user_id=u.id and s.branch_id=b.id and s.deleted_at is null
+      join leads l on l.id=s.origin_lead_id and l.converted_student_id=s.id and l.branch_id=b.id
+      join student_registration_profiles r on r.user_id=u.id and r.declaration_status='declared'
+      join applications a on a.student_id=s.id and a.lead_id=l.id and a.branch_id=b.id
+        and a.program_id=r.selected_program_id and a.deleted_at is null
+    where u.id=${user.id} and u.role='student' and u.created_from_source='student_registration'
+      and u.is_active and u.email_verified and not u.activation_pending and u.deleted_at is null
+      and u.managing_agent_id is null and u.branch_id=${user.branchId} and u.password_hash is not null
+      and length(trim(u.email))>0 and s.email=u.email and l.email=u.email
+      and s.status in ('active','done') and s.origin_type='direct' and s.agent_id is null and s.agency_assigned_to_id is null
+      and l.source='student_registration' and l.status='converted' and l.deleted_at is null
+      and l.origin_type='direct' and l.agent_id is null and l.agency_assigned_to_id is null
+      and a.origin_type='direct' and a.agent_id is null
+      and not exists(select 1 from students other where other.user_id=u.id and other.id<>s.id)
+    for share of u,b,s,l,r,a`);
+  if (rows.rows.length!==1) return null;
+  const row=rows.rows[0];
+  const scope:CrmScope={kind:"STUDENT_SELF",subject:row.student,branches:[user.branchId],parent:null};
+  const digest=createHash("sha256").update(canonicalJson({
+    kind:"submitted_registration_self_v1",tenant,organization,user:user.id,scope,...row,
+  })).digest("hex");
+  return {digest,scope,grants:[...portalKeys] as string[],switches:[] as string[],registration:true};
+}
+
+async function requestLimit(tx:Tx,user:User,directStudent:boolean) {
+  const signed=await readCrmCeiling(tx,user);
+  if (signed) return {digest:packageDigest(signed),scope:signed.scope,grants:signed.grants,
+    switches:signed.switches,registration:false};
+  return directStudent ? registeredStudentLimit(tx,user) : null;
+}
+
 // Called with the subject row locked, before the session cap or any credential
 // is changed. Session projections are display hints and never re-used as grants.
 export async function crmLoginAccess(tx:Tx,user:User,delegated:boolean):Promise<LoginAccess|null> {
-  const body=await readCrmCeiling(tx,user);
+  const body=await requestLimit(tx,user,!delegated && user.role==="student");
   if (!body) {
     if (!delegated && user.role==="student" && await pendingStudentProfile(tx,user)) {
       return {accessMode:"self_read_only",permissions:[],agentStaffPermissions:[]};
@@ -323,6 +372,7 @@ export async function checkSessionPackage(tx:Tx,user:typeof usersTable.$inferSel
 type Identity = {id:number;role:string;branchId?:number|null;managingAgentId?:number|null};
 type Proof = {
   digest: string;
+  registration: boolean;
   self: Readonly<{id: number; branch: number}> | null;
   principal: number;
   role: string;
@@ -339,7 +389,7 @@ function currentProof(actor: Identity) {
     ? proof : undefined;
 }
 
-// The subject comes from the live, signed STUDENT_SELF scope. A caller cannot
+// The subject comes from the live, server-bound STUDENT_SELF scope. A caller cannot
 // substitute a different student ID even when both students share a branch.
 export function crmStudentTarget(actor: Identity, requestedId?: unknown) {
   const proof = currentProof(actor);
@@ -348,8 +398,8 @@ export function crmStudentTarget(actor: Identity, requestedId?: unknown) {
   return proof.self;
 }
 
-// Only bindCrmCeiling, after signature, membership, receipt and live scope
-// verification, may issue this proof. No session or JSON claims are consulted.
+// Only bindCrmCeiling may issue this proof, after a signed package or a
+// direct submitted self relationship has been checked against the database.
 export function crmActionAllowed(actor: Identity, alternatives: readonly string[]) {
   const proof = currentProof(actor);
   if (!proof) return false;
@@ -380,23 +430,23 @@ export function permitsApprovedAction(
       proof.switches.has(area);
   });
 }
-export async function bindCrmCeiling(actor:object, user:User, grants:Set<string>, switches:Set<string>) {
+export async function bindCrmCeiling(actor:object, user:User, grants:Set<string>, switches:Set<string>,directStudent=false) {
   if (!crmRequired()) return true;
   if (!adminMfaStagingAvailable()) return false;
   if (user.role==="institution_user") {
     grants.clear(); switches.clear(); // Admissions checks its own membership and versioned authority.
     return true;
   }
-  const body=await db.transaction(tx=>readCrmCeiling(tx,user));
+  const body=await db.transaction(tx=>requestLimit(tx,user,directStudent));
   if (!body) return false;
   for (const grant of grants) if (!body.grants.includes(grant)) grants.delete(grant);
   for (const key of switches) if (!body.switches.includes(key)) switches.delete(key);
   if (proofs.has(actor)) return false;
   proofs.set(actor, {
-    digest:packageDigest(body),principal:body.user,role:body.role,branch:body.branch,
+    digest:body.digest,registration:body.registration,principal:user.id,role:user.role,branch:user.branchId,
     self:body.scope.kind === "STUDENT_SELF" && body.scope.branches.length === 1
       ? Object.freeze({ id:body.scope.subject, branch:body.scope.branches[0] }) : null,
-    agency:body.managingAgent,grants:new Set(grants),switches:new Set(switches),
+    agency:user.managingAgentId,grants:new Set(grants),switches:new Set(switches),
   });
   return true;
 }
@@ -404,6 +454,9 @@ export async function bindCrmCeiling(actor:object, user:User, grants:Set<string>
 export async function revalidateCrmCeiling(tx:Tx,actor:object,user:User) {
   if (!crmRequired()) return true;
   if (!adminMfaStagingAvailable() || user.role==="institution_user" || !proofs.has(actor)) return false;
-  const body=await readCrmCeiling(tx,user);
-  return !!body && currentProof(actor as Identity)?.digest===packageDigest(body);
+  const proof=currentProof(actor as Identity);
+  if (!proof || proof.principal!==user.id || proof.role!==user.role || proof.branch!==user.branchId ||
+      proof.agency!==user.managingAgentId) return false;
+  const body=await requestLimit(tx,user,proof.registration);
+  return !!body && proof.digest===body.digest;
 }

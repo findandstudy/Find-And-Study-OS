@@ -12060,6 +12060,7 @@
     "visaProcess": "Viza jarayoni"
   },
   "studentIntake": {
+    "portalAfterVerification": "Arizangiz saqlandi. Elektron pochtangizni tasdiqlab, portalga kiring. Hujjatlaringiz tekshirilayotgan paytda ham portaldan foydalanishingiz mumkin.",
     "reviewDetails": "Ma’lumotlaringizni tekshirib, xatolarni tuzating.",
     "conflictingFields": "Ayrim hujjatlardagi ma’lumotlar farq qiladi. Bo‘sh maydonlarga to‘g‘ri qiymatlarni kiriting.",
     "analysisFailed": "Hujjatlarni tahlil qilib bo‘lmadi. Qayta urining yoki ma’lumotlarni qo‘lda kiriting.",

@@ -5,7 +5,7 @@ import { and, asc, eq, isNull } from "drizzle-orm";
 import { db, pool, usersTable, rolesTable } from "@workspace/db";
 import { adminMfaStagingAvailable } from "../src/lib/adminMfaPolicy";
 import {
-  bindCrmCeiling, crmActionAllowed, crmStudentTarget, crmKeys, crmRequired, readCrmCeiling, revalidateCrmCeiling
+  bindCrmCeiling, crmActionAllowed, crmStudentTarget, crmKeys, crmLoginAccess, crmRequired, readCrmCeiling, revalidateCrmCeiling
 } from "../src/lib/crmCeiling";
 
 async function readback() {
@@ -19,7 +19,7 @@ async function readback() {
     .where(and(eq(usersTable.isActive, true), isNull(usersTable.deletedAt)))
     .orderBy(asc(usersTable.id)).limit(501);
   assert.ok(active.length > 0 && active.length <= 500);
-  const totals = { approved: 0, central: 0, branch: 0, agency: 0, self: 0, separateInstitution: 0, pendingStudent: 0, pendingInternalOrAgency: 0 };
+  const totals = { approved: 0, central: 0, branch: 0, agency: 0, self: 0, separateInstitution: 0, submittedSelf: 0, pendingStudent: 0, pendingInternalOrAgency: 0 };
   for (const user of active) {
     const actor = { id: user.id, role: user.role, branchId: user.branchId, managingAgentId: user.managingAgentId };
     assert.equal(crmActionAllowed(actor, ["session.self"]), false);
@@ -33,7 +33,29 @@ async function readback() {
       if (user.role !== "institution_user") assert.equal(bound, false);
       assert.equal(crmActionAllowed(actor, ["session.self"]), false);
       if (user.role === "institution_user") totals.separateInstitution++;
-      else if (user.role === "student") totals.pendingStudent++;
+      else if (user.role === "student") {
+        const direct = await db.transaction(tx => crmLoginAccess(tx,user,false));
+        assert.equal(await db.transaction(tx => crmLoginAccess(tx,user,true)),null);
+        const self = { ...actor };
+        const keys = new Set([...live.grants, "users.manage_roles", "students.edit", "documents.verify"]);
+        const bits = new Set(["messages"]);
+        const allowed = await bindCrmCeiling(self,user,keys,bits,true);
+        assert.equal(allowed,direct?.accessMode==="approved");
+        if (!allowed) { totals.pendingStudent++; continue; }
+        assert.deepEqual([...keys].sort(),direct?.permissions);
+        assert.ok([...keys].every(k => ["dashboard.view","applications.view","documents.view","documents.upload",
+          "documents.download","course_finder.access"].includes(k)));
+        assert.equal(bits.size,0);
+        assert.equal(crmActionAllowed(self,["student.self"]),true);
+        assert.equal(crmActionAllowed(self,["users.manage_roles","students.edit","documents.verify"]),false);
+        const target = crmStudentTarget(self);
+        assert.ok(target && target.branch===user.branchId);
+        assert.equal(crmStudentTarget(self,String(target.id+1)),null);
+        assert.equal(crmStudentTarget({...self}),null);
+        assert.ok(await db.transaction(tx=>revalidateCrmCeiling(tx,self,user)));
+        assert.equal(await db.transaction(tx=>revalidateCrmCeiling(tx,self,{...user,branchId:null})),false);
+        totals.submittedSelf++;
+      }
       else totals.pendingInternalOrAgency++;
       continue;
     }

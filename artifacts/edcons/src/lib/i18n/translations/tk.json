@@ -12060,6 +12060,7 @@
     "visaProcess": "Wiza prosesi"
   },
   "studentIntake": {
+    "portalAfterVerification": "Arzaňyz ýatda saklandy. Elektron poçta salgyňyzy tassyklap, portala giriň. Resminamalaryňyz barlanýan wagtynda hem portaldan peýdalanyp bilersiňiz.",
     "reviewDetails": "Maglumatlaryňyzy barlaň we ýalňyşlary düzediň.",
     "conflictingFields": "Käbir resminamalardaky maglumatlar tapawutlanýar. Boş öýjüklere dogry maglumat giriziň.",
     "analysisFailed": "Resminamalary seljerip bolmady. Gaýtadan synanyşyň ýa-da maglumatlary el bilen giriziň.",
