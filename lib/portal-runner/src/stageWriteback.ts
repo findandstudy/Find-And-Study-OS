@@ -25,7 +25,7 @@ import {
   applicationsTable,
   pipelineStagesTable,
 } from "@workspace/db";
-import type { ClaimedSubmission } from "./queue.js";
+import { claimApplicationTarget, type ClaimedSubmission } from "./queue.js";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import type { RunResult } from "./runner.js";
 import type { PortalRunEvidence } from "./portalEvidence.js";
@@ -62,6 +62,8 @@ export async function writebackResult(
     eq(job.id, submissionId), eq(job.applicationId, claim.applicationId), eq(job.studentId, claim.studentId),
     eq(job.status, "running"), eq(job.lockedBy, workerId), eq(job.attempts, claim.attempts + 1),
     eq(job.mode, claim.mode), eq(job.universityKey, claim.universityKey),
+    eq(job.submissionAction, "submit"), eq(job.submissionAction, claim.submissionAction),
+    sql`${job.targetIdentitySha256} is not distinct from ${claim.targetIdentitySha256}`,
     sql`${job.adapterKey} is not distinct from ${claim.adapterKey}`,
     sql`${job.enqueuedBy} is not distinct from ${claim.enqueuedBy}`,
     isNull(job.organizationId), isNull(job.deletedAt), isNull(job.providerCommittedAt),
@@ -204,6 +206,7 @@ export async function writebackResult(
         join portal_submissions p on p.application_id=a.id and p.student_id=s.id
         where p.id=${submissionId} and p.xmin::text=${updated[0].revision}
           and a.id=${applicationId} and s.id=${claim.studentId} and a.deleted_at is null
+          and ${sql.raw(claimApplicationTarget)} = ${claim.applicationTarget}
           and a.agent_id is not distinct from s.agent_id
           and (a.agent_id is null or exists (
             select 1 from agents ag join agent_branches ab on ab.agent_id=ag.id and ab.branch_id=b.id

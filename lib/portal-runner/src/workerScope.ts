@@ -1,7 +1,7 @@
 import { and, eq, exists, isNull, sql } from "drizzle-orm";
 import { applicationsTable as app, branchesTable as office, db, portalSubmissionsTable as job,
   studentsTable as student, portalUniversitiesTable as portal } from "@workspace/db";
-import type { ClaimedSubmission } from "./queue.js";
+import { claimApplicationTarget, type ClaimedSubmission } from "./queue.js";
 import { getPortalExecutionVerification, samePortalPartnerVerificationBinding,
   type PortalPartnerVerificationBinding as Binding } from "./partnerVerification.js";
 import { resolveAdapterKey } from "./resolveAdapter.js";
@@ -91,6 +91,10 @@ async function validateProfileTarget(
       eq(job.id, claim.id), eq(job.applicationId, claim.applicationId), eq(job.studentId, claim.studentId),
       eq(job.status, "running"), eq(job.lockedBy, workerId), eq(job.attempts, claim.attempts + 1),
       eq(job.mode, claim.mode), eq(job.universityKey, claim.universityKey),
+      eq(job.submissionAction, "submit"), eq(job.submissionAction, claim.submissionAction),
+      sql`${job.targetIdentitySha256} is not distinct from ${claim.targetIdentitySha256}`,
+      sql`${job.enqueuedBy} is not distinct from ${claim.enqueuedBy}`,
+      sql`(select ${sql.raw(claimApplicationTarget)} from applications a where a.id=${claim.applicationId}) = ${claim.applicationTarget}`,
       isNull(job.deletedAt), isNull(job.organizationId), isNull(job.providerCommittedAt),
       sql`${job.adapterKey} is not distinct from ${claim.adapterKey}`,
     )));

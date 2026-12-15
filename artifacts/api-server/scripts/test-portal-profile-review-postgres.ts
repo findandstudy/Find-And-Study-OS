@@ -121,8 +121,10 @@ try{
  const [workerApp]=await db.insert(applicationsTable).values({studentId:student.id,branchId:branch.id,universityId:university.id,programId:program.id}).returning();
  const [job]=await db.insert(portalSubmissionsTable).values({studentId:student.id,applicationId:workerApp.id,
    universityKey:destination.universityKey,universityName:destination.universityName,adapterKey:destination.adapterKey,
-   lockedBy:tag,lockedAt:new Date(),status:"running",attempts:1,mode:"dry"}).returning();
- const claim={...job,studentId:student.id,attempts:0,mode:"dry" as const};
+   status:"queued",attempts:0,mode:"dry"}).returning();
+ const {claimById}=await import("@workspace/portal-runner");
+ const claim=await claimById(job.id,tag);
+ assert.ok(claim);
  const rev=await requirePortalWorkerScope(claim,tag,binding);
  await assert.rejects(bindPortalExecution(claim,tag,binding,"real"),/MODE_CHANGED/);
  await assert.rejects(bindPortalExecution(claim,tag,binding),/VERIFICATION_CHANGED|TARGET_CHANGED/);
@@ -131,6 +133,8 @@ try{
  checks.push("manual and scheduled runs require current partner verification and cannot elevate a dry run");
  await assert.rejects(requirePortalWorkerScope(claim,"another",binding),/TARGET_CHANGED/);
  await assert.rejects(requirePortalWorkerScope({...claim,attempts:1},tag,binding),/TARGET_CHANGED/);
+ await assert.rejects(requirePortalWorkerScope({...claim,applicationTarget:null},tag,binding),/TARGET_CHANGED/);
+ await assert.rejects(requirePortalWorkerScope({...claim,submissionAction:"withdraw"},tag,binding),/TARGET_CHANGED/);
  await db.update(portalSubmissionsTable).set({organizationId:12}).where(eq(portalSubmissionsTable.id,job.id));
  await assert.rejects(requirePortalWorkerScope(claim,tag,binding),/TARGET_CHANGED/);
  await db.update(portalSubmissionsTable).set({organizationId:null}).where(eq(portalSubmissionsTable.id,job.id));
@@ -140,7 +144,7 @@ try{
  await assert.rejects(requirePortalWorkerScope(claim,tag,binding,rev),/TARGET_CHANGED/);
  checks.push("portal credentials and lease require the verified account, live office, exact job, current version and shared scope");
  const {programDocumentRequirementsTable}=await import("@workspace/db");
- const {claimById,writebackResult,deferPortalDocuments,requireApprovedPortalDocuments,getApplicationMandatoryDocumentStatus,PortalDocumentsPending}=await import("@workspace/portal-runner");
+ const {writebackResult,deferPortalDocuments,requireApprovedPortalDocuments,getApplicationMandatoryDocumentStatus,PortalDocumentsPending}=await import("@workspace/portal-runner");
  const {checkMandatoryDocsForApplication}=await import("../src/lib/mandatoryDocs");
  const [required]=await db.insert(programDocumentRequirementsTable).values({programId:program.id,documentType:"passport",mandatory:true}).returning();
  const sample={studentId:student.id,name:"TEST ONLY",type:"passport",fileData:Buffer.from("TEST").toString("base64"),mimeType:"application/pdf"};
@@ -152,6 +156,7 @@ try{
  ]).returning();
  check("another application, pending and empty documents never satisfy an obligation",(await checkMandatoryDocsForApplication(workerApp.id))?.missing,["passport"]);
  await assert.rejects(requireApprovedPortalDocuments(workerApp.id),PortalDocumentsPending);
+ check("a different target cannot defer the job",await deferPortalDocuments({...claim,applicationTarget:null},tag),false);
  check("another worker cannot defer the job",await deferPortalDocuments(claim,tag+"x"),false);
  check("an owned job waits in the same queue",await deferPortalDocuments(claim,tag),true);
  check("a deferred job does not spin on every poll",await claimById(job.id,tag),null);

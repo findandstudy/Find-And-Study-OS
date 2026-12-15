@@ -55,7 +55,7 @@ import {
   uploadBufferToGcs,
   resolveObjectPaths,
 } from "@workspace/object-storage";
-import type { ClaimedSubmission } from "./queue.js";
+import { claimApplicationTarget, type ClaimedSubmission } from "./queue.js";
 import { loadProgramMapping } from "./programMappingLoader.js";
 import { resolveNationalityExclusion } from "./exclusions.js";
 import {
@@ -430,12 +430,17 @@ export async function deferPortalDocuments(claim: ClaimedSubmission, workerId: s
       eq(queue.id, claim.id), eq(queue.applicationId, claim.applicationId), eq(queue.studentId, claim.studentId),
       eq(queue.status, "running"), eq(queue.lockedBy, workerId), eq(queue.attempts, claim.attempts + 1),
       eq(queue.universityKey, claim.universityKey), eq(queue.mode, claim.mode),
+      eq(queue.submissionAction, "submit"), eq(queue.submissionAction, claim.submissionAction),
+      sql`${queue.targetIdentitySha256} is not distinct from ${claim.targetIdentitySha256}`,
+      sql`${queue.adapterKey} is not distinct from ${claim.adapterKey}`,
+      sql`${queue.enqueuedBy} is not distinct from ${claim.enqueuedBy}`,
       isNull(queue.deletedAt), isNull(queue.providerCommittedAt), isNull(queue.organizationId),
       sql`exists (select 1 from applications a join students s on s.id=a.student_id
          join branches b on b.id=s.branch_id and b.archived_at is null
          where a.id=${queue.applicationId} and s.id=${queue.studentId}
            and a.branch_id=s.branch_id and a.agent_id is not distinct from s.agent_id
-           and a.deleted_at is null and s.deleted_at is null)`,
+           and ${sql.raw(claimApplicationTarget)} = ${claim.applicationTarget}
+           and a.deleted_at is null and s.deleted_at is null for share of a,s,b)`,
     )).returning({id: queue.id});
     if (!row) return false;
     await tx.insert(auditLogsTable).values({

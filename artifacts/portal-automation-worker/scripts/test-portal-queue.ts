@@ -17,7 +17,7 @@ import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { db, portalSubmissionsTable, applicationsTable, studentsTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
-import { claimById, claimNext, claimNextWithLaneLease, releaseStale } from "../src/queue.js";
+import { claimById, claimNext, claimNextWithLaneLease, releaseStale, heartbeat, requeueStuck } from "../src/queue.js";
 
 type InsertPortalSubmission = typeof portalSubmissionsTable.$inferInsert;
 
@@ -289,4 +289,22 @@ test("TQ6: automatic mode cannot claim a mismatched automatic row but a manual r
 
   const automatic = await db.select().from(portalSubmissionsTable).where(eq(portalSubmissionsTable.id, automaticRealId));
   assert.equal(automatic[0]?.status, "queued", "mismatched automatic row remains untouched");
+});
+
+test("only the current attempt may renew a lease or return a job to the queue", async () => {
+  const id = await seedSubmission({ status: "queued", attempts: 0 });
+  const owner = "same-process-" + RUN;
+  const first = await claimById(id, owner);
+  assert.ok(first);
+  assert.equal(await heartbeat(first, owner), true);
+  assert.equal(await requeueStuck(first, owner), true);
+  const second = await claimById(id, owner);
+  assert.ok(second);
+  assert.equal(await heartbeat(first, owner), false);
+  assert.equal(await requeueStuck(first, owner), false);
+  assert.equal(await heartbeat(second, owner+"-other"), false);
+  assert.equal(await requeueStuck(second, owner+"-other"), false);
+  assert.equal(await heartbeat(second, owner), true);
+  assert.equal(await requeueStuck(second, owner), true);
+  await assert.rejects(releaseStale(0), /INVALID_STALE_THRESHOLD/);
 });

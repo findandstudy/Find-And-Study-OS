@@ -420,3 +420,16 @@ test("TW11: an office change retains the provider receipt but blocks local proje
   assert.deepEqual(await db.select({id:commissionsTable.id}).from(commissionsTable).where(eq(commissionsTable.applicationId, appId)),[]);
   await assert.rejects(writebackResult(claim, owner, result), /PORTAL_SUBMISSION_LEASE_LOST/);
 });
+
+test("TW12: a staff stage change during submission blocks stale automation and finance", async () => {
+  const { subId, appId, claim } = await seedRunningSubmission();
+  await db.update(applicationsTable).set({ stage: "admission_review" }).where(eq(applicationsTable.id, appId));
+  const result = makeRunResult({ submitted: true });
+  await assert.rejects(writebackResult(claim, owner, result), /PORTAL_PROJECTION_RECONCILIATION_REQUIRED/);
+  const [job] = await db.select().from(portalSubmissionsTable).where(eq(portalSubmissionsTable.id, subId));
+  assert.ok(job.providerCommittedAt);
+  const [app] = await db.select().from(applicationsTable).where(eq(applicationsTable.id, appId));
+  assert.equal(app.stage, "admission_review");
+  assert.deepEqual(await db.select({id:commissionsTable.id}).from(commissionsTable).where(eq(commissionsTable.applicationId, appId)), []);
+  await assert.rejects(writebackResult(claim, owner, result), /PORTAL_SUBMISSION_LEASE_LOST/);
+});

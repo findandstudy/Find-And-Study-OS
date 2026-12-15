@@ -379,7 +379,7 @@ async function processClaimedSubmission(sub: ClaimedSubmission, leaseId: string)
   // (kill-switch, mode=real, idempotency, loop guard) and best-effort — a
   // failure here must never break the worker loop.
   const { result } = runResult;
-  const needsFallback = !result.blockedReason && (
+  const needsFallback = sub.mode === "real" && sub.submissionAction === "submit" && !result.blockedReason && (
     result.programFull === true ||
     (result.programMissing === true && result.resolution === "not_in_dropdown" && (result.availablePrograms?.length ?? 0) > 0)
   );
@@ -516,8 +516,11 @@ async function tick(): Promise<void> {
     });
     if (!lease) break;
     if (stopping) {
-      await requeueStuck(lease.submission.id, leaseId);
-      await lease.release();
+      try {
+        await requeueStuck(lease.submission, leaseId);
+      } finally {
+        await lease.release();
+      }
       break;
     }
     startLease(lease, leaseId);

@@ -15,6 +15,7 @@ const sourceRoots = [
   join(repoRoot, "lib", "portal-runner", "src", "profile.ts"),
   join(repoRoot, "lib", "portal-runner", "src", "runner.ts"),
   join(repoRoot, "lib", "portal-runner", "src", "stageWriteback.ts"),
+  join(repoRoot, "lib", "portal-runner", "src", "queue.ts"),
 ];
 
 const surfacePatterns = [

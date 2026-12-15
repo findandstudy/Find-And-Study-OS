@@ -260,7 +260,7 @@ async function drain(): Promise<void> {
     // Heartbeat: refresh locked_at every 30s so the periodic stuck-reset
     // job (threshold 10 min) never fires while this job is actively running.
     const hbInterval = setInterval(() => {
-      heartbeat(sub.id, WORKER_ID).catch(() => {});
+      heartbeat(sub, WORKER_ID).catch(() => {});
     }, 30_000);
 
     let profileDirectory: string | undefined;

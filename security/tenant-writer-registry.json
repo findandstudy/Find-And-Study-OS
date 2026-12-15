@@ -328,10 +328,12 @@
     {
       "path": "artifacts/api-server/src/lib/inbox/aiAgentConfig.ts",
       "ownership": "mixed_legacy",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Communications",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Config patch merges under a database row lock. Inbox and bot editor validate the live settings grants and activation under this lock. Quality and program settings use the same connection. Staging coverage includes unreadable settings, inactive bots and loss of a grant.",
+      "reviewSha256": "8b43a485db70c0c197a8d38748e4411294a0906f4a1dc51e6802fb2d83cc4bbc"
     },
     {
       "path": "artifacts/api-server/src/lib/inbox/applicationIntakeActions.ts",
@@ -455,10 +457,12 @@
     {
       "path": "artifacts/api-server/src/lib/inbox/knowledgeSources.ts",
       "ownership": "mixed_legacy",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Communications",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Program source and bot settings updated on the same locked client under withAiSettings. Startup seed checks active bot under lock, never replaces saved scope. Isolated tests cover permission denial and scope mirroring.",
+      "reviewSha256": "705837afe97ed07b721295e66b117e7b2e41b6336e57f7d37a1f8b4624182c72"
     },
     {
       "path": "artifacts/api-server/src/lib/inbox/knowledgeSourcesAdmin.ts",
@@ -1578,10 +1582,12 @@
     {
       "path": "artifacts/api-server/src/routes/aiBots.ts",
       "ownership": "privileged_config",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "AI Platform",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Settings grants locked for every write, mutually exclusive default and receiving assignments validated inside a serialized transaction. Same-transaction audit and activation checks. Isolated staging tests cover simultaneous assignments, inactive channel, revoked rights and activation.",
+      "reviewSha256": "cad8942d2d3908987f0c6dfdcd7eb7d869649cb8e7747971d5d9d1a7b29f45a5"
     },
     {
       "path": "artifacts/api-server/src/routes/apiTokens.ts",
@@ -2293,7 +2299,7 @@
       "risk": "critical",
       "owner": "Portal Automation",
       "externalPilot": "quarantine",
-      "reviewSha256": "70ab8243f76259a5bdaa923fb48bd709b7b3c9af5d49d7c87cccf6adfbf9034c",
+      "reviewSha256": "ef2a7427d6be96af586c1f054cf11102a89d89f5c56a1921e36d8355b48cda87",
       "note": "Submission requires an issued verifier for the exact operation, renewed before provider actions. Pending mandatory evidence defers only the current lease and records an atomic audit entry. Staging test-portal-profile-review-postgres covers unissued verification, stale claims, re-approval and document binding. External pilot stays closed."
     },
     {
@@ -2580,6 +2586,15 @@
       "externalPilot": "quarantine",
       "risk": "critical",
       "note": "Provider receipt, application projection and finance reconciliation. Require live lease generation and verified target at completion."
+    },
+    {
+      "path": "lib/portal-runner/src/queue.ts",
+      "ownership": "external_integration",
+      "enforcement": "quarantine_required",
+      "risk": "critical",
+      "owner": "Portal Automation",
+      "externalPilot": "quarantine",
+      "note": "Include shared queue mutations in review, including recovery and lease renewal."
     }
   ]
 }

@@ -55,12 +55,23 @@ export interface ClaimedSubmission {
   lockedBy: string | null;
   lockedAt: Date | null;
   enqueuedBy: number | null;
+  submissionAction: string;
+  targetIdentitySha256: string | null;
+  /** Internal projection guard, never returned to a client or a provider. */
+  applicationTarget: string | null;
   createdAt: Date;
 }
 
 // ---------------------------------------------------------------------------
 // Shared column list (explicit camelCase aliases)
 // ---------------------------------------------------------------------------
+
+// Deliberately exclude the university's application number. Staff can fill it
+// while the provider is busy and the projection will preserve their value.
+export const claimApplicationTarget = `jsonb_build_array(
+  a.student_id, a.branch_id, a.agent_id, a.assigned_to_id,
+  a.university_id, a.program_id, a.stage, a.season
+)::text`;
 
 const CLAIM_COLS = `
   id,
@@ -76,6 +87,11 @@ const CLAIM_COLS = `
   locked_at         AS "lockedAt",
   locked_by         AS "lockedBy",
   enqueued_by       AS "enqueuedBy",
+  submission_action AS "submissionAction",
+  target_identity_sha256 AS "targetIdentitySha256",
+  (select ${claimApplicationTarget} from applications a
+   where a.id = portal_submissions.application_id and a.student_id = portal_submissions.student_id
+     and a.deleted_at is null) AS "applicationTarget",
   created_at        AS "createdAt"
 `;
 
@@ -97,7 +113,7 @@ function buildClaimConditions(filters: ClaimFilters): {
 } {
   // This runner has no signed organization grant. A shared adapter key
   // does not authorize it to claim or repair organization-owned work.
-  const conditions: string[] = ["status = 'queued'", "deleted_at IS NULL", "organization_id IS NULL", documentWaitReady];
+  const conditions: string[] = ["status = 'queued'", "deleted_at IS NULL", "organization_id IS NULL", "submission_action = 'submit'", "provider_committed_at IS NULL", documentWaitReady];
   const params: unknown[] = [];
   const isManualCond = `(meta->>'manual')::boolean IS TRUE`;
   const gatedConditions: string[] = [];
@@ -406,8 +422,10 @@ export async function claimNextWithLaneLease(workerId: string, options: PortalLa
              SET locked_at = NOW(), updated_at = NOW()
              WHERE id = $1 AND organization_id IS NULL
                AND status = 'running'
-               AND locked_by = $2`,
-            [submission.id, workerId],
+               AND locked_by = $2 AND attempts = $3 AND deleted_at IS NULL
+               AND provider_committed_at IS NULL AND submission_action = 'submit'
+               AND application_id = $4 AND student_id = $5`,
+            [submission.id, workerId, submission.attempts + 1, submission.applicationId, submission.studentId],
           );
           return (result.rowCount ?? 0) === 1;
         },
@@ -465,6 +483,7 @@ export async function claimById(id: number, workerId: string): Promise<ClaimedSu
       SELECT ${CLAIM_COLS}
       FROM portal_submissions
       WHERE id = $1 AND organization_id IS NULL
+        AND submission_action = 'submit' AND provider_committed_at IS NULL
         AND ${documentWaitReady}
         AND status = 'queued'
         AND deleted_at IS NULL
@@ -573,6 +592,7 @@ export async function cancelStaleIneligibleQueued(universityKeys: string[], trig
  * to the reconciliation-required failure state).
  */
 export async function releaseStale(thresholdMs: number): Promise<number[]> {
+  if (!Number.isSafeInteger(thresholdMs) || thresholdMs <= 0) throw new Error("INVALID_STALE_THRESHOLD");
   // FIX-CRASHLOOP: a submission that deterministically crashes the worker
   // process (e.g. a native SIGBUS in a downstream dependency) used to be
   // forgiven forever - attempts was unconditionally reset to 0 on every
@@ -620,7 +640,7 @@ export async function releaseStale(thresholdMs: number): Promise<number[]> {
                        ),
          updated_at = NOW()
      WHERE status = 'running'
-       AND organization_id IS NULL
+       AND organization_id IS NULL AND provider_committed_at IS NULL AND submission_action = 'submit'
        AND locked_at < NOW() - ($1 || ' milliseconds')::interval
        AND deleted_at IS NULL
      RETURNING id`,
@@ -636,25 +656,17 @@ export async function releaseStale(thresholdMs: number): Promise<number[]> {
 /**
  * Refreshes locked_at for an active running submission.
  * Call periodically while processing to prevent stuck-reset from firing.
- * Guards on locked_by when workerId is provided so only the owning worker
- * can extend the lease.
+ * The owner and the specific attempt are both mandatory.
  */
-export async function heartbeat(id: number, workerId?: string): Promise<void> {
-  if (workerId) {
-    await pool.query(
-      `UPDATE portal_submissions
-       SET locked_at = NOW(), updated_at = NOW()
-       WHERE id = $1 AND organization_id IS NULL AND status = 'running' AND locked_by = $2`,
-      [id, workerId],
-    );
-  } else {
-    await pool.query(
-      `UPDATE portal_submissions
-       SET locked_at = NOW(), updated_at = NOW()
-       WHERE id = $1 AND organization_id IS NULL AND status = 'running'`,
-      [id],
-    );
-  }
+export async function heartbeat(claim: ClaimedSubmission, workerId: string): Promise<boolean> {
+  const result = await pool.query(
+    `UPDATE portal_submissions SET locked_at = NOW(), updated_at = NOW()
+     WHERE id = $1 AND organization_id IS NULL AND status = 'running' AND locked_by = $2
+       AND attempts = $3 AND deleted_at IS NULL AND provider_committed_at IS NULL
+       AND submission_action = 'submit' AND application_id = $4 AND student_id = $5`,
+    [claim.id, workerId, claim.attempts + 1, claim.applicationId, claim.studentId],
+  );
+  return result.rowCount === 1;
 }
 
 // ---------------------------------------------------------------------------
@@ -666,7 +678,7 @@ export async function heartbeat(id: number, workerId?: string): Promise<void> {
  * Only acts if the row is still owned by `workerId` (locked_by guard).
  * Returns true if the row was actually reset.
  */
-export async function requeueStuck(id: number, workerId: string): Promise<boolean> {
+export async function requeueStuck(claim: ClaimedSubmission, workerId: string): Promise<boolean> {
   const res = await pool.query<{ id: number }>(
     `UPDATE portal_submissions
      SET status     = 'queued',
@@ -675,10 +687,11 @@ export async function requeueStuck(id: number, workerId: string): Promise<boolea
          updated_at = NOW()
      WHERE id = $1 AND organization_id IS NULL
        AND status   = 'running'
-       AND locked_by = $2
-       AND deleted_at IS NULL
+       AND locked_by = $2 AND attempts = $3
+       AND deleted_at IS NULL AND provider_committed_at IS NULL AND submission_action = 'submit'
+       AND application_id = $4 AND student_id = $5
      RETURNING id`,
-    [id, workerId],
+    [claim.id, workerId, claim.attempts + 1, claim.applicationId, claim.studentId],
   );
   return (res.rowCount ?? 0) > 0;
 }

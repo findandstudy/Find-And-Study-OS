@@ -44,7 +44,7 @@ async function run(): Promise<void> {
   // Step 5: Heartbeat every 30s (prevents stuck-reset from firing)
   // -------------------------------------------------------------------------
   const hbInterval = setInterval(() => {
-    heartbeat(sub.id, WORKER_ID).catch(() => {});
+    heartbeat(sub, WORKER_ID).catch(() => {});
   }, 30_000);
 
   let verificationBefore: Awaited<ReturnType<typeof getPortalExecutionVerification>> = null;
