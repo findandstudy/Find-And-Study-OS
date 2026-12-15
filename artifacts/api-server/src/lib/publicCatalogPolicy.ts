@@ -55,23 +55,17 @@ export function isPublicUniversityVisible(
 ): boolean {
   const normalizedType = universityType.trim().toLocaleLowerCase();
   return universityTypesForPublicCountry(policy, country).some((value) => {
-    const candidates = [value, ...(policy.universityTypeAliases?.[value] || [])];
+    const aliases = policy.universityTypeAliases;
+    const candidates = [value, ...(aliases && Object.hasOwn(aliases, value) ? aliases[value] : [])];
     return candidates.some((candidate) => candidate.trim().toLocaleLowerCase() === normalizedType);
   });
 }
 
 export function publicCatalogPolicyCacheKey(policy: PublicCatalogPolicy): string {
-  const rules = Object.entries(policy.countryRules)
-    .sort(([left], [right]) => left.localeCompare(right))
-    .map(([country, types]) => `${country}=${[...types].sort().join(",")}`)
-    .join(";");
-  return [
-    policy.allowedCountries.join("|"),
-    policy.allowedUniversityTypes.join("|"),
-    rules,
-    Object.entries(policy.universityTypeAliases || {})
-      .sort(([left], [right]) => left.localeCompare(right))
-      .map(([value, aliases]) => `${value}=${[...aliases].sort().join(",")}`)
-      .join(";"),
-  ].join(":");
+  // Keep field and list boundaries even when a catalogue label contains
+  // separators such as commas or pipes. Never reuse another policy's results.
+  const entries = (values: Record<string, string[]>) => Object.keys(values).sort()
+    .map(key => [key, [...values[key]].sort()]);
+  return JSON.stringify([policy.allowedCountries, policy.allowedUniversityTypes,
+    entries(policy.countryRules), entries(policy.universityTypeAliases ?? {})]);
 }

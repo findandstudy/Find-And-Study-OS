@@ -1,5 +1,5 @@
 import { db, settingsTable, programsTable, universitiesTable, catalogOptionsTable } from "@workspace/db";
-import { and, eq, ilike, inArray, notInArray, or, sql } from "drizzle-orm";
+import { and, eq, inArray, notInArray, or, sql } from "drizzle-orm";
 import {
   normaliseCountryRules,
   normaliseStringList,
@@ -19,7 +19,7 @@ let cachedPolicy:
  */
 export async function getPublicCatalogPolicy(): Promise<PublicCatalogPolicy> {
   if (cachedPolicy && cachedPolicy.expiresAt > Date.now()) {
-    return cachedPolicy.value;
+    return structuredClone(cachedPolicy.value);
   }
   // An in-flight read can finish after a tighter visibility rule commits.
   // A stale result must neither refill the cache nor reach the anonymous caller.
@@ -27,7 +27,7 @@ export async function getPublicCatalogPolicy(): Promise<PublicCatalogPolicy> {
     const generation = policyGeneration;
     const value = await loadPublicCatalogPolicy();
     if (generation !== policyGeneration) continue;
-    cachedPolicy = { expiresAt: Date.now() + PUBLIC_CATALOG_POLICY_TTL_MS, value };
+    cachedPolicy = { expiresAt: Date.now() + PUBLIC_CATALOG_POLICY_TTL_MS, value: structuredClone(value) };
     return value;
   }
   throw new Error("PUBLIC_CATALOG_POLICY_CHANGED");
@@ -85,7 +85,7 @@ export function publicUniversityTypeAliases(
       : normalized === "public"
         ? ["State", "State University", "Devlet", "Devlet Üniversitesi"]
         : [];
-    return [value, ...legacyAliases, ...(aliasesByValue[value] || [])];
+    return [value, ...legacyAliases, ...(Object.hasOwn(aliasesByValue, value) ? aliasesByValue[value] : [])];
   }).map(value => value.trim()).filter(Boolean))];
 }
 
@@ -95,9 +95,10 @@ function universityTypeCondition(
 ): any | undefined {
   if (values.length === 0) return undefined;
   const aliases = publicUniversityTypeAliases(values, aliasesByValue);
-  return aliases.length === 1
-    ? ilike(universitiesTable.universityType, aliases[0])
-    : or(...aliases.map(value => ilike(universitiesTable.universityType, value)))!;
+  // Administrator-defined labels denote literal values, never LIKE patterns.
+  // Preserve case-insensitive matching for historical spellings.
+  return or(...aliases.map(value =>
+    sql`lower(${universitiesTable.universityType}) = lower(${value}::text)`));
 }
 
 /** Add the canonical anonymous-visibility predicate to a Drizzle WHERE list. */

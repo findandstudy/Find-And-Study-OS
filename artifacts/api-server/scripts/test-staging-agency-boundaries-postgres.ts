@@ -2045,4 +2045,81 @@ test("staging access boundaries with disposable organisations and sessions", asy
     assert.equal(await getSession(manager.sid),null);
     assert.equal((await request(manager,path(foreign.id))).status,401);
   });
+  await t.test("identity hints expose references only and malformed channel claims never confirm an owner", async () => {
+    const { channelAccountsTable, leadsTable } = await import("@workspace/db");
+    const { signedWhatsAppSender, resolveIdentity, verifiedOwner } = await import("../src/lib/inbox/identityResolver");
+    const channel = randomUUID(), phone = "+14155550197";
+    const [line] = await db.insert(channelAccountsTable).values({displayName:"Test sender", provider:"direct",
+      channel:"whatsapp", externalAccountId:channel, status:"active", isActive:true}).returning();
+    const [student] = await db.insert(studentsTable).values({...person(), phoneE164:phone, branchId:local.id}).returning();
+    const target = { type:"student" as const, id:student.id };
+    const proof = signedWhatsAppSender("direct", line.id, channel, phone, phone);
+    assert.ok(proof);
+    assert.equal(signedWhatsAppSender("direct", -1, channel, phone, phone), undefined);
+    const check = (candidate: typeof proof) => db.transaction(tx => verifiedOwner(tx, candidate!, target));
+    assert.deepEqual(await resolveIdentity({phone}), {outcome:"strong", candidates:[target]});
+    assert.equal(await check(proof), true);
+    assert.equal(await check({...proof, externalId:"not-the-sender"}), false);
+    assert.equal(await check({...proof, receivingId:randomUUID()}), false);
+    const [lead] = await db.insert(leadsTable).values({...person(), phoneE164:phone, branchId:away.id}).returning();
+    assert.equal(await check(proof), false);
+    assert.deepEqual((await resolveIdentity({phone})).candidates, [{type:"lead", id:lead.id},target]);
+    await db.update(leadsTable).set({deletedAt:new Date()}).where(eq(leadsTable.id,lead.id));
+    assert.equal(await check(proof), true);
+    await db.update(channelAccountsTable).set({isActive:false}).where(eq(channelAccountsTable.id,line.id));
+    assert.equal(await check(proof), false);
+  });
+  await t.test("catalogue keys and literal visibility also protect published university and programme links", async tPolicy => {
+    const {settingsTable, universitiesTable, programsTable, websitePagesTable, websitePageVersionsTable} = await import("@workspace/db");
+    const {getPublicCatalogPolicy,clearPublicCatalogPolicyCache} = await import("../src/lib/publicCatalogQueryPolicy");
+    const {publicCatalogPolicyCacheKey} = await import("../src/lib/publicCatalogPolicy");
+    const {readContentNetworkNodes} = await import("../src/lib/publicContentNetwork");
+    const country = "School test " + randomUUID();
+    const values = {publicCatalogAllowedCountries:[country], publicCatalogAllowedUniversityTypes:["Type_%"],
+      publicCatalogCountryRules:{}};
+    const [previous] = await db.select().from(settingsTable).limit(1);
+    const [changed] = previous
+      ? await db.update(settingsTable).set(values).where(eq(settingsTable.id, previous.id)).returning()
+      : await db.insert(settingsTable).values(values).returning();
+    tPolicy.after(async () => {
+      if (previous) await db.update(settingsTable).set({
+        publicCatalogAllowedCountries:previous.publicCatalogAllowedCountries,
+        publicCatalogAllowedUniversityTypes:previous.publicCatalogAllowedUniversityTypes,
+        publicCatalogCountryRules:previous.publicCatalogCountryRules,
+      }).where(eq(settingsTable.id, changed.id));
+      else await db.delete(settingsTable).where(eq(settingsTable.id, changed.id));
+      clearPublicCatalogPolicyCache();
+    });
+    clearPublicCatalogPolicyCache();
+    const policy = await getPublicCatalogPolicy();
+    assert.notEqual(publicCatalogPolicyCacheKey({...policy, allowedCountries:["A|B"]}),
+      publicCatalogPolicyCacheKey({...policy, allowedCountries:["A","B"]}));
+    assert.notEqual(publicCatalogPolicyCacheKey({...policy, countryRules:{test:["A,B"]}}),
+      publicCatalogPolicyCacheKey({...policy,countryRules:{test:["A","B"]}}));
+    policy.allowedUniversityTypes.push("TypeABC");
+    (await getPublicCatalogPolicy()).allowedUniversityTypes.push("TypeABC");
+    assert.deepEqual((await getPublicCatalogPolicy()).allowedUniversityTypes, ["Type_%"]);
+    const [shown,hidden] = await db.insert(universitiesTable).values([
+      {name:"Visible School",country,universityType:"type_%"},
+      {name:"Restricted School",country,universityType:"TypeABC"},
+    ]).returning();
+    const refs: string[] = [];
+    for (const school of [shown,hidden]) {
+      const [program] = await db.insert(programsTable).values({name:"Study", universityId:school.id}).returning();
+      for (const [kind, entityId] of [["university",school.id],["program",program.id]] as const) {
+        const publishedAt = new Date(Date.now()-10000);
+        const [page] = await db.insert(websitePagesTable).values({title:"Example",status:"published",publishedAt,
+          template:"detail-content:"+kind, slug:"_detail-content-"+kind+"-"+entityId+"-en"}).returning();
+        await db.insert(websitePageVersionsTable).values({pageId:page.id,publishedAt,
+          blocksSnapshot:[{blockType:"detail_content",content:{version:1,kind,entityId,locale:"en",sections:[]}}]});
+        if (school.id === shown.id) refs.push(kind+":"+entityId);
+      }
+    }
+    const links = async () => (await readContentNetworkNodes("en")).filter(n=>n.country===country)
+      .map(n=>n.kind+":"+n.id).sort();
+    assert.deepEqual(await links(), refs.sort());
+    await db.update(settingsTable).set({publicCatalogCountryRules:{[country]:[]}}).where(eq(settingsTable.id, changed.id));
+    clearPublicCatalogPolicyCache();
+    assert.deepEqual(await links(), []);
+  });
 });

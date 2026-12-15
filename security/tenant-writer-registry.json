@@ -433,10 +433,12 @@
     {
       "path": "artifacts/api-server/src/lib/inbox/identityResolver.ts",
       "ownership": "mixed_legacy",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Communications",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "The only raw execution is a transaction-scoped advisory lock in sorted order. Matching returns internal type and id only. Verified sender checks require authenticated account, one current number owner and current branch and agency. Staging PostgreSQL exercises wrong sender, duplicate, account revocation and visibleMatch filtering. Callers remain separately reviewed.",
+      "reviewSha256": "1f4fd43f87912d10b1c8448d16cd01781280ff1936a84800397577aad5f3986e"
     },
     {
       "path": "artifacts/api-server/src/lib/inbox/inboundDocumentPersistence.ts",
@@ -1107,11 +1109,12 @@
     {
       "path": "artifacts/api-server/src/lib/publicCatalogQueryPolicy.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Catalog & Content",
       "externalPilot": "quarantine",
-      "note": "Public catalogue policy cache is tenant-scoped and fail-closed; anonymous publication rollout remains gated."
+      "note": "Local anonymous catalogue cache for the single deployed site. Reads use independent snapshots, literal type labels, structural cache keys and a generation fence. Public policy invalidation tests cover racing refreshes. PostgreSQL verifies a hidden country and non-pattern type matching. No CRM or caller-specific policy is stored here. Multi-site rollout remains gated.",
+      "reviewSha256": "8024256c3c10bb19b8603e19bfad020201ea7979b607674f011e74952ef0b59f"
     },
     {
       "path": "artifacts/api-server/src/lib/publicCatalogRenderReadModel.ts",
@@ -1125,10 +1128,12 @@
     {
       "path": "artifacts/api-server/src/lib/publicContentNetwork.ts",
       "ownership": "mixed_legacy",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Catalog & Content",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Only direct execute is a bounded SELECT over the single-site published CMS. Programme and university links must pass the anonymous visibility predicate, the locale check and, when enabled, scoped publication registry. Recheck policy before returning. Staging PostgreSQL exercises published hidden schools, programmes, case, literal wildcard labels and withdrawal. No write or delivery.",
+      "reviewSha256": "eecd1045bef9ba24cc8f0aec9377455d51c31485d38118941e70cd906f487827"
     },
     {
       "path": "artifacts/api-server/src/lib/publicWebDiscoveryReadModel.ts",

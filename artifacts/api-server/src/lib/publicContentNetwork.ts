@@ -1,6 +1,8 @@
 import { db, websiteBlogPostsTable } from "@workspace/db";
-import { and, eq, isNotNull, lte, sql } from "drizzle-orm";
+import { and, eq, isNotNull, lte, sql, type SQL } from "drizzle-orm";
 import { contentKey, contentReferenceSchema, readBlogEditorial, readLocalizedBlogEditorial, selectContentLinks, type ContentNode, type ContentReference } from "@workspace/api-zod";
+import { publicCatalogPolicyCacheKey } from "./publicCatalogPolicy";
+import { addPublicCatalogConditions, getPublicCatalogPolicy } from "./publicCatalogQueryPolicy";
 import { parseDetailContent } from "./websiteDetailContentContract";
 import { publicCatalogSlug, publicCatalogRouteKey } from "./publicCatalogRouteContract";
 import { PROGRAM_SUPPORTED_LOCALES } from "./programTranslationContract";
@@ -17,6 +19,11 @@ type RawDetail = { slug:string; template:string; snapshot:unknown; name:string|n
 
 export async function readContentNetworkNodes(locale: string): Promise<ContentNode[]> {
   if (!contentLinkLocale(locale)) return [];
+  // A published page does not grant visibility to a hidden catalogue record.
+  // Apply the same database predicate to both the school and its programmes.
+  const policy = await getPublicCatalogPolicy();
+  const conditions: SQL[] = [];
+  addPublicCatalogConditions(conditions, policy);
   // One bounded query over published CMS snapshots. Never read draft blocks or unpublished translations.
   const result = await db.execute(sql`
     WITH published AS (
@@ -50,6 +57,10 @@ export async function readContentNetworkNodes(locale: string): Promise<ContentNo
     LEFT JOIN universities uni ON pub.kind='university' AND uni.id=pub.entity_id
     LEFT JOIN programs program ON pub.kind='program' AND program.id=pub.entity_id
     LEFT JOIN universities program_uni ON program_uni.id=program.university_id
+    WHERE pub.kind IN ('destination','city')
+       OR EXISTS (SELECT 1 FROM universities
+                  WHERE universities.id=COALESCE(uni.id,program.university_id)
+                    AND ${and(...conditions)})
     ORDER BY pub.slug LIMIT 2001`);
   // Fail visibly to the operator instead of silently omitting older pages at capacity.
   if (result.rows.length > 2000) throw new Error("CONTENT_NETWORK_DETAIL_CAPACITY");
@@ -85,6 +96,8 @@ export async function readContentNetworkNodes(locale: string): Promise<ContentNo
       keywords:[editorial.focusKeyword,editorial.relatedKeywords].filter(Boolean).join(' '),references:editorial.relatedEntities,excluded:editorial.excludedEntities,automatic:editorial.automaticLinks});
   }
   const registered=await readRegisteredContentLinkPaths(locale,nodes.map(node=>node.canonicalPath));
+  // A rule may have changed while loading translations or reading the registry.
+  if (publicCatalogPolicyCacheKey(policy) !== publicCatalogPolicyCacheKey(await getPublicCatalogPolicy())) return [];
   return registered?nodes.filter(node=>registered.has(node.canonicalPath)):nodes;
 }
 

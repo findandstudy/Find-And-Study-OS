@@ -11,9 +11,13 @@ export interface IdentityCandidate {
   phone?: string | null;
 }
 
+// Suggestions are internal references. Only a fresh, authorised visibleMatch
+// may read and return contact details to the person using the inbox.
+type IdentityRef = Pick<IdentityCandidate, "type" | "id">;
+
 export interface IdentityResolution {
   outcome: "strong" | "ambiguous" | "none";
-  candidates: IdentityCandidate[];
+  candidates: IdentityRef[];
 }
 
 /**
@@ -41,17 +45,11 @@ export async function resolveIdentity(opts: {
     return { outcome: "none", candidates: [] };
   }
 
-  const candidates: IdentityCandidate[] = [];
+  const candidates: IdentityRef[] = [];
 
   if (phoneE164 || email || extra || opts.legacyLeadPhone) {
     const leads = await executor
-      .select({
-        id: leadsTable.id,
-        firstName: leadsTable.firstName,
-        lastName: leadsTable.lastName,
-        email: leadsTable.email,
-        phone: leadsTable.phone,
-      })
+      .select({ id: leadsTable.id })
       .from(leadsTable)
       .where(
         and(
@@ -70,24 +68,10 @@ export async function resolveIdentity(opts: {
       )
       .limit(10);
 
-    for (const l of leads) {
-      candidates.push({
-        type: "lead",
-        id: l.id,
-        displayName: `${l.firstName} ${l.lastName}`.trim(),
-        email: l.email,
-        phone: l.phone,
-      });
-    }
+    for (const { id } of leads) candidates.push({ type: "lead", id });
 
     const students = await executor
-      .select({
-        id: studentsTable.id,
-        firstName: studentsTable.firstName,
-        lastName: studentsTable.lastName,
-        email: studentsTable.email,
-        phone: studentsTable.phone,
-      })
+      .select({ id: studentsTable.id })
       .from(studentsTable)
       .where(
         and(
@@ -101,24 +85,10 @@ export async function resolveIdentity(opts: {
       )
       .limit(10);
 
-    for (const s of students) {
-      candidates.push({
-        type: "student",
-        id: s.id,
-        displayName: `${s.firstName} ${s.lastName}`.trim(),
-        email: s.email,
-        phone: s.phone,
-      });
-    }
+    for (const { id } of students) candidates.push({ type: "student", id });
 
     const agents = await executor
-      .select({
-        id: agentsTable.id,
-        firstName: agentsTable.firstName,
-        lastName: agentsTable.lastName,
-        email: agentsTable.email,
-        phone: agentsTable.phone,
-      })
+      .select({ id: agentsTable.id })
       .from(agentsTable)
       .where(
         or(
@@ -129,15 +99,7 @@ export async function resolveIdentity(opts: {
       )
       .limit(10);
 
-    for (const a of agents) {
-      candidates.push({
-        type: "agent",
-        id: a.id,
-        displayName: `${a.firstName} ${a.lastName}`.trim(),
-        email: a.email,
-        phone: a.phone,
-      });
-    }
+    for (const { id } of agents) candidates.push({ type: "agent", id });
   }
 
   if (candidates.length === 1) return { outcome: "strong", candidates };
@@ -167,7 +129,8 @@ export type SignedSender = {
 // contact metadata, form fields or extracted chat content as this proof.
 export function signedWhatsAppSender(provider: SignedSender["provider"], accountId: number,
   receivingId: string | null | undefined, externalId: string, phone: unknown): SignedSender | undefined {
-  if (!receivingId || !accountId || typeof phone !== "string" || !/^\+?[1-9]\d{6,14}$/.test(phone)) return;
+  if ((provider !== "direct" && provider !== "zernio") || typeof receivingId !== "string" || !receivingId.trim() ||
+      !Number.isSafeInteger(accountId) || accountId < 1 || accountId > 2147483647 || typeof phone !== "string" || !/^\+?[1-9]\d{6,14}$/.test(phone)) return;
   const number = "+" + phone.replace(/^\+/, "");
   if (externalId !== number && externalId !== number.slice(1)) return;
   if (toE164(number) !== number) return;
@@ -176,7 +139,9 @@ export function signedWhatsAppSender(provider: SignedSender["provider"], account
 
 // Resolve against the signed sender alone. A second match from the contact's
 // email can veto a link but can never supply the positive proof.
-export async function verifiedOwner(tx: IdentityTx, proof: SignedSender, candidate: IdentityCandidate) {
+export async function verifiedOwner(tx: IdentityTx, proof: SignedSender, candidate: IdentityRef) {
+  const sender = signedWhatsAppSender(proof.provider, proof.accountId, proof.receivingId, proof.externalId, proof.phoneE164);
+  if (!sender || sender.phoneE164 !== proof.phoneE164 || !Number.isSafeInteger(candidate.id) || candidate.id <= 0) return false;
   const accounts = await tx.select({ id: channelAccountsTable.id, active: channelAccountsTable.isActive,
     status: channelAccountsTable.status }).from(channelAccountsTable).where(and(
       eq(channelAccountsTable.channel, "whatsapp"), eq(channelAccountsTable.provider, proof.provider),
