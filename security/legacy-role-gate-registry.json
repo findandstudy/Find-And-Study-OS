@@ -1340,7 +1340,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/universityOnboarding.ts",
-      "sha256": "3d285ee7b0ecd85303def62cdb010c75803c5f4819d2d55b1bb459b4300e8cfc",
+      "sha256": "93a01501bd3925e6efa250f0fae63df6674143a528fa45566419af6574862853",
       "routeRegistrations": 41,
       "requireAuth": 2,
       "requireRole": 0,
@@ -1385,7 +1385,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/visaWorkflow.ts",
-      "sha256": "3d4e74372727879941f1df0ef3d257ff4df45c6a264491228f62878f86a52edb",
+      "sha256": "8339e83e1a4dfe203ce6b54025e33972ddf4985c01409e96e55a05a92ceb581f",
       "routeRegistrations": 15,
       "requireAuth": 2,
       "requireRole": 0,

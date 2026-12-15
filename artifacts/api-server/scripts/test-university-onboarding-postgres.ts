@@ -123,6 +123,14 @@ try {
   await expect(await send(`${path}/entry`, "POST", { revision: 0, answer: { key: keys.tuition, value: "5200", source: "Official test list" } }, { session: staff }), 204, "assigned staff creates a proposal in the shared draft");
   await expect(await send(`${path}/publish`, "POST", { revision: 1 }, { session: admin }), 409, "unapproved draft cannot publish");
   await expect(await send(`${path}/decision`, "POST", { revision: 1, fields: [keys.tuition], decision: "approve" }, { session: admin }), 204, "separate manager approves a staff proposal");
+  await db.update(usersTable).set({permissionOverrides: {"catalog.edit": false}}).where(eq(usersTable.id, admin.id));
+  try {
+    await expect(await send(`${path}/request`, "POST", {revision:2, fields:[keys.discount]}, {session:admin}),
+      403, "a revoked catalogue write grant cannot issue a partner link from the same session");
+    await expect(await send(path, "GET", undefined, {session:admin}), 200, "read-only catalogue access remains available");
+  } finally {
+    await db.update(usersTable).set({permissionOverrides: null}).where(eq(usersTable.id, admin.id));
+  }
   const invite = await expect(await send(`${path}/request`, "POST", { revision: 2, fields: [keys.discount, keys.deadline] }, { session: admin }), 201, "manager issues the scoped public link");
   const { token } = await invite.json();
   const [stored] = await db.select().from(universityOnboardingTable).where(and(eq(universityOnboardingTable.universityId, university.id), eq(universityOnboardingTable.academicYear, 2027)));
@@ -142,6 +150,23 @@ try {
   await expect(await send(publicPath, "PATCH", { revision: 3, answers: [{ ...answers[0], value: "5500" }], submit: false }, { token }), 422, "discount above list tuition is rejected");
   await expect(await send(publicPath, "PATCH", { revision: 3, answers: [{ ...answers[1], value: "2027-02-31" }], submit: false }, { token }), 422, "impossible deadline is rejected");
   await expect(await send(publicPath, "PATCH", { revision: 3, answers: [{ ...answers[0], key: `discountedFee:${unrelated.id}` }], submit: false }, { token }), 409, "public link writes only requested fields");
+  // Disposable database only. Simulate expiry after the PATCH acquired the
+  // row, before it could commit any answers or a successful audit event.
+  assert.ok(Number.isSafeInteger(stored.id));
+  await pool.query(`CREATE FUNCTION test_expire_university_invite() RETURNS trigger LANGUAGE plpgsql AS $
+    BEGIN NEW.expires_at := clock_timestamp() - interval '1 second'; RETURN NEW; END; $;
+    CREATE TRIGGER test_expire_university_invite BEFORE UPDATE ON university_onboarding
+    FOR EACH ROW WHEN (OLD.id = ${stored.id}) EXECUTE FUNCTION test_expire_university_invite()`);
+  try {
+    await expect(await send(publicPath, "PATCH", { revision: 3, answers, submit: false }, { token }), 404,
+      "invitation expiry at commit discards all partner changes");
+    const [unchanged] = await db.select().from(universityOnboardingTable).where(eq(universityOnboardingTable.id, stored.id));
+    assert.equal(unchanged.revision, stored.revision);
+    assert.deepEqual(unchanged.entries, stored.entries);
+    assert.deepEqual(unchanged.expiresAt, stored.expiresAt);
+  } finally {
+    await pool.query("DROP TRIGGER test_expire_university_invite ON university_onboarding; DROP FUNCTION test_expire_university_invite()");
+  }
   await expect(await send(publicPath, "PATCH", { revision: 3, answers, submit: false }, { token }), 200, "partner saves both answers as draft");
   await expect(await send(`${path}/documents/${encodeURIComponent(keys.discount)}`, "GET", undefined, { session: admin }), 404, "unsubmitted documents are not visible to the review queue");
   await expect(await send(publicPath, "PATCH", { revision: 4, answers: [], submit: true }, { token }), 422, "submission requires a source for each question");

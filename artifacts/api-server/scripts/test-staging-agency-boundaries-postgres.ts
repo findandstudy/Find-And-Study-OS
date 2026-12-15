@@ -281,7 +281,7 @@ test("staging access boundaries with disposable organisations and sessions", asy
 
   await t.test("visa and work boundaries bind the direct session, role, branch, application, evidence and eligible members", async () => {
     const {lockInteractiveActor,WriteAuthorityChanged} = await import("../src/lib/writeAuthority");
-    const {managerApplicationInScope,requireVisaCaseScope,requestVisaActor} = await import("../src/lib/visaPreparation/requestAuthority");
+    const {managerApplicationInScope,requireVisaCaseScope,requestVisaActor,pendingVisaHelp,VISA_HELP_TTL_MS} = await import("../src/lib/visaPreparation/requestAuthority");
     const {readVisaStageContext} = await import("../src/lib/visaPreparation/stageContext");
     const {snapshotVisaLogo,resolveVisaReportBranding} = await import("../src/lib/visaPreparation/reportBranding");
     const {lockWorkRequest,withWorkRequest,validateWorkMembers,WorkError} = await import("../src/lib/workPipelines");
@@ -308,6 +308,19 @@ test("staging access boundaries with disposable organisations and sessions", asy
       const dossier = (applicationId:number,studentId:number) =>
         ({application:{recordBinding:{applicationId,studentId,agentId:first.id}}} as any);
       const home=dossier(homeId,mine.id), remote=dossier(otherId,foreign.id);
+      const now = Date.now();
+      const help = {id:"test-attempt", requirementCode:"passport", locale:"en", mode:"simulation", inputHash:"first"};
+      const attempt = {...help, createdAt:new Date(now).toISOString(), status:"pending"};
+      home.helpAttempts = [attempt];
+      assert.equal(pendingVisaHelp(home,help,now), attempt);
+      for (const change of [{id:"later"},{requirementCode:"other"},{locale:"tr"},{mode:"synthetic_provider"},{inputHash:"revised"}])
+        assert.throws(()=>pendingVisaHelp(home,{...help,...change},now),/stale_revision/);
+      assert.throws(()=>pendingVisaHelp(home,help,now+VISA_HELP_TTL_MS+1),/stale_revision/);
+      for (const status of ["failed","completed","cancelled"]) {
+        home.helpAttempts = [{...attempt,status}];
+        assert.throws(()=>pendingVisaHelp(home,help,now),/stale_revision/);
+      }
+      delete home.helpAttempts;
       const subject={id:homeId,studentId:mine.id,stage:"submitted"};
       assert.equal(await managerApplicationInScope(c,req,homeId,mine.id), true);
       assert.equal(await managerApplicationInScope(c,req,homeId,foreign.id), false);

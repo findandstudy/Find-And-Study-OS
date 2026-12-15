@@ -2569,7 +2569,7 @@
       "owner": "Visa Preparation",
       "externalPilot": "quarantine",
       "note": "Rechecks the same session on the tenant transaction client before and after the operation, including admin MFA, role and branch. Negative access tests deny foreign sessions, reassignment, unrelated students and cross-branch simulation. Portal users also need live case access.",
-      "reviewSha256": "4f60f43576f4b0a5e25be94787a6e736a57a32d64d11cc783c303deb47ba274c"
+      "reviewSha256": "aa4e39eb4b10753cc20126972738f970283fabc497d357c50cc1eeec6c71a99e"
     },
     {
       "path": "artifacts/api-server/src/lib/workPipelines.ts",

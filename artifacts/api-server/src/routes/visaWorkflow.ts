@@ -46,7 +46,7 @@ import {
   visaReportCurrent,
 } from "../lib/visaPreparation/workflow";
 import { visaRequestTransaction, managerApplicationInScope, requestVisaActor,
-  visaCaseInScope, requireVisaCaseScope } from "../lib/visaPreparation/requestAuthority";
+  visaCaseInScope, requireVisaCaseScope, pendingVisaHelp, VISA_HELP_TTL_MS } from "../lib/visaPreparation/requestAuthority";
 import { reconcileVisaApplication } from "../lib/visaPreparation/lifecycle";
 import {
   availableVisaStageContexts,
@@ -1297,6 +1297,7 @@ router.post(
       );
       const { document: catalog } = await readVisaCatalog(client, tenant);
       const now = new Date().toISOString();
+      await validateApplicationBinding(client, item, now.slice(0, 10));
       const payload = visaHelpPayload(
         catalog,
         item,
@@ -1308,6 +1309,7 @@ router.post(
       const existing = attempts.find((row) => row.id === input.idempotencyKey);
       if (existing) {
         if (
+          existing.mode !== mode ||
           existing.inputHash !== payload.inputHash ||
           existing.requirementCode !== input.requirementCode ||
           existing.locale !== input.locale
@@ -1315,7 +1317,7 @@ router.post(
           throw new VisaPreparationError(409, "idempotency_conflict");
         if (
           existing.status === "pending" &&
-          Date.parse(now) - Date.parse(existing.createdAt) > 60000
+          Date.parse(now) - Date.parse(existing.createdAt) > VISA_HELP_TTL_MS
         ) {
           existing.status = "failed";
           await writeVisaWorkflow(
@@ -1363,6 +1365,20 @@ router.post(
         .json({ attempt: claim.existing });
       return;
     }
+    const expectedAttempt = {
+      id: input.idempotencyKey,
+      requirementCode: input.requirementCode,
+      locale: input.locale,
+      inputHash: claim.payload.inputHash,
+      mode,
+    };
+    const payloadMatches = async (client: PoolClient, tenant: string, item: VisaCase) => {
+      const today = new Date().toISOString();
+      await validateApplicationBinding(client, item, today.slice(0, 10));
+      const { document: catalog } = await readVisaCatalog(client, tenant);
+      const live = visaHelpPayload(catalog, item, input.requirementCode, input.locale, today);
+      return visaHash(live) === visaHash(claim.payload);
+    };
     let explanation: ReturnType<typeof simulateVisaExplanation> | undefined;
     try {
       if (mode === "simulation")
@@ -1373,6 +1389,15 @@ router.post(
         const config = await resolveWebsiteAiIntegration();
         if (!config) throw new VisaPreparationError(503, "ai_unavailable");
         const { AiContentService } = await import("../lib/aiService");
+        await visaRequestTransaction(req, async (client, tenant) => {
+          const current = await readVisaWorkflow(client, tenant);
+          const item = current.document.cases[input.caseCode];
+          if (!item) throw new VisaPreparationError(404, "not_found");
+          visaCaseAccess(item, await requestVisaActor(client, req, item, actor(req)), "read");
+          if (!(await payloadMatches(client, tenant, item)))
+            throw new VisaPreparationError(409, "stale_revision");
+          pendingVisaHelp(item, expectedAttempt);
+        });
         explanation = parseVisaExplanation(
           await new AiContentService(config).explainVisaTestRequirement(
             claim.payload,
@@ -1402,24 +1427,14 @@ router.post(
         await requestVisaActor(client, req, item, actor(req)),
         "read",
       );
-      const attempt = item.helpAttempts?.find(
-        (row) => row.id === input.idempotencyKey,
-      );
-      if (!attempt) throw new VisaPreparationError(409, "stale_revision");
-      const { document: catalog } = await readVisaCatalog(client, tenant);
       let fresh = false;
       try {
-        fresh =
-          visaHelpPayload(
-            catalog,
-            item,
-            input.requirementCode,
-            input.locale,
-            new Date().toISOString(),
-          ).inputHash === claim.payload.inputHash;
-      } catch {
-        /* Changed consent/source/evidence is never overwritten. */
+        fresh = await payloadMatches(client, tenant, item);
+      } catch (err) {
+        if (!(err instanceof VisaPreparationError) || err.status >= 500) throw err;
+        // Changed consent, source text and evidence invalidate the answer.
       }
+      const attempt = pendingVisaHelp(item, expectedAttempt);
       if (!fresh) attempt.status = "cancelled";
       else if (!explanation) attempt.status = "failed";
       else {

@@ -8,6 +8,26 @@ import { resolveVisaPortalActor } from "./portalIdentity";
 import { limitToRequest } from "../permissions";
 import { visaTransaction } from "./store";
 
+type VisaHelpAttempt = NonNullable<VisaCase["helpAttempts"]>[number];
+
+export const VISA_HELP_TTL_MS = 60_000;
+
+// A timeout or cancellation is terminal. A delayed response must never take
+// ownership of a later attempt or overwrite a different explanation.
+export function pendingVisaHelp(
+  item: VisaCase,
+  expected: Pick<VisaHelpAttempt, "id" | "inputHash" | "locale" | "requirementCode"> & { mode: string },
+  now = Date.now(),
+): VisaHelpAttempt {
+  const row = item.helpAttempts?.find((attempt) => attempt.id === expected.id);
+  const age = row ? now - Date.parse(row.createdAt) : Number.NaN;
+  if (!row || row.status !== "pending" || !Number.isFinite(age) || age < 0 || age > VISA_HELP_TTL_MS ||
+      row.mode !== expected.mode || row.locale !== expected.locale ||
+      row.requirementCode !== expected.requirementCode || row.inputHash !== expected.inputHash)
+    throw new VisaPreparationError(409, "stale_revision");
+  return row;
+}
+
 export async function visaRequestTransaction<T>(
   req: Request, run: (client: PoolClient, tenant: string) => Promise<T>,
 ) {
