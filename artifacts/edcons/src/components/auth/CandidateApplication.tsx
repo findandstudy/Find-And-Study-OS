@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { customFetch } from "@workspace/api-client-react";
-import { ArrowLeft, CheckCircle2, FileCheck2, Loader2 } from "lucide-react";
+import { ArrowLeft, Check, CheckCircle2, FileCheck2, Loader2 } from "lucide-react";
 import { useI18n } from "@/hooks/use-i18n";
 import { Button } from "@/components/ui/button";
 import { performLogout } from "@/lib/logout";
@@ -14,8 +14,26 @@ import { RegistrationDetails } from "./RegistrationDetails";
 import { RegistrationVerificationLink } from "./RegistrationVerificationLink";
 import { StudentMatchingOnboarding, type StudentMatchingProfile, type ProgramMatch } from "./StudentMatchingOnboarding";
 
-export default function CandidateApplication({candidate,intent,onSignIn}:{
+function RegistrationSteps({step}:{step:number}) {
+  const {t}=useI18n();
+  const steps=["dashboard.account","account.education","nav.programs","apply.stepDocuments","apply.stepReview"];
+  return <ol aria-label={t("login.studentRegistration")} className="mx-auto flex max-w-5xl items-center justify-between gap-1 py-5 text-sm sm:gap-3 lg:py-7">
+    {steps.map((key,i)=>{
+      const current=step===i+1, done=step>i+1;
+      return <li key={key} aria-current={current?"step":undefined}
+        className={`flex min-w-0 items-center gap-1.5 sm:gap-2 ${i ? "flex-1 before:h-px before:flex-1 before:bg-border" : ""} ${current?"font-semibold text-primary":"text-muted-foreground"}`}>
+        <span className={`grid size-7 shrink-0 place-items-center rounded-full text-xs font-bold sm:size-8 ${current ? "bg-primary text-primary-foreground ring-4 ring-primary/10" : done ? "bg-primary/10 text-primary" : "border bg-card"}`}>
+          {done ? <Check className="size-4" aria-hidden/> : i+1}
+        </span>
+        <span className="sr-only md:not-sr-only md:max-w-32 md:[overflow-wrap:anywhere]">{t(key)}</span>
+      </li>;
+    })}
+  </ol>;
+}
+
+export default function CandidateApplication({candidate,intent,onSignIn,onExpanded}:{
   candidate:Pick<Candidate,"email"|"firstName"|"lastName">;intent?:string;onSignIn?:()=>void;
+  onExpanded?:(expanded:boolean)=>void;
 }) {
   const {t,lang}=useI18n();
   const tr=lang==="tr";
@@ -28,10 +46,14 @@ export default function CandidateApplication({candidate,intent,onSignIn}:{
   const [saving,setSaving]=useState(false);
   const [message,setMessage]=useState("");
   const [submitted,setSubmitted]=useState(false);
+  const [matchingStep,setMatchingStep]=useState(2);
+  const step=submitted ? 6 : profile ? 5 : matchingStep;
+  const expanded=step>=3;
+  useLayoutEffect(()=>{onExpanded?.(expanded);},[expanded,onExpanded]);
   const [sent,setSent]=useState(false);
   const [confirmed,setConfirmed]=useState(false);
   useEffect(()=>{
-    if(profile || submitted) {heading.current?.focus({preventScroll:true});heading.current?.scrollIntoView({block:"start"});}
+    if(profile || submitted) {heading.current?.focus({preventScroll:true});window.scrollTo(0,0);}
   },[profile,submitted]);
   function backToDocuments() {
     setProfile(null); setConfirmed(false); setMessage("");
@@ -73,15 +95,19 @@ export default function CandidateApplication({candidate,intent,onSignIn}:{
     } finally {setSaving(false);}
   }
 
-  return <div className={intent?"min-w-0":"grid min-h-dvh place-items-center bg-muted/40 p-4"}>
-    <section className={intent?"min-w-0 space-y-5":"w-full min-w-0 max-w-xl space-y-5 rounded-2xl border bg-card p-5 shadow-sm sm:p-7"}>
+  return <div className={intent?"min-w-0":expanded?"min-h-dvh bg-muted/35 p-4 sm:p-8":"grid min-h-dvh place-items-center bg-muted/40 p-4"}>
+    {expanded && <RegistrationSteps step={step}/>}
+    <section className={expanded ? (submitted ? "mx-auto max-w-xl space-y-5 rounded-2xl border bg-card p-6 shadow-sm"
+      : profile ? "mx-auto max-w-6xl space-y-5 rounded-2xl border bg-card p-4 shadow-sm sm:p-7"
+      : "mx-auto min-w-0 max-w-[1600px] space-y-5")
+      : intent?"min-w-0 space-y-5":"w-full min-w-0 max-w-xl space-y-5 rounded-2xl border bg-card p-5 shadow-sm sm:p-7"}>
       {!intent&&<div className="flex items-center justify-between gap-2">
         <span className="flex items-center gap-1.5 text-sm font-medium text-emerald-700 dark:text-emerald-400">
           <CheckCircle2 className="size-4"/>{tr?"E-posta doğrulandı":"Email verified"}</span>
         <Button type="button" disabled={saving} variant="ghost" onClick={()=>void performLogout()}>{t("dashboard.signOut")}</Button>
       </div>}
       {!submitted&&<div hidden={!!profile}>
-        <StudentMatchingOnboarding language={lang} draft={draft}
+        <StudentMatchingOnboarding language={lang} draft={draft} onStep={setMatchingStep}
           onChangeChoice={()=>{setDraft(null);setProgram(null);setMessage("");setConfirmed(false);}}
           onComplete={(answers,documents,identity,selected)=>{
             if (draft?.docs!==documents.docs) {
@@ -108,11 +134,14 @@ export default function CandidateApplication({candidate,intent,onSignIn}:{
         </div>:<Button className="w-full" onClick={refresh}>{tr?"Profilime git":"Go to my profile"}</Button>}
       </div> : profile && draft &&
         <form onSubmit={submit} className="space-y-4">
-          <fieldset className="min-w-0 space-y-4" disabled={saving}>
-            <ul className="space-y-2">{Object.values(draft.docs).map(doc=><li key={doc.key} className="flex min-w-0 items-center gap-2 text-sm">
+          <fieldset className="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]" disabled={saving}>
+            <div className="min-w-0 rounded-xl border bg-muted/30 p-4">
+            <ul className="space-y-3">{Object.values(draft.docs).map(doc=><li key={doc.key} className="flex min-w-0 items-center gap-2 text-sm">
               <FileCheck2 className="size-4 shrink-0 text-primary"/><span className="truncate">{doc.label} · {doc.file.name}</span></li>)}</ul>
             <Button type="button" variant="link" className="h-auto px-0" onClick={backToDocuments}>
-              <ArrowLeft className="size-4 me-2"/>{t("apply.stepDocuments")}</Button>
+              <ArrowLeft className="size-4 me-2 rtl:rotate-180"/>{t("apply.stepDocuments")}</Button>
+            </div>
+            <div className="min-w-0 space-y-4">
             <div className="space-y-2">
               <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{candidate.email}</p>
               <p className="text-sm">{t("studentIntake.reviewDetails")}</p>
@@ -133,6 +162,7 @@ export default function CandidateApplication({candidate,intent,onSignIn}:{
             </label>
             <Button className="h-auto min-h-11 w-full whitespace-normal" disabled={!confirmed || saving || !name.firstName.trim() || !name.lastName.trim()} type="submit">
               {saving&&<Loader2 className="size-4 animate-spin me-2"/>}{saving?t("apply.submitting"):t("apply.submitApplication")}</Button>
+            </div>
           </fieldset>
         </form>}
     </section>

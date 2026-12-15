@@ -112,7 +112,7 @@ export default function RegistrationDocuments({ programId, school, initial, onCo
     <Button type="button" variant="outline" onClick={()=>void requirements.refetch()}>{t("common.retry")}</Button>
   </div>;
   if (!requirements.isSuccess) return <p role="status">{t("common.loading")}</p>;
-  return <section aria-labelledby="registration-documents-title" className="space-y-4">
+  return <section aria-labelledby="registration-documents-title" className="min-w-0 space-y-5 rounded-2xl border bg-card p-4 shadow-sm sm:p-6">
     <div className="space-y-1.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 id="registration-documents-title" className="text-lg font-semibold">{t("apply.stepDocuments")}</h3>
@@ -121,7 +121,7 @@ export default function RegistrationDocuments({ programId, school, initial, onCo
       <p className="text-sm text-muted-foreground">{tr?"Dosyaları bırak, seç veya telefonunla tara.":"Drop your files, choose them from your device or scan with your camera."}</p>
       <p className="text-xs text-muted-foreground">PDF, JPG, PNG · {tr?"Dosya başına 5 MB, toplam 20 MB":"5 MB per file, 20 MB total"}</p>
     </div>
-    <fieldset disabled={analyzing || disabled} className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
+    <fieldset disabled={analyzing || disabled} className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
       {slots.map(slot=><DropZone key={slot.key} docType={slot} uploaded={Object.hasOwn(docs,slot.key)?docs[slot.key]:undefined}
         applicationSession={session} onProcessing={busy=>setProcessing(value=>value+(busy?1:-1))}
         onUpload={doc=>{setError("");setDocs(current=>({...current,[slot.key]:doc}));}}

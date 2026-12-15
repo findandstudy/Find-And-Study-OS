@@ -1,4 +1,27 @@
 {
+  "registrationBrowse": {
+    "programs": "Chương trình gợi ý",
+    "destinations": "Điểm đến phù hợp",
+    "choose": "Chọn",
+    "edit": "Sửa câu trả lời",
+    "back": "Quay lại danh sách",
+    "preview": "Xem trước lựa chọn",
+    "documents": "Tiếp tục đến hồ sơ",
+    "check": "Một số điều kiện cần kiểm tra",
+    "compatible": "Đáp ứng các điều kiện đã biết",
+    "mismatch": "Thông tin của bạn chưa đáp ứng các yêu cầu học tập này. Chuyên viên có thể xem xét yêu cầu của bạn.",
+    "grade": "Điểm của bạn thấp hơn mức tối thiểu.",
+    "language": "Kiểm tra bài thi ngoại ngữ và điểm số.",
+    "nationality": "Cần xác minh điều kiện về quốc tịch.",
+    "confirm": "Cần xác nhận",
+    "year": "Mỗi năm",
+    "semester": "Mỗi học kỳ",
+    "campus": "Cơ sở",
+    "mode": "Hình thức học",
+    "invalidRange": "Kiểm tra mức học phí tối thiểu và tối đa.",
+    "limited": "Mới kiểm tra một phần danh mục. Có thể còn lựa chọn khác.",
+    "disclaimer": "Gợi ý không đảm bảo trúng tuyển. Điểm học tập và điểm thi sẽ được xác minh khi nộp hồ sơ."
+  },
   "proposalTools": {
     "first": "Chọn {n} chương trình đầu",
     "limit": "Chọn tối đa {n} chương trình cho mỗi PDF.",

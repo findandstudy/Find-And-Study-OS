@@ -67,6 +67,23 @@ try{
  check("browse excludes hidden programs and admission evidence",x.body.programs.some((p:any)=>p.id===hiddenProgram.id||"programAdmission" in p||"reasons" in p),false);
  x=await post("/api/public/student-registration/matches",{...answers,browseAfterId:near.id});
  check("cursor cannot repeat previous programs",x.body.programs.every((p:any)=>p.id>near.id),true);
+ await db.update(programsTable).set({language:" English /  French ",field:"  Arts  &  Humanities ",duration:"42 Months",intakes:"Feb, Sep",serviceFeeAmount:701,commissionRate:0.15}).where(eq(programsTable.id,near.id));
+ const cards=(options:object={},patch:object={})=>post("/api/public/student-registration/matches",{
+   ...answers,preferredCountryCodes:[],cards:{offset:0,...options},...patch,
+ });
+ x=await cards();
+ check("wide preview succeeds with private cache policy",[x.status,x.cache],[200,"private, no-store"]);
+ check("hidden school and known mismatch absent from options",x.body.facets.universities.some((u:any)=>[primary.id,hidden.id].includes(u.id)),false);
+ const card=x.body.programs.find((p:any)=>p.id===near.id);
+ check("public card price, intake, duration",[card.tuition.amount,card.tuition.currency,card.intakes,card.duration],[10100,"USD","Feb, Sep","42 Months"]);
+ check("cards omit nonpublic finance and rule evidence",/commission|serviceFeeAmount|programAdmission|institutionAdmission|acceptedNationalityCodes|sourceUrl|financeNotes/i.test(JSON.stringify(x.body)),false);
+ check("no unrelated choices in filtered batch",(await cards({field:"arts & humanities"},{browseLanguage:"french",preferredCountryCodes:["TR"],browseSearch:tag})).body.programs.map((p:any)=>p.id),[near.id]);
+ check("language is an entire component",(await cards({field:"Arts & Humanities"},{browseLanguage:"Fre"})).body.programs.length,0);
+ check("wildcards are literal",(await cards({field:"%"})).body.programs.length,0);
+ check("fee range matches projected currency only",(await cards({tuition:{currency:"USD",min:10000,max:10100}},{browseSearch:tag})).body.programs.map((p:any)=>p.id).sort(),[near.id,farther.id].sort());
+ check("bad fee range rejected",(await cards({tuition:{currency:"USD",min:2000,max:1000}})).status,400);
+ check("legacy cursor cannot be mixed with card paging",(await cards({},{browseAfterId:1})).status,400);
+ await db.update(programsTable).set({language:"English",field:null}).where(eq(programsTable.id,near.id));
  x=await post("/api/public/student-registration/matches",{...answers,selectedProgramId:hiddenProgram.id});
  check("direct hidden selection denied", [x.status,x.body.error], [422,"SELECTED_PROGRAM_UNAVAILABLE"]);
  const hiddenEmail = `hidden-${tag}@example.invalid`;

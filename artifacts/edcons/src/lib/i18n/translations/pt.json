@@ -1,4 +1,27 @@
 {
+  "registrationBrowse": {
+    "programs": "Programas sugeridos",
+    "destinations": "Destinos disponíveis",
+    "choose": "Escolher",
+    "edit": "Alterar respostas",
+    "back": "Voltar aos programas",
+    "preview": "Prévia da seleção",
+    "documents": "Continuar para os documentos",
+    "check": "Alguns requisitos precisam de verificação",
+    "compatible": "Requisitos conhecidos atendidos",
+    "mismatch": "Os dados declarados não atendem a estes requisitos acadêmicos. Um orientador pode analisar seu pedido.",
+    "grade": "Sua nota está abaixo do mínimo exigido.",
+    "language": "Confira o exame de idioma e a pontuação.",
+    "nationality": "É preciso verificar se sua nacionalidade é aceita.",
+    "confirm": "A confirmar",
+    "year": "Por ano",
+    "semester": "Por semestre",
+    "campus": "Campus",
+    "mode": "Modalidade",
+    "invalidRange": "Confira as taxas mínima e máxima.",
+    "limited": "Parte do catálogo foi analisada. Pode haver outras opções.",
+    "disclaimer": "As sugestões não garantem a admissão. Suas notas e pontuações serão verificadas na candidatura."
+  },
   "proposalTools": {
     "first": "Selecionar os primeiros {n}",
     "limit": "Selecione até {n} programas por PDF.",

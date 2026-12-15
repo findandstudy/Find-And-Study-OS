@@ -1250,7 +1250,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/studentRegistrationMatching.ts",
-      "sha256": "768b62f82816a49155f7ad4376aa5bb9a57e7e9fafdb448cc628d4437e5cf560",
+      "sha256": "b59a07579cab17913aca188a70266d9d1bb077a5071b639ccf3ea4dc71e5fab2",
       "routeRegistrations": 1,
       "requireAuth": 0,
       "requireRole": 0,
@@ -1261,7 +1261,7 @@
       "publicRouteCandidates": 1,
       "enforcement": "public_reviewed",
       "owner": "Platform Engineering",
-      "note": "Single rate-limited anonymous, no-store preview. Selected program, candidates and alternatives share the public catalogue visibility policy. test-program-eligibility-postgres.ts covers hidden direct IDs, omission, denial at registration and no account creation. No authenticated management surface."
+      "note": "Single rate-limited, no-store public preview. Cards, filter counts, selected program and alternatives use the public catalogue policy. Filters preserve nationality and academic eligibility. Only public prices and logo references are projected. test-program-eligibility-postgres.ts covers hidden IDs, filter scope, prices, denial at registration and no account creation. No writes or management access."
     },
     {
       "path": "artifacts/api-server/src/routes/students.ts",

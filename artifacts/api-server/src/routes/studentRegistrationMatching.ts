@@ -12,6 +12,9 @@ import { z } from "zod/v4";
 import { db, programsTable, universitiesTable, countriesTable, catalogOptionsTable } from "@workspace/db";
 import { evaluateProgramEligibility, freezeProgramAlternatives } from "../lib/programEligibility";
 import { publicStudentMatchingLimiter } from "../lib/limiters";
+import { courseFinderUniversityLogoUrl } from "../lib/courseFinderVisibility";
+import { publicMinorAmount } from "../lib/publicCatalogTuition";
+import { registrationFacets } from "../lib/registrationFacets";
 
 const router: IRouter = Router();
 
@@ -21,6 +24,18 @@ const answersSchema = z.object({
   // Browse state is transient, never part of a signed admissions profile.
   browseSearch: z.string().trim().max(120).optional(),
   browseLanguage: z.string().trim().max(120).optional(),
+  // A page in the interactive browser is independent of the legacy ID cursor.
+  cards: z.object({
+    offset: z.number().int().min(0).max(10_000_000),
+    sort: z.enum(["university", "program"]).default("university"),
+    universityId: z.number().int().positive().max(2147483647).optional(),
+    field: z.string().trim().min(1).max(240).optional(),
+    tuition: z.object({
+      currency: z.string().regex(/^[A-Z]{3}$/),
+      min: z.number().finite().min(0).max(100_000_000).optional(),
+      max: z.number().finite().min(0).max(100_000_000).optional(),
+    }).strict().refine(range => (range.min ?? 0) <= (range.max ?? Infinity)).optional(),
+  }).strict().optional(),
   previewOnly:z.literal(true).optional(),
   browseAfterId: z.number().int().min(0).max(2147483647).optional(),
   selectedProgramId: z.number().int().positive().max(2147483647).optional(),
@@ -48,7 +63,10 @@ router.post("/public/student-registration/matches", publicStudentMatchingLimiter
     return;
   }
   if(await rejectInvalidExamScores(res,parsed.data))return;
-  const {selectedProgramId,browseAfterId,browseSearch,browseLanguage,previewOnly,...answers} = parsed.data;
+  const {selectedProgramId,browseAfterId,browseSearch,browseLanguage,previewOnly,cards,...answers} = parsed.data;
+  if (cards && (selectedProgramId || previewOnly || browseAfterId !== undefined)) {
+    res.status(400).json({error:"INVALID_MATCHING_PROFILE"}); return;
+  }
   res.setHeader("Cache-Control", "private, no-store");
   const [country] = await db.select({code:countriesTable.code}).from(countriesTable).where(eq(countriesTable.code,answers.nationalityCode)).limit(1);
   if (!country) { res.status(400).json({error:"NATIONALITY_UNKNOWN"}); return; }
@@ -72,8 +90,14 @@ router.post("/public/student-registration/matches", publicStudentMatchingLimiter
       conditions.push(sql`${programsTable.degree} !~* '(y[üu]ksek|[öo]n)[[:space:]-]*lisans'`);
     }
   }
+  const unfiltered = cards?.offset === 0 && !browseSearch && !browseLanguage && !cards.field &&
+    !cards.universityId && !cards.tuition && !answers.preferredCountryCodes.length && !answers.preferredFields.length;
+  const facets = unfiltered ? await registrationFacets(conditions, answers, catalogs, evaluatedAt) : undefined;
   if (answers.preferredCountryCodes.length) conditions.push(inArray(countriesTable.code, answers.preferredCountryCodes));
-  if (answers.preferredFields.length) conditions.push(or(...answers.preferredFields.map(field => ilike(programsTable.field, field)))!);
+  const fields = cards?.field ? [cards.field] : answers.preferredFields;
+  if (fields.length) conditions.push(or(...fields.map(field =>
+    sql`lower(trim(regexp_replace(${programsTable.field}, '[[:space:]]+', ' ', 'g'))) = lower(${field.replace(/\s+/g, " ")})`))!);
+  if (cards?.universityId) conditions.push(eq(universitiesTable.id,cards.universityId));
   const selectCandidates = () => db.select({
     id: programsTable.id,
     name: programsTable.name,
@@ -95,10 +119,11 @@ router.post("/public/student-registration/matches", publicStudentMatchingLimiter
     .innerJoin(universitiesTable, eq(programsTable.universityId, universitiesTable.id))
     .leftJoin(countriesTable, sql`lower(trim(${countriesTable.name})) = lower(trim(${universitiesTable.country}))`)
 ;
-  const browsing = browseAfterId !== undefined;
+  const browsing = browseAfterId !== undefined || !!cards;
   if (browsing) {
-    conditions.push(sql`${programsTable.id} > ${browseAfterId}`);
-    if (browseLanguage) conditions.push(sql`trim(${programsTable.language}) = ${browseLanguage}`);
+    if (browseAfterId !== undefined) conditions.push(sql`${programsTable.id} > ${browseAfterId}`);
+    if (browseLanguage) conditions.push(sql`lower(${browseLanguage.replace(/\s+/g," ")}) = ANY(
+      regexp_split_to_array(lower(trim(regexp_replace(${programsTable.language}, '[[:space:]]+', ' ', 'g'))), ' *[,;/+&|] *'))`);
     const terms = browseSearch?.split(/\s+/).filter(Boolean) ?? [];
     for (const term of terms) {
       const pattern = "%" + term.replace(/[\\%_]/g, "\\$&") + "%";
@@ -106,8 +131,9 @@ router.post("/public/student-registration/matches", publicStudentMatchingLimiter
     }
   }
   const page = selectedProgramId && previewOnly ? [] : await selectCandidates().where(and(...conditions))
-    .orderBy(...(browsing ? [programsTable.id] : [universitiesTable.name, programsTable.name, programsTable.id]))
-    .limit(1001);
+    .orderBy(...(cards?.sort === "program" ? [programsTable.name, programsTable.id]
+      : browseAfterId !== undefined ? [programsTable.id] : [universitiesTable.name, programsTable.name, programsTable.id]))
+    .offset(cards?.offset ?? 0).limit(1001);
   const candidates = page.slice(0, 1000);
 
   const asProgram = (row: typeof candidates[number]) => {
@@ -125,6 +151,47 @@ router.post("/public/student-registration/matches", publicStudentMatchingLimiter
   // Known failed criteria may still be reviewed in a direct preview, but
   // must not appear as suggested matches or inflate the destination totals.
   const visible = browsing ? allowed.filter(row => row.academicStatus !== "not_met") : allowed.slice(0, 100);
+  if (cards) {
+    // Page only through evaluated, published matches. Price projection is batched and
+    // identical to the detail page. Never compare fees from different currencies.
+    const rows = [];
+    let consumed = candidates.length;
+    const pageSize = 48;
+    const range = cards.tuition;
+    for (let i=0; i<visible.length; i+=pageSize) {
+      const batch = visible.slice(i, i+pageSize);
+      const prices = await readPublicCatalogPrices(batch.map(row=>row.id),evaluatedAt);
+      for (const row of batch) {
+        const tuition = projectPublicTuition(row, prices.get(row.id) ?? []);
+        if (range && (!tuition || tuition.currency !== range.currency ||
+            tuition.amount < (range.min ?? 0) || tuition.amount > (range.max ?? Infinity))) continue;
+        rows.push({row,tuition});
+        if (rows.length === pageSize) {
+          consumed = candidates.findIndex(candidate=>candidate.id===row.id)+1;
+          break;
+        }
+      }
+      if (rows.length === pageSize) break;
+    }
+    const extra = rows.length ? await db.select({
+      id:programsTable.id, duration:programsTable.duration, intakes:programsTable.intakes,
+      universityType:universitiesTable.universityType,
+      hasLogo:sql<boolean>`length(trim(${universitiesTable.logoUrl})) > 0`, version:universitiesTable.updatedAt,
+    }).from(programsTable).innerJoin(universitiesTable,eq(programsTable.universityId,universitiesTable.id))
+      .where(and(...published, inArray(programsTable.id,rows.map(({row})=>row.id)))) : [];
+    const byId = new Map(extra.map(info=>[info.id,info]));
+    const programs = rows.flatMap(({row,tuition})=>{
+      const info=byId.get(row.id);
+      if (!info) return [];
+      const {id,name,universityId,universityName,city,country,countryCode,degree,field,language,status,academicStatus,feeType}=row;
+      return [{id,name,universityId,universityName,city,country,countryCode,degree,field,language,status,academicStatus,
+        duration:info.duration,intakes:info.intakes,universityType:info.universityType,tuition,feeType,
+        logo:courseFinderUniversityLogoUrl(universityId,info.hasLogo,info.version)}];
+    });
+    const nextOffset = page.length > consumed ? cards.offset + consumed : undefined;
+    res.json({programs,facets,meta:{nextOffset,truncated:nextOffset!==undefined}});
+    return;
+  }
   let preview:ReturnType<typeof freezeProgramAlternatives>|null=null;
   let previewAlternativeSearchLimited=false;
   let details;
@@ -141,12 +208,21 @@ router.post("/public/student-registration/matches", publicStudentMatchingLimiter
       depositFee:programsTable.depositFee, scholarship:programsTable.scholarship, languageFee:programsTable.languageFee,
       priceValidFrom:programsTable.priceValidFrom, priceValidUntil:programsTable.priceValidUntil,
       universityType:universitiesTable.universityType,
+      hasLogo:sql<boolean>`length(trim(${universitiesTable.logoUrl})) > 0`, logoVersion:universitiesTable.updatedAt,
     }).from(programsTable).innerJoin(universitiesTable,eq(programsTable.universityId,universitiesTable.id))
       .where(and(eq(programsTable.id,selectedProgramId),...published)).limit(1);
     if (!info) {res.status(422).json({error:"SELECTED_PROGRAM_UNAVAILABLE"});return;}
     const canonicalPath=publicCatalogPath({locale:"en",entityType:"program",id:info.id,name:selected.name});
     const prices=await readPublicCatalogPrices([info.id],evaluatedAt);
-    details={...programWithCurrentPublicFees(info,evaluatedAt),
+    const {hasLogo,logoVersion,...facts}=info;
+    const publicPrices=prices.get(info.id)??[];
+    details={...programWithCurrentPublicFees(facts,evaluatedAt),
+      logo:courseFinderUniversityLogoUrl(selected.universityId,hasLogo,logoVersion),
+      serviceFees:prices.get(info.id)?.truncated ? [] : publicPrices.filter(price=>price.componentType==="SERVICE_FEE")
+        .flatMap(price=>{
+          const amount=publicMinorAmount(price.amountMinor,price.currencyCode);
+          return amount==null?[]:[{amount,currency:price.currencyCode,frequency:price.frequency}];
+        }),
       requirements:publicCatalogRequirements(info.requirements,{canonicalPath,id:info.id}),
       tuition:projectPublicTuition(selected,prices.get(info.id)??[])};
 

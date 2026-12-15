@@ -124,8 +124,11 @@ export default function Login() {
   const [enrollment, setEnrollment] = useState<{ user: NonNullable<typeof user>; recoveryCodes: string[] } | null>(null);
   const [registerForm, setRegisterForm] = useState({ email: "", password: "", confirmPassword: "", firstName: "", lastName: "", phoneCode: "", phone: "" });
   const [intent,setIntent]=useState<string|null>(null);
+  const [expanded,setExpanded]=useState(false);
+  const wide=tab==="register" && !!intent && expanded;
   const [deliveryFailed,setDeliveryFailed] = useState(false);
   function clearRegistration() {
+    setExpanded(false);
     setPendingMail(null);
     setIntent(null); setError(""); setVerifyCode(""); setDeliveryFailed(false);
     setRegisterForm({email:"",password:"",confirmPassword:"",firstName:"",lastName:"",phoneCode:"",phone:""});
@@ -496,7 +499,7 @@ export default function Login() {
 
   return (
     <div className="min-h-screen flex">
-      <div className="hidden lg:flex lg:w-1/2 bg-gradient-to-br from-primary to-accent relative overflow-hidden flex-col justify-between p-12">
+      <div className={wide ? "hidden" : "hidden lg:flex lg:w-1/2 bg-gradient-to-br from-primary to-accent relative overflow-hidden flex-col justify-between p-12"}>
         <div className="absolute inset-0">
           <div className="absolute top-20 left-20 w-72 h-72 rounded-full bg-white/10 blur-3xl" />
           <div className="absolute bottom-20 right-20 w-96 h-96 rounded-full bg-white/5 blur-3xl" />
@@ -543,7 +546,12 @@ export default function Login() {
         </div>
       </div>
 
-      <div className="relative flex min-w-0 flex-1 items-center justify-center bg-background px-4 pb-8 pt-16 sm:px-8">
+      <div className={wide ? "relative min-w-0 flex-1 bg-muted/35 pb-10" : "relative flex min-w-0 flex-1 items-center justify-center bg-background px-4 pb-8 pt-16 sm:px-8"}>
+        {wide && <header className="flex h-[72px] items-center border-b bg-card px-4 sm:px-8">
+          {logoSrc ? <img src={logoSrc} alt={companyName} className="h-10 max-w-[48vw] object-contain" /> :
+            <span className="max-w-[54vw] truncate font-display text-xl font-bold text-primary">{companyName}</span>}
+          <span className="ms-6 hidden border-s ps-6 text-sm font-semibold text-muted-foreground sm:block">{t("login.studentRegistration")}</span>
+        </header>}
         <div
           ref={langRef}
           className={`absolute top-4 ${isRTL ? "left-4" : "right-4"} z-50`}
@@ -581,12 +589,13 @@ export default function Login() {
           )}
         </div>
 
-        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="min-w-0 w-full max-w-md">
+        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className={wide
+          ? "mx-auto w-full min-w-0 max-w-[1680px] px-4 sm:px-6 lg:px-8" : "min-w-0 w-full max-w-md"}>
           <button
             type="button"
             onClick={() => setLocation(localePath("/"))}
             aria-label={t("common.goHome") || "Go to home"}
-            className="lg:hidden flex items-center gap-2 justify-center mb-10 mx-auto cursor-pointer rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 transition-opacity hover:opacity-90"
+            className={wide ? "hidden" : "lg:hidden flex items-center gap-2 justify-center mb-10 mx-auto cursor-pointer rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 transition-opacity hover:opacity-90"}
           >
             {logoSrc ? (
               <img src={logoSrc} alt={companyName} className="h-10 max-w-[180px] object-contain" />
@@ -613,7 +622,7 @@ export default function Login() {
             </div>
           )}
 
-          {!authenticator && !enrollment && tab !== "verify" && tab !== "set-password" && tab !== "forgot-password" && (
+          {!wide && !authenticator && !enrollment && tab !== "verify" && tab !== "set-password" && tab !== "forgot-password" && (
             <div className="grid grid-cols-3 rounded-xl bg-secondary/50 p-1 mb-8">
               <button
                 aria-label={translateUi(uiLanguage, "Login tab")}
@@ -716,7 +725,7 @@ export default function Login() {
             {tab === "register" && (
               <motion.div key="register" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }}>
                 {intent ? <Suspense fallback={<p role="status">{t("common.loading")}</p>}>
-                  <CandidateApplication candidate={{email:registerForm.email.trim(),firstName:registerForm.firstName,lastName:registerForm.lastName}}
+                  <CandidateApplication onExpanded={setExpanded} candidate={{email:registerForm.email.trim(),firstName:registerForm.firstName,lastName:registerForm.lastName}}
                     intent={intent} onSignIn={()=>{const email=registerForm.email.trim();clearRegistration();setLoginForm({email,password:""});setTab("login");}}/>
                 </Suspense> : <>
                 <h2 className="text-3xl font-display font-bold text-foreground mb-2">{t("login.createAccount")}</h2>
@@ -1038,7 +1047,7 @@ export default function Login() {
           </AnimatePresence>
 
           {!authenticator && !enrollment && tab !== "verify" && tab !== "set-password" && tab !== "forgot-password" && (
-            <div className="mt-8 p-5 rounded-2xl bg-secondary/50 border border-border/40">
+            <div className={wide ? "mt-8 border-t pt-5" : "mt-8 p-5 rounded-2xl bg-secondary/50 border border-border/40"}>
               <p className="text-sm text-muted-foreground text-center">
                 {t("login.termsText")}{" "}
                 <span className="text-primary font-medium cursor-pointer hover:underline">{t("login.termsOfService")}</span>

@@ -1,4 +1,27 @@
 {
+  "registrationBrowse": {
+    "programs": "推荐课程",
+    "destinations": "可选目的地",
+    "choose": "选择",
+    "edit": "修改回答",
+    "back": "返回课程列表",
+    "preview": "所选课程预览",
+    "documents": "继续上传材料",
+    "check": "部分条件需要核实",
+    "compatible": "符合已知条件",
+    "mismatch": "你提供的信息不符合这些学术要求，顾问可进一步评估。",
+    "grade": "你的成绩低于最低要求。",
+    "language": "请核对语言考试及成绩。",
+    "nationality": "需要核实是否接受你的国籍。",
+    "confirm": "待确认",
+    "year": "每学年",
+    "semester": "每学期",
+    "campus": "校区",
+    "mode": "学习方式",
+    "invalidRange": "请检查学费上下限。",
+    "limited": "仅检查了部分目录，可能还有其他选择。",
+    "disclaimer": "推荐不保证录取。申请时将核实你的成绩和考试分数。"
+  },
   "proposalTools": {
     "first": "选择前 {n} 个",
     "limit": "每份 PDF 最多可选 {n} 个项目。",

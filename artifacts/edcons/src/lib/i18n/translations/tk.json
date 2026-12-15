@@ -1,4 +1,27 @@
 {
+  "registrationBrowse": {
+    "programs": "Maslahat berilýän maksatnamalar",
+    "destinations": "Elýeterli ugurlar",
+    "choose": "Saýla",
+    "edit": "Jogaplary üýtget",
+    "back": "Maksatnamalara dolan",
+    "preview": "Saýlawy gözden geçir",
+    "documents": "Resminamalara geç",
+    "check": "Käbir şertleri barlamaly",
+    "compatible": "Belli şertler ýerine ýetirildi",
+    "mismatch": "Maglumatlaryňyz bu okuw talaplaryna laýyk gelmeýär. Maslahatçy ýüz tutmaňyzy gözden geçirip biler.",
+    "grade": "Balyňyz talap edilýän iň pes baldan az.",
+    "language": "Dil synagyny we balyňyzy barlaň.",
+    "nationality": "Raýatlygyňyzyň kabul edilýändigini barlamaly.",
+    "confirm": "Tassyklamaly",
+    "year": "Ýylda",
+    "semester": "Semestrde",
+    "campus": "Kampus",
+    "mode": "Okuw görnüşi",
+    "invalidRange": "Iň pes we iň ýokary tölegi barlaň.",
+    "limited": "Sanawyň bir bölegi barlandy. Başga mümkinçilikler bolup biler.",
+    "disclaimer": "Maslahatlar kabul edilmegi kepillendirmeýär. Arza berlende bahalar we ballar barlanar."
+  },
   "proposalTools": {
     "first": "Ilkinji {n} programmany saýlaň",
     "limit": "Her PDF üçin iň köp {n} programma saýlaň.",

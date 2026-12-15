@@ -1,4 +1,27 @@
 {
+  "registrationBrowse": {
+    "programs": "Önerilen programlar",
+    "destinations": "Uygun destinasyonlar",
+    "choose": "Seç",
+    "edit": "Cevapları değiştir",
+    "back": "Programlara dön",
+    "preview": "Seçim önizlemesi",
+    "documents": "Belge yüklemeye geç",
+    "check": "Bazı koşullar kontrol edilmeli",
+    "compatible": "Bilinen koşullar uyumlu",
+    "mismatch": "Beyan ettiğin bilgiler bu akademik koşulları karşılamıyor. Bir danışman talebini değerlendirebilir.",
+    "grade": "Notun gerekli asgari puanın altında.",
+    "language": "Dil sınavını ve puanını kontrol et.",
+    "nationality": "Uyruk kabulü doğrulanmalı.",
+    "confirm": "Teyit gerekli",
+    "year": "Yıllık",
+    "semester": "Dönemlik",
+    "campus": "Kampüs",
+    "mode": "Eğitim şekli",
+    "invalidRange": "En düşük ve en yüksek ücretleri kontrol et.",
+    "limited": "Katalog kısmen tarandı. Başka seçenekler de olabilir.",
+    "disclaimer": "Öneriler kabul garantisi vermez. Notların ve sınav sonuçların başvuru sırasında doğrulanacak."
+  },
   "proposalTools": {
     "first": "İlk {n} programı seç",
     "limit": "Her PDF için en fazla {n} program seçebilirsiniz.",

@@ -1,4 +1,27 @@
 {
+  "registrationBrowse": {
+    "programs": "Suggested programs",
+    "destinations": "Available destinations",
+    "choose": "Choose",
+    "edit": "Change answers",
+    "back": "Back to programs",
+    "preview": "Selection preview",
+    "documents": "Continue to documents",
+    "check": "Some requirements need checking",
+    "compatible": "Known requirements match",
+    "mismatch": "Your declared information does not meet these academic requirements. An adviser can review your interest.",
+    "grade": "Your grade is below the required minimum.",
+    "language": "Check your language test and score.",
+    "nationality": "Nationality acceptance needs verification.",
+    "confirm": "To be confirmed",
+    "year": "Per year",
+    "semester": "Per semester",
+    "campus": "Campus",
+    "mode": "Study mode",
+    "invalidRange": "Check the minimum and maximum fees.",
+    "limited": "The checked catalogue is limited. More options may be available.",
+    "disclaimer": "Suggestions do not guarantee admission. Your grades and scores will be verified during the application."
+  },
   "proposalTools": {
     "first": "Select first {n}",
     "limit": "Select up to {n} programs per PDF.",

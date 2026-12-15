@@ -1,4 +1,27 @@
 {
+  "registrationBrowse": {
+    "programs": "Tavsiya etilgan dasturlar",
+    "destinations": "Mavjud yo‘nalishlar",
+    "choose": "Tanlash",
+    "edit": "Javoblarni o‘zgartirish",
+    "back": "Dasturlarga qaytish",
+    "preview": "Tanlovni ko‘rish",
+    "documents": "Hujjatlarga o‘tish",
+    "check": "Ayrim talablarni tekshirish kerak",
+    "compatible": "Ma’lum talablar bajarilgan",
+    "mismatch": "Ma’lumotlaringiz bu ta’lim talablariga mos kelmaydi. Maslahatchi so‘rovingizni ko‘rib chiqishi mumkin.",
+    "grade": "Balingiz talab qilingan minimumdan past.",
+    "language": "Til imtihoni va balingizni tekshiring.",
+    "nationality": "Fuqarolik bo‘yicha qabul shartlarini tekshirish kerak.",
+    "confirm": "Tasdiqlash kerak",
+    "year": "Yiliga",
+    "semester": "Semestrga",
+    "campus": "Kampus",
+    "mode": "Ta’lim shakli",
+    "invalidRange": "Eng kam va eng yuqori to‘lovni tekshiring.",
+    "limited": "Ro‘yxat qisman tekshirildi. Boshqa variantlar ham bo‘lishi mumkin.",
+    "disclaimer": "Tavsiyalar qabulni kafolatlamaydi. Ariza topshirishda baho va ballar tekshiriladi."
+  },
   "proposalTools": {
     "first": "Dastlabki {n} tasini tanlash",
     "limit": "Har bir PDF uchun ko‘pi bilan {n} ta dastur tanlang.",

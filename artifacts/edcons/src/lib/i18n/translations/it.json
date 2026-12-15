@@ -1,4 +1,27 @@
 {
+  "registrationBrowse": {
+    "programs": "Programmi suggeriti",
+    "destinations": "Destinazioni disponibili",
+    "choose": "Scegli",
+    "edit": "Modifica le risposte",
+    "back": "Torna ai programmi",
+    "preview": "Anteprima della scelta",
+    "documents": "Continua con i documenti",
+    "check": "Alcuni requisiti sono da verificare",
+    "compatible": "Requisiti noti soddisfatti",
+    "mismatch": "I dati dichiarati non soddisfano questi requisiti accademici. Un consulente può esaminare la richiesta.",
+    "grade": "Il voto è inferiore al minimo richiesto.",
+    "language": "Verifica il test linguistico e il punteggio.",
+    "nationality": "Occorre verificare se la tua cittadinanza è ammessa.",
+    "confirm": "Da confermare",
+    "year": "All’anno",
+    "semester": "A semestre",
+    "campus": "Campus",
+    "mode": "Modalità di studio",
+    "invalidRange": "Verifica le rette minima e massima.",
+    "limited": "Il catalogo è stato controllato in parte. Potrebbero esserci altre opzioni.",
+    "disclaimer": "I suggerimenti non garantiscono l’ammissione. Voti e punteggi saranno verificati durante la candidatura."
+  },
   "proposalTools": {
     "first": "Seleziona i primi {n}",
     "limit": "Seleziona fino a {n} programmi per PDF.",

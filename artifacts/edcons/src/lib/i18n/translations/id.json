@@ -1,4 +1,27 @@
 {
+  "registrationBrowse": {
+    "programs": "Program yang disarankan",
+    "destinations": "Tujuan yang tersedia",
+    "choose": "Pilih",
+    "edit": "Ubah jawaban",
+    "back": "Kembali ke program",
+    "preview": "Pratinjau pilihan",
+    "documents": "Lanjut ke dokumen",
+    "check": "Beberapa syarat perlu diperiksa",
+    "compatible": "Syarat yang diketahui terpenuhi",
+    "mismatch": "Data Anda belum memenuhi persyaratan akademik ini. Konsultan dapat meninjau permintaan Anda.",
+    "grade": "Nilai Anda di bawah batas minimum.",
+    "language": "Periksa tes bahasa dan skor Anda.",
+    "nationality": "Kelayakan kewarganegaraan perlu diperiksa.",
+    "confirm": "Perlu konfirmasi",
+    "year": "Per tahun",
+    "semester": "Per semester",
+    "campus": "Kampus",
+    "mode": "Metode belajar",
+    "invalidRange": "Periksa biaya minimum dan maksimum.",
+    "limited": "Baru sebagian katalog diperiksa. Mungkin ada pilihan lain.",
+    "disclaimer": "Saran tidak menjamin penerimaan. Nilai dan skor akan diverifikasi saat pendaftaran."
+  },
   "proposalTools": {
     "first": "Pilih {n} pertama",
     "limit": "Pilih maksimal {n} program per PDF.",

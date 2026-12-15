@@ -21,6 +21,7 @@ try{for(const locale of ["en","tr"])for(const width of [1440,768,390,414,375]){
  let resendCount=0,returning=false;
  let reads=0,begun=0,submitted=0;const page=await browser.newPage({viewport:{width,height:950}}),errors=[],requests=[];
  page.setDefaultTimeout(12000);page.on("pageerror",error=>errors.push(error.message));await page.addInitScript(lang=>localStorage.setItem("edcons_lang",lang),locale);
+ const paged=width===1440 || width===390;
  let failNext=false;
  await page.route("**/*",async route=>{const url=new URL(route.request().url());if(url.origin!==base){await route.abort();return;}if(!url.pathname.startsWith("/api/")){await route.continue();return;}
  let body={},status=200;
@@ -63,7 +64,21 @@ try{for(const locale of ["en","tr"])for(const width of [1440,768,390,414,375]){
  }
  else if(url.pathname==="/api/public/student-registration/matches"){
   const input=route.request().postDataJSON();requests.push(input);assert.equal(input.nationalityCode,"TR");
-  if(failNext){failNext=false;status=503;body={error:"INTERNAL_DATABASE_SECRET_MUST_NOT_APPEAR"};}
+  if(paged && input.cards) {
+    const rows=[{...selected,universityId:1},{...alternative,universityId:2}];
+    const late={...alternative,id:304,name:"ZZZ 104",universityId:3,universityName:"ZZZ College",language:"French / German",field:"Arts"};
+    if(input.browseSearch || input.browseLanguage || input.cards.field || input.cards.offset){
+      const matches=(!input.browseSearch||input.browseSearch==="zzz 104") &&
+        (!input.browseLanguage||["French","German"].includes(input.browseLanguage)) && (!input.cards.field||input.cards.field==="Arts");
+      body={programs:matches?[late]:[],meta:{truncated:false}};
+    } else {
+      const all=[...rows,late];
+      body={programs:rows,meta:{truncated:true,nextOffset:2},facets:{partial:false,currencies:["USD"],
+        universities:all.map(p=>({id:p.universityId,name:p.universityName,country:p.country,code:p.countryCode})),
+        rows:all.map(p=>({universityId:p.universityId,language:p.language,field:p.field,count:1}))}};
+    }
+  }
+  else if(failNext){failNext=false;status=503;body={error:"INTERNAL_DATABASE_SECRET_MUST_NOT_APPEAR"};}
   else {const current=input.selectedProgramId===102?alternative:selected;body={details:{id:current.id,duration:"48 months",intakes:"September",description:"Public course description",tuition:{amount:10100,currency:"USD",verified:true}},programs:[selected,alternative,...Array.from({length:105},(_,i)=>({...selected,id:200+i,name:`ZZZ ${i}`,universityName:"ZZZ College",language:"French",field:"Arts"}))],destinations:[{code:"TR",name:"Türkiye",compatible:1,reviewRequired:1}],meta:{compatible:1,reviewRequired:1,excluded:0,truncated:true,alternativeSearchLimited:false},preview:input.selectedProgramId?{hash:"a".repeat(64),body:{selected:current,assessment:{academicStatus:current.academicStatus,decision:current.status,reasons:current.reasons},alternatives:current.id===101?[{program:alternative,location:"same_city",priceComparison:"comparable"},{program:{...alternative,id:103,currency:"EUR",feeType:"Per Semester"},location:"same_city",priceComparison:"separate"}]:[],authorizationEffect:"NONE"}}:null};}
  }
  else if(route.request().method()!=="GET")throw new Error(`Unexpected write ${url.pathname}`);
@@ -84,6 +99,7 @@ try{for(const locale of ["en","tr"])for(const width of [1440,768,390,414,375]){
  for(const input of ["#register-password","#register-confirm"])await page.locator(input).fill("Example-only-123");
  await form.locator("button[type=submit]").click();
  await page.locator("#study-nationality").waitFor();
+ assert.equal(await page.locator('[aria-current="step"]').count(),0);
  assert.equal(begun,1);assert.equal(submitted,0);
  const find=page.getByRole("button",{name:locale==="tr"?"Uygun seçenekleri bul":"Find matching options",exact:true});assert.equal(await find.isDisabled(),true);
  await page.locator("#study-nationality").click();await page.getByRole("option",{name:"Türkiye",exact:true}).click();
@@ -91,25 +107,46 @@ try{for(const locale of ["en","tr"])for(const width of [1440,768,390,414,375]){
  const exam=page.locator('select').filter({has:page.locator('option[value="__none__"]')});
  await exam.selectOption({label:locale==="tr"?"Henüz girmedim":"Not taken yet"});
  await find.click();
- await page.getByText(locale==="tr"?"Kontrol edilen katalog sınırlıdır; sonuçlar bütün seçenekleri kapsamaz.":"The checked catalogue is limited; these results are not exhaustive.",{exact:true}).waitFor();
+ await page.getByText(copy.registrationBrowse.limited,{exact:true}).waitFor();
+ await page.locator('[aria-current="step"]').getByText(copy.nav.programs,{exact:true}).waitFor({state:"attached"});
+ const grid=page.getByTestId("program-grid");
+ assert.equal(await grid.evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(" ").length),width>=1380?3:width>=640?2:1);
+ assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+ if(width>=1024) assert((await grid.boundingBox()).width>width*0.65);
+ await page.screenshot({path:`/tmp/program-eligibility-browser/list-${locale}-${width}.png`});
  const search=page.locator("#match-search");
+ if(paged){
+   assert.equal(await page.locator("#program-info-304").count(),0);
+   await page.getByRole("button",{name:copy.workPipelines.showMore,exact:true}).click();
+   await page.locator("#program-info-304").waitFor();
+   assert.equal(requests.at(-1).cards.offset,2);
+ }
  await search.fill("zzz 104");
  await page.getByText("ZZZ 104",{exact:true}).waitFor();
+ if(width<1024) await page.locator("#match-filters").click();
  await page.locator("#match-language").click();await page.getByRole("option",{name:"English",exact:true}).click();
  assert.equal(await page.getByText("ZZZ 104",{exact:true}).count(),0);
  await page.locator("#match-language").click();await page.getByRole("option",{name:"French",exact:true}).click();
  await page.locator("#match-field").click();await page.getByRole("option",{name:"Arts",exact:true}).click();
+ if(width<1024) await page.getByRole("dialog").getByRole("button",{name:copy.common.done,exact:true}).click();
  await page.getByText("ZZZ 104",{exact:true}).waitFor();
- assert.equal(requests.length,1);assert.equal(requests[0].languageTest,undefined);assert.equal(requests[0].languageOverall,undefined);
+ if(paged) {
+   const last=requests.at(-1);
+   assert.equal(last.browseLanguage,"French");assert.equal(last.cards.field,"Arts");
+   assert.equal(last.browseSearch,"zzz 104");assert.equal(last.cards.offset,0);
+ } else assert.equal(requests.length,1);
+ assert.equal(requests[0].languageTest,undefined);assert.equal(requests[0].languageOverall,undefined);
  await page.getByRole("heading",{name:/Suggested programs|Önerilen programlar/i}).locator("..").getByRole("button").click();
  assert.equal(await search.inputValue(),"");
  const choose=locale==="tr"?"Seç":"Choose";
- await page.getByText("TEST University · Türkiye",{exact:false}).first().locator("../..").getByRole("button",{name:choose,exact:true}).click();
+ await page.locator("#program-info-101").click();
+ await page.getByRole("button",{name:copy.registrationBrowse.back,exact:true}).click();
+ await page.locator("#program-choose-101").click();
  const preview=page.getByRole("region",{name:locale==="tr"?"Seçim önizlemesi":"Selection preview",exact:true});await preview.waitFor();
- await preview.getByText(locale==="tr"?"Bilinen koşulları karşılayan alternatifler":"Alternatives matching known requirements",{exact:true}).waitFor();
+ await preview.getByText(copy.applicationAlternatives.title,{exact:true}).waitFor();
  await preview.getByText(locale==="tr"?"Notun gerekli asgari puanın altında.":"Your grade is below the required minimum.",{exact:true}).waitFor();
  assert((await preview.innerText()).includes(locale==="tr"?"akademik koşulları karşılamıyor":"does not meet these academic requirements"));
- await preview.getByText(locale==="tr"?"Ücreti ayrı gösterilir; fiyat sırasına katılmaz":"Fee shown separately; not price-ranked",{exact:false}).waitFor();
+ await preview.getByText(copy.applicationAlternatives.separate,{exact:true}).waitFor();
  const previous=await preview.innerText();failNext=true;await preview.getByRole("button",{name:choose,exact:true}).first().click();await page.getByRole("alert").waitFor();assert.equal((await page.locator("body").innerText()).includes("INTERNAL_DATABASE_SECRET"),false);assert.equal(await preview.innerText(),previous);
  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1));
  await page.screenshot({path:`/tmp/program-eligibility-browser/${locale}-${width}.png`,fullPage:true});
@@ -117,6 +154,8 @@ try{for(const locale of ["en","tr"])for(const width of [1440,768,390,414,375]){
  await page.locator("#registration-next-documents").waitFor();
  await page.getByText("Public course description",{exact:true}).waitFor();
  await page.getByText("48 months",{exact:true}).waitFor();
+ await page.getByText(copy.apply.requiredDocuments,{exact:true}).waitFor();
+ await page.screenshot({path:`/tmp/program-eligibility-browser/details-${locale}-${width}.png`});
  assert.equal(await page.locator("#registration-documents-title").count(),0);
  await page.locator("#registration-next-documents").click();
  await page.locator("#registration-documents-title").waitFor();
