@@ -107,7 +107,7 @@ function endpoint(work: (req: Request, res: Response) => Promise<void>) {
 // Approval, publication and link issuance are management operations. Staff
 // can still contribute a draft only through the university's assignment list.
 async function staffTransaction<T>(
-  req: Request, intent: "read" | "write", work: (tx: AuditTransaction) => Promise<T>,
+  req: Request, intent: "read" | "write" | "snapshot", work: (tx: AuditTransaction) => Promise<T>,
 ) {
   const manager = MANAGER_ROLES.includes(req.user?.role ?? "");
   const required = intent === "write" ? ["catalog.view", "catalog.edit"] : ["catalog.view"];
@@ -119,6 +119,14 @@ async function staffTransaction<T>(
       throw new WriteAuthorityChanged();
   }
   try {
+    // The admin-only catalogue preview uses a read-only snapshot. Postgres
+    // disallows FOR SHARE there, so check fresh grants on both sides of it.
+    if (intent === "snapshot") {
+      await db.transaction(current);
+      const result = await db.transaction(work, { isolationLevel: "repeatable read", accessMode: "read only" });
+      await db.transaction(current);
+      return result;
+    }
     return await db.transaction(async tx => {
       await current(tx);
       const result = await work(tx);
@@ -164,11 +172,11 @@ function recordIds(req: Request) {
   return { universityId, academicYear };
 }
 
-async function schoolFor(tx: AuditTransaction, universityId: number, lock: boolean) {
+async function schoolFor(tx: AuditTransaction, universityId: number, lock: boolean | "snapshot") {
   const query = tx.select({ id: universitiesTable.id, name: universitiesTable.name, assignedStaffIds: universitiesTable.assignedStaffIds, isActive: universitiesTable.isActive,
     admissionProcess: universitiesTable.admissionProcess, initialDepositOptions: universitiesTable.initialDepositOptions })
     .from(universitiesTable).where(eq(universitiesTable.id, universityId));
-  const [school] = await query.for(lock ? "update" : "share");
+  const [school] = await (lock === "snapshot" ? query : query.for(lock ? "update" : "share"));
   check(school, 404, "ONBOARDING_NOT_FOUND");
   return school;
 }
@@ -254,13 +262,13 @@ async function loadFields(tx: AuditTransaction, universityId: number, academicYe
   return [...deadlineFields, ...structured, ...programFields];
 }
 
-async function staffContext(tx: AuditTransaction, req: Request, managerOnly: boolean, write: boolean) {
+async function staffContext(tx: AuditTransaction, req: Request, managerOnly: boolean, write: boolean | "snapshot") {
   const ids = recordIds(req);
   const school = await schoolFor(tx, ids.universityId, write);
   const { actor, manager } = authorizeStaff(req, school, managerOnly);
   const condition = and(eq(universityOnboardingTable.universityId, ids.universityId), eq(universityOnboardingTable.academicYear, ids.academicYear));
   const query = tx.select().from(universityOnboardingTable).where(condition);
-  const [row] = await (write ? query.for("update") : query);
+  const [row] = await (write === true ? query.for("update") : query);
   return { ...ids, school, actor, manager, row };
 }
 
@@ -989,8 +997,8 @@ router.post(protectedPath + "/partner-intake/catalog-review", endpoint(async (re
 
 router.get(protectedPath + "/partner-intake/catalog-preview", endpoint(async (req, res) => {
   check(partnerIntakeEnabled(), 404, "ONBOARDING_NOT_FOUND");
-  const preview = await staffTransaction(req, "read", async tx => {
-    const ctx = await staffContext(tx, req, true, false);
+  const preview = await staffTransaction(req, "snapshot", async tx => {
+    const ctx = await staffContext(tx, req, true, "snapshot");
     check(["admin", "super_admin"].includes(ctx.actor.role), 403, "ONBOARDING_FORBIDDEN");
     const row = ctx.row;
     check(row?.entries[partnerIntakeKey], 409, "ONBOARDING_INCOMPLETE");
@@ -1044,7 +1052,7 @@ router.get(protectedPath + "/partner-intake/catalog-preview", endpoint(async (re
       catalogue, countries: countries.filter(country => /^[A-Z]{2}$/.test(country.code)),
       originalAnswers: original.answers,
     } : undefined };
-  }, { isolationLevel: "repeatable read", accessMode: "read only" });
+  });
   res.json(preview);
 }));
 

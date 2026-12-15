@@ -1340,7 +1340,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/universityOnboarding.ts",
-      "sha256": "93a01501bd3925e6efa250f0fae63df6674143a528fa45566419af6574862853",
+      "sha256": "8f276335e2ac03440905f41ea13e6d734f57ad017f04b403e9438a88d9b4b563",
       "routeRegistrations": 41,
       "requireAuth": 2,
       "requireRole": 0,
