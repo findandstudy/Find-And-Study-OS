@@ -16,9 +16,15 @@ const sourceRoots = [
   join(repoRoot, "lib", "portal-runner", "src", "runner.ts"),
   join(repoRoot, "lib", "portal-runner", "src", "stageWriteback.ts"),
   join(repoRoot, "lib", "portal-runner", "src", "queue.ts"),
+  join(repoRoot, "lib", "portal-runner", "src", "queueReconcilePolicy.ts"),
 ];
 
 const surfacePatterns = [
+  {
+    // The statement is assembled separately from the executor in queue.ts.
+    kind: "portal_queue_reconcile",
+    expression: /\bUPDATE\s+portal_submissions\s+ps\s+SET\b/gi,
+  },
   {
     // Work contacts use tenant/board/card UUID references, not CRM numeric IDs.
     kind: "durable_work_message_campaign",

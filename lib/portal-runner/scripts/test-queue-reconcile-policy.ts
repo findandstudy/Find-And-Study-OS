@@ -31,6 +31,10 @@ test("SQL contract excludes manual runs and requires stale, queued, stage-inelig
   const statement = buildStaleIneligibleQueueStatement(["topkapi"], ["inquiry"], 86_400_000);
   assert.ok(statement);
   assert.match(statement.text, /ps\.status = 'queued'/);
+  assert.match(statement.text, /ps\.organization_id IS NULL/);
+  assert.match(statement.text, /ps\.submission_action = 'submit'/);
+  assert.match(statement.text, /ps\.provider_committed_at IS NULL/);
+  assert.match(statement.text, /ps\.student_id = a\.student_id/);
   assert.match(statement.text, /ps\.created_at < NOW\(\)/);
   assert.match(statement.text, /ps\.meta->>'manual'.*<> 'true'/s);
   assert.match(statement.text, /a\.deleted_at IS NOT NULL/);

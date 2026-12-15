@@ -40,6 +40,9 @@ export function buildStaleIneligibleQueueStatement(
         AND ps.status = 'queued'
         AND ps.deleted_at IS NULL
         AND ps.organization_id IS NULL
+        AND ps.submission_action = 'submit'
+        AND ps.provider_committed_at IS NULL
+        AND ps.student_id = a.student_id
         AND ps.university_key = ANY($1::text[])
         AND ps.created_at < NOW() - ($3::bigint * INTERVAL '1 millisecond')
         AND COALESCE(ps.meta->>'manual', 'false') <> 'true'

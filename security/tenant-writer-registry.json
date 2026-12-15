@@ -2305,10 +2305,12 @@
     {
       "path": "artifacts/portal-automation-worker/src/worker.ts",
       "ownership": "external_integration",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Portal Automation",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "One unique worker identity per execution. Active target, verified partner and approved documents rechecked before private access and dispatch. Only verified real submission can request a fallback. Isolated worker, profile, lane lease and projection tests, provider use remains disabled.",
+      "reviewSha256": "1e734aabee7304af6e78784af09f92fa90317409ab085b77ca97833d1f1db3ac"
     },
     {
       "path": "artifacts/api-server/src/routes/applicationAlternatives.ts",
@@ -2582,19 +2584,31 @@
       "path": "lib/portal-runner/src/stageWriteback.ts",
       "ownership": "external_integration",
       "owner": "Portal Automation",
-      "enforcement": "quarantine_required",
+      "enforcement": "receipt_guarded",
       "externalPilot": "quarantine",
       "risk": "critical",
-      "note": "Provider receipt, application projection and finance reconciliation. Require live lease generation and verified target at completion."
+      "note": "Winning attempt stores the provider receipt before projecting a matching current student, case, branch, programme, assignee, stage and active agency. Transactional finance with no replay on reconciliation. Staging TW1-TW12 include a staff stage change and office change.",
+      "reviewSha256": "19460b1139bda395ce014a96a5053819aae3fcd32c99e0f9c7b377014d920c88"
     },
     {
       "path": "lib/portal-runner/src/queue.ts",
       "ownership": "external_integration",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Portal Automation",
       "externalPilot": "quarantine",
-      "note": "Include shared queue mutations in review, including recovery and lease renewal."
+      "note": "Shared submit jobs only, organisation records excluded. Row claims, current attempt heartbeat and pre-execution release, ambiguous real outcomes held for reconciliation. Staging queue and portal profile tests reject alien and stale leases.",
+      "reviewSha256": "cd5e157754fc528bbc1206656f9f1033536eb424ea6f51090823208f94486804"
+    },
+    {
+      "path": "lib/portal-runner/src/queueReconcilePolicy.ts",
+      "ownership": "external_integration",
+      "enforcement": "runtime_scoped",
+      "risk": "critical",
+      "owner": "Portal Automation",
+      "externalPilot": "quarantine",
+      "note": "Stale automatic queue reconciliation only for the matching application and student on eligible shared uncommitted submit rows. Explicitly excludes manual, provider-committed, non-submit and organisation submissions. Covered by queue reconciliation policy tests.",
+      "reviewSha256": "f6f8568a491f1729394c487cdfcc8341539c559e00cf1248e04ea1dae5654dd7"
     }
   ]
 }
