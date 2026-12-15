@@ -164,3 +164,12 @@ export function buildProgramTranslationPrompt(
     `SOURCE_DATA_JSON=${JSON.stringify(source)}`,
   ].join("\n");
 }
+
+// The legacy catalogue worker publishes provider output directly. Until a
+// draft-only service principal and a human review step exist, neither a feature
+// flag nor a queued database row authorizes a claim, provider call or publish.
+// Manual catalogue editing and the reviewed web draft workflow are separate.
+export const PROGRAM_AUTOMATION_HOLD = "PROGRAM_TRANSLATION_REVIEW_REQUIRED";
+export function programTranslationAutomationAllowed(): boolean {
+  return false;
+}

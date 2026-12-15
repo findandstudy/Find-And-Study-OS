@@ -1,4 +1,5 @@
 import "../lib/operationalLog";
+import { PROGRAM_AUTOMATION_HOLD } from "../lib/programTranslationContract";
 import { pool } from "@workspace/db";
 import {
   programTranslationWorkerEnabled,
@@ -6,7 +7,8 @@ import {
 } from "../lib/programTranslationWorker";
 
 if (!programTranslationWorkerEnabled()) {
-  throw new Error("PROGRAM_TRANSLATION_WORKER_DISABLED");
+  throw new Error(process.env.PROGRAM_TRANSLATION_WORKER_ENABLED === "true"
+    ? PROGRAM_AUTOMATION_HOLD : "PROGRAM_TRANSLATION_WORKER_DISABLED");
 }
 
 const stop = startProgramTranslationWorker();

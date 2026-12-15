@@ -2,11 +2,15 @@ import { writeAuditInTransaction } from "../lib/transactionAudit";
 import { adminCatalogConditions } from "../lib/adminCatalogFilters";
 import { loadExams, rejectInvalidExamScores } from "../lib/examCatalog";
 import { validExamScore } from "@workspace/api-zod/exams";
-import { Router, type IRouter, type Response } from "express";
+import type { PoolClient } from "pg";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { discardAfterRollback } from "../lib/rollbackConnection";
+import { lockActorGrants, WriteAuthorityChanged } from "../lib/writeAuthority";
+import { Router, type IRouter, type Request, type Response } from "express";
 import { db, pool, auditLogsTable, universitiesTable, programsTable, programTranslationsTable, applicationsTable, pipelineStagesTable, programDocumentRequirementsTable, universityApplicationPeriodsTable } from "@workspace/db";
 import { eq, ilike, sql, and, or, inArray, isNull, getTableColumns, asc, type SQL } from "drizzle-orm";
-import { requireAuth, requireRole, logAudit } from "../lib/auth";
-import { MANAGER_ROLES, STAFF_ROLES, AGENT_ROLES } from "../lib/roles";
+import { requireAuth, requireRole, requirePermission, logAudit } from "../lib/auth";
+import { MANAGER_ROLES, STAFF_ROLES, AGENT_ROLES, isManagerRole } from "../lib/roles";
 import { getCurrentSeason } from "../lib/season";
 import { sanitizeCourseFinderProgram } from "../lib/courseFinderVisibility";
 import {
@@ -14,7 +18,7 @@ import {
   isProgramTargetLocale,
   normalizeProgramLocale,
   normalizeProgramSourceContent,
-  parseProgramTranslation,
+  parseProgramTranslation, ProgramTranslationValidationError,
 } from "../lib/programTranslationContract";
 import {
   reconcileMissingProgramTranslations,
@@ -1206,9 +1210,53 @@ router.get("/programs/:id", async (req, res): Promise<void> => {
   });
 });
 
-router.get("/programs/:id/translations", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
-  const id = parseInt(String(req.params.id), 10);
+// The programme catalogue is shared. Never use a cached role or a second
+// connection for the grant, the manual edit and its receipt.
+class TranslationConflict extends Error {
+  constructor(readonly status: 404 | 409, message: string) { super(message); }
+}
+
+async function changeTranslation<T>(req: Request, res: Response, action: string, id: number | undefined,
+  operation: (client: PoolClient) => Promise<{ result:T; receipt:object }>, invalidate = false) {
+  const client = await pool.connect();
+  let discard = false;
+  let committed = false;
+  try {
+    await client.query("BEGIN");
+    const tx = drizzle(client);
+    if (!req.user || !isManagerRole(req.user.role) || req.apiTokenAuth) throw new WriteAuthorityChanged();
+    const required = ["catalog.view", "catalog.edit"];
+    const { actor } = await lockActorGrants(tx,req,required);
+    if (id !== undefined && !(await client.query("SELECT id FROM programs WHERE id=$1 FOR SHARE", [id])).rowCount)
+      throw new TranslationConflict(404, "Program not found");
+    const { result, receipt } = await operation(client);
+    await client.query("INSERT INTO audit_logs(user_id,action,resource,resource_id,changes) VALUES($1,$2,'program',$3,$4)",
+      [actor.id,action,id ?? null,JSON.stringify(receipt)]);
+    await lockActorGrants(tx,req,required);
+    await client.query("COMMIT");
+    committed = true;
+    if (invalidate) {
+      invalidatePublicCatalogRenderCache({ entityType: "catalog" });
+      invalidatePublicWebDiscoveryCache();
+    }
+    res.json(result);
+  } catch (error) {
+    if (!committed) discard = await discardAfterRollback(client);
+    if (error instanceof WriteAuthorityChanged) res.status(403).json({ error: "Permission denied" });
+    else if (error instanceof TranslationConflict) res.status(error.status).json({ error:error.message });
+    else if (error instanceof ProgramTranslationValidationError) res.status(400).json({ error:"Invalid translation" });
+    else res.status(503).json({ error:"Translation unavailable" });
+  } finally { client.release(discard); }
+}
+
+function translationId(value: unknown) {
+  return typeof value === "string" && /^[1-9]\d*$/.test(value) && Number(value) <= 2147483647 ? Number(value) : NaN;
+}
+
+router.get("/programs/:id/translations", requireAuth, requireRole(...MANAGER_ROLES), requirePermission("catalog.view"), async (req, res): Promise<void> => {
+  const id = translationId(req.params.id);
   if (!Number.isSafeInteger(id) || id < 1) { res.status(400).json({ error: "Invalid id" }); return; }
+  res.setHeader("Cache-Control", "private, no-store");
   const rows = await db.select().from(programTranslationsTable)
     .where(eq(programTranslationsTable.programId, id))
     .orderBy(programTranslationsTable.locale);
@@ -1220,28 +1268,31 @@ router.get("/programs/:id/translations", requireAuth, requireRole(...MANAGER_ROL
 });
 
 router.post("/programs/:id/translations/retry", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
-  const id = parseInt(String(req.params.id), 10);
+  const id = translationId(req.params.id);
   if (!Number.isSafeInteger(id) || id < 1) { res.status(400).json({ error: "Invalid id" }); return; }
   const requested = Array.isArray(req.body?.locales) ? req.body.locales : undefined;
-  if (requested && !requested.every(isProgramTargetLocale)) {
+  if ((req.body?.locales !== undefined && (!requested || !requested.length)) ||
+      (requested && (requested.length > PROGRAM_TARGET_LOCALES.length || !requested.every(isProgramTargetLocale)))) {
     res.status(400).json({ error: "Unsupported locale" });
     return;
   }
-  const queued = await requeueProgramTranslations(id, requested);
-  await logAudit(req.user!.id, "program_translations.requeue", "program", id, { queued, locales: requested || "all" }, req.ip);
-  res.json({ queued });
+  await changeTranslation(req, res, "program_translations.requeue", id, async client => {
+    const queued = await requeueProgramTranslations(client, id, requested);
+    return { result:{ queued }, receipt:{ queued, locales:requested || "all" } };
+  });
 });
 
 router.post("/programs/translations/retry-failed", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
-  const queued = await requeueAllFailedProgramTranslations();
-  await logAudit(req.user!.id, "program_translations.requeue_failed", "program", undefined, { queued }, req.ip);
-  res.json({ queued });
+  await changeTranslation(req, res, "program_translations.requeue_failed", undefined, async client => {
+    const queued = await requeueAllFailedProgramTranslations(client);
+    return { result:{ queued }, receipt:{ queued } };
+  });
 });
 
 router.post("/programs/translations/reconcile", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const afterProgramId = Number(req.body?.afterProgramId ?? 0);
   const limit = Number(req.body?.limit ?? 100);
-  if (!Number.isSafeInteger(afterProgramId) || afterProgramId < 0) {
+  if (!Number.isSafeInteger(afterProgramId) || afterProgramId < 0 || afterProgramId > 2147483647) {
     res.status(400).json({ error: "afterProgramId must be a non-negative integer" });
     return;
   }
@@ -1249,23 +1300,20 @@ router.post("/programs/translations/reconcile", requireAuth, requireRole(...MANA
     res.status(400).json({ error: "limit must be an integer between 1 and 200" });
     return;
   }
-  const result = await reconcileMissingProgramTranslations(afterProgramId, limit);
-  await logAudit(req.user!.id, "program_translations.reconcile", "program", undefined, {
-    afterProgramId,
-    limit,
-    ...result,
-  }, req.ip);
-  res.json(result);
+  await changeTranslation(req, res, "program_translations.reconcile", undefined, async client => {
+    const result = await reconcileMissingProgramTranslations(client, afterProgramId, limit);
+    return { result, receipt:{afterProgramId,limit,...result} };
+  });
 });
 
 router.put("/programs/:id/translations/:locale", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
-  const id = parseInt(String(req.params.id), 10);
+  const id = translationId(req.params.id);
   const locale = String(req.params.locale || "").toLowerCase();
   if (!Number.isSafeInteger(id) || id < 1) { res.status(400).json({ error: "Invalid id" }); return; }
   if (!isProgramTargetLocale(locale)) { res.status(400).json({ error: "Unsupported locale" }); return; }
-  const [program] = await db.select().from(programsTable).where(eq(programsTable.id, id));
-  if (!program) { res.status(404).json({ error: "Program not found" }); return; }
-  try {
+  await changeTranslation(req, res, "program_translation.manual_publish", id, async client => {
+    const [program] = await drizzle(client).select().from(programsTable).where(eq(programsTable.id, id));
+    if (!program) throw new TranslationConflict(404, "Program not found");
     const source = normalizeProgramSourceContent(program as unknown as Record<string, unknown>);
     const content = parseProgramTranslation(JSON.stringify({
       name: req.body?.name,
@@ -1276,7 +1324,7 @@ router.put("/programs/:id/translations/:locale", requireAuth, requireRole(...MAN
       requirements: req.body?.requirements,
       refundProcess: req.body?.refundProcess,
     }), source);
-    const result = await pool.query(`
+    const result = await client.query(`
       INSERT INTO program_translations (
         program_id, locale, name, description, field, duration, intakes,
         requirements, refund_process, source_hash, status, is_manual, attempts, error_code,
@@ -1293,21 +1341,16 @@ router.put("/programs/:id/translations/:locale", requireAuth, requireRole(...MAN
           status='published', is_manual=true, attempts=0, error_code=NULL,
           provider='manual', model=NULL, translated_at=now(), next_attempt_at=now(),
           leased_at=NULL, lease_expires_at=NULL, worker_id=NULL, updated_at=now()
-      WHERE program_translations.status <> 'processing'
+      WHERE program_translations.status <> 'processing' OR program_translations.lease_expires_at <= clock_timestamp()
       RETURNING program_id
     `, [
       id, locale, content.name, content.description, content.field, content.duration,
       content.intakes, content.requirements, content.refundProcess, source.name, source.description,
       source.field, source.duration, source.intakes, source.requirements, source.refundProcess,
     ]);
-    if (result.rowCount !== 1) { res.status(409).json({ error: "Translation is currently processing" }); return; }
-    invalidatePublicCatalogRenderCache({ entityType: "catalog" });
-    invalidatePublicWebDiscoveryCache();
-    await logAudit(req.user!.id, "program_translation.manual_publish", "program", id, { locale }, req.ip);
-    res.json({ programId: id, locale, status: "published", isManual: true });
-  } catch (error) {
-    res.status(400).json({ error: error instanceof Error ? error.message : "Invalid translation" });
-  }
+    if (result.rowCount !== 1) throw new TranslationConflict(409, "Translation is currently processing");
+    return { result:{ programId: id, locale, status:"published", isManual:true }, receipt:{locale} };
+  }, true);
 });
 
 router.patch("/programs/:id", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {

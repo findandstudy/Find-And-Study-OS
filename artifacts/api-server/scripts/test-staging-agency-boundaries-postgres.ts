@@ -308,6 +308,55 @@ test("staging access boundaries with disposable organisations and sessions", asy
     assert.deepEqual((await request(editor, globalPath)).data,globalBefore.data);
   });
 
+  await t.test("legacy programme translation cannot call a provider or publish, direct scoped manual editing still works", async () => {
+    const {programTranslationWorkerEnabled, startProgramTranslationWorker} = await import("../src/lib/programTranslationWorker");
+    const {claimProgramTranslation, completeProgramTranslation, failProgramTranslation} = await import("../src/lib/programTranslationQueue");
+    const {translateProgramContent} = await import("../src/lib/programTranslationProvider");
+    const {normalizeProgramSourceContent, PROGRAM_AUTOMATION_HOLD} = await import("../src/lib/programTranslationContract");
+    const school = (await pool.query("INSERT INTO universities (name, country) VALUES ('TEST hold', 'TEST') RETURNING id")).rows[0].id;
+    const id = (await pool.query("INSERT INTO programs (name, university_id) VALUES ('Review', $1) RETURNING id",[school])).rows[0].id;
+    const source=normalizeProgramSourceContent({name:"Review"});
+    const getLocale=async()=> (await pool.query("SELECT status,name,source_hash,attempts,is_manual FROM program_translations WHERE program_id=$1 AND locale='tr'",[id])).rows[0];
+    const pending=await getLocale();
+    assert.equal(pending.status,"queued");
+    const prior=process.env.PROGRAM_TRANSLATION_WORKER_ENABLED;
+    try {
+      process.env.PROGRAM_TRANSLATION_WORKER_ENABLED="true";
+      assert.equal(programTranslationWorkerEnabled(), false);
+      startProgramTranslationWorker()();
+      await assert.rejects(import("../src/workers/programTranslationWorker"),{message:PROGRAM_AUTOMATION_HOLD});
+      assert.equal(await claimProgramTranslation("test-stopped"),null);
+      await assert.rejects(translateProgramContent("tr", source), {code:PROGRAM_AUTOMATION_HOLD});
+      const job={programId:id,locale:"tr" as const,sourceHash:pending.source_hash,attempts:1,source};
+      assert.equal(await completeProgramTranslation(job,"test-stopped",source,{provider:"test",model:"test"}),false);
+      await failProgramTranslation(job,"test-stopped","test",true);
+      assert.deepEqual(await getLocale(),pending);
+    } finally {
+      if(prior===undefined) delete process.env.PROGRAM_TRANSLATION_WORKER_ENABLED;
+      else process.env.PROGRAM_TRANSLATION_WORKER_ENABLED=prior;
+    }
+    const editor=await actor("admin");
+    const url="/programs/"+id+"/translations";
+    assert.equal((await request(editor,url,"GET")).status,200);
+    assert.equal((await request(staff,url+"/tr","PUT",{name:"Denied"})).status,403);
+    assert.equal((await request(editor,url+"/tr","PUT",{name:"Yönetim"})).status,200);
+    const approved=await getLocale();
+    assert.equal(approved.name,"Yönetim");
+    assert.equal(approved.is_manual,true);
+    assert.equal(approved.status,"published");
+    assert.equal((await request(editor,url+"/retry","POST",{locales:["tr"]})).data.queued,0);
+    assert.deepEqual(await getLocale(),approved);
+    assert.equal((await request(editor,url+"/retry","POST",{locales:[]})).status,400);
+    assert.equal((await request(editor,url+"/retry","POST",{locales:["fr"]})).data.queued,1);
+    assert.equal((await pool.query("SELECT 1 FROM audit_logs WHERE resource_id=$1 AND user_id=$2 AND action='program_translation.manual_publish'",[id,editor.id])).rowCount,1);
+    await db.update(usersTable).set({permissionOverrides:{"catalog.edit":false}}).where(eq(usersTable.id,editor.id));
+    assert.equal((await request(editor,url+"/tr","PUT",{name:"Denied"})).status,403);
+    for(const path of [url+"/retry","/programs/translations/retry-failed","/programs/translations/reconcile"]) {
+      assert.equal((await request(editor,path,"POST",{})).status,403);
+    }
+    assert.deepEqual(await getLocale(),approved);
+  });
+
   await t.test("translation job reads and writes require a current human website administrator", async () => {
     const websiteAdmin = await actor("admin");
     const root = await actor("super_admin");

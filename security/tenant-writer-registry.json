@@ -199,11 +199,12 @@
     {
       "path": "artifacts/api-server/src/lib/deadlineReminderPolicyStore.ts",
       "ownership": "privileged_config",
-      "enforcement": "quarantine_required",
+      "enforcement": "receipt_guarded",
       "risk": "high",
       "owner": "Admissions Platform",
       "externalPilot": "quarantine",
-      "note": "Reads and changes system/university reminder policy with revision and transaction locking; policy mutation remains quarantined."
+      "note": "The current direct manager is locked on the same PostgreSQL connection before policy changes, after lock wait and after audit. Server scope selects settings versus catalog grants. Staging tests stale version, denied overrides, spoofed actor and reversal of policy and receipt on a mid-transaction suspension.",
+      "reviewSha256": "62f3174f6a42d222d610509796a4cd69cd6f3aa9b83dd7047f70de2f4812994d"
     },
     {
       "path": "artifacts/api-server/src/lib/docCatalog.ts",
@@ -1630,10 +1631,12 @@
     {
       "path": "artifacts/api-server/src/routes/blogCategories.ts",
       "ownership": "mixed_legacy",
-      "enforcement": "quarantine_required",
+      "enforcement": "receipt_guarded",
       "risk": "high",
       "owner": "Catalog & Content",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Website mutations bind an interactive website administrator before and after transactional receipts under the hierarchy lock. Staging exercises create/update/delete, invalid method/target, manager denial and rollback on mid-commit loss of authority.",
+      "reviewSha256": "0c936f8b4e709d643a6f1435006ecdb5bfa5d96315c86fb0fde8a948522ed5b7"
     },
     {
       "path": "artifacts/api-server/src/routes/branches.ts",

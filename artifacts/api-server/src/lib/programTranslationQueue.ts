@@ -1,6 +1,7 @@
+import type { PoolClient } from "pg";
 import { pool } from "@workspace/db";
 import {
-  PROGRAM_TARGET_LOCALES,
+  PROGRAM_TARGET_LOCALES, programTranslationAutomationAllowed,
   isProgramTargetLocale,
   normalizeProgramSourceContent,
   type ProgramLocalizedContent,
@@ -36,6 +37,7 @@ export async function claimProgramTranslation(
   workerId: string,
   leaseSeconds = 120,
 ): Promise<ClaimedProgramTranslation | null> {
+  if (!programTranslationAutomationAllowed()) return null;
   const result = await pool.query<ClaimRow>(`
     WITH candidate AS (
       SELECT translation.program_id, translation.locale
@@ -88,6 +90,7 @@ export async function completeProgramTranslation(
   content: ProgramLocalizedContent,
   provider: { provider: string; model: string },
 ): Promise<boolean> {
+  if (!programTranslationAutomationAllowed()) return false;
   const result = await pool.query<{ program_id: number }>(`
     UPDATE program_translations
     SET name = $5,
@@ -111,12 +114,13 @@ export async function completeProgramTranslation(
       AND source_hash = $3
       AND status = 'processing'
       AND worker_id = $4
+      AND attempts = $14 AND lease_expires_at > clock_timestamp()
       AND is_manual = false
     RETURNING program_id
   `, [
     job.programId, job.locale, job.sourceHash, workerId,
     content.name, content.description, content.field, content.duration,
-    content.intakes, content.requirements, content.refundProcess, provider.provider, provider.model,
+    content.intakes, content.requirements, content.refundProcess, provider.provider, provider.model, job.attempts,
   ]);
   const committed = result.rowCount === 1;
   if (committed) {
@@ -132,6 +136,7 @@ export async function failProgramTranslation(
   errorCode: string,
   retryable: boolean,
 ): Promise<void> {
+  if (!programTranslationAutomationAllowed()) return;
   const retryDelays = [30, 120, 600, 1_800, 7_200];
   const delaySeconds = retryDelays[Math.min(Math.max(job.attempts - 1, 0), retryDelays.length - 1)];
   const nextStatus = retryable && job.attempts < 5 ? "retrying" : "failed";
@@ -151,11 +156,13 @@ export async function failProgramTranslation(
       AND locale = $2
       AND source_hash = $3
       AND status = 'processing'
-      AND worker_id = $4
-  `, [job.programId, job.locale, job.sourceHash, workerId, nextStatus, errorCode, delaySeconds]);
+      AND worker_id = $4 AND is_manual = false
+      AND attempts = $8 AND lease_expires_at > clock_timestamp()
+  `, [job.programId, job.locale, job.sourceHash, workerId, nextStatus, errorCode, delaySeconds, job.attempts]);
 }
 
 export async function requeueProgramTranslations(
+  client: PoolClient,
   programId: number,
   locales?: ProgramTargetLocale[],
 ): Promise<number> {
@@ -163,7 +170,7 @@ export async function requeueProgramTranslations(
   // Existing catalogue rows predate the translation table. A retry must also
   // create any missing target rows; this operation is bounded to one program
   // and at most PROGRAM_TARGET_LOCALES.length inserts.
-  await pool.query(`
+  await client.query(`
     INSERT INTO program_translations (
       program_id, locale, source_hash, status, next_attempt_at, updated_at
     )
@@ -178,10 +185,10 @@ export async function requeueProgramTranslations(
      WHERE program.id = $1
     ON CONFLICT (program_id, locale) DO NOTHING
   `, [programId, targetLocales]);
-  const result = await pool.query(`
+  const result = await client.query(`
     UPDATE program_translations
-    SET status = CASE WHEN is_manual THEN 'stale_manual' ELSE 'queued' END,
-        attempts = CASE WHEN is_manual THEN attempts ELSE 0 END,
+    SET status = 'queued',
+        attempts = 0,
         error_code = NULL,
         next_attempt_at = now(),
         leased_at = NULL,
@@ -190,7 +197,7 @@ export async function requeueProgramTranslations(
         updated_at = now()
     WHERE program_id = $1
       AND locale = ANY($2::text[])
-      AND status <> 'processing'
+      AND status <> 'processing' AND is_manual = false
   `, [programId, targetLocales]);
   return result.rowCount || 0;
 }
@@ -208,10 +215,11 @@ export type ProgramTranslationReconcileResult = {
  * request must never attempt an unbounded full-catalogue cross join.
  */
 export async function reconcileMissingProgramTranslations(
+  client: PoolClient,
   afterProgramId: number,
   limit: number,
 ): Promise<ProgramTranslationReconcileResult> {
-  const result = await pool.query<{
+  const result = await client.query<{
     scanned: number;
     queued: number;
     next_cursor: number;
@@ -260,8 +268,8 @@ export async function reconcileMissingProgramTranslations(
   };
 }
 
-export async function requeueAllFailedProgramTranslations(): Promise<number> {
-  const result = await pool.query(`
+export async function requeueAllFailedProgramTranslations(client: PoolClient): Promise<number> {
+  const result = await client.query(`
     UPDATE program_translations
     SET status = 'queued', attempts = 0, error_code = NULL,
         next_attempt_at = now(), updated_at = now()

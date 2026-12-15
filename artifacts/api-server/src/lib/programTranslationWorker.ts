@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import {
-  ProgramTranslationValidationError,
+  ProgramTranslationValidationError, programTranslationAutomationAllowed,
 } from "./programTranslationContract";
 import {
   claimProgramTranslation,
@@ -20,9 +20,9 @@ let timer: ReturnType<typeof setInterval> | null = null;
 export function programTranslationWorkerEnabled(
   raw = process.env.PROGRAM_TRANSLATION_WORKER_ENABLED,
 ): boolean {
-  if (raw === "true") return true;
+  if (raw === "true") return programTranslationAutomationAllowed();
   if (raw === undefined || raw === "false") return false;
-  console.warn(`[program-translations] Invalid PROGRAM_TRANSLATION_WORKER_ENABLED=${JSON.stringify(raw)}; disabled`);
+  console.warn("[program-translations] Invalid worker switch, disabled");
   return false;
 }
 
@@ -32,7 +32,7 @@ export function programTranslationConcurrency(
   if (raw === undefined || raw === "") return 2;
   const parsed = Number(raw);
   if (Number.isSafeInteger(parsed) && parsed >= 1 && parsed <= 8) return parsed;
-  console.warn(`[program-translations] Invalid PROGRAM_TRANSLATION_CONCURRENCY=${JSON.stringify(raw)}; using 1`);
+  console.warn("[program-translations] Invalid concurrency, using 1");
   return 1;
 }
 
@@ -79,7 +79,9 @@ export function startProgramTranslationWorker(): () => void {
   const tick = () => {
     while (inFlight < concurrency) {
       inFlight += 1;
-      void runOnce(workerId).finally(() => { inFlight -= 1; });
+      void runOnce(workerId).catch(() => {
+        console.warn("[program-translations] Poll failed");
+      }).finally(() => { inFlight -= 1; });
     }
   };
   timer = setInterval(tick, POLL_MS);

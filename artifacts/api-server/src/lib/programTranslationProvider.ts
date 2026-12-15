@@ -2,7 +2,7 @@ import { db, integrationsTable } from "@workspace/db";
 import { eq, or } from "drizzle-orm";
 import { decryptConfig } from "./encryption";
 import {
-  buildProgramTranslationPrompt,
+  buildProgramTranslationPrompt, programTranslationAutomationAllowed, PROGRAM_AUTOMATION_HOLD,
   parseProgramTranslation,
   type ProgramLocalizedContent,
   type ProgramSourceContent,
@@ -118,6 +118,7 @@ export async function translateProgramContent(
   locale: ProgramTargetLocale,
   source: ProgramSourceContent,
 ): Promise<{ content: ProgramLocalizedContent; provider: ProgramTranslationProviderInfo }> {
+  if (!programTranslationAutomationAllowed()) throw new ProgramTranslationProviderError(PROGRAM_AUTOMATION_HOLD, false);
   const config = await resolveProvider();
   const prompt = buildProgramTranslationPrompt(locale, source);
   const raw = config.provider === "anthropic"
