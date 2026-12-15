@@ -1,3 +1,4 @@
+import { isLiveIntegrationsEnabled } from "./liveMode";
 // Sohbet Kalite Puanlama — Faz 1 scoring engine.
 //
 // Scores stable (idle) external conversations per staff member on 5
@@ -191,6 +192,7 @@ export function __setQualityLlmOverrideForTests(
 
 async function scoreWithLlm(transcript: string, model: string): Promise<LlmScores> {
   if (__llmOverride) return __llmOverride(transcript);
+  if (!isLiveIntegrationsEnabled()) throw new Error("Transcript provider disabled");
   const anthropic = await getAnthropicClient();
   const resp = await anthropic.messages.create({
     model,
@@ -244,7 +246,7 @@ async function findCandidates(cfg: QualityScoringConfig, limit: number): Promise
       AND c.last_message_at < NOW() - ($1 || ' hours')::interval
       AND m.direction = 'outbound'
       AND m.sender_id IS NOT NULL
-      AND u.role = ANY($4)
+      AND u.is_active AND u.deleted_at IS NULL AND u.role = ANY($4)
       AND (q.id IS NULL OR q.scored_at < c.last_message_at)
     GROUP BY m.conversation_id, m.sender_id
     HAVING COUNT(*) >= $2
@@ -318,8 +320,8 @@ export async function scoreCandidate(
     // re-selecting this pair every night.
     await pool.query(
       `UPDATE conversation_quality_scores SET scored_at = NOW(), updated_at = NOW()
-       WHERE conversation_id = $1 AND user_id = $2`,
-      [cand.conversationId, cand.userId],
+       WHERE conversation_id = $1 AND user_id = $2 AND content_hash = $3`,
+      [cand.conversationId, cand.userId, contentHash],
     );
     return "unchanged";
   }

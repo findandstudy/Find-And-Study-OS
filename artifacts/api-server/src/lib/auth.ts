@@ -61,7 +61,9 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
 export function requireRole(...roles: string[]) {
   return (req: Request, res: Response, next: NextFunction): void => {
     if (!activeActor(req, res)) return;
-    if (!roles.includes(req.user.role)) {
+    // A legacy role may narrow an approved request. It cannot establish
+    // authority, including when a route composes this guard indirectly.
+    if (!roles.includes(req.user.role) || (crmRequired() && !crmActionAllowed(req.user, ["session.self"]))) {
       res.status(403).json({ error: "Unauthorised action: Only an administrator can perform this action." });
       return;
     }

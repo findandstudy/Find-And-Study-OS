@@ -106,6 +106,18 @@ test("staging access boundaries with disposable organisations and sessions", asy
     await db.delete(documentsTable).where(eq(documentsTable.leadId,lead.id));
     await db.delete(leadsTable).where(eq(leadsTable.id,lead.id));
   });
+  await t.test("a production build on staging does not enable an external provider by default", async () => {
+    const { isLiveIntegrationsEnabled } = await import("../src/lib/inbox/liveMode");
+    const production = { NODE_ENV: "production" as const };
+    for (const marker of [{RELEASE_ID:"staging-guard"}, {BASE_URL:"https://staging.findandstudy.com"},
+      {APP_BASE_URL:"https://staging.findandstudy.com"}, {DATABASE_URL:"postgres://db/fasos_staging"},
+      {DATABASE_URL:"invalid"}, {ALLOW_LIVE_INTEGRATIONS:"TRUE"}]) {
+      assert.equal(isLiveIntegrationsEnabled({ ...production, ...marker }), false);
+    }
+    assert.equal(isLiveIntegrationsEnabled(production), true);
+    assert.equal(isLiveIntegrationsEnabled({ ...production, ALLOW_LIVE_INTEGRATIONS:"false" }), false);
+  });
+
   await t.test("approved actions require a known grant, agency switch and matching purpose", async () => {
     const { permitsApprovedAction: permits } = await import("../src/lib/crmCeiling");
     const grants = new Set(["students.view", "course_finder.access", "not.a.capability"]);

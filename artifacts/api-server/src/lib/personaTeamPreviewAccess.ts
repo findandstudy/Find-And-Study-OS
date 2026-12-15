@@ -58,7 +58,7 @@ export function createPersonaTeamPreviewAccess(
       if (!req.user && redirectPreviewDocumentToLogin(req, res)) return;
       // Lazy imports keep the pure runtime gate free from DB bootstrap side
       // effects. These are the existing app's real guards, not reimplementations.
-      const { requireAuth, requireRole } = await import("./auth");
+      const { requireAuth, requireRole, crmAction } = await import("./auth");
       let authenticated = false;
       await requireAuth(req, res, () => { authenticated = true; });
       if (!authenticated) return;
@@ -66,6 +66,9 @@ export function createPersonaTeamPreviewAccess(
       // ADMIN_ROLES also includes manager; this preview intentionally does not.
       requireRole("super_admin", "admin")(req, res, () => { administrator = true; });
       if (!administrator) return;
+      let approved = false;
+      crmAction("settings.view")(req, res, () => { approved = true; });
+      if (!approved) return;
 
       const { getSessionId, getSession } = await import("./replitAuth");
       const sid = getSessionId(req);

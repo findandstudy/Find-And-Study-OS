@@ -1,3 +1,4 @@
+import { isLiveIntegrationsEnabled } from "./inbox/liveMode";
 type SourceEntry = {
   sourceName?: unknown;
   sourceUrl?: unknown;
@@ -160,6 +161,7 @@ async function loadSheetTopics(entry: SourceEntry): Promise<DetailSourceTopic[]>
   const sourceUrl = typeof entry.sourceUrl === "string" ? entry.sourceUrl.trim() : "";
   const exportUrl = googleSheetExportUrl(sourceUrl);
   if (!exportUrl) return [];
+  if (!isLiveIntegrationsEnabled()) throw new Error("External source sync disabled");
   const sourceName = cleanText(entry.sourceName, 160) || "Verified country source sheet";
   const cached = cache.get(exportUrl);
   if (cached && cached.expiresAt > Date.now()) return cached.topics;

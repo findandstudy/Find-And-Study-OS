@@ -1,3 +1,4 @@
+import { isLiveIntegrationsEnabled } from "./liveMode";
 import { db, knowledgeSourcesTable } from "@workspace/db";
 import { and, eq, isNull, ne, or } from "drizzle-orm";
 import {
@@ -118,6 +119,7 @@ async function syncAcademyKnowledgeForBot(aiBotId: number, force = false): Promi
 }
 
 export async function syncAcademyKnowledgeIfDue(force = false): Promise<boolean> {
+  if (!isLiveIntegrationsEnabled()) return false;
   const botIds = await listActiveAiBotIds();
   const results = await Promise.all(botIds.map((aiBotId) =>
     syncAcademyKnowledgeForBot(aiBotId, force).catch((error) => {

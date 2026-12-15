@@ -1,3 +1,4 @@
+import { isLiveIntegrationsEnabled } from "./liveMode";
 // AI Agent Faz 2 — embeddings + chunking for the RAG knowledge pipeline.
 //
 // Embeddings are called DIRECTLY against the OpenAI API using OPENAI_API_KEY.
@@ -35,6 +36,7 @@ async function resolveOpenAiApiKey(): Promise<string | null> {
 }
 
 async function getOpenAiClient(): Promise<OpenAI> {
+  if (!isLiveIntegrationsEnabled()) throw new Error("Knowledge provider disabled");
   const apiKey = await resolveOpenAiApiKey();
   if (!apiKey) {
     throw new Error("OPENAI_API_KEY is not configured - set it in Settings -> Integrations (OpenAI) or the OPENAI_API_KEY env.");

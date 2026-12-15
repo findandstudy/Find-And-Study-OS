@@ -1,3 +1,4 @@
+import { isLiveIntegrationsEnabled } from "./liveMode";
 import { db, knowledgeSourcesTable } from "@workspace/db";
 import { and, eq, isNull, ne, or } from "drizzle-orm";
 import { DORMBOOKING_KNOWLEDGE_SOURCE_TYPE } from "./dormBookingKnowledge";
@@ -11,6 +12,7 @@ const runningSourceIds = new Set<number>();
 let timer: ReturnType<typeof setInterval> | null = null;
 
 async function syncSource(sourceId: number, force = false): Promise<boolean> {
+  if (!isLiveIntegrationsEnabled()) return false;
   if (runningSourceIds.has(sourceId)) return false;
   runningSourceIds.add(sourceId);
   try {

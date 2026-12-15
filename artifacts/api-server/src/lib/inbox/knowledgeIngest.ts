@@ -5,7 +5,8 @@
 // failure is recorded as status='error' with a message, never thrown to a
 // caller that fired this fire-and-forget after an admin create/reprocess call.
 import { db, knowledgeSourcesTable, knowledgeChunksTable } from "@workspace/db";
-import { eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
+import { isLiveIntegrationsEnabled } from "./liveMode";
 import {
   extractFileText,
   extractUrlText,
@@ -22,16 +23,17 @@ import { count } from "drizzle-orm";
 const MAX_SOURCE_CHARS = 400_000; // guard against runaway ingestion cost
 
 export async function ingestKnowledgeSource(sourceId: number): Promise<void> {
-  const [source] = await db
-    .select()
-    .from(knowledgeSourcesTable)
-    .where(eq(knowledgeSourcesTable.id, sourceId));
+  if (!isLiveIntegrationsEnabled()) return;
+  // Claim the exact row version. An edit, deactivation or a newer job must
+  // invalidate the old worker before it can publish or discard any chunks.
+  const active = and(eq(knowledgeSourcesTable.id, sourceId), eq(knowledgeSourcesTable.isActive, true),
+    sql`exists (select 1 from ai_bots b where b.id = ${knowledgeSourcesTable.aiBotId} and b.is_active)`);
+  const [source] = await db.update(knowledgeSourcesTable).set({ status: "processing" })
+    .where(active).returning({ type: knowledgeSourcesTable.type, config: knowledgeSourcesTable.config,
+      bot: knowledgeSourcesTable.aiBotId, revision: sql<string>`xmin::text` });
   if (!source) return;
-
-  await db
-    .update(knowledgeSourcesTable)
-    .set({ status: "processing" })
-    .where(eq(knowledgeSourcesTable.id, sourceId));
+  const stillClaimed = and(active, eq(knowledgeSourcesTable.aiBotId, source.bot),
+    eq(knowledgeSourcesTable.status, "processing"), sql`xmin::text = ${source.revision}`);
 
   try {
     const config = (source.config ?? {}) as Record<string, unknown>;
@@ -104,7 +106,7 @@ export async function ingestKnowledgeSource(sourceId: number): Promise<void> {
             lastSyncedAt: new Date(),
             config: { ...config, ...extra },
           })
-          .where(eq(knowledgeSourcesTable.id, sourceId));
+          .where(stillClaimed);
         return;
       }
     } else if (source.type === "dormbooking") {
@@ -161,7 +163,7 @@ export async function ingestKnowledgeSource(sourceId: number): Promise<void> {
           status: "ready",
           lastSyncedAt: new Date(),
           config: { ...config, ...extra },
-        }).where(eq(knowledgeSourcesTable.id, sourceId));
+        }).where(stillClaimed);
         return;
       }
     } else {
@@ -185,9 +187,14 @@ export async function ingestKnowledgeSource(sourceId: number): Promise<void> {
       throw new Error("Text could not be split into chunks.");
     }
 
+    const [current] = await db.select({ id: knowledgeSourcesTable.id }).from(knowledgeSourcesTable).where(stillClaimed);
+    if (!current || !isLiveIntegrationsEnabled()) return;
     const embeddings = await embedTexts(chunks);
 
     await db.transaction(async (tx) => {
+      const [locked] = await tx.select({ id: knowledgeSourcesTable.id }).from(knowledgeSourcesTable)
+        .where(stillClaimed).for("update");
+      if (!locked) return;
       await tx.delete(knowledgeChunksTable).where(eq(knowledgeChunksTable.sourceId, sourceId));
       for (let i = 0; i < chunks.length; i++) {
         await tx.insert(knowledgeChunksTable).values({
@@ -206,10 +213,10 @@ export async function ingestKnowledgeSource(sourceId: number): Promise<void> {
           lastSyncedAt: new Date(),
           config: { ...config, ...extra, extractedChars: text.length, chunkCount: chunks.length },
         })
-        .where(eq(knowledgeSourcesTable.id, sourceId));
+        .where(stillClaimed);
     });
-  } catch (err) {
-    const message = err instanceof Error ? err.message : "Unknown ingestion error";
+  } catch {
+    const message = "Knowledge source processing failed";
     console.error(`[knowledge-ingest] source #${sourceId} failed:`, message);
     if (source.type === "academy" || source.type === "dormbooking") {
       const [{ n }] = await db
@@ -230,14 +237,14 @@ export async function ingestKnowledgeSource(sourceId: number): Promise<void> {
               lastSyncErrorAt: new Date().toISOString(),
             },
           })
-          .where(eq(knowledgeSourcesTable.id, sourceId));
+          .where(stillClaimed);
         return;
       }
     }
     await db
       .update(knowledgeSourcesTable)
       .set({ status: "error", config: { ...(source.config as Record<string, unknown>), error: message } })
-      .where(eq(knowledgeSourcesTable.id, sourceId));
+      .where(stillClaimed);
   }
 }
 
