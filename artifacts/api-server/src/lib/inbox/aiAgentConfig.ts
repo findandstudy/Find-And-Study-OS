@@ -581,9 +581,10 @@ async function readRawConfig(aiBotId?: number | null, executor: typeof db | Conf
         .select({ configEncrypted: aiBotsTable.configEncrypted, active: aiBotsTable.isActive })
         .from(aiBotsTable)
         .where(eq(aiBotsTable.id, aiBotId));
-      const [bot] = await (delivery && executor !== db ? query.for("share") : query);
+      const [bot] = await (executor === db ? query : query.for(delivery ? "share" : "update"));
       if (delivery && !bot?.active) return disabledDelivery();
       const scoped = parseBotConfig(bot?.configEncrypted, delivery);
+      if (strict && !delivery && bot?.configEncrypted && !scoped) throw new Error("AI configuration unavailable");
       // A named bot is an isolation boundary. Never fall through to the
       // legacy global integration when its configuration is empty or the id
       // no longer exists; doing so would make two bots silently share state.
@@ -591,7 +592,7 @@ async function readRawConfig(aiBotId?: number | null, executor: typeof db | Conf
     }
     const query = executor.select().from(integrationsTable)
       .where(eq(integrationsTable.key, AI_AGENT_INTEGRATION_KEY));
-    const [row] = await (delivery && executor !== db ? query.for("share") : query);
+    const [row] = await (executor === db ? query : query.for(delivery ? "share" : "update"));
     if (delivery && (!row?.isEnabled || !row.config)) return disabledDelivery();
     if (row?.config) {
       const decrypted = decryptConfig(row.config as Record<string, any>);
@@ -602,6 +603,12 @@ async function readRawConfig(aiBotId?: number | null, executor: typeof db | Conf
     // DB unavailable — fall back to safe defaults.
   }
   return mergeWithDefaults(null);
+}
+
+// The settings editor and the Inbox must evaluate the super-admin rule on
+// the same locked version they will update, including when both are open.
+export async function readLockedAiConfig(tx: ConfigTx, id: number | null) {
+  return readRawConfig(id, tx, true);
 }
 
 /** Delivery cannot use a disabled bot, even if its saved settings say enabled.
@@ -625,9 +632,10 @@ export async function getAiAgentConfig(aiBotId?: number | null): Promise<AiAgent
 export async function writeAiAgentConfig(
   patch: AiAgentConfigPatch | AiAgentConfig,
   aiBotId?: number | null,
-  executor: typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0] = db,
+  executor?: ConfigTx,
 ): Promise<AiAgentConfig> {
-  const current = await readRawConfig(aiBotId,executor,true);
+  if (!executor) return db.transaction(tx => writeAiAgentConfig(patch, aiBotId, tx));
+  const current = await readRawConfig(aiBotId, executor, true);
   const merged = mergeWithDefaults({
     ...current,
     ...patch,

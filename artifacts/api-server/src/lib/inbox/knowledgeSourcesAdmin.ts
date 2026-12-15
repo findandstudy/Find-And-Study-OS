@@ -55,15 +55,18 @@ export async function listRagSources(aiBotId: number): Promise<RagSourceListItem
   }));
 }
 
+type KnowledgeTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
 /** Create a new RAG source row and fire the (async, non-blocking) ingestion pipeline. */
 export async function createRagSource(input: {
   aiBotId: number;
   type: RagSourceType;
   name: string;
   config: Record<string, unknown>;
-}): Promise<RagSourceListItem> {
+}, options?: { tx: KnowledgeTx; onCreated: (id: number) => void }): Promise<RagSourceListItem> {
+  const executor = options?.tx ?? db;
   if (input.type === "dormbooking") {
-    const [existing] = await db
+    const [existing] = await executor
       .select()
       .from(knowledgeSourcesTable)
       .where(and(
@@ -71,7 +74,7 @@ export async function createRagSource(input: {
         eq(knowledgeSourcesTable.type, "dormbooking"),
       ));
     if (existing) {
-      const [{ n }] = await db
+      const [{ n }] = await executor
         .select({ n: count() })
         .from(knowledgeChunksTable)
         .where(eq(knowledgeChunksTable.sourceId, existing.id));
@@ -89,7 +92,7 @@ export async function createRagSource(input: {
       };
     }
   }
-  const [row] = await db
+  const [row] = await executor
     .insert(knowledgeSourcesTable)
     .values({
       aiBotId: input.aiBotId,
@@ -100,7 +103,8 @@ export async function createRagSource(input: {
       status: "pending",
     })
     .returning();
-  triggerKnowledgeIngest(row.id);
+  if (options) options.onCreated(row.id);
+  else triggerKnowledgeIngest(row.id);
   return {
     id: row.id,
     aiBotId: row.aiBotId,
@@ -120,8 +124,9 @@ export async function updateRagSource(
   id: number,
   aiBotId: number,
   patch: { isActive?: boolean; name?: string },
+  executor: KnowledgeTx | typeof db = db,
 ): Promise<RagSourceListItem | null> {
-  const [existing] = await db
+  const [existing] = await executor
     .select()
     .from(knowledgeSourcesTable)
     .where(and(
@@ -131,16 +136,18 @@ export async function updateRagSource(
     ));
   if (!existing) return null;
 
-  const [row] = await db
+  const [row] = await executor
     .update(knowledgeSourcesTable)
     .set({
       ...(patch.isActive !== undefined ? { isActive: patch.isActive } : {}),
       ...(patch.name !== undefined ? { name: patch.name } : {}),
     })
-    .where(and(eq(knowledgeSourcesTable.id, id), eq(knowledgeSourcesTable.aiBotId, aiBotId)))
+    .where(and(eq(knowledgeSourcesTable.id, id), eq(knowledgeSourcesTable.aiBotId, aiBotId),
+      eq(knowledgeSourcesTable.type, existing.type)))
     .returning();
+  if (!row) return null;
 
-  const [{ n }] = await db
+  const [{ n }] = await executor
     .select({ n: count() })
     .from(knowledgeChunksTable)
     .where(eq(knowledgeChunksTable.sourceId, id));
@@ -160,8 +167,8 @@ export async function updateRagSource(
 }
 
 /** Delete a RAG source; its chunks cascade-delete via the FK. */
-export async function deleteRagSource(id: number, aiBotId: number): Promise<boolean> {
-  const result = await db
+export async function deleteRagSource(id: number, aiBotId: number, executor: KnowledgeTx | typeof db = db): Promise<boolean> {
+  const result = await executor
     .delete(knowledgeSourcesTable)
     .where(and(
       eq(knowledgeSourcesTable.id, id),
@@ -172,17 +179,16 @@ export async function deleteRagSource(id: number, aiBotId: number): Promise<bool
   return result.length > 0;
 }
 
-/** Re-run extraction + chunking + embedding for an existing source. */
-export async function reprocessRagSource(id: number, aiBotId: number): Promise<boolean> {
-  const [existing] = await db
+/** Lock the exact active source. Start processing only after the audit commits. */
+export async function lockRagSourceForReprocessing(id: number, aiBotId: number, executor: KnowledgeTx): Promise<boolean> {
+  const [existing] = await executor
     .select({ id: knowledgeSourcesTable.id })
     .from(knowledgeSourcesTable)
     .where(and(
       eq(knowledgeSourcesTable.id, id),
       eq(knowledgeSourcesTable.aiBotId, aiBotId),
       inArray(knowledgeSourcesTable.type, [...RAG_SOURCE_TYPES]),
-    ));
-  if (!existing) return false;
-  triggerKnowledgeIngest(id);
-  return true;
+      eq(knowledgeSourcesTable.isActive, true),
+    )).for("update");
+  return !!existing;
 }

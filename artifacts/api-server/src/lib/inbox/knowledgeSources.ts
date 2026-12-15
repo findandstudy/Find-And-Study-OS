@@ -4,7 +4,7 @@
 // hot-path copy the bot reads on every reply). Faz 2/3 will add url/file/
 // webhook/conversation rows to the same table; this module only manages the
 // program_scope row today.
-import { db, knowledgeSourcesTable } from "@workspace/db";
+import { aiBotsTable, db, knowledgeSourcesTable } from "@workspace/db";
 import { and, eq } from "drizzle-orm";
 import {
   DEFAULT_PROGRAM_SCOPE,
@@ -74,19 +74,20 @@ export async function getProgramScopeSource(aiBotId?: number | null): Promise<Pr
 export async function writeProgramScopeSource(input: {
   isActive: boolean;
   scope: ProgramScope;
-}, aiBotId?: number | null): Promise<ProgramScopeSource> {
-  const resolvedBotId = await requireAiBotId(aiBotId);
+}, resolvedBotId: number, tx: Parameters<Parameters<typeof db.transaction>[0]>[0]): Promise<ProgramScopeSource> {
+  await writeAiAgentConfig({ programScope: input.scope }, resolvedBotId, tx);
   const now = new Date();
-  const [existing] = await db
+  const [existing] = await tx
     .select({ id: knowledgeSourcesTable.id })
     .from(knowledgeSourcesTable)
     .where(and(
       eq(knowledgeSourcesTable.aiBotId, resolvedBotId),
       eq(knowledgeSourcesTable.type, PROGRAM_SCOPE_SOURCE_TYPE),
-    ));
+    )).for("update");
+  let id = existing?.id;
 
   if (existing) {
-    await db
+    await tx
       .update(knowledgeSourcesTable)
       .set({
         isActive: input.isActive,
@@ -96,7 +97,7 @@ export async function writeProgramScopeSource(input: {
       })
       .where(eq(knowledgeSourcesTable.id, existing.id));
   } else {
-    await db.insert(knowledgeSourcesTable).values({
+    const [inserted] = await tx.insert(knowledgeSourcesTable).values({
       aiBotId: resolvedBotId,
       type: PROGRAM_SCOPE_SOURCE_TYPE,
       name: PROGRAM_SCOPE_SOURCE_NAME,
@@ -104,17 +105,12 @@ export async function writeProgramScopeSource(input: {
       isActive: input.isActive,
       status: input.isActive ? "active" : "disabled",
       lastSyncedAt: now,
-    });
+    }).returning({ id: knowledgeSourcesTable.id });
+    id = inserted.id;
   }
 
-  // Mirror onto AiAgentConfig.programScope — the field the live bot-reply tool
-  // actually reads. `enabled` on programScope means "the toggle is on"; the
-  // master is_active gate for the whole source lives on knowledge_sources and
-  // is combined with it by isProgramSearchToolEnabled() below.
-  await writeAiAgentConfig({ programScope: input.scope }, resolvedBotId);
-
   return {
-    id: existing?.id ?? (await getProgramScopeSource(resolvedBotId))!.id,
+    id,
     isActive: input.isActive,
     scope: input.scope,
     lastSyncedAt: now,
@@ -128,24 +124,28 @@ export async function writeProgramScopeSource(input: {
 export async function seedProgramScopeSource(aiBotId?: number | null): Promise<void> {
   try {
     const resolvedBotId = await requireAiBotId(aiBotId);
-    const [existing] = await db
-      .select({ id: knowledgeSourcesTable.id })
-      .from(knowledgeSourcesTable)
-      .where(and(
-        eq(knowledgeSourcesTable.aiBotId, resolvedBotId),
-        eq(knowledgeSourcesTable.type, PROGRAM_SCOPE_SOURCE_TYPE),
-      ));
-    if (existing) return;
-    await db.insert(knowledgeSourcesTable).values({
-      aiBotId: resolvedBotId,
-      type: PROGRAM_SCOPE_SOURCE_TYPE,
-      name: PROGRAM_SCOPE_SOURCE_NAME,
-      config: DEFAULT_PROGRAM_SCOPE,
-      isActive: true,
-      status: "active",
-      lastSyncedAt: new Date(),
+    await db.transaction(async tx => {
+      const [bot] = await tx.select({ id: aiBotsTable.id }).from(aiBotsTable)
+        .where(and(eq(aiBotsTable.id, resolvedBotId), eq(aiBotsTable.isActive, true))).for("update");
+      if (!bot) return;
+      const [existing] = await tx
+        .select({ id: knowledgeSourcesTable.id })
+        .from(knowledgeSourcesTable)
+        .where(and(
+          eq(knowledgeSourcesTable.aiBotId, resolvedBotId),
+          eq(knowledgeSourcesTable.type, PROGRAM_SCOPE_SOURCE_TYPE),
+        ));
+      if (existing) return;
+      await tx.insert(knowledgeSourcesTable).values({
+        aiBotId: resolvedBotId,
+        type: PROGRAM_SCOPE_SOURCE_TYPE,
+        name: PROGRAM_SCOPE_SOURCE_NAME,
+        config: DEFAULT_PROGRAM_SCOPE,
+        isActive: true,
+        status: "active",
+        lastSyncedAt: new Date(),
+      }).onConflictDoNothing();
     });
-    console.log(`[seed] knowledge_sources: program_scope row seeded for bot #${resolvedBotId}`);
   } catch (err) {
     console.error("[seed] seedProgramScopeSource error:", err);
   }

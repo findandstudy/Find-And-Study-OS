@@ -4,9 +4,11 @@
 // their own scores, and only when the aiAgentConfig.quality.selfVisible
 // toggle is ON (default OFF). Agents/students never see quality data.
 import { Router, type IRouter, type Request, type Response } from "express";
-import { pool } from "@workspace/db";
+import { db, pool } from "@workspace/db";
 import { ADMIN_ROLES, STAFF_ROLES, isAdminRole } from "@workspace/roles";
-import { requireAuth, requireRole } from "../lib/auth";
+import { lockWriteActor, WriteAuthorityChanged } from "../lib/writeAuthority";
+import { writeAuditInTransaction } from "../lib/transactionAudit";
+import { requireAuth, requireRole, requirePermission } from "../lib/auth";
 import { getAiAgentConfig, writeAiAgentConfig } from "../lib/inbox/aiAgentConfig";
 import { runQualityBatch } from "../lib/inbox/qualityScoring";
 import { buildWorkbookBuffer, XLSX_CONTENT_TYPE } from "../lib/exportImportExcel";
@@ -46,17 +48,24 @@ router.get("/quality/settings", requireAuth, requireRole(...STAFF_ROLES), async 
   res.json({ selfVisible: cfg.selfVisible });
 });
 
-router.patch("/quality/settings", requireAuth, requireRole(...ADMIN_ROLES), async (req: Request, res: Response): Promise<void> => {
+router.patch("/quality/settings", requireAuth, requireRole(...ADMIN_ROLES), requirePermission("settings.view", "settings.edit"), async (req: Request, res: Response): Promise<void> => {
   const allowed = ["enabled", "model", "minStaffMessages", "idleHours", "batchSize", "runHourUtc", "selfVisible"] as const;
   const patch: Record<string, unknown> = {};
   for (const k of allowed) {
     if (req.body?.[k] !== undefined) patch[k] = req.body[k];
   }
   try {
-    const updated = await writeAiAgentConfig({ quality: patch as any });
+    const updated = await db.transaction(async tx => {
+      await lockWriteActor(tx, req, ["settings.view", "settings.edit"]);
+      const saved = await writeAiAgentConfig({ quality: patch as any }, null, tx);
+      await writeAuditInTransaction(tx, req.user!.id, "update_ai_quality_settings", "integration", undefined,
+        { changedFields: Object.keys(patch).sort() }, req.ip);
+      return saved;
+    });
     res.json(updated.quality);
   } catch (err: any) {
-    res.status(400).json({ error: "INVALID_QUALITY_SETTINGS", message: String(err?.message || err) });
+    if (err instanceof WriteAuthorityChanged) { res.status(403).json({ error: "Permission denied" }); return; }
+    res.status(400).json({ error: "INVALID_QUALITY_SETTINGS" });
   }
 });
 

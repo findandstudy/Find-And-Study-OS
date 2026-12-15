@@ -372,10 +372,12 @@
     {
       "path": "artifacts/api-server/src/lib/inbox/botAutoReply.ts",
       "ownership": "mixed_legacy",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Communications",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Outbound reservation checks the locked conversation turn, recipient, account, delivery opt-in and routing. Check again before dispatch. Only the matching pending row accepts a receipt. Staging bot suite covers owner changes, retraction, emergency stop and stale turns.",
+      "reviewSha256": "afec4fb239bc66e20b61ca4ca0eba3df08b2b9dc44ee712a7a023570dc395312"
     },
     {
       "path": "artifacts/api-server/src/lib/inbox/channels/instagram.ts",
@@ -1710,10 +1712,12 @@
     {
       "path": "artifacts/api-server/src/routes/contracts.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Finance & Contracts",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Lock actor and current scope on mutations. Guard invitation release by original signer, subject, mode, grant and active token. Retire changed links and deny reassignment once intake exists. Staging contract suite covers branch isolation, concurrency, tamper, expiry and recipient changes.",
+      "reviewSha256": "16b3fe8b24276fb971b3be755a7982abf3bb0a6c0ca7c4a84a2f7787cedbf6e5"
     },
     {
       "path": "artifacts/api-server/src/routes/course-finder.ts",

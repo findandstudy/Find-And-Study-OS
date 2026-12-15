@@ -111,8 +111,10 @@ for (const action of [
   "reprocess_knowledge_source_rag",
   "delete_knowledge_source_rag",
 ]) {
-  assert.match(inbox, new RegExp(`await logAudit\\([^;]{0,260}"${action}"`),
-    `${action} does not report success before its audit attempt completes`);
+  assert.match(inbox, new RegExp(`await writeAuditInTransaction\\(tx,[^;]{0,260}"${action}"`),
+    `${action} commits its receipt with the authorized write`);
+  assert.doesNotMatch(inbox, new RegExp(`logAudit\\([^;]{0,260}"${action}"`),
+    `${action} does not rely on a post-commit audit`);
 }
 assert.match(inbox, /update_knowledge_source_rag"[\s\S]{0,180}changedFields: Object\.keys\(parsed\.data\)\.sort\(\)/,
   "RAG source update audit does not persist submitted content values");

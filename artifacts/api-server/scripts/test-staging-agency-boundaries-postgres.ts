@@ -974,6 +974,72 @@ test("staging access boundaries with disposable organisations and sessions", asy
     assert.equal((await request(staff,"/ai-bots")).status,403);
   });
 
+  await t.test("routing, inbox and quality cannot bypass live settings grants or restore revoked automation", async () => {
+    const {channelAccountsTable,knowledgeSourcesTable}=await import("@workspace/db");
+    const admin = await actor("admin"), owner = await actor("super_admin");
+    const change = (view:boolean, edit:boolean) => db.update(usersTable).set({
+      permissionOverrides:{"settings.view":view,"settings.edit":edit},
+    }).where(eq(usersTable.id,admin.id));
+    const named = () => ({ slug:"cfg-"+randomUUID(), name:"Synthetic AI" });
+    await change(true,true);
+    const bot = await request(admin,"/ai-bots","POST",named());
+    assert.equal(bot.status,201);
+    const id = bot.data.bot.id;
+    const config = "/ai-bots/"+id+"/config", inbox = "/inbox/ai-agent/config?aiBotId="+id;
+    const scope = "/inbox/knowledge-sources/program-scope?aiBotId="+id;
+    const source = {isActive:true,scope:{enabled:true,countries:["TR"],universityTypes:"all"}};
+    await change(true,false);
+    for(const path of [config, inbox, scope]) {
+      assert.equal((await request(admin,path)).status,200,path);
+      assert.equal((await request(admin,path,"PUT",source)).status,403,path);
+    }
+    assert.equal((await request(admin,"/quality/settings","PATCH",{selfVisible:true})).status,403);
+    await change(false,true);
+    for(const path of [config,inbox,scope]) assert.equal((await request(admin,path)).status,403,path);
+    await change(true,true);
+    assert.equal((await request(owner,config,"PUT",{enabled:false,externalAutoReplyEnabled:false})).status,200);
+    for(const path of [config,inbox]) {
+      assert.equal((await request(admin,path,"PUT",{enabled:true,externalAutoReplyEnabled:true})).status,403,path);
+    }
+    assert.equal((await request(admin,config,"PUT",{maxConsecutiveReplies:4})).status,200);
+    assert.equal((await request(admin,scope,"PUT",source)).status,200);
+    const saved=(await request(admin,inbox)).data.config;
+    assert.equal(saved.enabled,false);
+    assert.equal(saved.externalAutoReplyEnabled,false);
+    assert.equal(saved.maxConsecutiveReplies,4);
+    assert.deepEqual(saved.programScope,source.scope);
+    const [other]=await db.insert(knowledgeSourcesTable).values({aiBotId:id,name:"Synthetic",type:"text",
+      isActive:false,status:"disabled",config:{}}).returning();
+    const rag="/inbox/knowledge-sources/rag/"+other.id;
+    const second=await request(admin,"/ai-bots","POST",named());
+    assert.equal(second.status,201);
+    const wrong=rag+"?aiBotId="+second.data.bot.id;
+    assert.equal((await request(admin,wrong,"PATCH",{name:"wrong"})).status,404);
+    assert.equal((await request(admin,wrong,"DELETE")).status,404);
+    assert.equal((await request(admin,rag+"/reprocess?aiBotId="+id,"POST",{})).status,404);
+    const right=rag+"?aiBotId="+id;
+    assert.equal((await request(admin,right,"PATCH",{name:"updated"})).status,200);
+    await change(true,false);
+    assert.equal((await request(admin,right,"DELETE")).status,403);
+    await change(true,true);
+    assert.equal((await request(admin,right,"DELETE")).status,200);
+    const createPipeline = async () => {
+      const result=await request(admin,"/communication-pipelines","POST",{...named(),aiBotId:id});
+      assert.equal(result.status,201);
+      return result.data.pipeline.id;
+    };
+    const p1=await createPipeline(), p2=await createPipeline();
+    const [line]=await db.insert(channelAccountsTable).values({provider:"direct",channel:"whatsapp",isActive:true,
+      status:"active",displayName:"Synthetic",externalAccountId:randomUUID(),configEncrypted:"{}"}).returning();
+    const bind=(pipeline:number)=>request(admin,"/communication-pipelines/"+pipeline+"/accounts","PUT",
+      {accounts:[{channelAccountId:line.id,canReceive:true}]});
+    const results=await Promise.all([bind(p1),bind(p2)]);
+    assert.deepEqual(results.map(result=>result.status).sort(),[200,409]);
+    await db.update(channelAccountsTable).set({isActive:false}).where(eq(channelAccountsTable.id,line.id));
+    assert.equal((await bind(p1)).status,400);
+    assert.equal((await request(admin,"/ai-bots/"+id,"PATCH",{isActive:false})).status >= 400,true);
+  });
+
   await t.test("public read routers exclude hidden content and expose only GET handlers",async()=>{
     for (const router of [(await import("../src/routes/public-web")).default,(await import("../src/routes/destinations")).default]) {
       assert.ok(router.stack.length);

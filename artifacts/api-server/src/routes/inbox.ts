@@ -1,6 +1,6 @@
 import { intakeBranch, requireActiveBranch } from "../lib/branchAssignment";
 import { getEffectivePermissionSet } from "../lib/permissions";
-import { lockWriteActor, WriteAuthorityChanged } from "../lib/writeAuthority";
+import { handleWriteAuthorityError, lockWriteActor, WriteAuthorityChanged } from "../lib/writeAuthority";
 import { createHash, randomUUID } from "node:crypto";
 import { readInboxAiHistory } from "../lib/inbox/aiHistory";
 import { getCurrentSeason } from "../lib/season";
@@ -12,6 +12,7 @@ import { Router, raw, type IRouter, type Request, type Response as ExpressRespon
 import {
   db,
   pool,
+  aiBotsTable,
   conversationsTable,
   conversationParticipantsTable,
   messagesTable,
@@ -40,7 +41,7 @@ import { getAnthropicClient } from "@workspace/integrations-anthropic-ai";
 import { documentAiScheduler } from "../lib/aiLaneScheduler";
 import { getDocumentAiConnection } from "../lib/documentAiConnection";
 import { validate, getValidated } from "../middlewares/validate";
-import { requireAuth, requireRole, requireAgentStaffPermission, logAudit } from "../lib/auth";
+import { requireAuth, requirePermission, requireRole, requireAgentStaffPermission, logAudit } from "../lib/auth";
 import { toLatinUpper, normalizePhoneField, containsNonLatinLetter, NON_LATIN_NAME_CODE } from "../lib/textNormalize";
 import { STAFF_ROLES, ADMIN_ROLES, isAgentRole } from "../lib/roles";
 import { lockIdentityKeys, resolveIdentity, type IdentityCandidate } from "../lib/inbox/identityResolver";
@@ -118,6 +119,7 @@ import {
   getAiAgentConfig,
   stripAlreadyEnabledAiAgentControls,
   writeAiAgentConfig,
+  readLockedAiConfig,
   aiAgentConfigPatchSchema,
 } from "../lib/inbox/aiAgentConfig";
 import { loadAnthropicModelOptions } from "../lib/inbox/aiAgentModels";
@@ -140,8 +142,9 @@ import {
   createRagSource,
   updateRagSource,
   deleteRagSource,
-  reprocessRagSource,
+  lockRagSourceForReprocessing,
 } from "../lib/inbox/knowledgeSourcesAdmin";
+import { triggerKnowledgeIngest } from "../lib/inbox/knowledgeIngest";
 import { requireAiBotId } from "../lib/inbox/aiBotRuntime";
 import { ObjectStorageService } from "../lib/objectStorage";
 import {
@@ -263,7 +266,8 @@ function requestedAiBotId(req: Request): number | null {
   const rawValue = req.body?.aiBotId ?? req.query.aiBotId;
   if (rawValue == null || rawValue === "") return null;
   const value = Number(rawValue);
-  if (!Number.isInteger(value) || value < 1) throw new Error("INVALID_AI_BOT_ID");
+  if ((typeof rawValue !== "number" && (typeof rawValue !== "string" || !/^[1-9]\d*$/.test(rawValue))) ||
+      !Number.isSafeInteger(value) || value < 1 || value > 2147483647) throw new Error("INVALID_AI_BOT_ID");
   return value;
 }
 
@@ -275,6 +279,16 @@ async function resolveAdminAiBotId(req: Request, res: ExpressResponse): Promise<
     res.status(invalid ? 400 : 404).json({ error: invalid ? "Invalid AI bot id" : "AI bot not found" });
     return null;
   }
+}
+
+async function withAiSettings<T>(req: Request, botId: number, work: (tx: InboxTx) => Promise<T>) {
+  return db.transaction(async tx => {
+    await lockWriteActor(tx, req, ["settings.view", "settings.edit"]);
+    const [bot] = await tx.select({ id: aiBotsTable.id }).from(aiBotsTable)
+      .where(eq(aiBotsTable.id, botId)).for("update");
+    if (!bot) throw new WriteAuthorityChanged();
+    return work(tx);
+  });
 }
 
 interface EntityWhatsAppTarget {
@@ -4760,6 +4774,7 @@ router.get(
   "/inbox/ai-agent/config",
   requireAuth,
   requireRole(...ADMIN_ROLES),
+  requirePermission("settings.view"),
   async (req, res): Promise<void> => {
     const aiBotId = await resolveAdminAiBotId(req, res);
     if (aiBotId == null) return;
@@ -4775,6 +4790,7 @@ router.get(
   "/inbox/ai-agent/models",
   requireAuth,
   requireRole(...ADMIN_ROLES),
+  requirePermission("settings.view"),
   async (req, res): Promise<void> => {
     const aiBotId = await resolveAdminAiBotId(req, res);
     if (aiBotId == null) return;
@@ -4814,6 +4830,7 @@ router.get(
   "/inbox/ai-agent/metrics",
   requireAuth,
   requireRole(...ADMIN_ROLES),
+  requirePermission("settings.view"),
   async (req, res): Promise<void> => {
     const aiBotId = await resolveAdminAiBotId(req, res);
     if (aiBotId == null) return;
@@ -4885,6 +4902,7 @@ router.put(
   "/inbox/ai-agent/config",
   requireAuth,
   requireRole(...ADMIN_ROLES),
+  requirePermission("settings.view", "settings.edit"),
   async (req, res): Promise<void> => {
     const aiBotId = await resolveAdminAiBotId(req, res);
     if (aiBotId == null) return;
@@ -4894,27 +4912,22 @@ router.put(
       return;
     }
     try {
-      const current = await getAiAgentConfig(aiBotId);
-      let patch = parsed.data;
-      const isSuperAdmin = req.user!.role === "super_admin";
-      if (
-        !isSuperAdmin &&
-        aiAgentPatchRequiresSuperAdmin(current, patch)
-      ) {
+      const config = await withAiSettings(req, aiBotId, async tx => {
+        const current = await readLockedAiConfig(tx, aiBotId);
+        const isSuperAdmin = req.user!.role === "super_admin";
+        if (!isSuperAdmin && aiAgentPatchRequiresSuperAdmin(current, parsed.data)) return null;
+        const patch = isSuperAdmin ? parsed.data : stripAlreadyEnabledAiAgentControls(current, parsed.data);
+        const saved = await writeAiAgentConfig(patch, aiBotId, tx);
+        await writeAuditInTransaction(tx, req.user!.id, "update_ai_agent_config", "integration", undefined, {
+          aiBotId, enabled: saved.enabled, externalAutoReplyEnabled: saved.externalAutoReplyEnabled,
+          defaultOnForNew: saved.defaultOnForNew, model: saved.model,
+        }, req.ip);
+        return saved;
+      });
+      if (!config) {
         res.status(403).json({ error: "Super Admin approval is required to enable AI automation" });
         return;
       }
-      if (!isSuperAdmin) {
-        patch = stripAlreadyEnabledAiAgentControls(current, patch);
-      }
-      const config = await writeAiAgentConfig(patch, aiBotId);
-      await logAudit(req.user!.id, "update_ai_agent_config", "integration", undefined, {
-        aiBotId,
-        enabled: config.enabled,
-        externalAutoReplyEnabled: config.externalAutoReplyEnabled,
-        defaultOnForNew: config.defaultOnForNew,
-        model: config.model,
-      }, req.ip);
       res.json({ config });
     } catch (err) {
       // writeAiAgentConfig re-validates the merged result; a merge that produces
@@ -4954,6 +4967,7 @@ router.post(
   "/inbox/ai-agent/test",
   requireAuth,
   requireRole(...ADMIN_ROLES),
+  requirePermission("settings.view", "settings.edit"),
   async (req, res): Promise<void> => {
     const parsed = aiAgentTestSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -5001,6 +5015,7 @@ router.get(
   "/inbox/knowledge-sources/program-scope",
   requireAuth,
   requireRole(...ADMIN_ROLES),
+  requirePermission("settings.view"),
   async (req, res): Promise<void> => {
     const aiBotId = await resolveAdminAiBotId(req, res);
     if (aiBotId == null) return;
@@ -5020,6 +5035,7 @@ router.put(
   "/inbox/knowledge-sources/program-scope",
   requireAuth,
   requireRole(...ADMIN_ROLES),
+  requirePermission("settings.view", "settings.edit"),
   async (req, res): Promise<void> => {
     const aiBotId = await resolveAdminAiBotId(req, res);
     if (aiBotId == null) return;
@@ -5028,12 +5044,13 @@ router.put(
       res.status(400).json({ error: "Invalid request", details: parsed.error.flatten() });
       return;
     }
-    const source = await writeProgramScopeSource(parsed.data, aiBotId);
-    await logAudit(req.user!.id, "update_knowledge_source_program_scope", "integration", undefined, {
-      aiBotId,
-      isActive: source.isActive,
-      enabled: source.scope.enabled,
-    }, req.ip);
+    const source = await withAiSettings(req, aiBotId, async tx => {
+      const saved = await writeProgramScopeSource(parsed.data, aiBotId, tx);
+      await writeAuditInTransaction(tx, req.user!.id, "update_knowledge_source_program_scope", "integration", saved.id, {
+        aiBotId, isActive: saved.isActive, enabled: saved.scope.enabled,
+      }, req.ip);
+      return saved;
+    });
     res.json({ source: { isActive: source.isActive, scope: source.scope, lastSyncedAt: source.lastSyncedAt } });
   },
 );
@@ -5087,6 +5104,7 @@ router.get(
   "/inbox/knowledge-sources/rag",
   requireAuth,
   requireRole(...ADMIN_ROLES),
+  requirePermission("settings.view"),
   async (req, res): Promise<void> => {
     const aiBotId = await resolveAdminAiBotId(req, res);
     if (aiBotId == null) return;
@@ -5101,6 +5119,7 @@ router.post(
   "/inbox/knowledge-sources/rag",
   requireAuth,
   requireRole(...ADMIN_ROLES),
+  requirePermission("settings.view", "settings.edit"),
   async (req, res): Promise<void> => {
     const aiBotId = await resolveAdminAiBotId(req, res);
     if (aiBotId == null) return;
@@ -5109,13 +5128,18 @@ router.post(
       res.status(400).json({ error: "Invalid request", details: parsed.error.flatten() });
       return;
     }
-    const source = await createRagSource({
-      aiBotId,
-      type: parsed.data.type,
-      name: parsed.data.name,
-      config: ragSourceConfigFromInput(parsed.data),
+    let ingestId: number | undefined;
+    const source = await withAiSettings(req, aiBotId, async tx => {
+      const saved = await createRagSource({
+        aiBotId, type: parsed.data.type, name: parsed.data.name, config: ragSourceConfigFromInput(parsed.data),
+      }, { tx, onCreated: id => { ingestId = id; } });
+      if (ingestId !== undefined) {
+        await writeAuditInTransaction(tx, req.user!.id, "create_knowledge_source_rag", "integration", saved.id,
+          { aiBotId, type: saved.type }, req.ip);
+      }
+      return saved;
     });
-    await logAudit(req.user!.id, "create_knowledge_source_rag", "integration", source.id, { type: source.type, name: source.name }, req.ip);
+    if (ingestId !== undefined) triggerKnowledgeIngest(ingestId);
     res.status(201).json({ source });
   },
 );
@@ -5125,21 +5149,25 @@ router.patch(
   "/inbox/knowledge-sources/rag/:id",
   requireAuth,
   requireRole(...ADMIN_ROLES),
+  requirePermission("settings.view", "settings.edit"),
   async (req, res): Promise<void> => {
     const aiBotId = await resolveAdminAiBotId(req, res);
     if (aiBotId == null) return;
-    const id = parseInt(String(req.params.id), 10);
-    if (!id) { res.status(400).json({ error: "Invalid id" }); return; }
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0 || id > 2147483647) { res.status(400).json({ error: "Invalid id" }); return; }
     const parsed = updateRagSourceSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: "Invalid request", details: parsed.error.flatten() });
       return;
     }
-    const source = await updateRagSource(id, aiBotId, parsed.data);
+    const source = await withAiSettings(req, aiBotId, async tx => {
+      const saved = await updateRagSource(id, aiBotId, parsed.data, tx);
+      if (saved) await writeAuditInTransaction(tx, req.user!.id, "update_knowledge_source_rag", "integration", id, {
+        aiBotId, changedFields: Object.keys(parsed.data).sort(),
+      }, req.ip);
+      return saved;
+    });
     if (!source) { res.status(404).json({ error: "Not found" }); return; }
-    await logAudit(req.user!.id, "update_knowledge_source_rag", "integration", id, {
-      changedFields: Object.keys(parsed.data).sort(),
-    }, req.ip);
     res.json({ source });
   },
 );
@@ -5149,14 +5177,19 @@ router.post(
   "/inbox/knowledge-sources/rag/:id/reprocess",
   requireAuth,
   requireRole(...ADMIN_ROLES),
+  requirePermission("settings.view", "settings.edit"),
   async (req, res): Promise<void> => {
     const aiBotId = await resolveAdminAiBotId(req, res);
     if (aiBotId == null) return;
-    const id = parseInt(String(req.params.id), 10);
-    if (!id) { res.status(400).json({ error: "Invalid id" }); return; }
-    const ok = await reprocessRagSource(id, aiBotId);
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0 || id > 2147483647) { res.status(400).json({ error: "Invalid id" }); return; }
+    const ok = await withAiSettings(req, aiBotId, async tx => {
+      const changed = await lockRagSourceForReprocessing(id, aiBotId, tx);
+      if (changed) await writeAuditInTransaction(tx, req.user!.id, "reprocess_knowledge_source_rag", "integration", id, { aiBotId }, req.ip);
+      return changed;
+    });
     if (!ok) { res.status(404).json({ error: "Not found" }); return; }
-    await logAudit(req.user!.id, "reprocess_knowledge_source_rag", "integration", id, {}, req.ip);
+    triggerKnowledgeIngest(id);
     res.json({ success: true });
   },
 );
@@ -5166,14 +5199,18 @@ router.delete(
   "/inbox/knowledge-sources/rag/:id",
   requireAuth,
   requireRole(...ADMIN_ROLES),
+  requirePermission("settings.view", "settings.edit"),
   async (req, res): Promise<void> => {
     const aiBotId = await resolveAdminAiBotId(req, res);
     if (aiBotId == null) return;
-    const id = parseInt(String(req.params.id), 10);
-    if (!id) { res.status(400).json({ error: "Invalid id" }); return; }
-    const ok = await deleteRagSource(id, aiBotId);
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0 || id > 2147483647) { res.status(400).json({ error: "Invalid id" }); return; }
+    const ok = await withAiSettings(req, aiBotId, async tx => {
+      const changed = await deleteRagSource(id, aiBotId, tx);
+      if (changed) await writeAuditInTransaction(tx, req.user!.id, "delete_knowledge_source_rag", "integration", id, { aiBotId }, req.ip);
+      return changed;
+    });
     if (!ok) { res.status(404).json({ error: "Not found" }); return; }
-    await logAudit(req.user!.id, "delete_knowledge_source_rag", "integration", id, {}, req.ip);
     res.json({ success: true });
   },
 );
@@ -6434,4 +6471,5 @@ router.post(
   },
 );
 
+router.use(handleWriteAuthorityError);
 export default router;
