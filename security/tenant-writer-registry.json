@@ -119,7 +119,7 @@
       "risk": "medium",
       "owner": "Platform Engineering",
       "externalPilot": "quarantine",
-      "reviewSha256": "0317954d14a22d752f105ad2fd8945f0f62953f121aa6afe177f1171ae6bb8e4",
+      "reviewSha256": "f84553772c9916c0530eb2c1aab1dafd9aa97a28d7389ea0951eace35dd17227",
       "note": "One advisory owner. Re-entry is denied and late starts drain on shutdown or connection loss. Uncertain locks discard the client. Staging only."
     },
     {

@@ -9,13 +9,13 @@
   },
   "totals": {
     "routeRegistrations": 1131,
-    "requireAuth": 859,
-    "requireRole": 550,
+    "requireAuth": 860,
+    "requireRole": 551,
     "requirePermission": 194,
     "requireScope": 0,
-    "directRoleChecks": 66,
+    "directRoleChecks": 69,
     "authOnlyRouteCandidates": 144,
-    "publicRouteCandidates": 374
+    "publicRouteCandidates": 373
   },
   "files": [
     {
@@ -1453,7 +1453,7 @@
       "requireScope": 0,
       "directRoleChecks": 1,
       "authOnlyRouteCandidates": 0,
-      "publicRouteCandidates": 52,
+      "publicRouteCandidates": 51,
       "enforcement": "corridor_migrated",
       "owner": "Platform Engineering",
       "note": "Generic authoring protects metadata, revisions and submission evidence. Reads scope linked submissions. Public forms admit configured fields and webhook delivery requires live mode. Staging only."

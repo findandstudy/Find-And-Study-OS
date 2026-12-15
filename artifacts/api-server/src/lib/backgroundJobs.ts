@@ -134,7 +134,7 @@ export class BackgroundJobCoordinator {
     let unlocked = false;
     try {
       if (!this.lost) {
-        const result = await client.query<{ unlocked: boolean }>(
+        const result = await client.query(
           "SELECT pg_advisory_unlock($1) AS unlocked", [this.lockId],
         );
         unlocked = result.rows[0]?.unlocked === true;

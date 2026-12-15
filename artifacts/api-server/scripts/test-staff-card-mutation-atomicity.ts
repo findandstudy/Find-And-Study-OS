@@ -7,6 +7,7 @@ import { once } from "node:events";
 
 process.env.DATABASE_URL = "postgres://fixture:fixture@127.0.0.1:5433/fasos_apply_local";
 process.env.NODE_ENV = "test";
+import { mutationSelect } from "./mutationSessionFixture";
 const schema = await import("@workspace/db");
 const { db, pool } = schema;
 mock.method(pool, "connect", () => { throw new Error("REAL_DATABASE_FORBIDDEN"); });
@@ -24,6 +25,7 @@ function rowsFor(table: unknown): Row[] {
   return [];
 }
 
+mock.method(db, "select", mutationSelect(schema, rowsFor));
 mock.method(db, "insert", (table: unknown) => ({ values: (input: Row | Row[]) => {
   const values = Array.isArray(input) ? input : [input];
   if (table === schema.auditLogsTable) {
@@ -59,7 +61,7 @@ mock.method(db, "transaction", async (callback: (tx: typeof db) => Promise<unkno
 const app = express();
 app.use(express.json());
 app.use((req, _res, next) => {
-  req.user = { id: 7, role: "super_admin", isActive: true, email: "admin@example.test" } as any;
+  req.cookies = { sid: "audit-fixture" }; req.user = { id: 7, role: "super_admin", isActive: true, email: "admin@example.test" } as any;
   next();
 });
 const router = (await import("../src/routes/staffCards")).default;
@@ -92,7 +94,7 @@ function request(method: string, path: string, body: unknown): Promise<{ status:
 }
 
 beforeEach(() => {
-  users = [{ id: 2, firstName: "Before", lastName: "User" }];
+  users = [{ id: 2, role: "staff", isActive: true, branchId: 1, firstName: "Before", lastName: "User" }];
   schedules = [{ userId: 2, weekday: 1, startMinutes: 540, endMinutes: 1020 }];
   audits = [];
   failAudit = false;

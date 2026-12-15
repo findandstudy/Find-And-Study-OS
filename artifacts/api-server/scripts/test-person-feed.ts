@@ -16,7 +16,7 @@ import { randomUUID } from "node:crypto";
 import bcrypt from "bcryptjs";
 import { disposableHttpApi } from "./disposableHttpApi";
 import {
-  db, usersTable, leadsTable, studentsTable, notesTable, followUpsTable,
+  db, branchesTable, usersTable, leadsTable, studentsTable, notesTable, followUpsTable,
   externalContactsTable,
 } from "@workspace/db";
 import { eq, and, isNull, inArray, sql } from "drizzle-orm";
@@ -84,7 +84,8 @@ async function login(email: string): Promise<CookieJar> {
 }
 
 // ---------------------------------------------------------------------------
-// DB-direct helpers (bypass branch requirement in POST /leads)
+// Both the signed-in test administrator and assigned leads must belong to an active branch.
+let branchId: number;
 // ---------------------------------------------------------------------------
 async function dbInsertLead(overrides: Record<string, unknown>): Promise<number> {
   const [row] = await db.insert(leadsTable).values({
@@ -95,7 +96,7 @@ async function dbInsertLead(overrides: Record<string, unknown>): Promise<number>
     source: "direct",
     status: "new",
     originType: "direct",
-    branchId: null,            // null-branch is visible to admin (includes null in WHERE)
+    branchId,
     agentId: null,
     convertedStudentId: null,
     ...overrides,
@@ -180,7 +181,10 @@ const createdStudentIds: number[] = [];
 // Root setup / teardown
 // ---------------------------------------------------------------------------
 before(async () => {
+  const [branch] = await db.insert(branchesTable).values({ name: "Feed test " + RUN }).returning();
+  branchId = branch.id;
   await db.insert(usersTable).values({
+    branchId,
     email: ADMIN_EMAIL, firstName: "Feed", lastName: "QA", role: "admin",
     passwordHash: await bcrypt.hash(PASS, 10), isActive: true, emailVerified: true,
   });

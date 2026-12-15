@@ -8,6 +8,7 @@ import { once } from "node:events";
 process.env.DATABASE_URL = "postgres://fixture:fixture@127.0.0.1:5433/fasos_apply_local";
 process.env.NODE_ENV = "test";
 process.env.ALLOW_LIVE_INTEGRATIONS = "false";
+import { mutationSelect } from "./mutationSessionFixture";
 const schema = await import("@workspace/db");
 const { db, pool } = schema;
 mock.method(pool, "connect", () => { throw new Error("REAL_DATABASE_FORBIDDEN"); });
@@ -24,18 +25,13 @@ let hasMessage = false;
 let reviewAction: Row | null = null;
 let nextId = 10;
 
-const chain = (read: () => Row[]) => {
-  const result: any = { then: (resolve: any, reject: any) => Promise.resolve().then(read).then(resolve, reject) };
-  for (const method of ["where", "orderBy", "limit", "for", "groupBy", "innerJoin"]) result[method] = () => result;
-  return result;
-};
-mock.method(db, "select", () => ({ from: (table: unknown) => chain(() => {
+mock.method(db, "select", mutationSelect(schema, (table) => {
   if (table === schema.aiPersonasTable) return rows;
   if (table === schema.aiPersonaRunsTable) return hasRun ? [{ id: 70 }] : [];
   if (table === schema.aiActionQueueTable) return reviewAction ? [reviewAction] : hasAction ? [{ id: 80 }] : [];
   if (table === schema.aiPersonaMessagesTable) return hasMessage ? [{ id: 90 }] : [];
   return [];
-}) }));
+}));
 mock.method(db, "execute", async () => []);
 mock.method(db, "insert", (table: unknown) => ({ values: (values: Row) => {
   if (table === schema.auditLogsTable) {
@@ -56,7 +52,7 @@ mock.method(db, "transaction", async (callback: (tx: typeof db) => Promise<unkno
 
 const app = express();
 app.use(express.json({ limit: "256kb" }));
-app.use((req, _res, next) => { req.user = { id: 7, role: "super_admin", isActive: true } as any; next(); });
+app.use((req, _res, next) => { req.cookies = { sid: "audit-fixture" }; req.user = { id: 7, role: "super_admin", isActive: true } as any; next(); });
 const router = (await import("../src/routes/ai-personas")).default;
 // Exercise the actual router separately, including its unconditional quarantine.
 app.use("/api/quarantined", router);

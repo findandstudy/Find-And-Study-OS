@@ -227,7 +227,13 @@ try {
     VALUES ($1, 'lead', 1, $2), ($1, 'lead', 2, $3), ($4, 'lead', 3, $2),
            ($1, 'message_thread', 4, $2), ($1, 'lead', 5, $2::timestamptz - interval '1 ms')`,
     [staff.id, window.from, window.to, otherStaff.id]);
-  const { rows: [conversation] } = await pool.query("INSERT INTO conversations DEFAULT VALUES RETURNING id");
+  const { rows: [conversation, outsideBranch, unowned] } = await pool.query(
+    "INSERT INTO conversations (assigned_to_id) VALUES ($1), ($2), (NULL) RETURNING id", [staff.id, otherStaff.id]);
+  // Even when authored by the selected user, neither a different branch nor
+  // a conversation with no attributable owner belongs to the staff report.
+  await pool.query(`INSERT INTO messages (conversation_id, content, direction, sender_id, created_at)
+    VALUES ($1, 'outside', 'outbound', $3, $4), ($2, 'unknown', 'outbound', $3, $4)`,
+    [outsideBranch.id, unowned.id, staff.id, window.from]);
   await pool.query(`INSERT INTO messages (conversation_id, content, direction, sender_id, created_at)
     VALUES ($1, 'start', 'outbound', $2, $3), ($1, 'end', 'outbound', $2, $4),
            ($1, 'other', 'outbound', $5, $3), ($1, 'before', 'outbound', $2, $3::timestamptz - interval '1 ms')`,

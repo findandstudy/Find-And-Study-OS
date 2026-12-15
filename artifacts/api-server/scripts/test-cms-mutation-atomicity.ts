@@ -7,6 +7,7 @@ import { once } from "node:events";
 
 process.env.DATABASE_URL = "postgres://fixture:fixture@127.0.0.1:5433/fasos_apply_local";
 process.env.NODE_ENV = "test";
+import { mutationSelect } from "./mutationSessionFixture";
 const schema = await import("@workspace/db");
 const { db, pool } = schema;
 mock.method(pool, "connect", () => { throw new Error("REAL_DATABASE_FORBIDDEN"); });
@@ -19,17 +20,12 @@ let audits: Row[] = [];
 let failAudit = false;
 let nextId = 10;
 
-const chain = (read: () => Row[]) => {
-  const result: any = { then: (resolve: any, reject: any) => Promise.resolve().then(read).then(resolve, reject) };
-  for (const method of ["where", "orderBy", "limit"]) result[method] = () => result;
-  return result;
-};
 const rowsFor = (table: unknown) => table === schema.websiteCollectionsTeamMembersTable ? teamRows : officeRows;
 const setRowsFor = (table: unknown, rows: Row[]) => {
   if (table === schema.websiteCollectionsTeamMembersTable) teamRows = rows;
   else officeRows = rows;
 };
-mock.method(db, "select", () => ({ from: (table: unknown) => chain(() => rowsFor(table)) }));
+mock.method(db, "select", mutationSelect(schema, rowsFor));
 mock.method(db, "insert", (table: unknown) => ({ values: (values: Row) => {
   if (table === schema.auditLogsTable) {
     if (failAudit) return Promise.reject(new Error("SYNTHETIC_AUDIT_FAILURE"));
@@ -61,7 +57,7 @@ mock.method(db, "transaction", async (callback: (tx: typeof db) => Promise<unkno
 
 const app = express();
 app.use(express.json({ limit: "1mb" }));
-app.use((req, _res, next) => { req.user = { id: 7, role: "super_admin", isActive: true } as any; next(); });
+app.use((req, _res, next) => { req.cookies = { sid: "audit-fixture" }; req.user = { id: 7, role: "super_admin", isActive: true } as any; next(); });
 const router = (await import("../src/routes/cms")).default;
 app.use("/api", router);
 app.use((_error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => res.status(500).json({ error: "fixture_failure" }));
