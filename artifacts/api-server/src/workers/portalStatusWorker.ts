@@ -4,6 +4,7 @@ import { pool } from "@workspace/db";
 import {
   claimNextPortalWorkerJob,
   completePortalWorkerJob,
+  assertCurrentPortalCommand,
   currentPortalRuntimeReleaseId,
   enqueuePortalWorkerJob,
   failPortalWorkerJob,
@@ -63,6 +64,7 @@ async function processOneJob(): Promise<void> {
   });
   if (!job) return;
   try {
+    await assertCurrentPortalCommand(job, WORKER_ID);
     const result = await runPortalStatusSync({
       allowArtifacts: executionModes.has("artifact"),
     });

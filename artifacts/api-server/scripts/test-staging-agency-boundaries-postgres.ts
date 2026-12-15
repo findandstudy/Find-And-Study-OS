@@ -964,6 +964,77 @@ test("staging access boundaries with disposable organisations and sessions", asy
     } finally { client.release(); }
   });
 
+  await t.test("portal commands require current admin authority and a matching job receipt, never a passive GET", async () => {
+    const {portalUniversitiesTable,portalWorkerJobsTable,sessionsTable} = await import("@workspace/db");
+    const {recordPortalWorkerHeartbeat,claimNextPortalWorkerJob,assertCurrentPortalCommand,
+      completePortalWorkerJob} = await import("@workspace/portal-runner");
+    const original = process.env.RELEASE_ID;
+    const releaseId = "isolated-" + randomUUID();
+    process.env.RELEASE_ID = releaseId;
+    try {
+      const admin = await actor("admin"), secondAdmin = await actor("admin"), root = await actor("super_admin");
+      const [school] = await db.insert(portalUniversitiesTable).values({universityName:"TEST SITE",
+        universityKey:"mock_"+randomUUID().replaceAll("-",""),adapterKey:"mock",isActive:true}).returning();
+      const workerId = "offline-" + randomUUID();
+      await recordPortalWorkerHeartbeat({workerId,releaseId,executionModes:new Set(["test_login","program_catalog_sync","status_check"])});
+      const login = "/portal-universities/"+school.id+"/test-login";
+      const sweep = "/portal-automation/status-sync/run";
+      const program = "/portal-automation/universities/"+school.universityKey+"/program-options?refresh=1";
+      const count = async () => (await db.select({id:portalWorkerJobsTable.id}).from(portalWorkerJobsTable)
+        .where(eq(portalWorkerJobsTable.requestedReleaseId,releaseId))).length;
+      const grant = (edit:boolean) => db.update(usersTable).set({permissionOverrides:{"settings.edit":edit}})
+        .where(eq(usersTable.id,admin.id));
+      await grant(false);
+      assert.equal((await request(admin,program)).status,200);
+      assert.equal((await request(admin,program,"POST",{})).status,403);
+      assert.equal((await request(admin,login,"POST",{})).status,403);
+      assert.equal(await count(),0);
+      await grant(true);
+      assert.equal((await request(admin,program)).status,200);
+      assert.equal((await request(admin,sweep,"POST",{})).status,403);
+      assert.equal(await count(),0);
+      const requestKey = randomUUID();
+      const start = await request(admin,login,"POST",{requestKey});
+      assert.equal(start.status,202,JSON.stringify(start.data));
+      const replay = await request(admin,login,"POST",{requestKey});
+      assert.equal(replay.data.jobId,start.data.jobId);
+      assert.equal(replay.data.replay,true);
+      assert.equal((await request(secondAdmin,login,"POST",{requestKey})).status,409);
+      assert.equal((await request(secondAdmin,"/portal-worker-jobs/"+start.data.jobId)).status,404);
+      assert.equal((await request(admin,"/portal-worker-jobs/"+start.data.jobId)).status,200);
+      assert.equal(await count(),1);
+      const claimed = await claimNextPortalWorkerJob({workerId,supportedKinds:["test_login"]});
+      assert.ok(claimed);
+      assert.equal(claimed.id,start.data.jobId);
+      assert.ok(!JSON.stringify(claimed.payload).includes(admin.sid));
+      await assertCurrentPortalCommand(claimed,workerId);
+      await assert.rejects(assertCurrentPortalCommand(claimed,workerId+"-other"),/PORTAL_COMMAND_STALE/);
+      await assert.rejects(completePortalWorkerJob({job:{...claimed,attempts:claimed.attempts+1},workerId}),/LEASE_LOST/);
+      await assert.rejects(completePortalWorkerJob({job:{...claimed,payload:{}},workerId}),/LEASE_LOST/);
+      await grant(false);
+      await assert.rejects(assertCurrentPortalCommand(claimed,workerId),/PORTAL_COMMAND_STALE/);
+      await grant(true);
+      await db.update(portalUniversitiesTable).set({verificationGeneration:school.verificationGeneration+1})
+        .where(eq(portalUniversitiesTable.id,school.id));
+      await assert.rejects(assertCurrentPortalCommand(claimed,workerId),/PORTAL_COMMAND_STALE/);
+      assert.equal((await request(admin,program,"POST",{})).status,202);
+      const refresh = await claimNextPortalWorkerJob({workerId,supportedKinds:["program_catalog_sync"]});
+      assert.ok(refresh);
+      await assertCurrentPortalCommand(refresh,workerId);
+      await db.delete(sessionsTable).where(eq(sessionsTable.sid,admin.sid));
+      await assert.rejects(assertCurrentPortalCommand(refresh,workerId),/PORTAL_COMMAND_STALE/);
+      assert.equal((await request(root,sweep,"POST",{})).status,202);
+      const manual = await claimNextPortalWorkerJob({workerId,supportedKinds:["status_sweep"]});
+      assert.ok(manual);
+      await assertCurrentPortalCommand(manual,workerId);
+      await db.update(usersTable).set({role:"admin"}).where(eq(usersTable.id,root.id));
+      await assert.rejects(assertCurrentPortalCommand(manual,workerId),/PORTAL_COMMAND_STALE/);
+    } finally {
+      if (original === undefined) delete process.env.RELEASE_ID;
+      else process.env.RELEASE_ID = original;
+    }
+  });
+
   await t.test("settings access is rechecked independently of the admin role", async () => {
     const admin = await actor("admin");
     const change = (view:boolean, edit:boolean) => db.update(usersTable).set({

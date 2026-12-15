@@ -92,8 +92,12 @@ for (const action of [
   assert.doesNotMatch(portalMgmt, new RegExp(`logAudit\\([^;]{0,320}"${action}"`),
     `${action} does not leave a committed portal decision without its audit receipt`);
 }
-assert.match(portalMgmt, /await logAudit\(req\.user!\.id, "queue_portal_test_login"/,
-  "portal test-login command waits for its audit attempt before returning acceptance");
+const portalCommands = source("../src/lib/portalManagementCommands.ts");
+assert.match(portalMgmt, /await queuePortalCommand\(req, \{kind: "test_login"/);
+assert.doesNotMatch(portalMgmt, /await logAudit\(/);
+assert.match(portalCommands, /test_login: "queue_portal_test_login"/);
+assert.match(portalCommands, /return portalSettingsTransaction\(req, async tx => \{[\s\S]+?await enqueuePortalWorkerJob\(\{[\s\S]+?\}, tx\);\s*await writeAuditInTransaction\(tx,[\s\S]+?return job;/,
+  "interactive job and its receipt commit in one authorized transaction");
 assert.match(portalMgmt, /changedFields: Object\.keys\(body\)\.sort\(\)/,
   "portal adapter audit records changed field names without declarative configuration content");
 for (const action of ["conversation_note_create", "conversation_task_create"]) {

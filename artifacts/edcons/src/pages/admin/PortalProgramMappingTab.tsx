@@ -13,7 +13,7 @@
  * GET  /api/portal-universities  (for university picker)
  */
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import {
   customFetch,
   useListProgramFallbacks,
@@ -369,37 +369,54 @@ export default function PortalProgramMappingTab() {
     }
   }, [t, toast]);
 
-  // Fetch live portal program options (cache read by default; refresh forces live).
+  // A passive cache read never schedules a partner login.
+  const optionRequest = useRef(0);
+  useEffect(() => () => { optionRequest.current++; }, []);
   const loadOptions = useCallback(
     async (uniKey: string, level: string, refresh: boolean) => {
-      if (!uniKey) return;
+      if (!uniKey || !SHOW_PROGRAM_ID_OVERRIDES) return;
+      const current = ++optionRequest.current;
       setOLdg(true);
       try {
         const params = new URLSearchParams();
         if (level) params.set("level", level);
-        if (refresh) params.set("refresh", "1");
         const qs = params.toString();
-        const res = await customFetch<ProgramOptionsResponse>(
-          `/api/portal-automation/universities/${uniKey}/program-options${qs ? `?${qs}` : ""}`,
-        );
+        const url = `/api/portal-automation/universities/${encodeURIComponent(uniKey)}/program-options${qs ? `?${qs}` : ""}`;
+        if (refresh) {
+          const { jobId } = await customFetch<{ jobId: number }>(url, { method: "POST" });
+          if (!Number.isSafeInteger(jobId) || jobId < 1) throw new Error("Unexpected job");
+          for (let i = 0; ; i++) {
+            if (optionRequest.current !== current) return;
+            const job = await customFetch<{status:string}>(`/api/portal-worker-jobs/${jobId}`);
+            if (job.status === "succeeded") break;
+            if (i >= 60 || !["queued", "running"].includes(job.status)) throw new Error("Refresh unavailable");
+            await new Promise(resolve => setTimeout(resolve, 2000));
+          }
+        }
+        if (optionRequest.current !== current) return;
+        const res = await customFetch<ProgramOptionsResponse>(url);
+        if (optionRequest.current !== current) return;
         setOptions(res.options ?? []);
         setOMeta({ cached: res.cached, stale: res.stale, fetchedAt: res.fetchedAt ?? null });
         if (refresh) {
           toast({ title: t("portalAutomation.programMapping.optionsRefreshed") });
         }
       } catch {
+        if (optionRequest.current !== current) return;
         toast({
           title: t("portalAutomation.programMapping.optionsError"),
           variant: "destructive",
         });
       } finally {
-        setOLdg(false);
+        if (optionRequest.current === current) setOLdg(false);
       }
     },
     [t, toast],
   );
 
   const handleSelectUni = (key: string) => {
+    optionRequest.current++;
+    setOLdg(false);
     setSelected(key);
     setMappingRows([]);
     setOverrideRows([]);

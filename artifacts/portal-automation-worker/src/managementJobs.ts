@@ -6,6 +6,7 @@ import {
 import { db, portalProgramCacheTable } from "@workspace/db";
 import {
   completePortalWorkerJob,
+  assertCurrentPortalCommand,
   currentPortalRuntimeReleaseId,
   failPortalWorkerJob,
   getPortalExecutionVerification,
@@ -80,7 +81,9 @@ async function processTestLoginJob(job: ClaimedPortalWorkerJob, workerId: string
   let outcome: "PASSED" | "FAILED" = "FAILED";
   let failureCode: string | undefined = "PORTAL_LOGIN_FAILED";
   try {
+    await assertCurrentPortalCommand(job, workerId);
     const creds = await resolveVerifiedPortalCreds(beforeBinding);
+    await assertCurrentPortalCommand(job, workerId);
     // Keep the compatibility override for older adapters, but also pass the
     // credentials through the session-local contract used by current ones.
     setCredsOverride(adapter.key, creds);
@@ -95,6 +98,7 @@ async function processTestLoginJob(job: ClaimedPortalWorkerJob, workerId: string
     await session?.close().catch(() => undefined);
   }
 
+  await assertCurrentPortalCommand(job, workerId);
   const afterBinding = await loadPortalPartnerVerificationBinding(job.portalUniversityId);
   if (!samePortalPartnerVerificationBinding(beforeBinding, afterBinding)) {
     await failPortalWorkerJob({ job, workerId, errorCode: "VERIFICATION_BINDING_CHANGED" });
@@ -167,12 +171,15 @@ async function processProgramCatalogSyncJob(
 
   let session: Awaited<ReturnType<typeof adapter.login>> | null = null;
   try {
+    await assertCurrentPortalCommand(job, workerId);
     const creds = await resolveVerifiedPortalCreds(binding);
+    await assertCurrentPortalCommand(job, workerId);
     setCredsOverride(adapter.key, creds);
     session = await loginWithTimeout(
       adapter.login({ headless: true, credentials: creds }),
       PROGRAM_DISCOVERY_TIMEOUT_MS,
     );
+    await assertCurrentPortalCommand(job, workerId);
     const options = await withTimeout(
       adapter.listPrograms(session, level || undefined),
       PROGRAM_DISCOVERY_TIMEOUT_MS,
@@ -182,6 +189,7 @@ async function processProgramCatalogSyncJob(
       await failPortalWorkerJob({ job, workerId, errorCode: "VERIFICATION_BINDING_CHANGED" });
       return;
     }
+    await assertCurrentPortalCommand(job, workerId);
     await db
       .insert(portalProgramCacheTable)
       .values({ universityKey: binding.universityKey, level, options })
@@ -205,6 +213,7 @@ export async function processPortalManagementJob(
   workerId: string,
 ): Promise<void> {
   try {
+    await assertCurrentPortalCommand(job, workerId);
     if (job.jobKind === "test_login") {
       await processTestLoginJob(job, workerId);
       return;

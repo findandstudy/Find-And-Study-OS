@@ -16,6 +16,7 @@ const sourceRoots = [
   join(repoRoot, "lib", "portal-runner", "src", "runner.ts"),
   join(repoRoot, "lib", "portal-runner", "src", "stageWriteback.ts"),
   join(repoRoot, "lib", "portal-runner", "src", "queue.ts"),
+  join(repoRoot, "lib", "portal-runner", "src", "workerJobs.ts"),
   join(repoRoot, "lib", "portal-runner", "src", "queueReconcilePolicy.ts"),
 ];
 

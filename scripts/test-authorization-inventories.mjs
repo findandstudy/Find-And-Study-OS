@@ -19,7 +19,7 @@ function fixture(t, name) {
     mkdirSync(join(root, dir), { recursive: true });
   }
   const implementation = (file, code) => writeFileSync(join(root, "lib/portal-runner/src", file), code);
-  for (const file of ["profile.ts", "runner.ts", "stageWriteback.ts", "queue.ts", "queueReconcilePolicy.ts"]) implementation(file, "");
+  for (const file of ["profile.ts", "runner.ts", "stageWriteback.ts", "queue.ts", "queueReconcilePolicy.ts", "workerJobs.ts"]) implementation(file, "");
   const script = join(root, "scripts", "audit-" + name + ".mjs");
   copyFileSync(new URL("./audit-" + name + ".mjs", import.meta.url), script);
   const registry = join(root, "security", name.slice(0, -1) + "-registry.json");
@@ -78,9 +78,10 @@ test("all monitored portal implementations must be classified even with an empty
   f.implementation("runner.ts", "await fs.rm(dir);");
   f.implementation("stageWriteback.ts", "await tx.update(applicationsTable).set(values);");
   f.implementation("queueReconcilePolicy.ts", "const text = `UPDATE portal_submissions ps SET status = $1`;");
+  f.implementation("workerJobs.ts", "await client.query(`UPDATE portal_worker_jobs SET status = $1`, [next]);");
   f.implementation("queue.ts", "await client.query(`UPDATE portal_submissions SET status = $1`, [next]);");
   const { errors } = f.run(1);
-  for (const file of ["profile.ts", "runner.ts", "stageWriteback.ts", "queue.ts", "queueReconcilePolicy.ts"]) {
+  for (const file of ["profile.ts", "runner.ts", "stageWriteback.ts", "queue.ts", "queueReconcilePolicy.ts", "workerJobs.ts"]) {
     assert.ok(errors.includes("unclassified writer file: lib/portal-runner/src/" + file));
   }
 });

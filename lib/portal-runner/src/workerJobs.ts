@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import {
   db,
   pool,
@@ -124,23 +124,20 @@ export async function recordPortalWorkerHeartbeat(input: {
     });
 }
 
+type PortalTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
 export async function assertPortalWorkerReady(
   requiredMode: PortalWorkerExecutionMode,
+  tx?: PortalTx,
 ): Promise<{ workerId: string; releaseId: string }> {
   const releaseId = currentPortalRuntimeReleaseId();
   if (!releaseId) throw new PortalWorkerUnavailableError("PORTAL_WORKER_RELEASE_MISMATCH");
-  const heartbeats = await pool.query<{
-    workerId: string;
-    runtimeReleaseId: string;
-    executionModes: string[];
-  }>(
-    `SELECT worker_id AS "workerId", runtime_release_id AS "runtimeReleaseId",
-            execution_modes AS "executionModes"
-       FROM portal_worker_heartbeats
-      WHERE worker_kind = 'portal_execution'
-        AND updated_at >= now() - ($1::int * interval '1 millisecond')`,
-    [WORKER_HEARTBEAT_MAX_AGE_MS],
-  );
+  const heartbeats = await (tx ?? db).execute<{workerId: string; runtimeReleaseId: string; executionModes: string[]}>(sql`
+    SELECT worker_id AS "workerId", runtime_release_id AS "runtimeReleaseId",
+           execution_modes AS "executionModes"
+      FROM portal_worker_heartbeats
+     WHERE worker_kind = 'portal_execution'
+       AND updated_at >= clock_timestamp() - (${WORKER_HEARTBEAT_MAX_AGE_MS}::int * interval '1 millisecond')`);
   if (heartbeats.rows.length === 0) {
     throw new PortalWorkerUnavailableError("PORTAL_WORKER_UNAVAILABLE");
   }
@@ -155,13 +152,41 @@ export async function assertPortalWorkerReady(
   return { workerId: capable.workerId, releaseId };
 }
 
+// No cookie, address, grant list or MFA secret is persisted with a job.
+// Re-read the same issuing session, account, permission overrides, role,
+// branch and MFA generation when a delayed command is about to run.
+export async function portalCommandBinding(
+  tx: PortalTx, actorId: number, sessionDigest: string, kind: PortalWorkerJobKind,
+) {
+  if (!/^[a-f0-9]{64}$/.test(sessionDigest)) return null;
+  const result = await tx.execute<{binding:string}>(sql`
+    SELECT encode(sha256(convert_to(jsonb_build_array(u.id,u.role,u.branch_id,
+      u.permission_overrides,r.permissions,m.version,s.sess->'issued_at')::text,'UTF8')), 'hex') AS binding
+      FROM users u JOIN sessions s ON s.user_id=u.id
+      LEFT JOIN roles r ON r.name=u.role
+      LEFT JOIN admin_mfa_credentials m ON m.user_id=u.id
+      LEFT JOIN branches b ON b.id=u.branch_id
+     WHERE u.id=${actorId} AND u.is_active AND u.email_verified AND u.deleted_at IS NULL
+       AND u.role IN ('admin','super_admin') AND u.managing_agent_id IS NULL
+       AND (${kind}::text <> 'status_sweep' OR u.role='super_admin')
+       AND ((u.branch_id IS NULL AND u.role='super_admin') OR (b.id IS NOT NULL AND b.archived_at IS NULL))
+       AND s.expire > clock_timestamp()
+       AND s.sess->'user'->>'role' = u.role AND s.sess->'user'->>'id' = u.id::text
+       AND NOT (s.sess ?| array['originalSid','originalUser'])
+       AND (s.sess->>'issued_at')::bigint BETWEEN (extract(epoch FROM clock_timestamp())*1000 - 86400000)
+                                             AND (extract(epoch FROM clock_timestamp())*1000)
+       AND encode(sha256(convert_to(s.sid,'UTF8')), 'hex') = ${sessionDigest}
+     FOR SHARE OF u,s`);
+  return result.rows.length === 1 ? result.rows[0].binding : null;
+}
+
 export async function enqueuePortalWorkerJob(input: {
   kind: PortalWorkerJobKind;
   portalUniversityId: number | null;
   requestKey: string;
   requestedBy: number | null;
   payload?: Record<string, unknown>;
-}): Promise<{ id: number; replay: boolean; statusUrl: string }> {
+}, tx?: PortalTx): Promise<{ id: number; replay: boolean; statusUrl: string }> {
   if (!REQUEST_KEY_PATTERN.test(input.requestKey)) {
     throw new Error("PORTAL_WORKER_REQUEST_KEY_INVALID");
   }
@@ -169,7 +194,7 @@ export async function enqueuePortalWorkerJob(input: {
   if (partnerless ? input.portalUniversityId !== null : !Number.isSafeInteger(input.portalUniversityId) || input.portalUniversityId! <= 0) {
     throw new Error("PORTAL_WORKER_PARTNER_BINDING_INVALID");
   }
-  const { releaseId } = await assertPortalWorkerReady(requiredModeForPortalWorkerJob(input.kind));
+  const { releaseId } = await assertPortalWorkerReady(requiredModeForPortalWorkerJob(input.kind), tx);
   const payload = input.payload ?? {};
   const payloadSha256 = sha256({
     kind: input.kind,
@@ -177,7 +202,7 @@ export async function enqueuePortalWorkerJob(input: {
     releaseId,
     payload,
   });
-  const [inserted] = await db
+  const [inserted] = await (tx ?? db)
     .insert(portalWorkerJobsTable)
     .values({
       jobKind: input.kind,
@@ -197,10 +222,11 @@ export async function enqueuePortalWorkerJob(input: {
       statusUrl: `/api/portal-worker-jobs/${inserted.id}`,
     };
   }
-  const [existing] = await db
+  const [existing] = await (tx ?? db)
     .select({
       id: portalWorkerJobsTable.id,
       requestedReleaseId: portalWorkerJobsTable.requestedReleaseId,
+      requestedBy: portalWorkerJobsTable.requestedBy,
       payloadSha256: portalWorkerJobsTable.payloadSha256,
     })
     .from(portalWorkerJobsTable)
@@ -214,7 +240,7 @@ export async function enqueuePortalWorkerJob(input: {
       ),
     )
     .limit(1);
-  if (!existing || existing.requestedReleaseId !== releaseId || existing.payloadSha256 !== payloadSha256) {
+  if (!existing || existing.requestedBy !== input.requestedBy || existing.requestedReleaseId !== releaseId || existing.payloadSha256 !== payloadSha256) {
     throw new PortalWorkerJobIdempotencyConflictError();
   }
   return { id: existing.id, replay: true, statusUrl: `/api/portal-worker-jobs/${existing.id}` };
@@ -231,6 +257,33 @@ export type ClaimedPortalWorkerJob = {
   maxAttempts: number;
   requestedBy: number | null;
 };
+
+export async function assertCurrentPortalCommand(job: ClaimedPortalWorkerJob, workerId: string) {
+  if (job.jobKind === "lifecycle_execute" || job.requestedReleaseId !== currentPortalRuntimeReleaseId())
+    throw new Error("PORTAL_COMMAND_STALE");
+  await db.transaction(async tx => {
+    const current = await tx.execute(sql`SELECT id FROM portal_worker_jobs WHERE id=${job.id}
+      AND job_kind=${job.jobKind} AND requested_release_id=${job.requestedReleaseId}
+      AND locked_by=${workerId} AND status='running' AND attempts=${job.attempts}
+      AND request_key=${job.requestKey} AND payload=${JSON.stringify(job.payload)}::jsonb
+      AND requested_by IS NOT DISTINCT FROM ${job.requestedBy}
+      AND portal_university_id IS NOT DISTINCT FROM ${job.portalUniversityId} FOR SHARE`);
+    if (current.rows.length !== 1) throw new Error("PORTAL_COMMAND_STALE");
+    // Deleting a human account (ON DELETE SET NULL) cannot turn a command into a scheduler job.
+    if (job.jobKind === "status_sweep" && job.requestedBy === null && job.portalUniversityId === null &&
+        /^scheduled:[0-9]+$/.test(job.requestKey) && job.payload.source === "schedule") return;
+    const { sessionDigest, actorBinding, generation } = job.payload;
+    if (!job.requestedBy || typeof sessionDigest !== "string" || typeof actorBinding !== "string" ||
+        (await portalCommandBinding(tx, job.requestedBy, sessionDigest, job.jobKind)) !== actorBinding)
+      throw new Error("PORTAL_COMMAND_STALE");
+    if (job.jobKind === "status_sweep") return;
+    if (!Number.isSafeInteger(generation)) throw new Error("PORTAL_COMMAND_STALE");
+    const school = await tx.execute(sql`SELECT id FROM portal_universities
+        WHERE id=${job.portalUniversityId} AND deleted_at IS NULL AND verification_generation=${generation}
+          AND (${job.jobKind}::text = 'test_login' OR is_active) FOR SHARE`);
+    if (school.rows.length !== 1) throw new Error("PORTAL_COMMAND_STALE");
+  });
+}
 
 export async function claimNextPortalWorkerJob(input: {
   workerId: string;
@@ -298,10 +351,16 @@ async function finishPortalWorkerJob(input: {
     const owned = await client.query<{ id: number }>(
       `SELECT id FROM portal_worker_jobs
        WHERE id = $1 AND status = 'running' AND locked_by = $2
+         AND attempts = $3 AND requested_release_id = $4 AND job_kind = $5
+         AND portal_university_id IS NOT DISTINCT FROM $6
+         AND requested_by IS NOT DISTINCT FROM $7 AND request_key = $8
+         AND payload = $9::jsonb AND max_attempts = $10
        FOR UPDATE`,
-      [input.job.id, input.workerId],
+      [input.job.id, input.workerId, input.job.attempts, releaseId, input.job.jobKind,
+        input.job.portalUniversityId, input.job.requestedBy, input.job.requestKey,
+        JSON.stringify(input.job.payload), input.job.maxAttempts],
     );
-    if (!owned.rows[0]) throw new Error("PORTAL_WORKER_JOB_LEASE_LOST");
+    if (!owned.rows[0] || input.job.requestedReleaseId !== releaseId) throw new Error("PORTAL_WORKER_JOB_LEASE_LOST");
     await client.query(
       `INSERT INTO portal_worker_job_receipts
        (job_id, attempt, outcome, worker_id, runtime_release_id, evidence_sha256, error_code, evidence)

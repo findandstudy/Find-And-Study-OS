@@ -45,17 +45,17 @@ import {
 } from "@workspace/portal-adapters";
 import { getSuccessCounts, isExperimentalDynamic, GRADUATION_THRESHOLD } from "../lib/adapterGraduation.js";
 import { buildPageMeta, parsePaginationParams } from "@workspace/pagination";
-import { logAudit, requireAuth, requireRole } from "../lib/auth";
+import { requireAuth, requireRole } from "../lib/auth";
 import { ADMIN_ROLES, STAFF_ROLES } from "../lib/roles";
 import { getValidated, validate } from "../middlewares/validate";
 import { batchPortalCredentialKeys } from "../lib/portalCreds";
 import { setPortalCredentials, lockPortalCredentialScope, PortalCredentialConflict } from "../lib/portalCredentials.js";
-import { lockWriteActor, handleWriteAuthorityError } from "../lib/writeAuthority";
+import { queuePortalCommand, portalSettingsTransaction } from "../lib/portalManagementCommands";
+import { handleWriteAuthorityError } from "../lib/writeAuthority";
 import { isEncrypted } from "../lib/encryption";
 import { buildPortalTriggerStageSnapshot } from "../lib/portalTriggerStagePolicy.js";
 import { loadPortalPartnerOnboardingSnapshot } from "../lib/portalPartnerOnboarding.js";
 import {
-  enqueuePortalWorkerJob,
   PortalWorkerJobIdempotencyConflictError,
   PortalWorkerUnavailableError,
 } from "@workspace/portal-runner";
@@ -332,8 +332,7 @@ router.put(
     const body = getValidated<PutSettingsSchemas>(req).body;
     const user = req.user!;
 
-    const row = await db.transaction(async (tx) => {
-      await lockWriteActor(tx, req, ["settings.view", "settings.edit"]);
+    const row = await portalSettingsTransaction(req, async (tx) => {
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('portal_automation_trigger_stages_v1'))`);
 
       const stages = await tx
@@ -689,8 +688,7 @@ router.post(
       return;
     }
 
-    const row = await db.transaction(async (tx) => {
-      await lockWriteActor(tx, req, ["settings.view", "settings.edit"]);
+    const row = await portalSettingsTransaction(req, async (tx) => {
       const [created] = await tx
         .insert(portalUniversitiesTable)
         .values({
@@ -779,8 +777,7 @@ router.patch(
       }
     }
 
-    const updated = await db.transaction(async (tx) => {
-      await lockWriteActor(tx, req, ["settings.view", "settings.edit"]);
+    const updated = await portalSettingsTransaction(req, async (tx) => {
       const [saved] = await tx
         .update(portalUniversitiesTable)
         .set({ autoProcess, updatedAt: new Date() })
@@ -847,8 +844,7 @@ router.patch(
       }
     }
 
-    const updated = await db.transaction(async (tx) => {
-      await lockWriteActor(tx, req, ["settings.view", "settings.edit"]);
+    const updated = await portalSettingsTransaction(req, async (tx) => {
       const [saved] = await tx
         .update(portalUniversitiesTable)
         .set({ fanOutMode: fanOutMode ?? null, updatedAt: new Date() })
@@ -911,8 +907,7 @@ router.patch(
       }
     }
 
-    const updated = await db.transaction(async (tx) => {
-      await lockWriteActor(tx, req, ["settings.view", "settings.edit"]);
+    const updated = await portalSettingsTransaction(req, async (tx) => {
       const [saved] = await tx
         .update(portalUniversitiesTable)
         .set({
@@ -1036,8 +1031,7 @@ router.patch(
     let safetyReset: { pendingSubmissions: number } | null = null;
     let updated;
     try {
-      updated = await db.transaction(async (tx) => {
-        await lockWriteActor(tx, req, ["settings.view", "settings.edit"]);
+      updated = await portalSettingsTransaction(req, async (tx) => {
         if (routingChanged) {
           safetyReset = await quarantinePortalPartnerRoutingWorkTx(
             tx,
@@ -1133,8 +1127,7 @@ router.delete(
       return;
     }
 
-    await db.transaction(async (tx) => {
-      await lockWriteActor(tx, req, ["settings.view", "settings.edit"]);
+    await portalSettingsTransaction(req, async (tx) => {
       await tx
         .update(portalUniversitiesTable)
         .set({ deletedAt: new Date() })
@@ -1189,8 +1182,7 @@ router.post(
       eligibleIds = eligibleIds.filter((id) => readyIds.has(id));
     }
 
-    await db.transaction(async (tx) => {
-      await lockWriteActor(tx, req, ["settings.view", "settings.edit"]);
+    await portalSettingsTransaction(req, async (tx) => {
       if (eligibleIds.length > 0) {
         await tx
           .update(portalUniversitiesTable)
@@ -1258,8 +1250,7 @@ router.post(
     }
     const eligibleIds = eligibleRows.map((r) => r.id);
 
-    await db.transaction(async (tx) => {
-      await lockWriteActor(tx, req, ["settings.view", "settings.edit"]);
+    await portalSettingsTransaction(req, async (tx) => {
       if (eligibleIds.length > 0) {
         await tx
           .update(portalUniversitiesTable)
@@ -1302,8 +1293,7 @@ router.post(
       .where(and(inArray(portalUniversitiesTable.id, ids), isNull(portalUniversitiesTable.deletedAt)));
     const eligibleIds = eligible.map((r) => r.id);
 
-    await db.transaction(async (tx) => {
-      await lockWriteActor(tx, req, ["settings.view", "settings.edit"]);
+    await portalSettingsTransaction(req, async (tx) => {
       if (eligibleIds.length > 0) {
         await tx
           .update(portalUniversitiesTable)
@@ -1359,18 +1349,7 @@ router.post(
     }
 
     try {
-      const job = await enqueuePortalWorkerJob({
-        kind: "test_login",
-        portalUniversityId: id,
-        requestKey,
-        requestedBy: req.user!.id,
-      });
-      await logAudit(req.user!.id, "queue_portal_test_login", "portal_university", id, {
-        adapterKey: uni.adapterKey,
-        requestKey,
-        workerJobId: job.id,
-        replay: job.replay,
-      }, req.ip);
+      const job = await queuePortalCommand(req, {kind: "test_login", partner:uni, requestKey});
       res.status(202).json({
         accepted: true,
         jobId: job.id,
@@ -1423,7 +1402,8 @@ router.get(
         finishedAt: portalWorkerJobsTable.finishedAt,
       })
       .from(portalWorkerJobsTable)
-      .where(eq(portalWorkerJobsTable.id, id))
+      .where(and(eq(portalWorkerJobsTable.id, id),
+        req.user!.role === "super_admin" ? undefined : eq(portalWorkerJobsTable.requestedBy, req.user!.id)))
       .limit(1);
     if (!job) {
       res.status(404).json({ error: "NOT_FOUND" });
@@ -1515,8 +1495,7 @@ router.put(
       countryOverrides: body.countryOverrides ?? existing?.countryOverrides ?? {},
     };
 
-    const row = await db.transaction(async (tx) => {
-      await lockWriteActor(tx, req, ["settings.view", "settings.edit"]);
+    const row = await portalSettingsTransaction(req, async (tx) => {
       const affected = await tx
         .select({ adapterKey: portalUniversitiesTable.adapterKey })
         .from(portalUniversitiesTable)
@@ -1621,8 +1600,7 @@ router.post(
     let mappingsAdded = 0;
     const missingProgramIds = new Set<number>();
 
-    await db.transaction(async (tx) => {
-      await lockWriteActor(tx, req, ["settings.view", "settings.edit"]);
+    await portalSettingsTransaction(req, async (tx) => {
       for (const r of rows) {
         rowsScanned++;
         const overrides = r.programOverrides ?? {};
@@ -1767,8 +1745,7 @@ router.post(
       return;
     }
 
-    const row = await db.transaction(async (tx) => {
-      await lockWriteActor(tx, req, ["settings.view", "settings.edit"]);
+    const row = await portalSettingsTransaction(req, async (tx) => {
       const [created] = await tx
         .insert(portalAdaptersTable)
         .values({
@@ -1841,8 +1818,7 @@ router.patch(
     if ("configJson" in body)          patch.configJson = body.configJson ?? null;
     if (body.isActive   !== undefined) patch.isActive   = body.isActive;
 
-    const updated = await db.transaction(async (tx) => {
-      await lockWriteActor(tx, req, ["settings.view", "settings.edit"]);
+    const updated = await portalSettingsTransaction(req, async (tx) => {
       await resetPortalAdapterExecutionStateTx(
         tx,
         row.key,
@@ -1892,8 +1868,7 @@ router.delete(
       return;
     }
 
-    await db.transaction(async (tx) => {
-      await lockWriteActor(tx, req, ["settings.view", "settings.edit"]);
+    await portalSettingsTransaction(req, async (tx) => {
       await resetPortalAdapterExecutionStateTx(
         tx,
         row.key,
@@ -1981,8 +1956,7 @@ router.put(
     // (PostgreSQL won't raise a conflict when a composite key contains NULL).
     let safetyReset;
     try {
-      safetyReset = await db.transaction(async (tx) => {
-        await lockWriteActor(tx, req, ["settings.view", "settings.edit"]);
+      safetyReset = await portalSettingsTransaction(req, async (tx) => {
         await lockCredentialPartner(tx, uni.id, portalKey, storageKey);
         const reset = await resetPortalCredentialExecutionStateTx(tx, storageKey);
         await setPortalCredentials(null, storageKey, { username, password, extra }, tx);
@@ -2043,8 +2017,7 @@ router.delete(
 
     let mutation;
     try {
-      mutation = await db.transaction(async (tx) => {
-        await lockWriteActor(tx, req, ["settings.view", "settings.edit"]);
+      mutation = await portalSettingsTransaction(req, async (tx) => {
         await lockCredentialPartner(tx, uni.id, portalKey, storageKey);
         // An old alias can also be a different partner's canonical key.
         // Never fan deletion out by name across adapters or organizations.

@@ -2114,11 +2114,12 @@
     {
       "path": "artifacts/api-server/src/routes/universityOnboarding.ts",
       "ownership": "platform_global",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Catalog & Content",
       "externalPilot": "quarantine",
-      "note": "University-scoped partner drafts and staff review feed the shared catalog. Approval and publication are separately guarded."
+      "note": "Authenticated staff grants and assigned school, current management authority on both sides of each operation. Partner token, active school, year and expiry enforced through commit. Publication requires separate approval. 110 staging HTTP and preservation assertions include revocation and forced link expiry with rollback.",
+      "reviewSha256": "8f276335e2ac03440905f41ea13e6d734f57ad017f04b403e9438a88d9b4b563"
     },
     {
       "path": "artifacts/api-server/src/routes/universityContracts.ts",
@@ -2235,7 +2236,7 @@
     },
     {
       "path": "artifacts/api-server/src/workers/portalStatusWorker.ts",
-      "reviewSha256": "277e6425d88848b60bcf5c0cc261a54913a628e0c74217c34113965daea7e3c9",
+      "reviewSha256": "9c4291dfaef8a23b5fa06ed704a2f359dd85a49f70d0afae86eec9e132edc0a7",
       "ownership": "external_integration",
       "enforcement": "receipt_guarded",
       "risk": "critical",
@@ -2274,7 +2275,7 @@
     },
     {
       "path": "artifacts/portal-automation-worker/src/managementJobs.ts",
-      "reviewSha256": "c46515407645368ec34f6dd9e621868d09688b3e06ee405eacc92c40b1b81628",
+      "reviewSha256": "f2998dd5062f7ee3672f791e1ac1c4fae7eee43cc6e6bffe9f3e4aa122ea2226",
       "ownership": "external_integration",
       "enforcement": "receipt_guarded",
       "risk": "critical",
@@ -2609,6 +2610,24 @@
       "externalPilot": "quarantine",
       "note": "Stale automatic queue reconciliation only for the matching application and student on eligible shared uncommitted submit rows. Explicitly excludes manual, provider-committed, non-submit and organisation submissions. Covered by queue reconciliation policy tests.",
       "reviewSha256": "f6f8568a491f1729394c487cdfcc8341539c559e00cf1248e04ea1dae5654dd7"
+    },
+    {
+      "path": "lib/portal-runner/src/workerJobs.ts",
+      "ownership": "external_integration",
+      "enforcement": "quarantine_required",
+      "risk": "critical",
+      "owner": "Portal Automation",
+      "externalPilot": "quarantine",
+      "note": "Track job authority checks, manual and scheduled queues, exact attempts and atomic completion receipts."
+    },
+    {
+      "path": "artifacts/api-server/src/lib/portalManagementCommands.ts",
+      "ownership": "external_integration",
+      "enforcement": "quarantine_required",
+      "risk": "critical",
+      "owner": "Portal Automation",
+      "externalPilot": "quarantine",
+      "note": "Session-bound queue admission, job generation and synchronous audit. Verify against ephemeral jobs and revoked grants."
     }
   ]
 }

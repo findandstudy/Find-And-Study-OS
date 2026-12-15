@@ -1,4 +1,5 @@
 import { portalFanoutAuthority, lockFanoutDestination } from "../lib/portalFanoutScope";
+import { queuePortalCommand, portalSettingsTransaction } from "../lib/portalManagementCommands";
 import { lockWriteActor, handleWriteAuthorityError, WriteAuthorityChanged } from "../lib/writeAuthority";
 import { requireActiveBranch } from "../lib/branchAssignment";
 import { writeAuditInTransaction } from "../lib/transactionAudit";
@@ -99,7 +100,6 @@ import {
   recordPortalPartnerVerificationReceipt,
   samePortalPartnerVerificationBinding,
   assertPortalWorkerReady,
-  enqueuePortalWorkerJob,
   PortalWorkerJobIdempotencyConflictError,
   PortalWorkerUnavailableError,
   buildPortalSubmissionIntent,
@@ -3493,20 +3493,7 @@ router.post(
   async (req, res): Promise<void> => {
     const requestKey = `manual:${randomUUID()}`;
     try {
-      const job = await enqueuePortalWorkerJob({
-        kind: "status_sweep",
-        portalUniversityId: null,
-        requestKey,
-        requestedBy: req.user!.id,
-      });
-      await logAudit(
-        req.user!.id,
-        "queue_portal_status_sync",
-        "portal_submission",
-        undefined,
-        { workerJobId: job.id, requestKey, replay: job.replay },
-        req.ip,
-      );
+      const job = await queuePortalCommand(req, {kind: "status_sweep", requestKey});
       res.status(202).json({
         accepted: true,
         jobId: job.id,
@@ -3621,16 +3608,9 @@ const uniKeyParamsSchema = z.object({ key: z.string().min(1) });
 type UniKeyParams = { params: typeof uniKeyParamsSchema };
 
 // ---------------------------------------------------------------------------
-// GET /portal-automation/universities/:key/program-options?level=&refresh=0|1
-//
-// Returns the portal's LIVE program option list ({ v, t }[]). Served from the
-// portal_program_cache table; on cache miss / stale (>TTL) / refresh=1 the
-// adapter is driven headless to fetch fresh options, which are then cached.
-// ---------------------------------------------------------------------------
-const programOptionsQuerySchema = z.object({
-  level: z.string().optional(),
-  refresh: z.coerce.number().int().optional(),
-});
+// GET is a cache projection only. Refreshing a partner catalogue is an
+// explicit, authenticated POST with its own permission and receipt.
+const programOptionsQuerySchema = z.object({ level: z.string().trim().max(120).optional() });
 type ProgramOptionsSchemas = {
   params: typeof uniKeyParamsSchema;
   query: typeof programOptionsQuerySchema;
@@ -3643,9 +3623,8 @@ router.get(
   validate({ params: uniKeyParamsSchema, query: programOptionsQuerySchema }),
   async (req, res): Promise<void> => {
     const { key } = getValidated<ProgramOptionsSchemas>(req).params;
-    const { level: levelRaw, refresh } = getValidated<ProgramOptionsSchemas>(req).query;
+    const { level: levelRaw } = getValidated<ProgramOptionsSchemas>(req).query;
     const level = (levelRaw ?? "").trim();
-    const forceRefresh = refresh === 1;
 
     const uni = await getPortalUniversity(key);
     if (!uni) {
@@ -3668,31 +3647,30 @@ router.get(
     const isStale =
       !cached || Date.now() - cached.fetchedAt.getTime() > PROGRAM_CACHE_TTL_MS;
 
-    if (cached && !isStale && !forceRefresh) {
-      res.json({
-        options: cached.options,
-        cached: true,
-        stale: false,
-        fetchedAt: cached.fetchedAt,
-      });
+    res.setHeader("Cache-Control", "private, no-store");
+    res.json({options: cached?.options ?? [], cached: Boolean(cached), stale: isStale,
+      fetchedAt: cached?.fetchedAt ?? null});
+  },
+);
+
+router.post(
+  "/portal-automation/universities/:key/program-options",
+  requireAuth, ...portalSettingsWrite,
+  requireRole(...ADMIN_ROLES),
+  validate({ params: uniKeyParamsSchema, query: programOptionsQuerySchema }),
+  async (req, res): Promise<void> => {
+    const { key } = getValidated<ProgramOptionsSchemas>(req).params;
+    const level = getValidated<ProgramOptionsSchemas>(req).query.level ?? "";
+    const uni = await getPortalUniversity(key);
+    if (!uni?.isActive) {
+      res.status(404).json({error:"UNIVERSITY_NOT_FOUND"});
       return;
     }
-
     try {
-      const levelFingerprint = createHash("sha256").update(level).digest("hex").slice(0, 12);
-      const requestKey = `program:${uni.id}:${levelFingerprint}:${Math.floor(Date.now() / 60_000)}`;
-      const job = await enqueuePortalWorkerJob({
-        kind: "program_catalog_sync",
-        portalUniversityId: uni.id,
-        requestKey,
-        requestedBy: req.user!.id,
-        payload: { level },
-      });
+      const fingerprint = createHash("sha256").update(level).digest("hex").slice(0, 16);
+      const requestKey = `program:${uni.id}:${fingerprint}:${Math.floor(Date.now() / 60_000)}`;
+      const job = await queuePortalCommand(req, {kind:"program_catalog_sync", partner:uni, requestKey, level});
       res.status(202).json({
-        options: cached?.options ?? [],
-        cached: Boolean(cached),
-        stale: true,
-        fetchedAt: cached?.fetchedAt ?? null,
         refreshAccepted: true,
         jobId: job.id,
         statusUrl: job.statusUrl,
@@ -3781,7 +3759,7 @@ router.put(
       .where(eq(portalProgramMappingTable.universityKey, key))
       .limit(1);
 
-    const row = await db.transaction(async (tx) => {
+    const row = await portalSettingsTransaction(req, async (tx) => {
       const saved = existing
         ? (await tx
             .update(portalProgramMappingTable)
@@ -4288,7 +4266,7 @@ router.put(
       }
     }
 
-    await db.transaction(async (tx) => {
+    await portalSettingsTransaction(req, async (tx) => {
       await resetAdapterExecutionStateTx(tx, portal.adapterKey);
       // Detach removed members (previously routed here, now omitted).
       const clearCondition =
@@ -4617,7 +4595,7 @@ router.put(
       conflictingPortalKeys = [...new Set(conflicts.map((conflict) => conflict.portalKey))];
     }
 
-    await db.transaction(async (tx) => {
+    await portalSettingsTransaction(req, async (tx) => {
       const affectedPortalKeys = [...new Set([key, ...conflictingPortalKeys])];
       const affectedPartners = await tx
         .select({ adapterKey: portalUniversitiesTable.adapterKey })
@@ -5118,7 +5096,7 @@ router.post(
     // Lock the key so the next-version computation, the insert, and the optional
     // write happen atomically — concurrent uploads can't collide on the
     // (key, version) unique index or leave two enabled rows.
-    const { created, nextVersion } = await db.transaction(async (tx) => {
+    const { created, nextVersion } = await portalSettingsTransaction(req, async (tx) => {
       await lockSpecKey(tx, key);
       const [maxRow] = await tx
         .select({ version: portalAdapterSpecsTable.version })
@@ -5203,7 +5181,7 @@ router.patch(
     const targetVersion = body.enableVersion ?? body.rollbackTo;
     let mutation;
     try {
-      mutation = await db.transaction(async (tx) => {
+      mutation = await portalSettingsTransaction(req, async (tx) => {
         await lockSpecKey(tx, key);
         const versions = await tx
           .select()
