@@ -47,6 +47,7 @@ let insertFailure = false;
 let receiptFailure = false;
 let receiptNoop = false;
 let smtpReceipt: Row | undefined;
+let acceptedRecipient = recipient;
 let approved = true;
 let disabledOnTransport = false;
 let loseClaimOnTransport = false;
@@ -65,11 +66,12 @@ mock.method(db, "select", () => ({ from: (table: unknown) => {
   return { limit: async () => result, where: () => ({ limit: async () => result, then: (resolve: any) => Promise.resolve(result).then(resolve) }),
     then: (resolve: any) => Promise.resolve(result).then(resolve) };
 } }));
+const renderMessage = nodemailer.createTransport({ streamTransport:true, buffer:true, newline:"unix", disableFileAccess:true, disableUrlAccess:true });
 mock.method(nodemailer, "createTransport", (options: unknown) => {
   smtpOptions = options;
   if (disabledOnTransport) process.env.EMAIL_DELIVERY_DISABLED = "true";
   if (loseClaimOnTransport) { rows[0].status = "unknown"; rows[0].claim_token = null; }
-  return { close() {}, async sendMail(value: Row) { sends.push(value); if (smtpFailure) throw smtpFailure; return smtpReceipt || { accepted: [recipient], rejected: [], messageId: value.messageId, response: "250 2.0.0 TEST accepted" }; } };
+  return { close() {}, async sendMail(value: Row) { sends.push(value); if (smtpFailure) throw smtpFailure; return smtpReceipt || { accepted: [acceptedRecipient], rejected: [], messageId: value.messageId, response: "250 2.0.0 TEST accepted" }; } };
 });
 mock.method(pool, "query", async (sql: string, args: any[] = []) => {
   queries.push(sql);
@@ -125,6 +127,7 @@ mock.method(pool, "query", async (sql: string, args: any[] = []) => {
 });
 
 beforeEach(() => {
+  acceptedRecipient = recipient;
   linkActive = true;
   mismatchedPdf=false;revoked=false;
   delete process.env.SIGNED_CONTRACT_DELIVERY_MODE;
@@ -166,6 +169,32 @@ test("resend refuses an expired, replaced or consumed proof at handoff",async()=
   assert.equal(await email.sendRegistrationVerification(recipient,"c".repeat(43),true),false);
   assert.equal(sends.length,0);
   assert.equal(rows[0].delivery_error_code,"VERIFICATION_LINK_INACTIVE");
+});
+test("staging MIME rendering preserves the exact link in both formats without contacting a relay", async()=>{
+  const env = { ...process.env };
+  try {
+    Object.assign(process.env,{
+      BASE_URL:"https://staging.findandstudy.com", APP_BASE_URL:"https://staging.findandstudy.com",
+      WORK_PIPELINES_ENV:"staging",RELEASE_ID:"staging-20261215T150220Z-3a234f97be3d-guard",
+      DATABASE_URL:"postgresql://fas_app@db/fasos_staging",ALLOW_LIVE_INTEGRATIONS:"false",
+      BACKGROUND_JOBS_ENABLED:"false",EMAIL_DELIVERY_DISABLED:"false",
+    });
+    acceptedRecipient="applicant@staging.findandstudy.com";
+    for (const retry of [false,true]){
+      const token=(retry?"r":"f").repeat(43);
+      assert.equal(await email.sendRegistrationVerification(acceptedRecipient,token,retry),true);
+      const message=sends[retry?1:0];
+      const rendered=await renderMessage.sendMail({...message});
+      const mime=rendered.message.toString("utf8").replace(/=\r?\n/g,"");
+      assert.match(mime,/Content-Type: text\/plain/i);
+      assert.equal(/Content-Type: text\/html/i.test(mime),!retry);
+      assert.ok(mime.includes("https://staging.findandstudy.com/api/auth/verify-email-token/"+token));
+      assert.ok(!mime.includes("apply.findandstudy.com"));
+    }
+  } finally {
+    for (const key of Object.keys(process.env)) if (!(key in env)) delete process.env[key];
+    Object.assign(process.env,env);
+  }
 });
 test("a relay rejection does not confirm a verification email",async()=>{
   smtpFailure=Object.assign(new Error("rejected"),{code:"EENVELOPE",responseCode:550});

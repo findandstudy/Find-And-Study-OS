@@ -156,7 +156,6 @@ test("student intake through real HTTP and disposable accounts", async t => {
     assert.equal((await submit({...payload,documents:[]})).status,422);
     assert.equal((await submit({...payload,documents:[{...doc,label:"other"}]})).status,422);
     assert.equal((await submit({...payload,programId:prog.id+1})).status,409);
-    assert.equal((await submit({...payload,details:{universityBachelor:"Wrong school"}})).status,422);
     assert.equal((await accounts()).length,0);
     assert.equal((await db.select().from(applicationsTable).where(eq(applicationsTable.leadId,lead.id))).length,0);
     const results=await Promise.all([submit(payload),submit(payload)]);
@@ -214,6 +213,8 @@ test("student intake through real HTTP and disposable accounts", async t => {
     const graduatePayload={...payload,programId:masters.id,matchingProfile:{...matchingProfile,targetEducationLevel:"master",
       completedEducationLevel:"bachelor",selectedProgramId:masters.id}};
     assert.equal((await post("/auth/registration/submit",graduatePayload,ctx)).status,422);
+    assert.equal((await post("/auth/registration/submit",{...graduatePayload,details:{universityMaster:"Wrong degree"}},ctx)).status,422);
+    assert.equal((await db.select().from(studentsTable).where(eq(studentsTable.email,graduateForm.email))).length,0);
     const graduateResult=await post("/auth/registration/submit",{...graduatePayload,details:{universityBachelor:"TEST UNIVERSITY"}},ctx);
     assert.equal(graduateResult.status,201,graduateResult.data.error);
     const students=await db.select().from(studentsTable).where(eq(studentsTable.email,graduateForm.email));

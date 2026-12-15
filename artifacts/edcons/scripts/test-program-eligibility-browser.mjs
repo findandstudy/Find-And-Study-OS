@@ -13,8 +13,8 @@ const base=`http://127.0.0.1:${server.address().port}`,browser=await chromium.la
 await mkdir("/tmp/program-eligibility-browser",{recursive:true});
 const selected={id:101,name:"TEST Computer Engineering",universityName:"TEST University",country:"Türkiye",countryCode:"TR",language:"English",field:"Engineering",academicStatus:"not_met",status:"review_required",reasons:[{code:"grade_not_met",outcome:"fail"}]};
 const alternative={...selected,id:102,universityName:"TEST Alternative",academicStatus:"met",status:"compatible",city:"Istanbul",fee:10100,currency:"USD",feeType:"Per Year",reasons:[]};
-try{for(const locale of ["en","tr"])for(const width of [1440,768,390,414]){
- const graduate=width===768 || width===414,manualOnly=width===414;
+try{for(const locale of ["en","tr"])for(const width of [1440,768,390,414,375]){
+ const fallback=width===375,graduate=width===768 || width===414 || fallback,manualOnly=width===414;
  const schoolKey=graduate?"universityBachelor":"highSchool";
  const labels=graduate?["bachelor_certificate","bachelor_transcript","passport","photograph","cv","recommendation_letter","language_score"]:["cv"];
  const groupSizes=[];
@@ -54,6 +54,7 @@ try{for(const locale of ["en","tr"])for(const width of [1440,768,390,414]){
    groupSizes.push(command.documents.length);
    assert.ok(command.documents.length<=5);
    body={extracted:reads===1?{firstName:"Test",lastName:"Example",highSchool:"Synthetic school"}:{universityBachelor:"Synthetic university"}};
+   if(fallback && reads===2){status=503;body={error:"PROVIDER_ERROR_MUST_NOT_APPEAR"};}
  }
  else if(url.pathname==="/api/public/student-registration/matches"){
   const input=route.request().postDataJSON();requests.push(input);assert.equal(input.nationalityCode,"TR");
@@ -128,12 +129,17 @@ try{for(const locale of ["en","tr"])for(const width of [1440,768,390,414]){
  else {
    const consent=page.getByTestId("document-ai-disclosure").getByRole("checkbox");await consent.check();
    await analyze.click();
+   if(fallback){
+     await page.getByText(copy.studentIntake.analysisFailed,{exact:true}).waitFor();
+     assert.ok(!(await page.locator("body").innerText()).includes("PROVIDER_ERROR_MUST_NOT_APPEAR"));
+     await manual.click();
+   }
  }
  await page.getByRole("heading",{name:copy.apply.stepReview,exact:true}).waitFor();
  assert.deepEqual(groupSizes,manualOnly?[]:graduate?[5,1]:[1]);
- if(!manualOnly)assert.equal(await page.locator("#review-firstName").inputValue(),"TEST");
+ assert.equal(await page.locator("#review-firstName").inputValue(),manualOnly||fallback?"STUDENT":"TEST");
  await page.locator("#review-firstName").fill("Edited");
- assert.equal(await page.locator("#registration-"+schoolKey).inputValue(),manualOnly?"":graduate?"Synthetic university":"Synthetic school");
+ assert.equal(await page.locator("#registration-"+schoolKey).inputValue(),manualOnly||fallback?"":graduate?"Synthetic university":"Synthetic school");
  if(graduate){
    assert.equal(await page.locator("#registration-highSchool").count(),0);
    assert.equal(await page.locator('label[for="registration-universityBachelor"]').innerText(),copy.account.universityBachelor);
