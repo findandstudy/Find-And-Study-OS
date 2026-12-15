@@ -1,0 +1,45 @@
+/* Bundled only with the lazy-loaded registration flow. */
+.registration-wide { max-width: 1680px; }
+.registration-wordmark { max-width: 50vw; }
+.registration-stage-label { max-width: 8rem; overflow-wrap: anywhere; }
+.registration-country-list { max-height: min(30dvh, 22rem); }
+.registration-filter-sheet { max-height: 88dvh; }
+.registration-filter-footer { padding-bottom: env(safe-area-inset-bottom); }
+.registration-filter-options { max-width: min(26rem, 90vw); }
+.registration-degree { max-width: 34%; }
+.registration-filters { display: none; }
+
+@media (min-width: 40rem) {
+  .registration-toolbar { grid-template-columns: minmax(0, 1fr) auto; }
+  .registration-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (width < 48rem) {
+  .registration-stage-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+@media (min-width: 64rem) {
+  .registration-results { grid-template-columns: clamp(16.5rem, 21vw, 18rem) minmax(0, 1fr); }
+  .registration-filters {
+    display: block;
+    position: sticky;
+    top: 1rem;
+    max-height: calc(100dvh - 2rem);
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+  }
+  .registration-detail { grid-template-columns: minmax(0, 1.85fr) minmax(20rem, 1fr); }
+  .registration-review { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
+  .registration-summary { position: sticky; top: 1.25rem; }
+}
+
+@media (min-width: 86.25rem) {
+  .registration-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}

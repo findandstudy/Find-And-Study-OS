@@ -24,7 +24,7 @@ function Picker({id,label,all,value,items,onChange}:{
     <Label htmlFor={id}>{label}</Label>
     <Select dir={dir} value={value ? "v:"+value : "all"} onValueChange={v=>onChange(v==="all"?"":v.slice(2))}>
       <SelectTrigger className="min-h-11 bg-background" id={id}><SelectValue /></SelectTrigger>
-      <SelectContent position="popper" className="max-h-72 max-w-[min(26rem,90vw)]">
+      <SelectContent position="popper" className="max-h-72 registration-filter-options">
         <SelectItem value="all">{all}</SelectItem>
         {items.map(([key,text])=><SelectItem key={key} className="whitespace-normal [overflow-wrap:anywhere]" value={"v:"+key}>{text}</SelectItem>)}
       </SelectContent>
@@ -46,7 +46,7 @@ function Controls({filters:f,options:o,update}:Props) {
       <legend className="flex items-center gap-2 bg-card pe-2 text-sm font-semibold">
         <Globe2 className="size-4 text-primary" aria-hidden/>{t("registrationBrowse.destinations")}
       </legend>
-      <div className="max-h-[min(30dvh,22rem)] space-y-0.5 overflow-y-auto overscroll-contain pe-1">
+      <div className="registration-country-list space-y-0.5 overflow-y-auto overscroll-contain pe-1">
         {countryOptions.map(({name,code,count})=>{
           const selected=f.countries.includes(code);
           return <button key={code} type="button" aria-pressed={selected} disabled={!selected && f.countries.length>=20}
@@ -95,7 +95,7 @@ export function FilterPanel(props:Props) {
   },[]);
   const title=<><SlidersHorizontal className="size-4 shrink-0 text-primary"/>{t("workPipelines.filters")}</>;
   return <>
-    <aside className="hidden min-w-0 rounded-2xl border bg-card p-5 shadow-sm lg:sticky lg:top-4 lg:block lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto">
+    <aside className="registration-filters min-w-0 rounded-2xl border bg-card p-5 shadow-sm">
       <h2 className="mb-5 flex items-center gap-2 font-semibold">{title}</h2>
       {!open && <Controls {...props}/>}
     </aside>
@@ -103,10 +103,10 @@ export function FilterPanel(props:Props) {
       <SheetTrigger asChild><Button variant="outline" type="button" id="match-filters" className="min-h-11 gap-2 bg-card lg:hidden">
         {title}{count>0&&<span className="rounded-full bg-primary px-2 text-xs text-primary-foreground">{count}</span>}
       </Button></SheetTrigger>
-      <SheetContent dir={dir} side="bottom" className="flex max-h-[88dvh] flex-col rounded-t-2xl bg-card p-5 sm:mx-auto sm:max-w-lg">
+      <SheetContent dir={dir} side="bottom" className="flex registration-filter-sheet flex-col rounded-t-2xl bg-card p-5 sm:mx-auto sm:max-w-lg">
         <SheetTitle className="flex items-center gap-2 px-4">{title}</SheetTitle>
         <div className="min-h-0 overflow-y-auto overscroll-contain px-1 pb-2">{open&&<Controls {...props}/>}</div>
-        <div className="flex shrink-0 items-center gap-2 border-t pt-3 pb-[env(safe-area-inset-bottom)]">
+        <div className="flex shrink-0 items-center gap-2 border-t pt-3 registration-filter-footer">
           <Button variant="ghost" type="button" className="min-h-11 flex-1 whitespace-normal" onClick={props.clear}>{t("programs.clearFilters")}</Button>
           <SheetClose asChild><Button type="button" disabled={invalidPrice(props.filters)} className="min-h-11 flex-1">{t("common.done")}</Button></SheetClose>
         </div>

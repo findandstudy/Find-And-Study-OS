@@ -14,6 +14,8 @@ import { RegistrationDetails } from "./RegistrationDetails";
 import { RegistrationVerificationLink } from "./RegistrationVerificationLink";
 import { StudentMatchingOnboarding, type StudentMatchingProfile, type ProgramMatch } from "./StudentMatchingOnboarding";
 
+import "./registrationWide.css";
+
 function RegistrationSteps({step}:{step:number}) {
   const {t}=useI18n();
   const steps=["dashboard.account","account.education","nav.programs","apply.stepDocuments","apply.stepReview"];
@@ -25,7 +27,7 @@ function RegistrationSteps({step}:{step:number}) {
         <span className={`grid size-7 shrink-0 place-items-center rounded-full text-xs font-bold sm:size-8 ${current ? "bg-primary text-primary-foreground ring-4 ring-primary/10" : done ? "bg-primary/10 text-primary" : "border bg-card"}`}>
           {done ? <Check className="size-4" aria-hidden/> : i+1}
         </span>
-        <span className="sr-only md:not-sr-only md:max-w-32 md:[overflow-wrap:anywhere]">{t(key)}</span>
+        <span className="registration-stage-label">{t(key)}</span>
       </li>;
     })}
   </ol>;
@@ -134,7 +136,7 @@ export default function CandidateApplication({candidate,intent,onSignIn,onExpand
         </div>:<Button className="w-full" onClick={refresh}>{tr?"Profilime git":"Go to my profile"}</Button>}
       </div> : profile && draft &&
         <form onSubmit={submit} className="space-y-4">
-          <fieldset className="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]" disabled={saving}>
+          <fieldset className="grid min-w-0 items-start gap-5 registration-review" disabled={saving}>
             <div className="min-w-0 rounded-xl border bg-muted/30 p-4">
             <ul className="space-y-3">{Object.values(draft.docs).map(doc=><li key={doc.key} className="flex min-w-0 items-center gap-2 text-sm">
               <FileCheck2 className="size-4 shrink-0 text-primary"/><span className="truncate">{doc.label} · {doc.file.name}</span></li>)}</ul>

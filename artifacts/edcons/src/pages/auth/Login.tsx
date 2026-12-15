@@ -547,9 +547,9 @@ export default function Login() {
       </div>
 
       <div className={wide ? "relative min-w-0 flex-1 bg-muted/35 pb-10" : "relative flex min-w-0 flex-1 items-center justify-center bg-background px-4 pb-8 pt-16 sm:px-8"}>
-        {wide && <header className="flex h-[72px] items-center border-b bg-card px-4 sm:px-8">
-          {logoSrc ? <img src={logoSrc} alt={companyName} className="h-10 max-w-[48vw] object-contain" /> :
-            <span className="max-w-[54vw] truncate font-display text-xl font-bold text-primary">{companyName}</span>}
+        {wide && <header className="flex h-18 items-center border-b bg-card px-4 sm:px-8">
+          {logoSrc ? <img src={logoSrc} alt={companyName} className="h-10 registration-wordmark object-contain" /> :
+            <span className="registration-wordmark truncate font-display text-xl font-bold text-primary">{companyName}</span>}
           <span className="ms-6 hidden border-s ps-6 text-sm font-semibold text-muted-foreground sm:block">{t("login.studentRegistration")}</span>
         </header>}
         <div
@@ -590,7 +590,7 @@ export default function Login() {
         </div>
 
         <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className={wide
-          ? "mx-auto w-full min-w-0 max-w-[1680px] px-4 sm:px-6 lg:px-8" : "min-w-0 w-full max-w-md"}>
+          ? "mx-auto w-full min-w-0 registration-wide px-4 sm:px-6 lg:px-8" : "min-w-0 w-full max-w-md"}>
           <button
             type="button"
             onClick={() => setLocation(localePath("/"))}

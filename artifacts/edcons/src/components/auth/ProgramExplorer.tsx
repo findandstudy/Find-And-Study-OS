@@ -176,7 +176,7 @@ export default function ProgramExplorer({initial,profile,draft,onStep,onChangeCh
         </div>
         <p className="text-sm text-muted-foreground">{t("registrationBrowse.disclaimer")}</p>
         {list.limited && <p className="text-xs text-muted-foreground">{t("registrationBrowse.limited")}</p>}
-        <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
+        <div className="grid gap-3 registration-toolbar">
           <div className="relative">
             <Search className="pointer-events-none absolute start-4 top-1/2 size-5 -translate-y-1/2 text-muted-foreground"/>
             <Input type="search" id="match-search" className="h-12 bg-card ps-12" maxLength={120}
@@ -193,10 +193,10 @@ export default function ProgramExplorer({initial,profile,draft,onStep,onChangeCh
           </label>
         </div>
         <ActiveFilters {...controls}/>
-        <div className="grid min-w-0 items-start gap-5 lg:grid-cols-[16.5rem_minmax(0,1fr)] xl:grid-cols-[18rem_minmax(0,1fr)]">
+        <div className="grid min-w-0 items-start gap-5 registration-results">
           <FilterPanel {...controls}/>
           <div className="min-w-0 space-y-5" aria-busy={list.loading}>
-            <div data-testid="program-grid" className="grid min-w-0 gap-4 sm:grid-cols-2 min-[1380px]:grid-cols-3">
+            <div data-testid="program-grid" className="grid min-w-0 gap-4 registration-cards">
               {list.programs.map(program=><RegistrationCard key={program.id} p={program} onOpen={open} disabled={disabled}/>)}
             </div>
             {invalid ? <p role="status">{t("registrationBrowse.invalidRange")}</p> :
@@ -216,8 +216,8 @@ export default function ProgramExplorer({initial,profile,draft,onStep,onChangeCh
         </div>
       </div>}
     {documentProgram && <div hidden={!documents}>
-      <div className="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
-        <aside className="min-w-0 space-y-4 rounded-2xl border bg-card p-5 shadow-sm lg:sticky lg:top-5">
+      <div className="grid min-w-0 items-start gap-5 registration-review">
+        <aside className="min-w-0 space-y-4 rounded-2xl border bg-card p-5 shadow-sm registration-summary">
           <University p={documentProgram}/>
           <h2 className="text-xl font-bold">{documentProgram.name}</h2>
           <ProgramCosts p={documentProgram}/>

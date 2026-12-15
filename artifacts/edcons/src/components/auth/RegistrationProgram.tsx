@@ -23,7 +23,7 @@ export function University({p}:{p:Program}) {
         <MapPin className="size-3.5 shrink-0" aria-hidden/>{[p.city,p.country].filter(Boolean).join(", ")}
       </p>
     </div>
-    {p.degree && <span className="max-w-[34%] rounded-md bg-primary/10 px-2 py-1 text-xs font-semibold text-primary">{p.degree}</span>}
+    {p.degree && <span className="registration-degree rounded-md bg-primary/10 px-2 py-1 text-xs font-semibold text-primary">{p.degree}</span>}
   </div>;
 }
 
@@ -158,7 +158,7 @@ export function ProgramDetail({preview,p,info,loading,limited,onOpen,onDocuments
   const requirements=lines.filter(line=>!(/^(campus|mode):/i.test(line)||(/^country:/i.test(line)&&value("country")===p.country)));
   const reasons=[...new Set(assessment.reasons.filter(r=>r.outcome!=="pass").map(r=>explain(r.code,t)))];
   const language=Array.isArray(p.languageRequirements)?p.languageRequirements.filter(l=>typeof l?.test==="string" && typeof l.overall==="number").map(l=>l.test+" "+l.overall.toLocaleString(lang)).join(", "):null;
-  return <section aria-label={t("registrationBrowse.preview")} className="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1.85fr)_minmax(20rem,1fr)]">
+  return <section aria-label={t("registrationBrowse.preview")} className="grid min-w-0 items-start gap-5 registration-detail">
     <div className="min-w-0 space-y-5">
       <article className="space-y-5 rounded-2xl border bg-card p-5 shadow-sm sm:p-7">
         <University p={p}/>
@@ -192,7 +192,7 @@ export function ProgramDetail({preview,p,info,loading,limited,onOpen,onDocuments
         {limited && <p className="text-sm text-muted-foreground">{t("registrationBrowse.limited")}</p>}
       </section>}
     </div>
-    <aside className="min-w-0 space-y-5 rounded-2xl border bg-card p-5 shadow-sm lg:sticky lg:top-5 lg:p-6">
+    <aside className="min-w-0 space-y-5 rounded-2xl border bg-card p-5 shadow-sm registration-summary lg:p-6">
       <ProgramCosts p={p}/>
       <div className="space-y-4 border-t pt-4">
         <Fit decision={assessment.decision} academic={assessment.academicStatus}/>

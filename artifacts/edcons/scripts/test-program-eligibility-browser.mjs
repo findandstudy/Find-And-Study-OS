@@ -107,9 +107,14 @@ try{for(const locale of ["en","tr"])for(const width of [1440,768,390,414,375]){
  const exam=page.locator('select').filter({has:page.locator('option[value="__none__"]')});
  await exam.selectOption({label:locale==="tr"?"Henüz girmedim":"Not taken yet"});
  await find.click();
- await page.getByText(copy.registrationBrowse.limited,{exact:true}).waitFor();
  await page.locator('[aria-current="step"]').getByText(copy.nav.programs,{exact:true}).waitFor({state:"attached"});
  const grid=page.getByTestId("program-grid");
+ await grid.waitFor();
+ const limited=page.getByText(copy.registrationBrowse.limited,{exact:true});
+ if(paged) {
+   assert.equal(await limited.count(),0);
+   await page.getByRole("heading",{name:new RegExp(copy.registrationBrowse.programs)}).getByText("3",{exact:true}).waitFor();
+ } else await limited.waitFor();
  assert.equal(await grid.evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(" ").length),width>=1380?3:width>=640?2:1);
  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
  if(width>=1024) assert((await grid.boundingBox()).width>width*0.65);
@@ -136,7 +141,7 @@ try{for(const locale of ["en","tr"])for(const width of [1440,768,390,414,375]){
    assert.equal(last.browseSearch,"zzz 104");assert.equal(last.cards.offset,0);
  } else assert.equal(requests.length,1);
  assert.equal(requests[0].languageTest,undefined);assert.equal(requests[0].languageOverall,undefined);
- await page.getByRole("heading",{name:/Suggested programs|Önerilen programlar/i}).locator("..").getByRole("button").click();
+ await page.getByRole("heading",{name:new RegExp(copy.registrationBrowse.programs)}).locator("..").getByRole("button").click();
  assert.equal(await search.inputValue(),"");
  const choose=locale==="tr"?"Seç":"Choose";
  await page.locator("#program-info-101").click();
