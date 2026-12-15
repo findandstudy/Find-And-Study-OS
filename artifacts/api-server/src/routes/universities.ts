@@ -1217,7 +1217,7 @@ class TranslationConflict extends Error {
 }
 
 async function changeTranslation<T>(req: Request, res: Response, action: string, id: number | undefined,
-  operation: (client: PoolClient) => Promise<{ result:T; receipt:object }>, invalidate = false) {
+  operation: (client: PoolClient) => Promise<{ result:T; receipt:object }>, afterCommit?: () => void) {
   const client = await pool.connect();
   let discard = false;
   let committed = false;
@@ -1235,10 +1235,7 @@ async function changeTranslation<T>(req: Request, res: Response, action: string,
     await lockActorGrants(tx,req,required);
     await client.query("COMMIT");
     committed = true;
-    if (invalidate) {
-      invalidatePublicCatalogRenderCache({ entityType: "catalog" });
-      invalidatePublicWebDiscoveryCache();
-    }
+    afterCommit?.();
     res.json(result);
   } catch (error) {
     if (!committed) discard = await discardAfterRollback(client);
@@ -1350,7 +1347,10 @@ router.put("/programs/:id/translations/:locale", requireAuth, requireRole(...MAN
     ]);
     if (result.rowCount !== 1) throw new TranslationConflict(409, "Translation is currently processing");
     return { result:{ programId: id, locale, status:"published", isManual:true }, receipt:{locale} };
-  }, true);
+  }, () => {
+    invalidatePublicCatalogRenderCache({ entityType: "catalog" });
+    invalidatePublicWebDiscoveryCache();
+  });
 });
 
 router.patch("/programs/:id", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {

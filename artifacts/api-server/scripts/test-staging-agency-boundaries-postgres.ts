@@ -1066,6 +1066,51 @@ test("staging access boundaries with disposable organisations and sessions", asy
     } finally { client.release(); }
   });
 
+  await t.test("portal cancellation locks active parents and authority, excludes other scopes and rolls back with the receipt", async () => {
+    const { portalSubmissionsTable: queue } = await import("@workspace/db");
+    const editor = await actor("staff");
+    const [localCase,awayCase]=await db.insert(applicationsTable).values([
+      {studentId:mine.id,assignedToId:editor.id,branchId:local.id},
+      {studentId:foreign.id,assignedToId:editor.id,branchId:away.id},
+    ]).returning();
+    const item = (p:typeof localCase) => ({ applicationId:p.id,studentId:p.studentId,universityKey:"test-"+randomUUID(),universityName:"TEST",enqueuedBy:editor.id });
+    const [single,ready,other,tenant,running,mixed]=await db.insert(queue).values([
+      item(localCase),item(localCase),item(awayCase),{...item(localCase),organizationId:777},
+      {...item(localCase),status:"running" as const},{...item(localCase),studentId:foreign.id},
+    ]).returning();
+    const status = async(id:number)=>(await db.select({status:queue.status}).from(queue).where(eq(queue.id,id)))[0].status;
+    const cancel = (id:number)=>request(editor,"/portal-submissions/"+id+"/cancel","POST",{});
+    const bulk=()=>request(editor,"/portal-submissions/bulk-cancel","POST",{ids:[ready.id,other.id,tenant.id,running.id,mixed.id]});
+    for (const row of [other,tenant,mixed]) assert.equal((await cancel(row.id)).status,404);
+    assert.equal((await cancel(running.id)).status,409);
+    const name="test_portal_editor_"+editor.id;
+    await pool.query("CREATE FUNCTION "+name+"() RETURNS trigger LANGUAGE plpgsql AS $deny$ BEGIN "+
+      "UPDATE users SET permission_overrides='{\"applications.edit\":false}'::jsonb WHERE id=NEW.user_id; RETURN NEW; END $deny$");
+    try {
+      await pool.query("CREATE TRIGGER "+name+" BEFORE INSERT ON audit_logs FOR EACH ROW WHEN "+
+        "(NEW.user_id="+editor.id+" AND NEW.action IN ('cancel_portal_submission','bulk_cancel_portal_submissions')) EXECUTE FUNCTION "+name+"()");
+      assert.equal((await cancel(single.id)).status,403);
+      assert.equal((await bulk()).status,403);
+      assert.equal(await status(single.id),"queued");
+      assert.equal(await status(ready.id),"queued");
+      assert.equal((await pool.query("SELECT 1 FROM audit_logs WHERE user_id=$1 AND action IN ('cancel_portal_submission','bulk_cancel_portal_submissions')",[editor.id])).rowCount,0);
+    } finally {
+      await pool.query("DROP TRIGGER IF EXISTS "+name+" ON audit_logs");
+      await pool.query("DROP FUNCTION "+name+"()");
+    }
+    const attempts=await Promise.all([cancel(single.id),cancel(single.id)]);
+    assert.deepEqual(attempts.map(result=>result.status).sort(),[200,409]);
+    const result=await bulk();
+    assert.equal(result.status,200);
+    assert.deepEqual(result.data.ids,[ready.id]);
+    for (const row of [single,ready]) assert.equal(await status(row.id),"canceled");
+    for (const row of [other,tenant,mixed]) assert.equal(await status(row.id),"queued");
+    assert.equal(await status(running.id),"running");
+    const receipt = await pool.query("SELECT action,changes FROM audit_logs WHERE user_id=$1 AND action IN ('cancel_portal_submission','bulk_cancel_portal_submissions')",[editor.id]);
+    assert.equal(receipt.rowCount,2);
+    assert.deepEqual(JSON.parse(receipt.rows.find(row=>row.action==='bulk_cancel_portal_submissions').changes),{requestedCount:5,canceled:[ready.id]});
+  });
+
   await t.test("portal commands require current admin authority and a matching job receipt, never a passive GET", async () => {
     const {portalUniversitiesTable,portalWorkerJobsTable,sessionsTable} = await import("@workspace/db");
     const {recordPortalWorkerHeartbeat,claimNextPortalWorkerJob,assertCurrentPortalCommand,

@@ -935,7 +935,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/portalAutomation.ts",
-      "sha256": "6e13d7d3047f4fb6579db1748a29abd015968ea5902ddffa4b61c6c8e321428a",
+      "sha256": "3696ee63ca51ee3b6fb87117408fe850b0e0a371225c099ecca0b4b94e044302",
       "routeRegistrations": 45,
       "requireAuth": 46,
       "requireRole": 39,
@@ -1310,7 +1310,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/universities.ts",
-      "sha256": "98cc941dfe39d600a69b674fe9420865deae1e174943aac2d438fa72253742eb",
+      "sha256": "ccfbb62043698eaf6e5bafe91109c980a3b4893b6e97fae638bf2b535cc066e1",
       "routeRegistrations": 27,
       "requireAuth": 21,
       "requireRole": 18,

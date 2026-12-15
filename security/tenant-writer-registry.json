@@ -1078,11 +1078,12 @@
     {
       "path": "artifacts/api-server/src/lib/programTranslationWorker.ts",
       "ownership": "external_integration",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Catalog & Content",
       "externalPilot": "quarantine",
-      "note": "Default-off translation worker calls an external AI provider and commits only source-hash-matched results; provider activation remains quarantined."
+      "note": "The legacy catalogue worker cannot claim work, call the provider or publish before a draft-only principal and human review are implemented. The old environment flag cannot authorize it. Staging verifies the hold and that manual editing survives retries. The provider and external pilot stay quarantined.",
+      "reviewSha256": "59b2a0675c49f2570043e7c4394131b24edd5cb2ddd1231cf3d678ca7ac3cdb0"
     },
     {
       "path": "artifacts/api-server/src/lib/publicCatalogInvalidationBus.ts",
@@ -2252,11 +2253,12 @@
     {
       "path": "artifacts/api-server/src/workers/programTranslationWorker.ts",
       "ownership": "external_integration",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Catalog & Content",
       "externalPilot": "quarantine",
-      "note": "Dedicated default-off worker bootstrap; external provider activation remains quarantined."
+      "note": "Dedicated worker exits before polling even if an old deployment flag requests automatic publication. Staging verified the bootstrap denial, unchanged queue and human editor path. No external activation is authorized.",
+      "reviewSha256": "d05a4e5ef35c27a3ac27c9a1621c6bcc37a77831e1af3b043f61044d524ba86d"
     },
     {
       "path": "artifacts/api-server/src/workers/socialPublicationWorker.ts",

@@ -1,3 +1,4 @@
+import { recordScope } from "../lib/sensitiveRecordAccess";
 import { portalFanoutAuthority, lockFanoutDestination } from "../lib/portalFanoutScope";
 import { queuePortalCommand, portalSettingsTransaction } from "../lib/portalManagementCommands";
 import { lockWriteActor, handleWriteAuthorityError, WriteAuthorityChanged } from "../lib/writeAuthority";
@@ -11,6 +12,7 @@ import { z } from "zod";
 import {
   db,
   applicationsTable,
+  branchesTable,
   studentsTable,
   programsTable,
   universitiesTable,
@@ -136,6 +138,78 @@ import {
 
 const router: IRouter = Router();
 
+type QueueTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+type PortalRequest = import("express").Request;
+const queueRevision = sql<string>`"portal_submissions".xmin::text`;
+
+// The worker may claim a submission while an operator reviews the preflight.
+// Capture its row version before preflight, then bind that version, both CRM
+// parents, the current assignment and the direct session to the same commit.
+async function lockQueueApplications(tx: QueueTransaction, req: PortalRequest, applicationIds: number[]) {
+  const actor = req.user;
+  if (!actor || !STAFF_ROLES.includes(actor.role)) throw new WriteAuthorityChanged();
+  const grants = await lockWriteActor(tx, req, ["applications.view", "applications.edit"]);
+  const ids = [...new Set(applicationIds)];
+  if (!ids.length) return [];
+  const branches = actor.role === "super_admin" ? null : actor.branchId ? [actor.branchId] : [];
+  const rows = await tx.select({
+    id: applicationsTable.id, studentId: applicationsTable.studentId,
+    programId: applicationsTable.programId, universityId: applicationsTable.universityId,
+  }).from(applicationsTable)
+    .innerJoin(studentsTable, and(eq(studentsTable.id, applicationsTable.studentId),
+      isNull(studentsTable.deletedAt), eq(studentsTable.branchId, applicationsTable.branchId)))
+    .innerJoin(branchesTable, and(eq(branchesTable.id, applicationsTable.branchId), isNull(branchesTable.archivedAt)))
+    .where(and(inArray(applicationsTable.id, ids), recordScope(applicationsTable, actor.id, branches, grants)))
+    .orderBy(asc(applicationsTable.id)).for("share");
+  if (rows.length !== ids.length) throw new WriteAuthorityChanged();
+  return rows;
+}
+
+async function changeQueueRows(req: PortalRequest, rows: { id:number; revision:string }[],
+  action:"cancel"|"retry", requested?: number[]) {
+  const candidates = new Map(rows.map(row => [row.id,row.revision]));
+  if (!candidates.size) return [];
+  return db.transaction(async tx => {
+    const user = req.user!;
+    await lockWriteActor(tx, req, ["applications.view", "applications.edit"]);
+    const locked = await tx.select({
+      id:portalSubmissionsTable.id, revision:queueRevision, applicationId:portalSubmissionsTable.applicationId,
+      studentId:portalSubmissionsTable.studentId,
+    }).from(portalSubmissionsTable).where(and(
+      inArray(portalSubmissionsTable.id, [...candidates.keys()]),
+      isNull(portalSubmissionsTable.organizationId), isNull(portalSubmissionsTable.deletedAt),
+      isNull(portalSubmissionsTable.providerCommittedAt),
+      action === "cancel" ? eq(portalSubmissionsTable.status, "queued") :
+        inArray(portalSubmissionsTable.status, ["failed","canceled","dry_run"]),
+    )).orderBy(asc(portalSubmissionsTable.id)).for("update");
+    const current = locked.filter(row=>candidates.get(row.id)===row.revision);
+    if (!current.length) return [];
+    const targets = current.map(row=>row.applicationId);
+    const parents = await lockQueueApplications(tx,req,targets);
+    const students = new Map(parents.map(row=>[row.id,row.studentId]));
+    if (current.some(row=>row.studentId!==null && students.get(row.applicationId)!==row.studentId))
+      throw new WriteAuthorityChanged();
+    const changed = await tx.update(portalSubmissionsTable).set(action === "cancel" ?
+      {status:"canceled", updatedAt:new Date()} : {
+        status:"queued", lockedAt:null, lockedBy:null, error:null, attempts:0,
+        meta: sql`coalesce(${portalSubmissionsTable.meta}, '{}'::jsonb) || '{"manual":true}'::jsonb`,
+        resultJson: sql`coalesce(${portalSubmissionsTable.resultJson}, '{}'::jsonb) - 'aiGuardian'`,
+      }).where(inArray(portalSubmissionsTable.id,current.map(row=>row.id))).returning({id:portalSubmissionsTable.id});
+    const ids = changed.map(row=>row.id);
+    if (ids.length !== current.length) throw new WriteAuthorityChanged();
+    if (requested) {
+      await writeAuditInTransaction(tx,user.id,"bulk_"+action+"_portal_submissions","portal_submission",
+        undefined, { requestedCount:requested.length, [action==="cancel"?"canceled":"retried"]:ids },req.ip);
+    } else {
+      await writeAuditInTransaction(tx,user.id,action+"_portal_submission","portal_submission",ids[0],{},req.ip);
+    }
+    await lockQueueApplications(tx,req,targets);
+    return ids;
+  });
+}
+
+
+
 // ---------------------------------------------------------------------------
 // Shared schemas
 // ---------------------------------------------------------------------------
@@ -176,6 +250,7 @@ router.post(
     const [app] = await db
       .select({
         id: applicationsTable.id,
+        programId: applicationsTable.programId,
         studentId: applicationsTable.studentId,
         universityId: applicationsTable.universityId,
       })
@@ -290,6 +365,9 @@ router.post(
       await tx.execute(
         sql`select pg_advisory_xact_lock(${app.id}, hashtext(${intent.targetIdentitySha256}))`,
       );
+      const [live] = await lockQueueApplications(tx,req,[app.id]);
+      if (live.studentId !== app.studentId || live.universityId !== app.universityId || live.programId !== app.programId)
+        throw new WriteAuthorityChanged();
       const [active] = await tx
         .select({ id: portalSubmissionsTable.id })
         .from(portalSubmissionsTable)
@@ -354,6 +432,9 @@ router.post(
           meta: { manual: true, preflight, ...(routingMeta ?? {}) },
         })
         .returning();
+      await writeAuditInTransaction(tx, user.id, "enqueue_portal_submission", "portal_submission", inserted.id,
+        { requestedUniversityKey:universityKey, universityKey:finalUniversityKey, mode },req.ip);
+      await lockQueueApplications(tx,req,[app.id]);
       return { kind: "inserted" as const, row: inserted };
     });
     if (outcome.kind === "active") {
@@ -365,19 +446,6 @@ router.post(
       return;
     }
     const row = outcome.row;
-
-    await logAudit(
-      user.id,
-      "enqueue_portal_submission",
-      "portal_submission",
-      row.id,
-      {
-        requestedUniversityKey: universityKey,
-        universityKey: finalUniversityKey,
-        mode,
-      },
-      req.ip,
-    );
 
     res.status(201).json(row);
   },
@@ -907,6 +975,7 @@ router.post(
     const [row] = await db
       .select({
         id: portalSubmissionsTable.id,
+        revision: queueRevision,
         status: portalSubmissionsTable.status,
         providerCommittedAt: portalSubmissionsTable.providerCommittedAt,
       })
@@ -946,7 +1015,8 @@ router.post(
     const docStatus = retryTarget
       ? await checkMandatoryDocsForApplication(retryTarget.applicationId)
       : null;
-    if (docStatus && docStatus.missing.length > 0) {
+    if (!docStatus) { res.status(409).json({ error:"SUBMISSION_CHANGED" }); return; }
+    if (docStatus.missing.length > 0) {
       res.status(422).json({
         error: "MISSING_MANDATORY_DOCUMENTS",
         message: "Mandatory documents must be uploaded before retrying portal automation.",
@@ -973,24 +1043,7 @@ router.post(
       }
     }
 
-    const scope = await portalSubmissionScope(req.user!);
-    const retried = await db.transaction(async (tx) => {
-      const [saved] = await tx.update(portalSubmissionsTable)
-      .set({
-        status: "queued",
-        lockedAt: null,
-        lockedBy: null,
-        error: null,
-        attempts: 0,
-        meta: sql`coalesce(${portalSubmissionsTable.meta}, '{}'::jsonb) || '{"manual":true}'::jsonb`,
-        resultJson: sql`coalesce(${portalSubmissionsTable.resultJson}, '{}'::jsonb) - 'aiGuardian'`,
-      })
-      .where(and(eq(portalSubmissionsTable.id, id), scope, eq(portalSubmissionsTable.status, row.status),
-        isNull(portalSubmissionsTable.providerCommittedAt), eq(portalSubmissionsTable.applicationId, retryTarget.applicationId)))
-      .returning({ id: portalSubmissionsTable.id });
-      if (saved) await writeAuditInTransaction(tx, user.id, "retry_portal_submission", "portal_submission", id, {}, req.ip);
-      return saved;
-    });
+    const [retried] = await changeQueueRows(req,[row],"retry");
     if (!retried) { res.status(409).json({ error: "SUBMISSION_CHANGED" }); return; }
     res.json({ ok: true });
   },
@@ -1005,11 +1058,10 @@ router.post(
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   validate({ params: idParamsSchema }),
   async (req, res): Promise<void> => {
-    const user = req.user!;
     const { id } = getValidated<IdSchemas>(req).params;
 
     const [row] = await db
-      .select({ id: portalSubmissionsTable.id, status: portalSubmissionsTable.status })
+      .select({ id: portalSubmissionsTable.id, revision:queueRevision, status: portalSubmissionsTable.status })
       .from(portalSubmissionsTable)
       .where(and(eq(portalSubmissionsTable.id, id), await portalSubmissionScope(req.user!)));
 
@@ -1030,15 +1082,7 @@ router.post(
       return;
     }
 
-    const canceled = await db
-      .update(portalSubmissionsTable)
-      .set({ status: "canceled", updatedAt: new Date() })
-      .where(and(
-        eq(portalSubmissionsTable.id, id), await portalSubmissionScope(req.user!),
-        eq(portalSubmissionsTable.status, "queued"),
-      ))
-      .returning({ id: portalSubmissionsTable.id });
-
+    const canceled = await changeQueueRows(req,[row],"cancel");
     if (canceled.length === 0) {
       res.status(409).json({
         error: "SUBMISSION_CLAIMED_CONCURRENTLY",
@@ -1047,7 +1091,6 @@ router.post(
       return;
     }
 
-    await logAudit(user.id, "cancel_portal_submission", "portal_submission", id, {}, req.ip);
 
     res.json({ ok: true });
   },
@@ -1274,6 +1317,7 @@ router.post(
     const eligible = await db
       .select({
         id: portalSubmissionsTable.id,
+        revision:queueRevision,
         applicationId: portalSubmissionsTable.applicationId,
         adapterKey: portalSubmissionsTable.adapterKey,
       })
@@ -1334,34 +1378,8 @@ router.post(
         preflightReady.push(row.id);
       }
     }
-    const eligibleIds: number[] = [];
-    if (preflightReady.length > 0) {
-      const retried = await db
-        .update(portalSubmissionsTable)
-        .set({
-          status: "queued",
-          lockedAt: null,
-          lockedBy: null,
-          error: null,
-          attempts: 0,
-          meta: sql`coalesce(${portalSubmissionsTable.meta}, '{}'::jsonb) || '{"manual":true}'::jsonb`,
-          resultJson: sql`coalesce(${portalSubmissionsTable.resultJson}, '{}'::jsonb) - 'aiGuardian'`,
-        })
-        .where(and(inArray(portalSubmissionsTable.id, preflightReady), await portalSubmissionScope(req.user!),
-          isNull(portalSubmissionsTable.providerCommittedAt),
-          inArray(portalSubmissionsTable.status, ["failed", "canceled", "dry_run"])))
-        .returning({ id: portalSubmissionsTable.id });
-      eligibleIds.push(...retried.map(r => r.id));
-    }
-
-    await logAudit(
-      user.id,
-      "bulk_retry_portal_submissions",
-      "portal_submission",
-      undefined,
-      { requested: ids, retried: eligibleIds },
-      req.ip,
-    );
+    const ready = new Set(preflightReady);
+    const eligibleIds = await changeQueueRows(req,eligible.filter(row=>ready.has(row.id)),"retry",ids);
 
     res.json({
       retried: eligibleIds.length,
@@ -1382,37 +1400,17 @@ router.post(
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   validate({ body: bulkIdsBodySchema }),
   async (req, res): Promise<void> => {
-    const user = req.user!;
     const { ids } = getValidated<BulkIdsSchemas>(req).body;
 
     const eligible = await db
-      .select({ id: portalSubmissionsTable.id })
+      .select({ id: portalSubmissionsTable.id, revision:queueRevision })
       .from(portalSubmissionsTable)
       .where(and(
         inArray(portalSubmissionsTable.id, ids),
         await portalSubmissionScope(req.user!),
         eq(portalSubmissionsTable.status, "queued"),
       ));
-    const eligibleIds: number[] = [];
-    if (eligible.length > 0) {
-      const canceled = await db
-        .update(portalSubmissionsTable)
-        .set({ status: "canceled", updatedAt: new Date() })
-        .where(and(
-          inArray(portalSubmissionsTable.id, eligible.map(r => r.id)), await portalSubmissionScope(req.user!),
-          eq(portalSubmissionsTable.status, "queued"),
-        )).returning({ id: portalSubmissionsTable.id });
-      eligibleIds.push(...canceled.map(r => r.id));
-    }
-
-    await logAudit(
-      user.id,
-      "bulk_cancel_portal_submissions",
-      "portal_submission",
-      undefined,
-      { requested: ids, canceled: eligibleIds },
-      req.ip,
-    );
+    const eligibleIds = await changeQueueRows(req,eligible,"cancel",ids);
 
     res.json({
       canceled: eligibleIds.length,
