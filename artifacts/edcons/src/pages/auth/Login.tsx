@@ -11,6 +11,7 @@ import { GraduationCap, Globe2, Star, ArrowRight, Loader2, Mail, Lock, User, Pho
 import { SUPPORTED_LANGUAGES, LANGUAGE_META, LANGUAGE_COUNTRY_CODES, type Language, isValidLanguage } from "@/lib/i18n/index";
 import { storeLangHint, getLangHintByEmail } from "@/lib/i18n/context";
 import { PasswordStrengthIndicator } from "@/components/PasswordStrengthIndicator";
+import { RegistrationVerificationLink } from "@/components/auth/RegistrationVerificationLink";
 import { validatePasswordPolicy } from "@/components/password-policy";
 import { toLatinUpper, digitsOnly } from "@/lib/textTransform";
 import { Button } from "@/components/ui/button";
@@ -118,12 +119,14 @@ export default function Login() {
   const [passwordSet, setPasswordSet] = useState(false);
 
   const [loginForm, setLoginForm] = useState({ email: "", password: "" });
+  const [pendingMail,setPendingMail]=useState<{email:string;receipt:string}|null>(null);
   const [authenticator, setAuthenticator] = useState<AuthenticatorPrompt | null>(null);
   const [enrollment, setEnrollment] = useState<{ user: NonNullable<typeof user>; recoveryCodes: string[] } | null>(null);
   const [registerForm, setRegisterForm] = useState({ email: "", password: "", confirmPassword: "", firstName: "", lastName: "", phoneCode: "", phone: "" });
   const [intent,setIntent]=useState<string|null>(null);
   const [deliveryFailed,setDeliveryFailed] = useState(false);
   function clearRegistration() {
+    setPendingMail(null);
     setIntent(null); setError(""); setVerifyCode(""); setDeliveryFailed(false);
     setRegisterForm({email:"",password:"",confirmPassword:"",firstName:"",lastName:"",phoneCode:"",phone:""});
   }
@@ -220,6 +223,7 @@ export default function Login() {
     setError("");
     setLoading(true);
     try {
+      setPendingMail(null);
       const res = await authFetch(`${BASE_URL}/api/auth/login`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -231,6 +235,10 @@ export default function Login() {
         if (data.code === "REGISTRATION_VERIFY_EMAIL") {
           setVerifyEmail(loginForm.email.trim()); setDeliveryFailed(false); setVerifyCode("");
           setLoginForm(form=>({...form,password:""}));
+          if (typeof data.mailReceipt==="string" && /^[0-9a-f]{64}$/.test(data.mailReceipt)) {
+            setPendingMail({email:loginForm.email.trim(),receipt:data.mailReceipt});
+            return;
+          }
           setError(lang==="tr"?"Portala giriş için e-postandaki bağlantıyla adresini doğrula.":"Verify your email using the link in your inbox before signing in.");
           return;
         }
@@ -648,7 +656,7 @@ export default function Login() {
                       id="login-email"
                       type="email"
                       value={loginForm.email}
-                      onChange={e => setLoginForm(f => ({ ...f, email: e.target.value }))}
+                      onChange={e => {setPendingMail(null);setLoginForm(f => ({ ...f, email: e.target.value }));}}
                       placeholder={translateUi(uiLanguage, "you@example.com")}
                       className="rounded-xl h-12"
                       required
@@ -683,6 +691,8 @@ export default function Login() {
                     </div>
                   )}
 
+                  {pendingMail && pendingMail.email===loginForm.email.trim() &&
+                    <RegistrationVerificationLink email={pendingMail.email} receipt={pendingMail.receipt}/>}
                   <Button type="submit" size="lg" disabled={loading}
                     className="w-full rounded-xl py-6 text-base font-semibold shadow-lg shadow-primary/25 hover:shadow-xl hover:shadow-primary/30 transition-all hover:-translate-y-0.5">
                     {loading ? <Loader2 className="w-5 h-5 animate-spin mr-2" /> : <ArrowRight className="w-5 h-5 mr-2" />}

@@ -76,7 +76,7 @@ mock.method(nodemailer, "createTransport", (options: unknown) => {
 mock.method(pool, "query", async (sql: string, args: any[] = []) => {
   queries.push(sql);
   if (sql.startsWith("SELECT 1 FROM email_verification_codes")) {
-    assert.equal(args[0],recipient);
+    assert.equal(args[0],acceptedRecipient);
     assert.match(args[1],/^[a-f0-9]{64}$/);
     assert.match(sql,/NOT used AND expires_at>clock_timestamp/);
     return {rows:linkActive?[{ok:1}]:[]};

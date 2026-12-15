@@ -18,7 +18,7 @@ try{for(const locale of ["en","tr"])for(const width of [1440,768,390,414,375]){
  const schoolKey=graduate?"universityBachelor":"highSchool";
  const labels=graduate?["bachelor_certificate","bachelor_transcript","passport","photograph","cv","recommendation_letter","language_score"]:["cv"];
  const groupSizes=[];
- let resendCount=0;
+ let resendCount=0,returning=false;
  let reads=0,begun=0,submitted=0;const page=await browser.newPage({viewport:{width,height:950}}),errors=[],requests=[];
  page.setDefaultTimeout(12000);page.on("pageerror",error=>errors.push(error.message));await page.addInitScript(lang=>localStorage.setItem("edcons_lang",lang),locale);
  let failNext=false;
@@ -40,10 +40,15 @@ try{for(const locale of ["en","tr"])for(const width of [1440,768,390,414,375]){
    assert(!("leadId" in payload));assert(!("email" in payload.details));
    status=201;body={submitted:true,requiresVerification:true,verificationSent:width!==390};
  }
+ else if(url.pathname==="/api/auth/login"){
+   assert.equal(returning,true);
+   status=403;body={code:"REGISTRATION_VERIFY_EMAIL",mailReceipt:"b".repeat(64)};
+ }
  else if(url.pathname==="/api/auth/resend-verification-email"){
-   assert.equal(route.request().headers()["x-registration-intent"],"a".repeat(64));
+   assert.equal(route.request().headers()["x-registration-intent"],(returning?"b":"a").repeat(64));
+   assert.equal(route.request().postDataJSON().email,"applicant@example.invalid");
    assert.equal(++resendCount,1);
-   body={verificationSent:true};
+   body={verificationSent:!returning};
  }
  else if(url.pathname==="/api/public/countries")body={data:[{code:"TR",name:"Türkiye",dialCode:"+90"}]};
  else if(url.pathname==="/api/catalog-options")body={grouped:{grading_systems:[],exams:[]}};
@@ -160,6 +165,23 @@ try{for(const locale of ["en","tr"])for(const width of [1440,768,390,414,375]){
  await page.getByText(copy.studentIntake.checkLink,{exact:true}).waitFor();
  assert.equal(resendCount,width===390?1:0);
  assert.equal(await resend.isDisabled(),true);
+ if(width===414){
+   returning=true;
+   await page.reload();
+   await page.locator("#login-email").fill("applicant@example.invalid");
+   await page.locator("#login-password").fill("Example-only-123");
+   await page.locator("form").filter({has:page.locator("#login-email")}).locator("button[type=submit]").click();
+   await resend.waitFor();
+   assert.equal(resendCount,0);
+   assert.equal(await page.locator("#login-password").inputValue(),"");
+   await resend.click();
+   await page.getByText(copy.studentIntake.mailUnconfirmed,{exact:true}).waitFor();
+   assert.equal(resendCount,1);
+   assert.equal(await resend.isDisabled(),true);
+   await page.locator("#login-email").fill("other@example.invalid");
+   assert.equal(await resend.count(),0);
+   assert.equal(submitted,1);
+ }
  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1));
  assert.deepEqual(errors,[]);assert.equal(requests.filter(r=>r.selectedProgramId===102).length,2);console.log(JSON.stringify({locale,width,mandatoryNationality:true,academicReviewPreview:true,comparableAndSeparateFees:true,errorPreservesPreview:true,mockedRegistration:true,submissionCount:submitted,errors}));await page.close();
 }}catch(error){for(const context of browser.contexts())for(const page of context.pages()){await page.screenshot({path:"/tmp/program-eligibility-browser/failure.png",fullPage:true});console.error("OVERFLOW",await page.evaluate(()=>Array.from(document.querySelectorAll("body *")).filter(node=>{const r=node.getBoundingClientRect();return r.right>innerWidth+1||r.left< -1;}).slice(0,12).map(node=>({tag:node.tagName,text:node.textContent?.slice(0,100),width:node.getBoundingClientRect().width,right:node.getBoundingClientRect().right,classes:node.className}))));}throw error;}finally{await browser.close();await new Promise(resolve=>server.close(resolve));}

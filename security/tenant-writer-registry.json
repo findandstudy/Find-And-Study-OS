@@ -1750,7 +1750,7 @@
       "owner": "Platform Security",
       "externalPilot": "quarantine",
       "note": "Account ingress and recovery bind a verified subject to one current, locked identity and live branch before provisioning. One-use hash/code claim at the database clock, transactional session and grant retirement on password change, MFA before administrative sessions. test-student-intake-roles-postgres covers concurrent proof consumption, stale code after a link, and foreign archived profiles. Staging MFA checks deny stale and replayed proofs. No legacy role migration or real delivery approval. Student intake: the first step saves only a branch-bound lead. A short-lived HttpOnly sealed continuation with a per-tab nonce or a verified prior candidate session allows a single conversion under lock. Documents, applicant and application commit together. A new account cannot enter the portal before verification.",
-      "reviewSha256": "3585fd3fb206ab384725e0e7ab932ec9ba7b710e8f7d6eac1f1a762309596cbb"
+      "reviewSha256": "22d1cc837b0b99474d1e8562b6aebd5b206a4a48b199608fb5993dcf8e488f3c"
     },
     {
       "path": "artifacts/api-server/src/routes/blogCategories.ts",

@@ -167,7 +167,14 @@ test("student intake through real HTTP and disposable accounts", async t => {
     assert.equal(account.emailVerified,false);
     assert.equal(success.sid,undefined);
     assert.equal((await proofs()).length,1);
-    assert.equal((await post("/auth/login",{email:form.email,password:form.password})).status,403);
+    const pendingLogin=await post("/auth/login",{email:form.email,password:form.password});
+    assert.equal(pendingLogin.status,403);
+    assert.equal(pendingLogin.data.code,"REGISTRATION_VERIFY_EMAIL");
+    assert.match(pendingLogin.data.mailReceipt,/^[0-9a-f]{64}$/);
+    assert.notEqual(pendingLogin.data.mailReceipt,candidate.intent);
+    assert.equal(pendingLogin.sid,undefined);
+    assert.equal(pendingLogin.draft,undefined);
+    assert.equal((await proofs()).length,1);
     const profiles=await db.select().from(studentsTable).where(eq(studentsTable.userId,account.id));
     assert.equal(profiles.length,1);
     assert.equal(profiles[0].originLeadId,lead.id);

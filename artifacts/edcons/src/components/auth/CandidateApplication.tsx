@@ -11,6 +11,7 @@ import { toLatinUpper } from "@/lib/textTransform";
 import type { Candidate, RegistrationDraft } from "./registrationDraft";
 import { registrationSchoolField } from "@workspace/api-zod/student-registration";
 import { RegistrationDetails } from "./RegistrationDetails";
+import { RegistrationVerificationLink } from "./RegistrationVerificationLink";
 import { StudentMatchingOnboarding, type StudentMatchingProfile, type ProgramMatch } from "./StudentMatchingOnboarding";
 
 export default function CandidateApplication({candidate,intent,onSignIn}:{
@@ -28,13 +29,6 @@ export default function CandidateApplication({candidate,intent,onSignIn}:{
   const [message,setMessage]=useState("");
   const [submitted,setSubmitted]=useState(false);
   const [sent,setSent]=useState(false);
-  const [retryNotice,setRetryNotice]=useState("");
-  const [cooldown,setCooldown]=useState(0);
-  useEffect(()=>{
-    if (cooldown<=0) return;
-    const timer=window.setTimeout(()=>setCooldown(n=>Math.max(0,n-1)),1000);
-    return ()=>window.clearTimeout(timer);
-  },[cooldown]);
   const [confirmed,setConfirmed]=useState(false);
   useEffect(()=>{
     if(profile || submitted) {heading.current?.focus({preventScroll:true});heading.current?.scrollIntoView({block:"start"});}
@@ -46,21 +40,6 @@ export default function CandidateApplication({candidate,intent,onSignIn}:{
   function refresh(){
     clearStickyUser();clearAuthCache();
     window.location.replace("/student");
-  }
-
-  async function resend() {
-    if (saving || !submitted || !intent || cooldown) return;
-    setSaving(true);setRetryNotice("");
-    try {
-      const result=await customFetch<{verificationSent?:boolean}>("/api/auth/resend-verification-email",{
-        method:"POST",credentials:"include",headers:{"Content-Type":"application/json","X-Registration-Intent":intent},
-        body:JSON.stringify({email:candidate.email})});
-      setSent(result.verificationSent===true);
-      setRetryNotice(result.verificationSent===false ? t("studentIntake.mailUnconfirmed") : t("studentIntake.checkLink"));
-      setCooldown(60);
-    } catch {
-      setRetryNotice(t("studentIntake.mailUnconfirmed"));
-    } finally {setSaving(false);}
   }
 
   async function submit(event:FormEvent) {
@@ -78,7 +57,6 @@ export default function CandidateApplication({candidate,intent,onSignIn}:{
       });
       if (!receipt.submitted || (intent ? !receipt.requiresVerification : !receipt.applicationId)) throw new Error();
       setSent(receipt.verificationSent===true);
-      if (receipt.verificationSent===true) setCooldown(60);
       setDraft(null);setSubmitted(true);
     } catch (error) {
       const problem=error as {status?:number;data?:{error?:string}};
@@ -124,15 +102,7 @@ export default function CandidateApplication({candidate,intent,onSignIn}:{
       {submitted ? <div className="space-y-4" role="status">
         <p>{tr?"Başvurun kaydedildi. Belgelerin inceleme bekliyor.":"Your application is saved. Your documents are awaiting review."}</p>
         {intent?<div className="space-y-3">
-          <div className="rounded-xl border bg-muted/40 p-4 text-sm [overflow-wrap:anywhere]">
-            <p className="font-medium">{candidate.email}</p>
-            <p className="mt-1">{retryNotice || t(sent?"studentIntake.checkLink":"studentIntake.mailUnconfirmed")}</p>
-          </div>
-          <Button className="w-full h-auto min-h-11 whitespace-normal" disabled={saving || cooldown>0} variant="outline" onClick={()=>void resend()}>
-            {saving&&<Loader2 className="size-4 animate-spin me-2"/>}
-            {t("studentIntake.resendLink")}
-            {cooldown>0&&<span aria-live="off" className="ms-2 tabular-nums" dir="ltr">0{cooldown===60?1:0}:{String(cooldown%60).padStart(2,"0")}</span>}
-          </Button>
+          <RegistrationVerificationLink email={candidate.email} receipt={intent} initialSent={sent}/>
           <Button className="w-full" onClick={onSignIn}>{t("login.signIn")}</Button>
         </div>:<Button className="w-full" onClick={refresh}>{tr?"Profilime git":"Go to my profile"}</Button>}
       </div> : profile && draft &&

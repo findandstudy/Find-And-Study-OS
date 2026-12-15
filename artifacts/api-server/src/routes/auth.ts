@@ -355,7 +355,12 @@ router.post("/auth/login", validate({ body: loginBodySchema }), async (req: Requ
     if (!user.isActive) {
       if (user.role === "student" && user.activationPending && !user.emailVerified &&
           user.createdFromSource==="student_registration") {
-        res.status(403).json({error:"Verify your email before signing in.",code:"REGISTRATION_VERIFY_EMAIL"});
+        res.set("Cache-Control","private, no-store");
+        // A correct password is sufficient to request another verification
+        // email, never to create a session before verification.
+        const mailReceipt=user.email && isEncryptionKeyConfigured()
+          ? bindRegistrationReceipt(req,res,user.email,crypto.randomBytes(32).toString("hex")) : undefined;
+        res.status(403).json({error:"Verify your email before signing in.",code:"REGISTRATION_VERIFY_EMAIL",mailReceipt});
         return;
       }
       const isPublicApplyPendingVerification = user.role === "student" && user.activationPending
@@ -427,8 +432,15 @@ const RECEIPT_COOKIE = "registration_mail_receipt";
 const RECEIPT_TTL = 30 * 60 * 1000;
 const RESEND_PATH = "/api/auth/resend-verification-email";
 
-// Only the submitting tab may learn its transport result. A public email
-// lookup retains the same response whether or not an account exists.
+// A receipt is not a session, an application draft or a verification token.
+// Only the submitter or a returning candidate with the correct password
+// can receive the transport result. Public requests get a generic response.
+function bindRegistrationReceipt(req:Request,res:Response,email:string,nonce:string) {
+  const sealed=encryptString(JSON.stringify({kind:"registration-mail-v1",email,nonce,expires:Date.now()+RECEIPT_TTL}));
+  res.cookie(RECEIPT_COOKIE,sealed,{...getSessionCookieOptions(req,RECEIPT_TTL),path:RESEND_PATH,sameSite:"strict"});
+  return nonce;
+}
+
 function ownsRegistrationReceipt(req: Request, email: string) {
   const sealed = req.cookies?.[RECEIPT_COOKIE];
   if (typeof sealed!=="string" || sealed.length>2048 || !isEncrypted(sealed)) return false;
@@ -1001,10 +1013,7 @@ router.post("/auth/registration/submit", async (req,res,next) => {
       let verificationSent=false;
       if (emailDeliveryAllowed()) {
         try {
-          res.cookie(RECEIPT_COOKIE,encryptString(JSON.stringify({kind:"registration-mail-v1",email:intent.email,
-            nonce:intent.nonce,expires:Date.now()+RECEIPT_TTL})),{
-            ...getSessionCookieOptions(req,RECEIPT_TTL),path:RESEND_PATH,sameSite:"strict",
-          });
+          bindRegistrationReceipt(req,res,intent.email,intent.nonce);
           const {sendRegistrationVerification}=await import("../lib/email");
           verificationSent=await sendRegistrationVerification(intent.email,verificationToken);
         } catch { console.error("[registration] Verification link could not be sent"); }
