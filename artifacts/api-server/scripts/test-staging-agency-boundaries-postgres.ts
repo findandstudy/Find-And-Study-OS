@@ -275,8 +275,8 @@ test("staging access boundaries with disposable organisations and sessions", asy
     const globalBefore = await request(editor, globalPath);
     assert.equal(globalBefore.status, 200);
     const name = "test_revoke_editor_" + editor.id;
-    await pool.query("CREATE FUNCTION " + name + "() RETURNS trigger LANGUAGE plpgsql AS $ BEGIN " +
-      "UPDATE users SET is_active=false WHERE id=NEW.user_id; RETURN NEW; END $");
+    await pool.query("CREATE FUNCTION " + name + "() RETURNS trigger LANGUAGE plpgsql AS $editor$ BEGIN " +
+      "UPDATE users SET is_active=false WHERE id=NEW.user_id; RETURN NEW; END $editor$");
     try {
       await pool.query("CREATE TRIGGER " + name + " BEFORE INSERT ON audit_logs FOR EACH ROW WHEN " +
         "(NEW.user_id=" + editor.id + " AND NEW.action IN ('cms.blog_category.create','update_deadline_reminder_policy')) EXECUTE FUNCTION " + name + "()");
@@ -412,7 +412,10 @@ test("staging access boundaries with disposable organisations and sessions", asy
       { studentId: own.id, name: "sensitive-test-name", type:"passport" },
       { studentId: own.id, applicationId: app.id, name:"sensitive-mixed", type:"passport" },
     ]).returning();
-    const action = "check_" + randomUUID().replaceAll("-", "");
+    // An arbitrary hex suffix can contain "fee", which is deliberately hidden from agency dashboards.
+    const action = "check_review_" + own.id;
+    const feeAction = "check_fee_" + own.id;
+    await db.insert(auditLogsTable).values({ action:feeAction, userId:direct.id, resource:"student", resourceId:own.id });
     const [ownLog, remoteLog, docLog, mixedLog, unknownLog] = await db.insert(auditLogsTable).values([
       { resource:"student", resourceId:own.id }, { resource:"student", resourceId:remote.id },
       { resource:"document", resourceId:doc.id }, { resource:"document", resourceId:mixed.id },
@@ -433,7 +436,9 @@ test("staging access boundaries with disposable organisations and sessions", asy
     assert.deepEqual(ids(await request(direct, audit)), [ownLog.id, remoteLog.id, docLog.id, mixedLog.id, unknownLog.id]);
     assert.equal((await request(reviewer, audit)).status, 403);
     assert.deepEqual(ids(await request(reviewer, dashboard)), [ownLog.id, docLog.id]);
-    assert.deepEqual(ids(await request(clerk, dashboard)), [ownLog.id]);
+    const memberFeed = await request(clerk, dashboard);
+    assert.deepEqual(ids(memberFeed), [ownLog.id]);
+    assert.ok(!memberFeed.data.data.some((row:{action:string}) => row.action === feeAction));
     assert.deepEqual(ids(await request(second.owner, dashboard)), []);
     assert.deepEqual(ids(await request(first.owner, dashboard)), [ownLog.id, docLog.id]);
     await db.update(usersTable).set({permissionOverrides:{"documents.view":false}}).where(eq(usersTable.id,reviewer.id));
