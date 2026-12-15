@@ -80,6 +80,7 @@ async function fixture({ origin = stagingOrigin, role = "admin", locale = "en", 
   let currentTemplateStatus = templateStatus;
   const user = {
     id: syntheticUserId, firstName: "Synthetic", lastName: "Preview",
+    ...(role === "student" && !authenticated ? { accessMode: "self_read_only" } : {}),
     email: "preview-navigation@example.invalid", role, language: locale,
     isActive: true, emailVerified: true, permissions: [], createdAt: "2026-01-01T00:00:00Z",
   };
@@ -156,6 +157,8 @@ async function fixture({ origin = stagingOrigin, role = "admin", locale = "en", 
         authMeRequests++;
         body = signedIn ? user : { error: "Authentication required" };
         status = signedIn ? 200 : 401;
+      } else if (url.pathname === "/api/students/me" && role === "student" && signedIn) {
+        body = { accessMode: user.accessMode, firstName: user.firstName, lastName: user.lastName, email: user.email };
       } else if (url.pathname === "/api/conversations" || url.pathname === "/api/student/conversations" || url.pathname === "/api/popups/active") {
         body = { data: [] };
       } else if (url.pathname === "/api/settings/available-years") {
@@ -328,6 +331,21 @@ try {
     assert.equal(f.documentRequests.length, 3, "fresh login performs one guarded preview entry and its fixed workspace handoff");
     await f.finish();
     console.log("PASS expired cached user: server 401 clears stale cache, login stays usable, fresh login opens preview without a loop");
+  }
+
+  for (const destination of ["/admin", previewPath, "/student/applications", "/student/../admin"]) {
+    const f = await fixture({ role: "student", authenticated: false });
+    await login(f, destination);
+    await f.page.getByText(f.user.email, { exact: true }).waitFor();
+    assert.equal(f.templateRequests(), 0);
+    assert.equal(f.documentRequests.length, 1);
+    assert.equal(new URL(f.page.url()).pathname, "/student");
+    assert.equal(await f.page.locator('[data-sidebar="sidebar"]').count(), 0);
+    assert.equal(await f.page.evaluate(() => localStorage.getItem("edcons_auth_v2")), null);
+    await f.page.reload();
+    await f.page.getByText(f.user.email, { exact: true }).waitFor();
+    await f.finish();
+    console.log("PASS limited student returns to own profile on login and reload");
   }
 
   for (const [origin, returnTo] of [

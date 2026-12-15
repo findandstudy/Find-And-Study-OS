@@ -19,7 +19,7 @@ const { db, pool, usersTable, branchesTable, apiTokensTable, adminMfaCredentials
   adminMfaChallengesTable, sessionsTable, auditLogsTable } = await import("@workspace/db");
 assert.deepEqual((await pool.query("select current_database() db, current_user u, inet_server_port() p")).rows[0],
   { db: "fasos_apply_local", u: "fas_migrator", p: 5433 });
-const { authMiddleware } = await import("../src/middlewares/authMiddleware");
+const { authMiddleware, anonymousStudentPage } = await import("../src/middlewares/authMiddleware");
 const { csrfProtection } = await import("../src/middlewares/csrf");
 const { getSession } = await import("../src/lib/replitAuth");
 const { fixtureSession } = await import("./privileged-write-fixture");
@@ -37,6 +37,18 @@ function otp(key: string, step: number) {
   const h = createHmac("sha1", bytes).update(counter).digest();
   return String((h.readUInt32BE(h[19] & 15) & 0x7fffffff) % 1_000_000).padStart(6, "0");
 }
+
+test("a limited student can load a page and its assets without opening protected routes", () => {
+  for (const path of ["/", "/en/login", "/student", "/admin", "/assets/App.js", "/api/settings/branding/logo"]) {
+    assert.equal(anonymousStudentPage("GET", path), true);
+    assert.equal(anonymousStudentPage("HEAD", path), true);
+    assert.equal(anonymousStudentPage("POST", path), false);
+  }
+  for (const path of ["/api", "/api/students/me", "/API/students", "/api/auth/me", "/api/users", "/api/documents",
+    "/api/settings/branding/private", "/admin/agent-team-preview/", "//api/users"]) {
+    assert.equal(anonymousStudentPage("GET", path), false);
+  }
+});
 
 test("administrator two-step login on isolated staging fixtures", { timeout: 45_000 }, async t => {
   const server = app.listen(0, "127.0.0.1");

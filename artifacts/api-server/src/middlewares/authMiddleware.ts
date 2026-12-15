@@ -124,6 +124,18 @@ function buildSessionUser(dbUser: typeof usersTable.$inferSelect): SessionUser {
   return result;
 }
 
+// A restricted student can still load the site, sign out and open the
+// read-only profile. The renderer must see only an anonymous request.
+// Only the public branding endpoints are needed for the sign-in screen.
+export function anonymousStudentPage(method: string, path: string): boolean {
+  if (method !== "GET" && method !== "HEAD") return false;
+  if (!path.startsWith("/") || path.startsWith("//") || path.includes("\\")) return false;
+  if (/^\/api(?:\/|$)/i.test(path)) {
+    return path === "/api/settings/branding" || path === "/api/settings/branding/logo";
+  }
+  return !/^\/admin\/agent-team-preview(?:\/|$)/i.test(path);
+}
+
 export async function authMiddleware(
   req: Request,
   res: Response,
@@ -262,6 +274,12 @@ export async function authMiddleware(
   req.user = buildSessionUser(dbUser);
   if (!isPublicApplyPendingVerification && !leaveSession && !await enrichWithEffectivePerms(req.user,dbUser,rolePermissions)) {
     res.set("Cache-Control","private, no-store");
+    if (dbUser.role === "student" && !req.impersonatedSession && !req.headers.authorization &&
+        anonymousStudentPage(req.method, req.path)) {
+      delete req.user;
+      next();
+      return;
+    }
     if (pendingSelfRoute(req.method,req.path,!!req.impersonatedSession || !!req.headers.authorization)) {
       const profile=await pendingSelf(dbUser);
       if (profile) {

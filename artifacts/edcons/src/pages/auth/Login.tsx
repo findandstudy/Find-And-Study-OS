@@ -94,10 +94,12 @@ export default function Login() {
   const urlParams = useMemo(() => new URLSearchParams(window.location.search), []);
   const returnTo = useMemo(() => {
     const raw = urlParams.get("returnTo");
-    if (!raw) return null;
-    const decoded = decodeURIComponent(raw);
-    if (decoded.startsWith("/") && !decoded.startsWith("//")) return decoded;
-    return null;
+    // URLSearchParams has decoded this once. Resolve dot segments before
+    // deciding whether a student may return to the requested portal path.
+    if (!raw?.startsWith("/") || raw.startsWith("//") || /[\\\u0000-\u001f\u007f]/.test(raw)) return null;
+    const url = new URL(raw, window.location.origin);
+    if (url.origin !== window.location.origin || url.pathname.startsWith("//")) return null;
+    return url.pathname + url.search + url.hash;
   }, [urlParams]);
 
   const passwordToken = urlParams.get("token");
@@ -147,6 +149,13 @@ export default function Login() {
 
   useEffect(() => {
     if (!isLoading && user && !authenticator && !enrollment) {
+      if (user.role === "student") {
+        const limited = (user as { accessMode?: string }).accessMode === "self_read_only";
+        const destination = !limited && returnTo && /^\/student(?:[/?#]|$)/.test(returnTo)
+          ? returnTo : "/student";
+        startTransition(() => setLocation(destination, { replace: true }));
+        return;
+      }
       // The canonical preview document validates the session before returning
       // to the integrated workspace. Only its exact staging path is accepted.
       const previewTarget = getPersonaTeamPreviewReturnTarget(window.location.origin, returnTo);
@@ -177,8 +186,6 @@ export default function Login() {
           setLocation("/admin/dashboard");
         } else if (["staff", "consultant", "accountant", "editor"].includes(user.role)) {
           setLocation("/staff/dashboard");
-        } else if (user.role === "student") {
-          setLocation("/student");
         } else if (["agent", "sub_agent", "agent_staff"].includes(user.role)) {
           setLocation("/agent");
         } else if (user.role === "institution_user") {
