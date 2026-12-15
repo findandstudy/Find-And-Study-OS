@@ -7,7 +7,7 @@ import { rejectInvalidExamScores } from "../lib/examCatalog";
 import { maybeReconcileVisaSubject } from "../lib/visaPreparation/lifecycle";
 import { ledgerScope } from "../lib/financeBranchScope";
 import { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
-import { db, agencyAssignedStaffTable, agentBranchesTable, auditLogsTable, studentsTable, documentsTable, usersTable, agentsTable, applicationsTable, applicationStageDocumentsTable, pipelineStagesTable, notesTable, followUpsTable, leadsTable, invoicesTable, commissionsTable, serviceFeesTable, settingsTable, softDelete, studentEducationRecordsTable, educationRecordsTable, lifecycleCascadeStateTable } from "@workspace/db";
+import { db, agencyAssignedStaffTable, agentBranchesTable, branchesTable, auditLogsTable, studentsTable, documentsTable, usersTable, agentsTable, applicationsTable, applicationStageDocumentsTable, pipelineStagesTable, notesTable, followUpsTable, leadsTable, invoicesTable, commissionsTable, serviceFeesTable, settingsTable, softDelete, studentEducationRecordsTable, educationRecordsTable, lifecycleCascadeStateTable } from "@workspace/db";
 import { eq, ilike, or, sql, and, lt, lte, gte, desc, asc, inArray, isNotNull, isNull, ne, getTableColumns } from "drizzle-orm";
 import { requireAuth, requireRole, requireAgentStaffPermission, logAudit } from "../lib/auth";
 import { STAFF_ROLES, ADMIN_ROLES, AGENT_ROLES, isAgentRole, isStaffRole } from "../lib/roles";
@@ -112,11 +112,6 @@ function addDateRangeCondition(conditions: any[], column: any, range?: string): 
 
 const selfProfileVersion = sql<string>`to_char(${studentsTable.updatedAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
 
-function mayReadOwnPhoto(actor: NonNullable<Request["user"]>) {
-  return !!crmStudentTarget(actor) && crmActionAllowed(actor, ["documents.view"]) &&
-    crmActionAllowed(actor, ["documents.download"]);
-}
-
 router.get("/students/me", crmAction("student.self"), requireAuth, async (req, res): Promise<void> => {
   const userId = req.user!.id;
   const target = crmStudentTarget(req.user!);
@@ -124,12 +119,17 @@ router.get("/students/me", crmAction("student.self"), requireAuth, async (req, r
   if (req.query.view === "avatar") {
     // The sidebar needs neither the profile nor document metadata. Resolve the
     // owner from this request only. The thumbnail rechecks access on every read.
-    if (!target || !mayReadOwnPhoto(req.user!)) {
+    if (!target || !crmActionAllowed(req.user!, ["documents.view"]) ||
+        !crmActionAllowed(req.user!, ["documents.download"])) {
       res.json({ userId, thumbnail: null });
       return;
     }
+    // Join the active branch explicitly. Drizzle strips column qualifiers in
+    // single-table projections, breaking the photo subquery's outer student ID.
     const [owner] = await db.select({ id: studentsTable.id, hasPhoto: studentHasServablePhotoSql() })
-      .from(studentsTable).where(and(eq(studentsTable.userId, userId), eq(studentsTable.id, target.id),
+      .from(studentsTable)
+      .innerJoin(branchesTable, and(eq(branchesTable.id, studentsTable.branchId), isNull(branchesTable.archivedAt)))
+      .where(and(eq(studentsTable.userId, userId), eq(studentsTable.id, target.id),
         eq(studentsTable.branchId, target.branch), isNull(studentsTable.deletedAt)));
     res.json({ userId, thumbnail: owner?.hasPhoto ? studentThumbnailPath(owner.id) : null });
     return;
@@ -418,7 +418,8 @@ const photoAccessGuard = [
         return;
       }
     }
-    if (crmStudentTarget(req.user!) && !mayReadOwnPhoto(req.user!)) {
+    if (crmStudentTarget(req.user!) &&
+        (!crmActionAllowed(req.user!, ["documents.view"]) || !crmActionAllowed(req.user!, ["documents.download"]))) {
       res.status(403).json({ error: "Access denied" }); return;
     }
     res.locals.photoBranchId = access.student.branchId;

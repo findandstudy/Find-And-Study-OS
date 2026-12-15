@@ -2279,7 +2279,7 @@
       "owner": "Admissions Platform",
       "externalPilot": "quarantine",
       "note": "Self and administrative views remain distinct. The avatar view returns only the owner and a protected thumbnail path where the self subject and both file grants match. File delivery independently checks access. A CRM self grant alone cannot activate Journey. Profile, stage, document and deletion rights remain separate. Staging only. See STAGING_CRM_ENFORCEMENT.md. Signed STUDENT_SELF or direct verified registration only. The latter binds one active account to the converted direct lead, student, declared program and submitted application in one active CRM branch without any prior principal or package. Six student actions bound by live grants, never delegated. Profile writes revalidate the same subject and registration under lock.",
-      "reviewSha256": "b15a1a40e710299e6bc56c75866cbba954ec0dc6e5b5ef2b1be9bcf46ff84c28"
+      "reviewSha256": "4733c0adad6efd984c8631a2324b261814aa612a489c61fc497d5b7f5e6ce474"
     },
     {
       "path": "artifacts/api-server/src/routes/tasks.ts",
