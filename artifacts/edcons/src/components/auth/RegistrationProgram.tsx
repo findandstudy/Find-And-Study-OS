@@ -12,7 +12,7 @@ type Action = (id:number, mode:"info"|"choose")=>void;
 export function University({p}:{p:Program}) {
   const [failed,setFailed]=useState("");
   return <div className="flex min-w-0 items-center gap-3">
-    <span className="grid size-12 shrink-0 place-items-center overflow-hidden rounded-xl border bg-background text-primary">
+    <span className="registration-university-icon grid shrink-0 place-items-center overflow-hidden rounded-xl border bg-background text-primary">
       {p.logo && p.logo!==failed && /^\/api\/universities\/\d+\/logo(?:\?v=[a-z0-9]+)?$/i.test(p.logo)
         ? <img className="size-full bg-white object-contain p-1" alt="" loading="lazy" src={p.logo} onError={()=>setFailed(p.logo!)}/>
         : <Building2 className="size-6" aria-hidden/>}
@@ -63,7 +63,7 @@ function TuitionLine({price,frequency}:{price?:Tuition|null; frequency?:string|n
 }
 
 function Facts({rows}:{rows:[LucideIcon,string,ReactNode][]}) {
-  return <dl className="grid min-w-0 grid-cols-2 gap-x-3 gap-y-4 rounded-xl bg-muted/50 p-4 empty:hidden">
+  return <dl className="registration-facts grid min-w-0 grid-cols-2 gap-x-3 rounded-xl bg-muted/50 p-4 empty:hidden">
     {rows.map(([Icon,label,value])=>value!=null && value!=="" &&
       <div key={label} className="min-w-0">
         <dt className="flex items-center gap-1.5 text-xs text-muted-foreground"><Icon aria-hidden className="size-3.5 shrink-0 text-primary"/>{label}</dt>
@@ -78,13 +78,11 @@ function facts(p:Program,t:Translate):[LucideIcon,string,ReactNode][] {
 
 export function RegistrationCard({p,disabled,onOpen}:{p:ProgramMatch;disabled:boolean;onOpen:Action}) {
   const {t}=useI18n();
-  return <article data-program-id={p.id} className="flex min-w-0 flex-col gap-4 rounded-2xl border bg-card p-5 shadow-sm transition hover:border-primary/40 hover:shadow-md focus-within:border-primary/50 [overflow-wrap:anywhere]">
+  return <article data-program-id={p.id} className="registration-program-card min-w-0 gap-4 rounded-2xl border bg-card p-5 shadow-sm transition hover:border-primary/40 hover:shadow-md [overflow-wrap:anywhere]">
     <University p={p}/>
-    <div className="flex flex-1 flex-col gap-4 border-t pt-4">
-      <h3 className="font-display text-lg font-bold leading-snug tracking-tight">{p.name}</h3>
-      <div className="mt-auto"><TuitionLine price={p.tuition} frequency={p.feeType}/></div>
-    </div>
-    <Facts rows={facts(p,t)}/>
+    <h3 className="border-t pt-4 font-display text-lg font-bold leading-snug tracking-tight">{p.name}</h3>
+    <TuitionLine price={p.tuition} frequency={p.feeType}/>
+    <div><Facts rows={facts(p,t)}/></div>
     <Fit decision={p.status} academic={p.academicStatus}/>
     <div className="grid grid-cols-2 gap-2">
       <Button id={"program-info-"+p.id} type="button" disabled={disabled} variant="outline"

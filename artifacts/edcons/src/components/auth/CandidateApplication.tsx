@@ -19,12 +19,12 @@ import "./registrationWide.css";
 function RegistrationSteps({step}:{step:number}) {
   const {t}=useI18n();
   const steps=["dashboard.account","account.education","nav.programs","apply.stepDocuments","apply.stepReview"];
-  return <ol aria-label={t("login.studentRegistration")} className="mx-auto flex max-w-5xl items-center justify-between gap-1 py-5 text-sm sm:gap-3 lg:py-7">
+  return <ol aria-label={t("login.studentRegistration")} className="registration-steps mx-auto flex max-w-5xl items-center justify-between gap-1 py-5 text-sm sm:gap-3">
     {steps.map((key,i)=>{
       const current=step===i+1, done=step>i+1;
       return <li key={key} aria-current={current?"step":undefined}
-        className={`flex min-w-0 items-center gap-1.5 sm:gap-2 ${i ? "flex-1 before:h-px before:flex-1 before:bg-border" : ""} ${current?"font-semibold text-primary":"text-muted-foreground"}`}>
-        <span className={`grid size-7 shrink-0 place-items-center rounded-full text-xs font-bold sm:size-8 ${current ? "bg-primary text-primary-foreground ring-4 ring-primary/10" : done ? "bg-primary/10 text-primary" : "border bg-card"}`}>
+        className={`flex min-w-0 items-center gap-1.5 sm:gap-2 ${current?"font-semibold text-primary":"text-muted-foreground"}`}>
+        <span className={`grid size-7 shrink-0 place-items-center rounded-full text-xs font-bold ${current ? "bg-primary text-primary-foreground ring-4 ring-primary/10" : done ? "bg-primary/10 text-primary" : "border bg-card"}`}>
           {done ? <Check className="size-4" aria-hidden/> : i+1}
         </span>
         <span className="registration-stage-label">{t(key)}</span>
@@ -101,7 +101,7 @@ export default function CandidateApplication({candidate,intent,onSignIn,onExpand
     {expanded && <RegistrationSteps step={step}/>}
     <section className={expanded ? (submitted ? "mx-auto max-w-xl space-y-5 rounded-2xl border bg-card p-6 shadow-sm"
       : profile ? "mx-auto max-w-6xl space-y-5 rounded-2xl border bg-card p-4 shadow-sm sm:p-7"
-      : "mx-auto min-w-0 max-w-[1600px] space-y-5")
+      : "mx-auto min-w-0 registration-wide space-y-5")
       : intent?"min-w-0 space-y-5":"w-full min-w-0 max-w-xl space-y-5 rounded-2xl border bg-card p-5 shadow-sm sm:p-7"}>
       {!intent&&<div className="flex items-center justify-between gap-2">
         <span className="flex items-center gap-1.5 text-sm font-medium text-emerald-700 dark:text-emerald-400">

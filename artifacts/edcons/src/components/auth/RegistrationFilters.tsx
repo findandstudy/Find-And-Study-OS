@@ -100,10 +100,10 @@ export function FilterPanel(props:Props) {
       {!open && <Controls {...props}/>}
     </aside>
     <Sheet open={open} onOpenChange={setOpen}>
-      <SheetTrigger asChild><Button variant="outline" type="button" id="match-filters" className="min-h-11 gap-2 bg-card lg:hidden">
+      <SheetTrigger asChild><Button variant="outline" type="button" id="match-filters" className="min-h-11 min-w-0 gap-2 whitespace-normal border-border bg-card px-2 sm:min-h-12 lg:hidden">
         {title}{count>0&&<span className="rounded-full bg-primary px-2 text-xs text-primary-foreground">{count}</span>}
       </Button></SheetTrigger>
-      <SheetContent dir={dir} side="bottom" className="flex registration-filter-sheet flex-col rounded-t-2xl bg-card p-5 sm:mx-auto sm:max-w-lg">
+      <SheetContent dir={dir} side="bottom" className="flex registration-filter-sheet flex-col rounded-t-2xl bg-card p-5 sm:max-w-lg">
         <SheetTitle className="flex items-center gap-2 px-4">{title}</SheetTitle>
         <div className="min-h-0 overflow-y-auto overscroll-contain px-1 pb-2">{open&&<Controls {...props}/>}</div>
         <div className="flex shrink-0 items-center gap-2 border-t pt-3 registration-filter-footer">
@@ -123,7 +123,7 @@ export function ActiveFilters({filters:f,update,options:o}:Props) {
       <span className="truncate">{text}</span><X className="size-3.5 shrink-0" aria-hidden/>
     </button>;
   }
-  return <div className="flex flex-wrap items-center gap-2 empty:hidden">
+  return <div className="registration-current flex min-w-0 flex-wrap items-center gap-2">
     {f.countries.map(code=>chip(o.countries.find(c=>c.code===code)?.name??code,code,{countries:f.countries.filter(c=>c!==code)}))}
     {chip(f.language,"language",{language:""})}
     {chip(f.field,"field",{field:""})}

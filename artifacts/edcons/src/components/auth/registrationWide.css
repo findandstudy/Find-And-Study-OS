@@ -1,17 +1,58 @@
 /* Bundled only with the lazy-loaded registration flow. */
 .registration-wide { max-width: 1680px; }
+.registration-header { height: 4.5rem; }
+.registration-header > span:last-child { margin-inline-start: 1.5rem; }
 .registration-wordmark { max-width: 50vw; }
+.registration-steps li + li { flex: 1; }
+.registration-steps li + li::before {
+  content: "";
+  height: 1px;
+  flex: 1;
+  background: var(--color-border);
+}
 .registration-stage-label { max-width: 8rem; overflow-wrap: anywhere; }
 .registration-country-list { max-height: min(30dvh, 22rem); }
-.registration-filter-sheet { max-height: 88dvh; }
+.registration-filter-sheet { max-height: 88dvh; margin-inline: auto; }
 .registration-filter-footer { padding-bottom: env(safe-area-inset-bottom); }
 .registration-filter-options { max-width: min(26rem, 90vw); }
 .registration-degree { max-width: 34%; }
 .registration-filters { display: none; }
+.registration-search { grid-area: search; }
+.registration-sort { grid-area: sort; }
+.registration-current { grid-area: active; }
+.registration-matches { grid-area: matches; }
+.registration-filters, #match-filters { grid-area: filters; }
+.registration-results {
+  display: grid;
+  align-items: start;
+  gap: .75rem;
+  grid-template-columns: minmax(0, 1fr) minmax(0, .72fr);
+  grid-template-areas: "search search" "sort filters" "active active" "matches matches";
+}
+.registration-current:empty { margin-top: -.75rem; }
+.registration-program-card { display: flex; flex-direction: column; }
+.registration-program-card:focus-within { border-color: var(--color-primary); }
+.registration-program-card > h3 { flex: 1; }
+.registration-university-icon { width: 3rem; height: 3rem; }
+.registration-facts { row-gap: 1rem; }
 
 @media (min-width: 40rem) {
-  .registration-toolbar { grid-template-columns: minmax(0, 1fr) auto; }
+  .registration-results {
+    grid-template-columns: minmax(0, 1fr) minmax(0, auto) auto;
+    grid-template-areas: "search sort filters" "active active active" "matches matches matches";
+  }
   .registration-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .registration-steps li > span:first-child { width: 2rem; height: 2rem; }
+  @supports (grid-template-rows: subgrid) {
+    .registration-program-card {
+      display: grid;
+      grid-row: span 6;
+      grid-template-rows: subgrid;
+      grid-template-columns: minmax(0, 1fr);
+      align-items: start;
+    }
+    .registration-program-card > :last-child { align-self: end; }
+  }
 }
 
 @media (width < 48rem) {
@@ -26,7 +67,12 @@
 }
 
 @media (min-width: 64rem) {
-  .registration-results { grid-template-columns: clamp(16.5rem, 21vw, 18rem) minmax(0, 1fr); }
+  .registration-results {
+    grid-template-columns: clamp(16.5rem, 21vw, 18rem) minmax(0, 1fr) auto;
+    grid-template-areas: "search search sort" "active active active" "filters matches matches";
+    gap: 1.25rem;
+  }
+  .registration-current:empty { margin-top: -1.25rem; }
   .registration-filters {
     display: block;
     position: sticky;

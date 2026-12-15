@@ -160,7 +160,7 @@ export default function ProgramExplorer({initial,profile,draft,onStep,onChangeCh
       }}><ArrowLeft className="size-4 rtl:rotate-180"/>{t(documents?"programs.programDetails":preview?"registrationBrowse.back":"registrationBrowse.edit")}</Button>
     </div>
     {error && <div role="alert" className="sticky top-2 z-10 rounded-xl border bg-card p-4 text-sm text-destructive shadow-sm">{t("courseFinderPage.temporaryServiceUnavailable")}</div>}
-    {loading && <div role="status" className="fixed inset-x-0 bottom-6 z-20 mx-auto flex w-fit items-center gap-2 rounded-full border bg-card px-5 py-3 shadow-lg">
+    {loading && <div role="status" className="fixed inset-x-0 bottom-4 z-20 mx-auto flex w-fit items-center gap-2 rounded-full border bg-card px-5 py-3 shadow-lg">
       <Loader2 className="size-4 animate-spin"/>{t("common.loading")}
     </div>}
     {p && preview ? !documents && <ProgramDetail key={p.id} p={p} preview={preview} info={info} limited={!!detail?.meta.alternativeSearchLimited}
@@ -176,14 +176,14 @@ export default function ProgramExplorer({initial,profile,draft,onStep,onChangeCh
         </div>
         <p className="text-sm text-muted-foreground">{t("registrationBrowse.disclaimer")}</p>
         {list.limited && <p className="text-xs text-muted-foreground">{t("registrationBrowse.limited")}</p>}
-        <div className="grid gap-3 registration-toolbar">
-          <div className="relative">
+        <div className="registration-results min-w-0">
+          <div className="registration-search relative">
             <Search className="pointer-events-none absolute start-4 top-1/2 size-5 -translate-y-1/2 text-muted-foreground"/>
             <Input type="search" id="match-search" className="h-12 bg-card ps-12" maxLength={120}
               aria-label={t("programs.searchPlaceholder")} placeholder={t("programs.searchPlaceholder")} value={filters.query}
               onChange={e=>update({query:e.target.value})}/>
           </div>
-          <label className="flex min-h-11 min-w-0 items-center gap-2 rounded-xl border bg-card px-3 text-sm shadow-sm">
+          <label className="registration-sort flex min-h-11 min-w-0 items-center gap-2 rounded-xl border bg-card px-3 text-sm shadow-sm sm:min-h-12">
             <ArrowUpDown className="size-4 text-primary"/>
             <select aria-label={translateUi(lang,"Sort programs")} value={filters.sort} onChange={e=>update({sort:e.target.value==="program"?"program":"university"})}
               className="min-h-10 min-w-0 flex-1 bg-card text-sm">
@@ -191,11 +191,9 @@ export default function ProgramExplorer({initial,profile,draft,onStep,onChangeCh
               <option value="program">{t("common.program")} · A–Z</option>
             </select>
           </label>
-        </div>
-        <ActiveFilters {...controls}/>
-        <div className="grid min-w-0 items-start gap-5 registration-results">
           <FilterPanel {...controls}/>
-          <div className="min-w-0 space-y-5" aria-busy={list.loading}>
+          <ActiveFilters {...controls}/>
+          <div className="registration-matches min-w-0 space-y-5" aria-busy={list.loading}>
             <div data-testid="program-grid" className="grid min-w-0 gap-4 registration-cards">
               {list.programs.map(program=><RegistrationCard key={program.id} p={program} onOpen={open} disabled={disabled}/>)}
             </div>

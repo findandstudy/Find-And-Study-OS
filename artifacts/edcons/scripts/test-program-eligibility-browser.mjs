@@ -118,6 +118,13 @@ try{for(const locale of ["en","tr"])for(const width of [1440,768,390,414,375]){
  assert.equal(await grid.evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(" ").length),width>=1380?3:width>=640?2:1);
  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
  if(width>=1024) assert((await grid.boundingBox()).width>width*0.65);
+ if(width>=640) {
+   const top=await grid.locator("article h3").evaluateAll(headings=>headings.slice(0,2).map(h=>h.getBoundingClientRect().top));
+   assert.ok(top.length===2 && Math.abs(top[1]-top[0])<=1);
+ } else {
+   const [sort,filters]=await Promise.all([page.locator(".registration-sort").boundingBox(),page.locator("#match-filters").boundingBox()]);
+   assert.ok(Math.abs(sort.y-filters.y)<=1 && sort.x+sort.width<=filters.x);
+ }
  await page.screenshot({path:`/tmp/program-eligibility-browser/list-${locale}-${width}.png`});
  const search=page.locator("#match-search");
  if(paged){
@@ -145,7 +152,10 @@ try{for(const locale of ["en","tr"])for(const width of [1440,768,390,414,375]){
  assert.equal(await search.inputValue(),"");
  const choose=locale==="tr"?"Seç":"Choose";
  await page.locator("#program-info-101").click();
+ await page.getByRole("region",{name:copy.registrationBrowse.preview,exact:true}).waitFor();
+ assert.equal(submitted,0);
  await page.getByRole("button",{name:copy.registrationBrowse.back,exact:true}).click();
+ assert.equal(await page.locator("#program-info-101").evaluate(b=>document.activeElement===b),true);
  await page.locator("#program-choose-101").click();
  const preview=page.getByRole("region",{name:locale==="tr"?"Seçim önizlemesi":"Selection preview",exact:true});await preview.waitFor();
  await preview.getByText(copy.applicationAlternatives.title,{exact:true}).waitFor();
