@@ -60,6 +60,8 @@ import { getStudentPhotoThumbnail, studentPhotoThumbnailResponsePolicy } from ".
 import { studentHasServablePhotoSql, studentThumbnailPath } from "../lib/studentPhoto";
 import { buildStudentJourneyProjection } from "../lib/studentJourneyProjection";
 import { isStudentJourneyEnabled } from "../lib/studentJourneyFeature";
+import { crmActionAllowed, crmRequired } from "../lib/crmCeiling";
+import { STUDENT_JOURNEY_READ_CAPABILITY } from "../lib/studentJourneyAuthorization";
 
 const router: IRouter = Router();
 
@@ -131,7 +133,10 @@ router.get("/students/me/journey", crmAction("session.self"), requireAuth, async
     res.status(403).json({ error: "Only students can call this endpoint" });
     return;
   }
-  if (!isStudentJourneyEnabled(user.id)) {
+  // A self-profile grant is insufficient for Journey. CRM packages cannot
+  // issue this capability until the dedicated Journey context is wired.
+  if (!isStudentJourneyEnabled(user.id) ||
+      (crmRequired() && !crmActionAllowed(user, [STUDENT_JOURNEY_READ_CAPABILITY]))) {
     res.json({ schemaVersion: 1, enabled: false });
     return;
   }

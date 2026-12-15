@@ -43,19 +43,22 @@
     {
       "path": "artifacts/api-server/src/lib/agentApplicationLifecycle.ts",
       "ownership": "mixed_legacy",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Platform Engineering",
       "externalPilot": "quarantine",
-      "note": "Live-first surface requires route/domain review before corridor migration."
+      "note": "Locks the specific agency application and verifies the signed session subject, template, recipient and data hash. Approved and terminal accounts cannot be downgraded by reconciliation. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "d1d3e5790636a59594a8f7e583ddb8b80c4b1b6f264f3bab4171d661886f7204"
     },
     {
       "path": "artifacts/api-server/src/lib/agentProfileNotif.ts",
       "ownership": "mixed_legacy",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Admissions Platform",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Profile change notifications use the agency identity and scoped notification dispatcher. No staff role or profile edit is granted by this producer. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "c920ad4903a6833e8f4f836ac382b1f59769a4c1e11ee93276d28629e92d3dda"
     },
     {
       "path": "artifacts/api-server/src/lib/aiExtractorService.ts",
@@ -78,10 +81,12 @@
     {
       "path": "artifacts/api-server/src/lib/assignmentConsistencyChecker.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Admissions Platform",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "The scheduler persists only the last aggregate count under a fixed system key. Caller reads constrain all three record groups by visible branches. No automatic repair of mismatched owners. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "b09bfcb8a260c004996753d28fe9d373bb7cd5b57504e2af8cfbf1f1b24470f3"
     },
     {
       "path": "artifacts/api-server/src/lib/auditLog.ts",
@@ -100,8 +105,8 @@
       "risk": "critical",
       "owner": "Platform Security",
       "externalPilot": "quarantine",
-      "note": "Only direct writer is the diagnostic audit insert. A shared descriptor-based projection restricts changes to bounded event fields, flags and record IDs, never grants access or substitutes for a transaction receipt. test-staging-agency-boundaries-postgres checks nested contact payloads and provider errors are dropped and branch identifiers survive. Audit consumption has separate subject authorization.",
-      "reviewSha256": "15bf4a55ef644c1ede441a151f08a68cd8e61592df786d0ffb27160b45cd88dd"
+      "note": "Only direct writer is the diagnostic audit insert. A shared descriptor-based projection restricts changes to bounded event fields, flags and record IDs, never grants access or substitutes for a transaction receipt. test-staging-agency-boundaries-postgres checks nested contact payloads and provider errors are dropped and branch identifiers survive. Audit consumption has separate subject authorization. Legacy role checks now also require a server-bound signed proof in the CRM rollout. A copied role or permission list is insufficient.",
+      "reviewSha256": "3c35b24499eb1f0247e6077617517ee81aab38a35bd35d30720aeeb89d5bcf99"
     },
     {
       "path": "artifacts/api-server/src/lib/backgroundJobs.ts",
@@ -124,11 +129,12 @@
     {
       "path": "artifacts/api-server/src/lib/cityWeather.ts",
       "ownership": "external_integration",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Catalog Platform",
       "externalPilot": "quarantine",
-      "note": "Reserves provider quota, calls the weather provider and persists city snapshots. Existing outbound gates do not establish tenant pilot authority."
+      "note": "Only reference weather data and provider budget for the selected city. Sync and outbound switches are separate from viewing a cached snapshot. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "d1622e2828f34b4da3bfc8168758829d6b2569608ec7f1e2f9dc1275be03f292"
     },
     {
       "path": "artifacts/api-server/src/lib/companyContractChecker.ts",
@@ -176,17 +182,18 @@
       "risk": "critical",
       "owner": "Platform Security",
       "externalPilot": "quarantine",
-      "note": "Staging-only CRM read guard. Signed principal and exact version constrained by live branch, self or partner joins under transaction-local RLS. Disposable enrollment checks tampered capabilities, revoked assignments, suspended principals and changed subjects. No enrollment endpoint. Student intake: pending registrations require an active exact branch, direct ownership and no conflicting principal or package. No CRM grants are issued.",
-      "reviewSha256": "c3e049d00a941bdce9455cea7f71f8e578ed4b9d51278316799b1682df908fac"
+      "note": "Staging-only CRM read guard. Signed principal and exact version constrained by live branch, self or partner joins under transaction-local RLS. Disposable enrollment checks tampered capabilities, revoked assignments, suspended principals and changed subjects. No enrollment endpoint. Student intake: pending registrations require an active exact branch, direct ownership and no conflicting principal or package. No CRM grants are issued. Identity, branch and agency are bound to a request-local, immutable permission intersection. Readback checks copied identities, altered subjects and unknown grants without changing enrollment.",
+      "reviewSha256": "edd561cc79e4e564f0eda827ffa755cf8fc5683b27f9268cb2a3facad8eb8735"
     },
     {
       "path": "artifacts/api-server/src/lib/crmExcelExport.ts",
       "ownership": "mixed_legacy",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Admissions Platform",
       "externalPilot": "quarantine",
-      "note": "Exports lead/student/application data with caller-provided scope and writes export audit records. PII export and legacy scoping remain quarantined."
+      "note": "Export functions resolve the requested entity set and enforce list selection and field visibility before creating a workbook. Audit is a diagnostic record only. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "f4a0f82bedc54ba386d44eaa0d683348d4bf9e667e38f5451202e7a22cc6d0df"
     },
     {
       "path": "artifacts/api-server/src/lib/dataCleanup.ts",
@@ -227,42 +234,52 @@
     {
       "path": "artifacts/api-server/src/lib/documentAiRuntime.ts",
       "ownership": "mixed_legacy",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Student Documents",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Provider planning and execution recheck the current actor, disclosure and document context. Provider credentials remain internal. See document AI runtime and policy tests. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "0ec18e1cf6fe1e917d93a031d76903a592a6e8b216b1c43980664f99268cb8a3"
     },
     {
       "path": "artifacts/api-server/src/lib/documentAiTransport.ts",
       "ownership": "external_integration",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Student Documents",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Only the approved plan can reach the bounded document transport. File count and byte caps precede dispatch. See document AI transport tests. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "a2b2567a58059f030edc4abd2380ffd9339f0702a58ffa049daf8d885077a141"
     },
     {
       "path": "artifacts/api-server/src/lib/documentProfileReview.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Student Documents",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Review intent is scoped to the student and document. A request and its audit are persisted together. A request does not approve evidence. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "6ed17846be92dcaacd69de8e3f53da32dc58c8c6963542e7e3e1f497ad2c7b31"
     },
     {
       "path": "artifacts/api-server/src/lib/educationAutoExtract.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Student Documents",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Only the linked dossier and matching education documents can initiate extraction. Results are a review candidate and do not convert or approve an application. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "b7d86cbd10857f1462e83dc9f91ea2d529f42730c416046a63d9187d6a69c7e7"
     },
     {
       "path": "artifacts/api-server/src/lib/email.ts",
       "ownership": "mixed_legacy",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "AI Platform",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Delivery policy and tenant SMTP destination validation precede transport. Test domains and disabled delivery apply independently of CRM login. See email delivery policy. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "96be1088854fb816f5dda9c0fdbbe0546ff4f664c3ddc800fd61d34ea687227c"
     },
     {
       "path": "artifacts/api-server/src/lib/emailVerificationToken.ts",
@@ -305,26 +322,32 @@
     {
       "path": "artifacts/api-server/src/lib/followUpChecker.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Platform Engineering",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Due and incomplete tasks require a live parent where linked. Recipients pass notification scope. Final marker compares completion, due date, assignee and both original resource keys. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "3bccbc81517e13567a84aa414e098ee84da92f41ef6fecb9c9100df6ad2f0bba"
     },
     {
       "path": "artifacts/api-server/src/lib/ftcLeadAutomation.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Admissions Platform",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Only a new FTC enquiry in an active branch can schedule a follow-up. Lock the still-unconverted lead, live branch and assigned internal user in the same branch. Dispatch uses explicit lead scope. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "2ddee26195c95d529d26d2a184647271d1d92eec69423fff612c151f3310c180"
     },
     {
       "path": "artifacts/api-server/src/lib/inbox/academyKnowledgeSync.ts",
       "ownership": "mixed_legacy",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Communications",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Enabled provider and active bot/source claim precede refresh. A row version check in knowledgeIngest prevents replacement by a superseded job. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "e310e1c78e7cb27dcf83b84bbf460c8b1b9ade82db73dea2972c58083fb1cff9"
     },
     {
       "path": "artifacts/api-server/src/lib/inbox/aiAgentConfig.ts",
@@ -343,8 +366,8 @@
       "risk": "high",
       "owner": "Platform Engineering",
       "externalPilot": "quarantine",
-      "note": "Staff grant or explicit automation plus active turn, agency membership and exact owner under transaction locks. Approved evidence and programme rechecked at creation with atomic finance. Staging covered withdrawal, disabled programme and retries.",
-      "reviewSha256": "d438a328f7bd132803573a6185ed21908d6584421ee8255d15d62270e0c8ebb0"
+      "note": "Staff grant or explicit automation plus active turn, agency membership and exact owner under transaction locks. Approved evidence and programme rechecked at creation with atomic finance. Staging covered withdrawal, disabled programme and retries. Document transfer only uses the converted pair and requires identical live branch and agency.",
+      "reviewSha256": "311e24472b1786f38ea5b9d3d23f61a0b29d970757ddc420f403828efb73822b"
     },
     {
       "path": "artifacts/api-server/src/lib/inbox/applicationIntakeOrchestrator.ts",
@@ -359,18 +382,22 @@
     {
       "path": "artifacts/api-server/src/lib/inbox/assignmentSync.ts",
       "ownership": "mixed_legacy",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Communications",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "One transaction validates the contact, conversation, lead, student, active branch and eligible current owner under locks. The assignment audit is committed with the update. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "a824aca1321fd82abcee3f7c67c09038f29db622cca44b68a475c78f106363ef"
     },
     {
       "path": "artifacts/api-server/src/lib/inbox/attachmentNames.ts",
       "ownership": "mixed_legacy",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Communications",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Conversation lookup bounds the repair set. Changes merge attachment metadata under a message row lock without rewriting other attachments. See inbox attachment tests. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "8747b5c3783dd14f27c1d24c555644630bbb1d6385203d2da8a6e2d35c7de548"
     },
     {
       "path": "artifacts/api-server/src/lib/inbox/botAutoReply.ts",
@@ -379,56 +406,68 @@
       "risk": "critical",
       "owner": "Communications",
       "externalPilot": "quarantine",
-      "note": "Outbound reservation checks the locked conversation turn, recipient, account, delivery opt-in and routing. Check again before dispatch. Only the matching pending row accepts a receipt. Staging bot suite covers owner changes, retraction, emergency stop and stale turns.",
-      "reviewSha256": "afec4fb239bc66e20b61ca4ca0eba3df08b2b9dc44ee712a7a023570dc395312"
+      "note": "Outbound reservation checks the locked conversation turn, recipient, account, delivery opt-in and routing. Check again before dispatch. Only the matching pending row accepts a receipt. Staging bot suite covers owner changes, retraction, emergency stop and stale turns. Removed automatic attachment persistence. A reply cannot choose the document owner.",
+      "reviewSha256": "0b8a8a3236ea4f6265d1b47690c6f88a408c0e64c98de13e2448338a0eac4dc5"
     },
     {
       "path": "artifacts/api-server/src/lib/inbox/channels/instagram.ts",
       "ownership": "external_integration",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Communications",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "The adapter parses the verified channel payload and hands off replies to the provider boundary. It does not choose a CRM owner. No real outbound delivery in staging. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "2b8dcc9a8948cc8227d761f61b9b600652875c08ddc05a413611e845a6e0bb18"
     },
     {
       "path": "artifacts/api-server/src/lib/inbox/channels/messenger.ts",
       "ownership": "external_integration",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Communications",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "The page-specific Messenger adapter uses the configured account transport. Webhook identity and the shared disabled outbound boundary are independent of display role. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "d75e34eb368a14573eb66af936eb2a312a7568d6fcebd8d4825d112d6c18a257"
     },
     {
       "path": "artifacts/api-server/src/lib/inbox/channels/whatsapp.ts",
       "ownership": "external_integration",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Communications",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "The WhatsApp adapter checks payload signature and routes through the account transport. Template and free-form delivery retain the outbound kill switch and separate conversation policy. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "798c59a34324d4e3fc7454c083e799f428bf0b7f9e90d9ced3eda6be2f3a1ba2"
     },
     {
       "path": "artifacts/api-server/src/lib/inbox/dormBookingFollowupWorker.ts",
       "ownership": "mixed_legacy",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Communications",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Scheduled follow-ups are limited to the enabled dorm workflow. They cannot adopt a student document or confer a portal grant. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "cba8ef71f078c07a640c79a6f1b3b8e0fdc96d05857221eb8d7c64b221a1301c"
     },
     {
       "path": "artifacts/api-server/src/lib/inbox/dormBookingKnowledgeSync.ts",
       "ownership": "mixed_legacy",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Communications",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Only active dorm sources are eligible. Provider policy runs before the claim. Publication checks the same source, bot and version. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "3caebac1c6125409b36c48ef323b5b8e95724015658fc04487c9b5d419a1e592"
     },
     {
       "path": "artifacts/api-server/src/lib/inbox/eventBus.ts",
       "ownership": "mixed_legacy",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Communications",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Process-local event routing only. Subscriber visibility is checked in the authenticated inbox stream. The bus does not confer access or persist a recipient list. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "43e0af8439b3ea4fd4090d1cf88798368c96869c806d065f7d205730b794d592"
     },
     {
       "path": "artifacts/api-server/src/lib/inbox/identityResolver.ts",
@@ -441,21 +480,14 @@
       "reviewSha256": "1f4fd43f87912d10b1c8448d16cd01781280ff1936a84800397577aad5f3986e"
     },
     {
-      "path": "artifacts/api-server/src/lib/inbox/inboundDocumentPersistence.ts",
-      "ownership": "mixed_legacy",
-      "enforcement": "quarantine_required",
-      "risk": "high",
-      "owner": "Platform Engineering",
-      "externalPilot": "quarantine",
-      "note": "Live-first surface requires route/domain review before corridor migration."
-    },
-    {
       "path": "artifacts/api-server/src/lib/inbox/knowledgeIngest.ts",
       "ownership": "mixed_legacy",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Communications",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Claims one active source and bot. Rechecks the returned PostgreSQL row version before embedding and locks it before replacing chunks. Stale failures cannot overwrite a newer source. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "a3dc62ac31084368c565124931b3221782bda78d30894e8421dce507b645a848"
     },
     {
       "path": "artifacts/api-server/src/lib/inbox/knowledgeSources.ts",
@@ -470,10 +502,12 @@
     {
       "path": "artifacts/api-server/src/lib/inbox/knowledgeSourcesAdmin.ts",
       "ownership": "mixed_legacy",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Communications",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Mutations require the selected bot and source. Reprocessing locks an active match. SQL executes through the caller transaction and publication checks the claim again. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "c5b6dc3fd4fdb5653bc378d1f42c0c5e354700d80553d990fd140ed829c48691"
     },
     {
       "path": "artifacts/api-server/src/lib/inbox/leadCapture.ts",
@@ -482,56 +516,68 @@
       "risk": "high",
       "owner": "Communications",
       "externalPilot": "quarantine",
-      "note": "Lock and recheck contact, current owner, active branch, thread and collision candidates on one transaction before enrichment. Staging covers identity change, disabled branch and active student.",
-      "reviewSha256": "11344011b944750ca126d54a40a0d20239feb6890f7dac5a1a156fb4f4f08800"
+      "note": "Lock and recheck contact, current owner, active branch, thread and collision candidates on one transaction before enrichment. Staging covers identity change, disabled branch and active student. No automatic document adoption on lead capture. A pending conversation file needs explicit filing.",
+      "reviewSha256": "0278fdd4241520a93f52eb62ac0eb78631e37e1ad2537d17f9d96b1b65301ad2"
     },
     {
       "path": "artifacts/api-server/src/lib/inbox/messageCampaignWorker.ts",
       "ownership": "external_integration",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Communications",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Delivery claims queued recipients, delegates to the scoped template sender and records the outcome. A claimed entry is not permission to send to a changed recipient. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "eb9ac6764feea045219c910a3f04bfc0001838bb571318ce7530f9e62b8da6bd"
     },
     {
       "path": "artifacts/api-server/src/lib/inbox/outboundMessage.ts",
       "ownership": "external_integration",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Communications",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Conversation messaging binds to the selected account, thread and sender. Actual transport passes the shared provider switch. No ambient portal submission. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "89b9ea9f93877ea7c309b37377dfff62d3baa750780275ca23cb20b6872bbf3d"
     },
     {
       "path": "artifacts/api-server/src/lib/inbox/processInbound.ts",
       "ownership": "mixed_legacy",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Communications",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Verified account and channel identity drive contact resolution. A new lead and contact link share a transaction. Human selection is required for document adoption. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "40b3e6711f3b66eec1a4fe6222828e804229800996655e516f02f8c1c5fd0964"
     },
     {
       "path": "artifacts/api-server/src/lib/inbox/qualityScoring.ts",
       "ownership": "mixed_legacy",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Communications",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Candidates require an active sender on an external thread. Masked transcript dispatch checks the outbound switch. Reuse is specific to conversation, sender and content digest. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "9b655fd2a934265dd290a7de64b2d6cae2c84a02d1a0c2151db1b6480c173cc9"
     },
     {
       "path": "artifacts/api-server/src/lib/inbox/startWhatsAppTemplate.ts",
       "ownership": "mixed_legacy",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Communications",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Resolves the CRM entity and destination at execution, including campaign and pipeline snapshots. Revalidation occurs before the account-bound template transport. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "181fa20df517457ee96c0a90348484c1a99cafe16ecce8157b1c3ea2c9e8da52"
     },
     {
       "path": "artifacts/api-server/src/lib/inbox/zernioSend.ts",
       "ownership": "external_integration",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Communications",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Both template and message transports honor the live delivery switch. Provider and test seams do not grant any CRM record rights. See Zernio sandbox and media suites. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "5c83d1500c6c4cd199d46ac35828f76a728c0098341bd4edc6b8e006ed8cc79e"
     },
     {
       "path": "artifacts/api-server/src/lib/institutionAdmissionsStore.ts",
@@ -546,26 +592,32 @@
     {
       "path": "artifacts/api-server/src/lib/leadAssignment.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Admissions Platform",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Automatic selection locks a live branch-bound lead, rule and eligible assignee. Cascades and repairs compare branch scope and previous assignee before changing existing records. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "778df93ac5668edc632e12c98133e16753e96a0f89e7d49175e969908333011c"
     },
     {
       "path": "artifacts/api-server/src/lib/leadDedup.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Admissions Platform",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Search and conflict recovery keep the same branch and agency boundary. Updates use a locked matching row. The shared address tests reject cross-branch or unrelated dossiers. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "a21d48e4f057eab4d898f748a6157130063de0a6262d4dca09e551d62ed5ac58"
     },
     {
       "path": "artifacts/api-server/src/lib/leadDocAdoption.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Admissions Platform",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "No inferred email or phone adoption. Conversion requires an explicit lead/student pair, current branch and matching agency. Preflight is read only. See shared contact regression. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "7bde1e12822f5f25a08e4cbc68c11361623e096c63bd5196ff17012294949c20"
     },
     {
       "path": "artifacts/api-server/src/lib/legacyContractDeliveryStatus.ts",
@@ -580,11 +632,12 @@
     {
       "path": "artifacts/api-server/src/lib/legacyNotificationOutbox.ts",
       "ownership": "mixed_legacy",
-      "enforcement": "quarantine_required",
+      "enforcement": "receipt_guarded",
       "risk": "high",
       "owner": "Platform Engineering",
       "externalPilot": "quarantine",
-      "note": "Legacy transaction receipts/internal retry queue; not a tenant authorization grant or external rollout."
+      "note": "Append and worker claim are distinct. The consumer revalidates linked resources on dispatch. Retries use durable outbox identity. See legacy outbox and receipt tests. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "276f7a63666ca64701499afaaf18b15b0ade68d3f47760a78fd6b1be15bec6ca"
     },
     {
       "path": "artifacts/api-server/src/lib/localUploadPublication.ts",
@@ -599,34 +652,42 @@
     {
       "path": "artifacts/api-server/src/lib/mandatoryDocs.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Platform Engineering",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Preflight only considers eligible evidence. Inbox evidence must be reviewed. Portal destination and missing-document transitions retain their own confirmations. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "b59388fc856cf12c3ab93d2916b9254e67547e899603cb155b7fbe0df3036219"
     },
     {
       "path": "artifacts/api-server/src/lib/missingDocsFulfillment.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Platform Engineering",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Waiting requests cannot advance on pending evidence. An authorized approval releases only matching document responses for the target case. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "09079cc9472581e024cccc1cb816635eeeb4b5589aa5560004472add9c95a252"
     },
     {
       "path": "artifacts/api-server/src/lib/notificationBus.ts",
       "ownership": "mixed_legacy",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Communications",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Emitter handles a recipient-specific notification signal, not a database authorization decision. The authenticated consumer and filtered notification queries govern visibility. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "f44596b78d593194071ba0e32828841d0297588c2f74283eaaaf9e075feb435c"
     },
     {
       "path": "artifacts/api-server/src/lib/notificationDispatcher.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Communications",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Recipients are re-resolved for current role, branch, agency and resource at dispatch. User preferences and external delivery policy still apply. Signed contracts use signer scope. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "67d467841ed1f52e89b04b97860a2466ede858289e8d229b1b6655071ee82b76"
     },
     {
       "path": "artifacts/api-server/src/lib/notificationRuleSeed.ts",
@@ -640,18 +701,22 @@
     {
       "path": "artifacts/api-server/src/lib/notifications/applicationNotice.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "receipt_guarded",
       "risk": "high",
       "owner": "Platform Engineering",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Application-bound notice intent is tied to its specific stage change and downstream recipient policy. A delivery attempt is distinct from a confirmed outcome. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "0143e2c0c40273e9ffbb2c72abe5fe5ef3332b1c90aefb12f0fa46b4966c80ee"
     },
     {
       "path": "artifacts/api-server/src/lib/notifications/notificationDelivery.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "receipt_guarded",
       "risk": "high",
       "owner": "Platform Engineering",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Bounded delivery receipt records the execution outcome without creating a grant or authorizing a retry. See external notification receipt tests. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "067e20ab3d25f02ebc20cf41de57da4d67b8e324e50476e40546d858aa70f3db"
     },
     {
       "path": "artifacts/api-server/src/lib/notifications/notificationScope.ts",
@@ -660,17 +725,18 @@
       "risk": "high",
       "owner": "Platform Engineering",
       "externalPilot": "quarantine",
-      "reviewSha256": "e53272bbf696a282f52b59d22cb7d324a7d1a1f034bef785badf69a29c343725",
-      "note": "Read-only recipient policy. Authoritative record, role, active agency and branch checks and event-specific decision reuse. Staging agency boundaries cover mixed document/profile grants in both orders and immediate revocation. No external pilot."
+      "reviewSha256": "d79d0758906e32c825fcfb18690a1ac1cb412a18e9d1278ebe1c34f96c215528",
+      "note": "Read-only recipient policy. Authoritative record, role, active agency and branch checks and event-specific decision reuse. Staging agency boundaries cover mixed document/profile grants in both orders and immediate revocation. No external pilot. Work notification visibility also checks the board branch before membership."
     },
     {
       "path": "artifacts/api-server/src/lib/notifications/pipelineNoticeConfiguration.ts",
       "ownership": "privileged_config",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Admissions Platform",
       "externalPilot": "quarantine",
-      "note": "Changes pipeline notification rules and versions through a caller transaction. Sender and recipient configuration is not pilot authority."
+      "note": "Configuration changes require human authority. Checks the recipient, template and channel for that pipeline kind. Work boards cannot target agents. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "8cff10d915b3145582125d9becf99924fa6494329e057574d12fa43068b9cb08"
     },
     {
       "path": "artifacts/api-server/src/lib/notifications/pipelineNotices.ts",
@@ -685,19 +751,22 @@
     {
       "path": "artifacts/api-server/src/lib/notifications/smtpTestEmail.ts",
       "ownership": "external_integration",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Platform Engineering",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Test recipient allowlist and single test execution policy remain independent of live delivery. No real mail is enabled by this review. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "5e5451140ac8a7a1562f5630aaf7497c2b28c383a508957aa1854624a000c79c"
     },
     {
       "path": "artifacts/api-server/src/lib/notifications/stageEmailAutomation.ts",
       "ownership": "external_integration",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Admissions Platform",
       "externalPilot": "quarantine",
-      "note": "Default-off application stage intent to existing email queue; immutable template, pinned sender revision, verified student contact, current origin/stage validation. External activation and tenant corridor remain separate gates."
+      "note": "Revalidates the stage, recipient and dispatch row under the queue execution boundary. See four-kind pipeline notice tests for changed assignments and stale dispatches. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "c726bf45cf9d61f3de06ecbd43253a510957c3a5a7cd38a51484b65937b58236"
     },
     {
       "path": "artifacts/api-server/src/lib/objectAuthz.ts",
@@ -722,63 +791,72 @@
     {
       "path": "artifacts/api-server/src/lib/offerExpiryChecker.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Platform Engineering",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Requires a live application/student sharing a branch. Limits staff candidates and applies current notification scope. The threshold write checks application, expiry and previous marker. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "0a8a68903eba7d8d75c159c489dd7c26d3b1a0190b9972b7943a62f1caffa4c6"
     },
     {
       "path": "artifacts/api-server/src/lib/personaAdminSession.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Agent Workspace",
       "externalPilot": "quarantine",
-      "note": "Staging mock-only workspace. Explicit project membership, current human administrator session, FORCE RLS and two-person content-bound approval are tested. This inventory entry enables neither external effects nor production authority; the legacy runner remains quarantined."
+      "note": "Local administrative session issuance uses its own scoped identity and authority. Mock principal material cannot issue a staged CRM grant. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "59eacdbb66ad539d9d68c4cba43d3855414edc444b2a7523ca56d66b6d9048db"
     },
     {
       "path": "artifacts/api-server/src/lib/personaBudgetReservation.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Agent Workspace",
       "externalPilot": "quarantine",
-      "note": "Staging mock-only workspace. Explicit project membership, current human administrator session, FORCE RLS and two-person content-bound approval are tested. This inventory entry enables neither external effects nor production authority; the legacy runner remains quarantined."
+      "note": "Reservation belongs to the persona project and budget context. This path cannot activate a live provider or mutate a human permission package. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "f36f16111779a2c71645455ebc3b3e9c055e6246cec748fa953f73c6bf108c66"
     },
     {
       "path": "artifacts/api-server/src/lib/personaCookieSession.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Agent Workspace",
       "externalPilot": "quarantine",
-      "note": "Staging mock-only workspace. Explicit project membership, current human administrator session, FORCE RLS and two-person content-bound approval are tested. This inventory entry enables neither external effects nor production authority; the legacy runner remains quarantined."
+      "note": "Bounded mock-session issuance is isolated from CRM cookies and subject to rate limiting. The mock session resolver supplies identity. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "4cbc1374053706f66ae67ad73b8db40b177c3b4aa1f12e60e526727f7b400735"
     },
     {
       "path": "artifacts/api-server/src/lib/personaScopedMock.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Agent Workspace",
       "externalPilot": "quarantine",
-      "note": "Staging mock-only workspace. Explicit project membership, current human administrator session, FORCE RLS and two-person content-bound approval are tested. This inventory entry enables neither external effects nor production authority; the legacy runner remains quarantined."
+      "note": "The mock runtime and project membership are checked independently of submitted role values. No access to live external delivery. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "c28a2dd0a99d7a12f496898acbfd8185982c2db8b5995a16f606770bc4157db0"
     },
     {
       "path": "artifacts/api-server/src/lib/personaService.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "AI Platform",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Legacy execution remains blocked outside its permitted persona runtime. No CRM authority or provider credentials are inferred from caller input. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "115964585d6231579286153124e5ab7a2806b62be074f9326926941571e0afd5"
     },
     {
       "path": "artifacts/api-server/src/lib/personaSocialContentLink.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Agent Workspace",
       "externalPilot": "quarantine",
-      "note": "Staging mock-only workspace. Explicit project membership, current human administrator session, FORCE RLS and two-person content-bound approval are tested. This inventory entry enables neither external effects nor production authority; the legacy runner remains quarantined."
+      "note": "The scoped persona operation binds the social source digest and project. This linkage does not authorize publication. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "4ee6012fa9b6514e04844bf0fbcb593acde1e03262c5f360d41e7d137cca2dc5"
     },
     {
       "path": "artifacts/api-server/src/lib/pgRateLimiter.ts",
@@ -825,8 +903,8 @@
       "risk": "critical",
       "owner": "Portal Automation",
       "externalPilot": "quarantine",
-      "reviewSha256": "123151edfa68289d69c30be1ad169f639f43ef25acabde899220afadf49536a7",
-      "note": "Automatic portal submission uses database target with current office, parent agency links, exact student and application, routing and stage. Lock and revalidate before parking or creating work and record the enqueue in the transaction. Staging trigger PG covers stale targets and parking. No external pilot."
+      "reviewSha256": "0384545b85592e86af6ce14b7b1c7ed4ecd68fdce892d21f2dbc70bfd3970846",
+      "note": "Automatic portal submission uses database target with current office, parent agency links, exact student and application, routing and stage. Lock and revalidate before parking or creating work and record the enqueue in the transaction. Staging trigger PG covers stale targets and parking. No external pilot. The standalone target must have a unique active catalogue ID. Display name similarity never authorizes submission."
     },
     {
       "path": "artifacts/api-server/src/lib/portalBirthCityAutoExtract.ts",
@@ -905,8 +983,8 @@
       "risk": "critical",
       "owner": "Portal Automation",
       "externalPilot": "quarantine",
-      "note": "Serializably bind manual writes to a direct settings administrator before and after reconcile. The internal scheduler can only fill empty, single-portal mappings. Reject ambiguous or unbacked matches. Compare generation and prior link, invalidate verification and record each change in the same transaction. Tested with disposable portal profiles. No external submission.",
-      "reviewSha256": "8acba4bf5b83409d3bc2c3b22beac774fad8eb29b95934ef5de7def277ef03b8"
+      "note": "Serializably bind manual writes to a direct settings administrator before and after reconcile. The internal scheduler can only fill empty, single-portal mappings. Reject ambiguous or unbacked matches. Compare generation and prior link, invalidate verification and record each change in the same transaction. Tested with disposable portal profiles. No external submission. Require an approved link for ambiguous or shortened names. Respect existing canonical choices.",
+      "reviewSha256": "eaee5ec0fcee01aac7d8f176e7257664de52173c53a45a8f82d446741e25f9df"
     },
     {
       "path": "artifacts/api-server/src/lib/postgresActiveContextIssuanceRateLimiter.ts",
@@ -1119,11 +1197,12 @@
     {
       "path": "artifacts/api-server/src/lib/publicCatalogRenderReadModel.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Catalog & Content",
       "externalPilot": "quarantine",
-      "note": "Public catalogue render cache is bounded and published-projection-only; SSR rollout remains allowlist-gated."
+      "note": "Public render model cache only. The cache generation and public projection restrict reuse. No request-specific signed permission is stored in the shared model. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "6955d9bfb870f562e24ba830fa242bd8126079eb705f546ea23f110617d0984b"
     },
     {
       "path": "artifacts/api-server/src/lib/publicContentNetwork.ts",
@@ -1266,10 +1345,12 @@
     {
       "path": "artifacts/api-server/src/lib/stuckConversationAssigner.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Platform Engineering",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Recovery selects active staff of the current branch. A stale conversation cannot authorize an assignment to another branch. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "f108ce4a98b967d0951ddd0086cf84e2110b116238bc82a992e15a61bf697ef2"
     },
     {
       "path": "artifacts/api-server/src/lib/studentAgencyUnlink.ts",
@@ -1470,11 +1551,12 @@
     {
       "path": "artifacts/api-server/src/lib/websiteDetailSourceDocuments.ts",
       "ownership": "external_integration",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Content Platform",
       "externalPilot": "quarantine",
-      "note": "Loads external/private sheet source material and populates a bounded process cache. Conservative cache-write detection; external credentials and source reads remain quarantined."
+      "note": "The Google Sheets reader accepts configured source IDs and bounded responses only. External integration policy is checked before any source fetch or authenticated fallback. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "6d22efb1301f698f3a2f443d4c3042be3667fcc82dfd946fb0fe8b0579e596e7"
     },
     {
       "path": "artifacts/api-server/src/lib/websiteSeoTechnicalPolicyStore.ts",
@@ -1498,69 +1580,82 @@
     {
       "path": "artifacts/api-server/src/lib/workPipelineReminderWorker.ts",
       "ownership": "external_integration",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Admissions Platform",
       "externalPilot": "quarantine",
-      "note": "Starts a gated timer for pipeline reminder processing. Scheduler bootstrap is a side-effect surface and remains quarantined."
+      "note": "A configured Work tenant is required. Only in-app reminders run. Recipient eligibility includes current board ownership, branch and membership. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "9ef5b4f9bc8f4d87cc4bd3beca27e97eb6cea6290856aba17b7c7cba8ba54ee2"
     },
     {
       "path": "artifacts/api-server/src/routes/activity.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Admissions Platform",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "The signed subject can record personal activity. Workforce reports require the workforce permission. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "1be1ef62e9af8a762e4042f9eb209810bbea94447ff6a43ada591e7af09ebaa3"
     },
     {
       "path": "artifacts/api-server/src/routes/activityV1.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Admissions Platform",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Personal views are actor bound. Summary reads require workforce permission and any applicable agency switch. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "25a7139d7164ce46abc3aa87d7712639b0d3aeda93f490c9cc60e909d871a056"
     },
     {
       "path": "artifacts/api-server/src/routes/agentApplications.ts",
       "ownership": "mixed_legacy",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Platform Engineering",
       "externalPilot": "quarantine",
-      "note": "Live-first surface requires route/domain review before corridor migration."
+      "note": "Agency applications bind each public proof and token to its lifecycle. Administrative reads and mutations use agency and document grants, current branch and assignment. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "ceede9c716cda0f29add6514b94ad779f2470d5acf8aa8b9ab6a5f6adc86610f"
     },
     {
       "path": "artifacts/api-server/src/routes/agentEmbed.ts",
       "ownership": "mixed_legacy",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Platform Engineering",
       "externalPilot": "quarantine",
-      "note": "Live-first surface requires route/domain review before corridor migration."
+      "note": "Widget operations use the current agency identity. A client cannot supply the acting agent. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "1a3fd12c46482451f891548b62f3c552815671b52caac5c1373666d81608f818"
     },
     {
       "path": "artifacts/api-server/src/routes/agentOnboarding.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Admissions Platform",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Public verification and resend have separate proof handling. Signed onboarding actions use the current agency subject. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "fda2ab1c4a524dafe9dabd980a52069a42339c472abbf222700f8ba4a2ab2006"
     },
     {
       "path": "artifacts/api-server/src/routes/agents.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Admissions Platform",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Management, editing, deletion, impersonation and sub-agent operations use distinct checks. Personal operations are limited to the agency. Returning from impersonation only restores a verified parent. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "886c20f06961c476b8a0804063c548157d1128edce611cf5606bd409f5ec714d"
     },
     {
       "path": "artifacts/api-server/src/routes/ai-defaults.ts",
       "ownership": "privileged_config",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "AI Platform",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "AI defaults use the administrative settings policy. Configuration never grants a human or provider principal. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "f2e49f7a04bbffa7935ec800e99147c498a888a7f0c209a29b961b62d16630cc"
     },
     {
       "path": "artifacts/api-server/src/routes/ai-extract.ts",
@@ -1603,8 +1698,8 @@
       "risk": "critical",
       "owner": "Platform Security",
       "externalPilot": "quarantine",
-      "reviewSha256": "5edf46a0cb02937fe67032a30bfb9ab756e38fa0b18ad66388fb52f159244837",
-      "note": "Credential writes only. Owner id, active identity and current grants are rechecked in a locked first-party session. Expiry and revocation checks precede single-winner rotation and audit in one transaction. test-privileged-writes-postgres.ts and test-api-token-route-atomicity.ts cover denied sessions, foreign ids, stale grants, concurrent renewal and rollback. No token or external pilot is authorized by this review. Staging administrators requiring two steps cannot issue or rotate personal keys. Existing revocations remain possible."
+      "reviewSha256": "55f6866d58662ed85d124f5b3beba3778513f8bb320763887ff0c114863d4c1f",
+      "note": "Credential writes only. Owner id, active identity and current grants are rechecked in a locked first-party session. Expiry and revocation checks precede single-winner rotation and audit in one transaction. test-privileged-writes-postgres.ts and test-api-token-route-atomicity.ts cover denied sessions, foreign ids, stale grants, concurrent renewal and rollback. No token or external pilot is authorized by this review. Staging administrators requiring two steps cannot issue or rotate personal keys. Existing revocations remain possible. Current settings permission is checked in addition to the interactive credential and token scope restrictions."
     },
     {
       "path": "artifacts/api-server/src/routes/applicationStageDocuments.ts",
@@ -1613,16 +1708,18 @@
       "risk": "critical",
       "owner": "Evidence & Storage",
       "externalPilot": "quarantine",
-      "reviewSha256": "159d0e8031475751395626e1b1aa0d18f75dadad006546ab6468d2805b7c0151",
-      "note": "Stage commands bind the same application, student, assignees, stage, agency and branch before and under lock with current document grants, request ceiling, live direct session and transactional audit. Staging test-document-delete-integrity-postgres covers concurrent branch and visible owner moves on upload, download, metadata, replacements, fulfillment and deletion. Legacy route migration and external pilot remain pending."
+      "reviewSha256": "3a8d3e0b0e53f176e71cca76137739f7b9059c93ce75d4e5fb6593f2a46327b9",
+      "note": "Stage commands bind the same application, student, assignees, stage, agency and branch before and under lock with current document grants, request ceiling, live direct session and transactional audit. Staging test-document-delete-integrity-postgres covers concurrent branch and visible owner moves on upload, download, metadata, replacements, fulfillment and deletion. Legacy route migration and external pilot remain pending. Document operations require the corresponding read, download, upload or verification permission. A pending copy cannot fulfil an outstanding requirement."
     },
     {
       "path": "artifacts/api-server/src/routes/applications.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Admissions Platform",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Read, create, edit, stage and deletion require matching permissions plus record scope. The application and student must share an active branch. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "fff6a9e2cc35cf3f8a36a684dc5c883cbe7a3ac69e24ba4bacdf2f26ed39a2ec"
     },
     {
       "path": "artifacts/api-server/src/routes/auth.ts",
@@ -1641,24 +1738,28 @@
       "risk": "high",
       "owner": "Catalog & Content",
       "externalPilot": "quarantine",
-      "note": "Website mutations bind an interactive website administrator before and after transactional receipts under the hierarchy lock. Staging exercises create/update/delete, invalid method/target, manager denial and rollback on mid-commit loss of authority.",
-      "reviewSha256": "0c936f8b4e709d643a6f1435006ecdb5bfa5d96315c86fb0fde8a948522ed5b7"
+      "note": "Website mutations bind an interactive website administrator before and after transactional receipts under the hierarchy lock. Staging exercises create/update/delete, invalid method/target, manager denial and rollback on mid-commit loss of authority. Editorial category reads and changes use distinct catalogue permissions in addition to the administrative router guard.",
+      "reviewSha256": "20a6d0b95051d1f3cfe42acb1cd10369b6e98a2168476c00296c4f0e66385d64"
     },
     {
       "path": "artifacts/api-server/src/routes/branches.ts",
       "ownership": "privileged_config",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Platform Security",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Branch listing and management are separate actions. Branch changes cannot grant a new signed assignment. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "5dd5a55aafee5ef46b79d6a7c433ccc36cfa3685e23e5df519354e88b6d6976c"
     },
     {
       "path": "artifacts/api-server/src/routes/campaigns.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Communications",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Campaign settings use the settings permission. Display access is restricted independently. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "7e25c3f3bcdaeb0293f46ee78a99c0e3d9ab15fa09e91eb81fdc6f1804b6f85c"
     },
     {
       "path": "artifacts/api-server/src/routes/catalog.ts",
@@ -1731,8 +1832,8 @@
       "risk": "critical",
       "owner": "Finance & Contracts",
       "externalPilot": "quarantine",
-      "note": "Lock actor and current scope on mutations. Guard invitation release by original signer, subject, mode, grant and active token. Retire changed links and deny reassignment once intake exists. Staging contract suite covers branch isolation, concurrency, tamper, expiry and recipient changes.",
-      "reviewSha256": "16b3fe8b24276fb971b3be755a7982abf3bb0a6c0ca7c4a84a2f7787cedbf6e5"
+      "note": "Lock actor and current scope on mutations. Guard invitation release by original signer, subject, mode, grant and active token. Retire changed links and deny reassignment once intake exists. Staging contract suite covers branch isolation, concurrency, tamper, expiry and recipient changes. Contract view and manage are distinct. A CRM-linked invitation needs a bound recipient and verification, and signed files retain subject scope.",
+      "reviewSha256": "2723b54373af7ad2aa3b3374763b78a7c764d9b4bfe4cc066c411af726e15fff"
     },
     {
       "path": "artifacts/api-server/src/routes/course-finder.ts",
@@ -1757,8 +1858,8 @@
       "risk": "critical",
       "owner": "Evidence & Storage",
       "externalPilot": "quarantine",
-      "note": "Degree parent + active document set and live manager catalog.edit checked with transactional audit. test-critical-writes-postgres covers mismatched sessions and replace races. test-legacy-mutation-audit-postgres covers rollback. No external pilot.",
-      "reviewSha256": "3e56c84e0535959cfe0b881988a193b8276a8abdf8941fa25dab0aae05d35170"
+      "note": "Degree parent + active document set and live manager catalog.edit checked with transactional audit. test-critical-writes-postgres covers mismatched sessions and replace races. test-legacy-mutation-audit-postgres covers rollback. No external pilot. Reading a requirement definition is distinct from opening an applicant file.",
+      "reviewSha256": "3991160501a8acb41734c68412cf0b367a83251e4fc9cf9cf5115ac5b0c5ab7a"
     },
     {
       "path": "artifacts/api-server/src/routes/documents.ts",
@@ -1767,33 +1868,38 @@
       "risk": "critical",
       "owner": "Evidence & Storage",
       "externalPilot": "quarantine",
-      "note": "Student and application branches are checked for file access, with branch-specific access and write receipts (test-staging-agency-boundaries-postgres and test-document-delete-integrity-postgres). Local row writes verify current session or precise upload token, live permissions, student and application bindings and locked agency assignments. test-document-delete-integrity-postgres and test-document-hardening-postgres cover transfer races, revoked membership, scope failures, mixed batches and audit rollback. Document approval locks the matching application and current reviewer, compares the document revision, and records the exact response with its stage audit. Intake-only tokens cannot approve. Downstream workers remain separately quarantined. No external pilot.",
-      "reviewSha256": "fe631fbc355564df102e55bd8261b93c96163ad5d286ad175090cf750950c5ac"
+      "note": "Student and application branches are checked for file access, with branch-specific access and write receipts (test-staging-agency-boundaries-postgres and test-document-delete-integrity-postgres). Local row writes verify current session or precise upload token, live permissions, student and application bindings and locked agency assignments. test-document-delete-integrity-postgres and test-document-hardening-postgres cover transfer races, revoked membership, scope failures, mixed batches and audit rollback. Document approval locks the matching application and current reviewer, compares the document revision, and records the exact response with its stage audit. Intake-only tokens cannot approve. Downstream workers remain separately quarantined. No external pilot. Signed URLs check document, expiry, signature, approval and deletion. Authenticated operations use separate document actions and current object scope.",
+      "reviewSha256": "ba59544de7e3cad72773bdda59c5e5f06ace2901882bbebd8419752294b47f55"
     },
     {
       "path": "artifacts/api-server/src/routes/education-records.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Platform Engineering",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Student view and edit permissions remain distinct. Educational data belongs to the authorized dossier. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "5e893b96cd60607fa9e5f69cfdab31ea9d436c215e9fb338cb28244ae6eecf7f"
     },
     {
       "path": "artifacts/api-server/src/routes/emailAutomation.ts",
       "ownership": "privileged_config",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Admissions Platform",
       "externalPilot": "quarantine",
-      "note": "Platform email account/template administration requires human admin session, no impersonation/API token, encrypted credentials and maker-checker approval. No implicit send or external-pilot grant."
+      "note": "Settings reads and edits have different rights. Delivery remains behind the independent automation policy. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "04227a33bcde006104ffdb1573e35ff783232100e400f423f9342cadbff3f48a"
     },
     {
       "path": "artifacts/api-server/src/routes/embed.ts",
       "ownership": "public_ingress",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Platform Engineering",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Public slug/token, upload and submission entry points retain widget scope. Administrative configuration uses settings permissions. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "0715fb3a62ecdb21a1e846b0e459a71e0783c5a287ebddae61f293a9bded344e"
     },
     {
       "path": "artifacts/api-server/src/routes/finance.ts",
@@ -1802,17 +1908,18 @@
       "risk": "critical",
       "owner": "Finance & Contracts",
       "externalPilot": "quarantine",
-      "reviewSha256": "0b3f7ee38883243c3dae174f9d54c2719196fb24a0b035f62fd39a5107d95664",
-      "note": "Single staging ledger. Lock current direct actor and live grants in each mutation. Branch and linked parties constrain entries, transactions, payout distribution, deletion and invoices. Require direct super admin for unattributed records and for a reasoned, versioned installment reversal. Staging agency-boundary PG covers conflicting branch, mixed deletion, idempotency, reversal races and audit rollback. Legacy role gate remains quarantined. No external pilot."
+      "reviewSha256": "982e98cf6d9ed165058c3269eb34528d634b36f6a60dcbdb084a764dc0d50c93",
+      "note": "Single staging ledger. Lock current direct actor and live grants in each mutation. Branch and linked parties constrain entries, transactions, payout distribution, deletion and invoices. Require direct super admin for unattributed records and for a reasoned, versioned installment reversal. Staging agency-boundary PG covers conflicting branch, mixed deletion, idempotency, reversal races and audit rollback. Legacy role gate remains quarantined. No external pilot. Agency commission reporting may cover service fees only for the applicable agency. Financial mutation permissions and collection reversal restrictions remain separate."
     },
     {
       "path": "artifacts/api-server/src/routes/followUps.ts",
       "ownership": "mixed_legacy",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Platform Engineering",
       "externalPilot": "quarantine",
-      "note": "Live-first surface requires route/domain review before corridor migration."
+      "note": "Requires the appropriate lead or student permission and target scope. Background delivery compares the original task and current assignment. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "8683cc5e6bf434f9f486c81355123e79e91117dc4772d28c0daa44470ae80202"
     },
     {
       "path": "artifacts/api-server/src/routes/health.ts",
@@ -1825,10 +1932,12 @@
     {
       "path": "artifacts/api-server/src/routes/inbox.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Platform Engineering",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Membership, configuration, document upload and intake commands have separate authority. Shared contact details cannot transfer ownership of attachments. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "23b15744308f695566243d2ae23681aa702ed23f05a28b1bfd0d2a5a140d6578"
     },
     {
       "path": "artifacts/api-server/src/routes/institutionAdmissions.ts",
@@ -1853,42 +1962,52 @@
     {
       "path": "artifacts/api-server/src/routes/leadAssignmentRules.ts",
       "ownership": "mixed_legacy",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Admissions Platform",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Rule changes require settings authority. Automatic distribution locks the current branch and eligible staff. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "3db85032ba205f3627786cf81b3f6f0147d5484f16bb1136c7237353b2821a17"
     },
     {
       "path": "artifacts/api-server/src/routes/leads.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Admissions Platform",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Public lead intake uses a distinct proof. Signed CRM edits and conversion preserve current agency and branch and never adopt documents from contact similarity. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "743715b622f30ec1ed093aaef8416d980ded64bf203ed7ad5ae65933f30f4f8f"
     },
     {
       "path": "artifacts/api-server/src/routes/messageCampaigns.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Communications",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Audience selection and recipient revalidation are scoped to CRM entities. Delivery still uses channel and provider policy. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "cf0e1eea4d86cb924f445303fa1d580a78d423e4564fdf76ed1027fd8f700f00"
     },
     {
       "path": "artifacts/api-server/src/routes/messages.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Communications",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Internal inbox actions require a package-bound user and conversation membership. Configuration requires settings authority. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "a7018ef35888f6048724993b024effea6b4ea1d2e87147c59a92a1e0c39d69a8"
     },
     {
       "path": "artifacts/api-server/src/routes/notifications.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Communications",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Personal notices are subject scoped. Configuration has separate permissions. Scope is checked at delivery and on subsequent reads. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "903f17159121f9fedf9918c74c163ab526a6902b941f64d6396cad2830d6fd2e"
     },
     {
       "path": "artifacts/api-server/src/routes/operations.ts",
@@ -1897,16 +2016,18 @@
       "risk": "high",
       "owner": "Operations",
       "externalPilot": "quarantine",
-      "note": "Read-only repeatable snapshot and shared filtered CTE for data and counts. Only super admin has global application scope. Access cases cover mixed branches, missing branch, assignment and independent document grants. Legacy route remains quarantined. No external pilot.",
-      "reviewSha256": "d23e7718f9a27a652071ac73a55756141b7e7cbadcb9ddbfc597d3be50878890"
+      "note": "Read-only repeatable snapshot and shared filtered CTE for data and counts. Only super admin has global application scope. Access cases cover mixed branches, missing branch, assignment and independent document grants. Legacy route remains quarantined. No external pilot. The dashboard grant only opens the operations surface. Work records still require the active board tenant and branch.",
+      "reviewSha256": "acfdf0dcae1d8a85241324578fa14091854d7d8ef442beb18cefa5d2f5127aa7"
     },
     {
       "path": "artifacts/api-server/src/routes/personFeed.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Platform Engineering",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Entity history retains the appropriate reader and editor checks and current record visibility. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "94bb747c0453ae8e398c66e2d3b41d7478edc0ecef9b785dfbe54bf41328a054"
     },
     {
       "path": "artifacts/api-server/src/routes/pipeline.ts",
@@ -1927,10 +2048,12 @@
     {
       "path": "artifacts/api-server/src/routes/portalAutomation.ts",
       "ownership": "external_integration",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Portal Automation",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Direct operations require application authority and branch scope. Global run and sync require central authority. Only an active catalogue mapping can reach submission. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "99e4191685299f42a085fbb8e4a732de62ab4823d346956359edb909a0cba31b"
     },
     {
       "path": "artifacts/api-server/src/routes/portalMgmt.ts",
@@ -1939,8 +2062,8 @@
       "risk": "critical",
       "owner": "Portal Automation",
       "externalPilot": "quarantine",
-      "note": "Shared portal settings require current privileged actors with live settings grants rechecked inside all 17 mutation transactions. Credential routing resets and audits are atomic. Login jobs use scoped commands. Safe job projection requires requester or super admin. Covered by staging authority, portal management and durable audit suites.",
-      "reviewSha256": "73075f0d4fe0fd8c3617018d9bb619cdb28f9edcff9e8e5389a0804c8333be2f"
+      "note": "Shared portal settings require current privileged actors with live settings grants rechecked inside all 17 mutation transactions. Credential routing resets and audits are atomic. Login jobs use scoped commands. Safe job projection requires requester or super admin. Covered by staging authority, portal management and durable audit suites. Portal configuration requires an active CRM institution ID. Rebinding uses a locked, unique catalogue choice and resets dependent safety state.",
+      "reviewSha256": "2161b1215b92d08c3b0b8f78554e1b1e4b53dced6bd5c6f967bf283ead52a4cd"
     },
     {
       "path": "artifacts/api-server/src/routes/portalProgramFallbacks.ts",
@@ -1969,16 +2092,18 @@
       "risk": "critical",
       "owner": "Evidence & Storage",
       "externalPilot": "quarantine",
-      "note": "Direct catalog.edit and manager, parent lock, all active types and same-transaction audit. test-critical-writes-postgres rejects stale grants, partial input and mixed concurrent replacements. test-legacy-mutation-audit-postgres covers rollback. No external pilot.",
-      "reviewSha256": "8b328ea8d21c6ddf306065a08c4a6b5807f2ee691bfe249b5674087517352cf0"
+      "note": "Direct catalog.edit and manager, parent lock, all active types and same-transaction audit. test-critical-writes-postgres rejects stale grants, partial input and mixed concurrent replacements. test-legacy-mutation-audit-postgres covers rollback. No external pilot. Public requirements are for the selected programme only. No applicant files are exposed by the catalogue endpoint.",
+      "reviewSha256": "ab9fcedb62bd1a89fb8c13aa72f38a13412698d8391db4be5cc2f08e7b587cb5"
     },
     {
       "path": "artifacts/api-server/src/routes/public-apply.ts",
       "ownership": "public_ingress",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Platform Engineering",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Anonymous intake validates required identity, branch and selected programme under transaction. A rejected application rolls back related records. Eligibility evidence is retained even when review is required. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "da2ade845efe858f7a80f538d9ae92b707ad9b60a3561d4152c3f64bf020affa"
     },
     {
       "path": "artifacts/api-server/src/routes/publicSigning.ts",
@@ -1987,8 +2112,8 @@
       "risk": "critical",
       "owner": "Platform Engineering",
       "externalPilot": "quarantine",
-      "note": "Eight intentional public endpoints use token-scoped signer, recipient, lifecycle and verification checks. test-contract-signing-scope covers expired, revoked, rotated and conflicting recipients, single use verification and PDF ownership. No external pilot.",
-      "reviewSha256": "f542f65311b57023babaf3704666890d22308949dabc1b132c05914bf94ccdd8"
+      "note": "Eight intentional public endpoints use token-scoped signer, recipient, lifecycle and verification checks. test-contract-signing-scope covers expired, revoked, rotated and conflicting recipients, single use verification and PDF ownership. No external pilot. CRM-bound signing sessions enforce the invited email and verification. A general unlinked form retains its own verification policy.",
+      "reviewSha256": "df49e96ffa19579571363a33d1ff549a5e8a5c06e13255a97fe17b31c3ab01d3"
     },
     {
       "path": "artifacts/api-server/src/routes/quality.ts",
@@ -2022,16 +2147,18 @@
       "risk": "critical",
       "owner": "Platform Security",
       "externalPilot": "quarantine",
-      "note": "Reserved role names, actual super-admin and current users.manage_roles checked under transaction locks with audit. test-privileged-writes-postgres exercises reserved names, invalid grants, assignment and revoked authority. No external pilot.",
-      "reviewSha256": "462d12c168c981b3ece2cc405fff834d390619612395473f6dcbcef7f7d45f6e"
+      "note": "Reserved role names, actual super-admin and current users.manage_roles checked under transaction locks with audit. test-privileged-writes-postgres exercises reserved names, invalid grants, assignment and revoked authority. No external pilot. The role management capability is required. A changed role cannot expand an existing signed ceiling.",
+      "reviewSha256": "c205b56e24d7e139700ea20ef979f4fdd95291ce4c11024f2b2c2939b0af1c2c"
     },
     {
       "path": "artifacts/api-server/src/routes/settings.ts",
       "ownership": "privileged_config",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Platform Security",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Personal settings and system administration use different policies. Branding reads return a public projection. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "5e48e822dcdfe48105508596d82daf7545d3bb33b9abb24ecc1f891302625cc1"
     },
     {
       "path": "artifacts/api-server/src/routes/socialAdvertising.ts",
@@ -2076,17 +2203,18 @@
       "risk": "critical",
       "owner": "Evidence & Storage",
       "externalPilot": "quarantine",
-      "reviewSha256": "596a1c364cab7b5d1fc7b852039a011648d97c68ceeed8015918b116fb979dee",
-      "note": "Mutating paths bind issuance, owner and grant in one transaction, reauthorize before finalization and publish immutable local bytes only after the grant claim. test-upload-boundaries-postgres.ts covers other actor, expired, wrong size, revoked session, replay and disk conflict rollback. Read surfaces remain in the separate legacy role review."
+      "reviewSha256": "e920c5e4a934decf033be86b9a70c3f256af68da8dca784c39ffdd3c0f4b8a93",
+      "note": "Mutating paths bind issuance, owner and grant in one transaction, reauthorize before finalization and publish immutable local bytes only after the grant claim. test-upload-boundaries-postgres.ts covers other actor, expired, wrong size, revoked session, replay and disk conflict rollback. Read surfaces remain in the separate legacy role review. Authenticated publication requires an eligible grant plus ownership, path validation, processing and exclusive file creation. Public paths are restricted to published assets."
     },
     {
       "path": "artifacts/api-server/src/routes/student-document-intake.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Student Experience",
       "externalPilot": "quarantine",
-      "note": "Student-only self lookup and owned-document evidence; explicit expiring proposal/field consent, row locks and transactional audit bind profile/classification writes. Live AI gate, read budgets and bounded retention enforced. No grant or corridor migration; negative tests and staging-only acceptance do not authorize external rollout."
+      "note": "Permission to read document requirements cannot authorize an upload. Intake operations bind the intended student. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "c79f6397fae0cfd34d7dfd19bc832d06b49f7a2c652c3c3966f789095d27399e"
     },
     {
       "path": "artifacts/api-server/src/routes/studentVerifiedSat.ts",
@@ -2101,18 +2229,22 @@
     {
       "path": "artifacts/api-server/src/routes/students.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Admissions Platform",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Self and administrative views remain distinct. A CRM self grant alone cannot activate Journey. Profile, stage, document and deletion rights remain separate. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "29fb89ec4d187b67eeb27918a37f6be32807d5deec4049674c2670f22d12a1ff"
     },
     {
       "path": "artifacts/api-server/src/routes/tasks.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Admissions Platform",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "A signed dashboard action and task-level scope are required. Recipients and mentions are checked against the live task. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "2aea7c95b9dd7b2b131a02a9c6ec7eeab4d45dc90d035f9aa7fd61908058c041"
     },
     {
       "path": "artifacts/api-server/src/routes/universities.ts",
@@ -2129,8 +2261,8 @@
       "risk": "critical",
       "owner": "Catalog & Content",
       "externalPilot": "quarantine",
-      "note": "Authenticated staff grants and assigned school, current management authority on both sides of each operation. Partner token, active school, year and expiry enforced through commit. Publication requires separate approval. 110 staging HTTP and preservation assertions include revocation and forced link expiry with rollback.",
-      "reviewSha256": "8f276335e2ac03440905f41ea13e6d734f57ad017f04b403e9438a88d9b4b563"
+      "note": "Authenticated staff grants and assigned school, current management authority on both sides of each operation. Partner token, active school, year and expiry enforced through commit. Publication requires separate approval. 110 staging HTTP and preservation assertions include revocation and forced link expiry with rollback. Public onboarding uses the limited intake link. Catalogue publication and administrative operations require separate grants.",
+      "reviewSha256": "0c5c41284307d7b4a2b6cf4839ff765da2d86ecbee2e97eff9a7ce67e2856138"
     },
     {
       "path": "artifacts/api-server/src/routes/universityContracts.ts",
@@ -2149,8 +2281,8 @@
       "risk": "critical",
       "owner": "Platform Security",
       "externalPilot": "quarantine",
-      "note": "All local account mutations hold a direct session, current actor, branch or self scope, target and audit. Prior credentials are retired at effective identity, permission or password changes. test-privileged-writes-postgres and test-legacy-mutation-audit-postgres cover revocation, account tier, stale sessions and audit rollback. No external pilot. No delegated entry into an account requiring a direct second factor, checked before and under lock.",
-      "reviewSha256": "c84b4fc3ede2b6340eafa43d85b99ded25406c5a8ef8172a39bcfbaac8e00725"
+      "note": "All local account mutations hold a direct session, current actor, branch or self scope, target and audit. Prior credentials are retired at effective identity, permission or password changes. test-privileged-writes-postgres and test-legacy-mutation-audit-postgres cover revocation, account tier, stale sessions and audit rollback. No external pilot. No delegated entry into an account requiring a direct second factor, checked before and under lock. User visibility, editing, deletion and personal operations are distinct. A legacy role cannot extend the current package.",
+      "reviewSha256": "510e8115197bad54c40ed2990e85d1cabe2f72d8a320434e47dd6dac9d0518ea"
     },
     {
       "path": "artifacts/api-server/src/routes/visaPreparation.ts",
@@ -2159,17 +2291,18 @@
       "risk": "critical",
       "owner": "Visa Preparation",
       "externalPilot": "quarantine",
-      "note": "Staging-only catalogue management requires direct authenticated admin sessions and rechecks current CRM authority around tenant transactions. The pre-CRM workspace is independently pinned. Catalogue revision, bounded uploads, publisher and separate approval tests in staging visa suites and test-staging-agency-boundaries-postgres cover expiry, scope, tenant mismatch and stale publication. Does not grant live publishing or remove the remaining role migration.",
-      "reviewSha256": "b957c67994834d5404dadfb93931ae4109a09d76a13fe741dad3644045379833"
+      "note": "Staging-only catalogue management requires direct authenticated admin sessions and rechecks current CRM authority around tenant transactions. The pre-CRM workspace is independently pinned. Catalogue revision, bounded uploads, publisher and separate approval tests in staging visa suites and test-staging-agency-boundaries-postgres cover expiry, scope, tenant mismatch and stale publication. Does not grant live publishing or remove the remaining role migration. Common preparation policy and examples require central administrative authority with a direct session.",
+      "reviewSha256": "bd25811c20bbafbeb3a338f0af649f5b0385fc5728b3442ea0343cb299f941d2"
     },
     {
       "path": "artifacts/api-server/src/routes/visaWorkflow.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Visa Preparation",
       "externalPilot": "quarantine",
-      "note": "Authenticated case/evidence/consent/evaluation/report artifact routes span student and agency access. Existing ownership, consent and synthetic execution checks remain mandatory."
+      "note": "Active branch and current application govern case actions. Central policy and unbound samples cannot be administered by a branch account. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "9ac81c8312a6731b0e5859e5c223cff37011e9177ca8e51d54f920d6b2f71688"
     },
     {
       "path": "artifacts/api-server/src/routes/webhooks.ts",
@@ -2197,8 +2330,8 @@
       "risk": "high",
       "owner": "Content Platform",
       "externalPilot": "quarantine",
-      "note": "Direct interactive website admin only. Batch action, row version, requester and approval evidence are checked under the write lock. Isolated staging website administrator HTTP and editorial tests cover staff, agency, suspended account and altered publication evidence denials.",
-      "reviewSha256": "587c3176fe470ac89f2926e32c197c4c1ba31b3d625789c316fb566231c81965"
+      "note": "Direct interactive website admin only. Batch action, row version, requester and approval evidence are checked under the write lock. Isolated staging website administrator HTTP and editorial tests cover staff, agency, suspended account and altered publication evidence denials. Translation reads and manual edits have separate authority. Scheduler cannot assume the first administrator identity.",
+      "reviewSha256": "c8105921432e031e8ce945a12052e943b0739ec97034e93f8e8469d798713b3d"
     },
     {
       "path": "artifacts/api-server/src/routes/website.ts",
@@ -2211,11 +2344,12 @@
     {
       "path": "artifacts/api-server/src/routes/workPipelines.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Admissions Platform",
       "externalPilot": "quarantine",
-      "note": "Staff work-board/card/stage and notice-history mutations use tenant transactions and legacy authorization. Existing tenant/actor checks remain required; live pilot stays denied."
+      "note": "A signed dashboard action is checked before tenant-specific operations. Branch precedes management, creator and member rights. Unbound boards remain central only. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "b7eb95d9dffd608f3f06bc2909c625d5795f70bae100f04f4c8797ce51875b2c"
     },
     {
       "path": "artifacts/api-server/src/scripts/seedCurrencies.ts",
@@ -2328,18 +2462,22 @@
     {
       "path": "artifacts/api-server/src/routes/applicationAlternatives.ts",
       "ownership": "mixed_legacy",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Platform Engineering",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Application read and edit authority are checked separately. Selecting a draft does not grant submission rights. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "f70e780054ff3065d20a58e463fb270f0e78aed83717a53f95f242eb76e01722"
     },
     {
       "path": "lib/portal-runner/src/admission/applicationEligibilityReceipt.ts",
       "ownership": "mixed_legacy",
-      "enforcement": "quarantine_required",
+      "enforcement": "receipt_guarded",
       "risk": "high",
       "owner": "Platform Engineering",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Eligibility evidence records the application decision and audit via the supplied executor. It cannot submit the application. Covered by eligibility context tests. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "3cc7787f14dc77fe39e0645c9e7754e42c5cdd8b9b16c4c432290fd3b7acc276"
     },
     {
       "path": "artifacts/api-server/src/routes/legacyOutboxOperator.ts",
@@ -2348,8 +2486,8 @@
       "risk": "high",
       "owner": "Platform Engineering",
       "externalPilot": "quarantine",
-      "reviewSha256": "c767ec9bfd15a921b878bee9022d07bf87457c4534caedd29225f5c18d467af5",
-      "note": "Queue reads and commands revalidate the actor inside the bounded transaction. A request-key lock precedes live authorization, receipt replay and job state checks. test-legacy-outbox-operator-postgres.ts verifies one retry, wrong audience, replay after revocation, ambiguous delivery refusal and atomic audit. The legacy role review remains open."
+      "reviewSha256": "de6e0ce5914d550bfcea0cdb7ae4e5b767d2ef68a46a594f5faf7dceffb31f63",
+      "note": "Queue reads and commands revalidate the actor inside the bounded transaction. A request-key lock precedes live authorization, receipt replay and job state checks. test-legacy-outbox-operator-postgres.ts verifies one retry, wrong audience, replay after revocation, ambiguous delivery refusal and atomic audit. The legacy role review remains open. Read and operator commands have separate grants. An operator request cannot replace delivery authorization."
     },
     {
       "path": "artifacts/api-server/src/lib/legacyOutboxOperator.ts",
@@ -2364,26 +2502,32 @@
     {
       "path": "artifacts/api-server/src/lib/reportingExport.ts",
       "ownership": "mixed_legacy",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Reporting & Intelligence",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Checks report-specific effective permissions, actor identity and reporting scope under lock, with connection and statement budgets. See reporting center tests. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "eddcb42208ebfff1a1739f66f573c5e3b365435580e40e8e27164a5d744bfced"
     },
     {
       "path": "artifacts/api-server/src/lib/alternativePreparation.ts",
       "ownership": "mixed_legacy",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Platform Engineering",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Only enabled preparation work creates a draft from an eligible application. Rechecks the current selection and never submits an external alternative. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "8d7f5304f0b0d0a7d3d1f1b546a810745d34f9bc9aaa394c01aba9523a589ebd"
     },
     {
       "path": "artifacts/api-server/src/routes/studentMergePreflight.ts",
       "ownership": "mixed_legacy",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Platform Engineering",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Preflight requires record visibility and edit rights for proposed operations. Preview is not a merge grant. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "f05b5a732c118b8c82c0e1ccf13db53299f6e274305a9371d5e8f6577d86d2a5"
     },
     {
       "path": "artifacts/api-server/src/lib/workMessageCampaigns.ts",
@@ -2416,56 +2560,62 @@
     {
       "path": "artifacts/api-server/src/lib/catalogOptionWrites.ts",
       "ownership": "platform_global",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Catalog Platform",
       "externalPilot": "quarantine",
-      "note": "Catalogue option mutations use advisory locks. Review global ownership of grading and exam options."
+      "note": "Only supported catalog categories can be changed. The caller supplies authorized mutation context and the update invalidates affected options. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "2e521b4fea727d8eb218a5010d0b33e563073fb7a805d3e7a67b40d55ca1b990"
     },
     {
       "path": "artifacts/api-server/src/lib/embedAttribution.ts",
       "ownership": "public_ingress",
-      "enforcement": "quarantine_required",
+      "enforcement": "receipt_guarded",
       "risk": "high",
       "owner": "Reporting & Intelligence",
       "externalPilot": "quarantine",
-      "note": "Attribution receipts originate in widget traffic. Review source binding and retention."
+      "note": "Attribution receipts link a verified embed origin and specific record. Duplicate receipts do not replace an existing attribution. No CRM grant follows from attribution. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "32a78d809d02939873ce3f4471097823bba6903097496f90aa9840814bb815aa"
     },
     {
       "path": "artifacts/api-server/src/lib/inbox/crmEmailCampaigns.ts",
       "ownership": "mixed_legacy",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Communications",
       "externalPilot": "quarantine",
-      "note": "Review campaign eligibility and actor scope at delivery. A query match can also represent a read."
+      "note": "CRM campaign audience is derived under the caller scope. Deferred jobs revalidate eligibility and the recipient before delivery. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "05c52eb1efeed27c7edac76e448ee58fd0bc0067dc233062dc90bc5bd86fa961"
     },
     {
       "path": "artifacts/api-server/src/lib/inbox/staffInboxDigest.ts",
       "ownership": "external_integration",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Communications",
       "externalPilot": "quarantine",
-      "note": "Digest claims, deduplication and delivery require recipient and inbox access checks."
+      "note": "Per-user digest selection uses the current staff inbox scope. Run identity binds user and local day. External delivery requires the independent delivery policy. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "5eaab62186b8f3c16bd7f449d028834c2f5697c0d4f46e449e61bf79ac8ea282"
     },
     {
       "path": "artifacts/api-server/src/lib/inbox/staffInboxSnooze.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Communications",
       "externalPilot": "quarantine",
-      "note": "Snooze updates and cleanup are scoped by staff user and conversation. Verify both on resume and expiry."
+      "note": "Reading, changing and clearing a snooze use the acting user and conversation pair. It does not change the thread owner. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "d738cf4423105173c0684250babb77442f0bcb4610450c97b4179e9fd6deedba"
     },
     {
       "path": "artifacts/api-server/src/lib/inbox/staffInboxUrgency.ts",
       "ownership": "mixed_legacy",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Communications",
       "externalPilot": "quarantine",
-      "note": "Review stored urgency decisions and recipients of inbox events together."
+      "note": "Automation requires an enabled feature and allowed provider or test context. Classification uses the message identity, with user-specific review state. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "02bd7ee09430b6ef4c78fb5ff44c1a7bee50e89a9ed3b90d3acc24ca051d5800"
     },
     {
       "path": "artifacts/api-server/src/lib/inbox/zernioSandboxInbox.ts",
@@ -2530,20 +2680,22 @@
     {
       "path": "artifacts/api-server/src/lib/universityPartnerAdmissionPublication.ts",
       "ownership": "mixed_legacy",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Admissions Platform",
       "externalPilot": "quarantine",
-      "note": "Builds the publication projection. The publishedProgrammeAdmissionKey match is a key helper. Review publication at the calling transaction."
+      "note": "Prepares admission publication only against the associated university programme and controlled approval inputs. A draft cannot grant partner access. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "b7618cbfff09468ab2f8ebed1866d95765bf0063d3e8ca42f3b6806bd61818aa"
     },
     {
       "path": "artifacts/api-server/src/lib/universityPartnerProgrammeCatalogue.ts",
       "ownership": "mixed_legacy",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Catalog Platform",
       "externalPilot": "quarantine",
-      "note": "Partner programme inserts and updates require source and institution scope checks."
+      "note": "Reconciles proposal selection and approval receipt for the same partner programme batch before allowing publication. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "53c1f8f20edc4e948bb2ce905474b94f82ebc3e4cfccc5dac3d17fd861b33d11"
     },
     {
       "path": "artifacts/api-server/src/routes/zernioWhatsAppSandbox.ts",
@@ -2552,17 +2704,18 @@
       "risk": "critical",
       "owner": "Communications",
       "externalPilot": "quarantine",
-      "reviewSha256": "525fc8f862461eb30ef07c4f5e115805a549b8dfc0c4535ea612ccc34bcfb201",
-      "note": "Staging setup, origin, operator session and settings are verified under lock. Replies require the confirmed sandbox thread. Attachment conversion uses the same scoped pending-document writer as inbox. See test-zernio-sandbox-media-postgres."
+      "reviewSha256": "9d8ac0b3d0b83cf52895c45c3f2a076f3fe3a5499f4ba40f82faa1d0f3a4870d",
+      "note": "Staging setup, origin, operator session and settings are verified under lock. Replies require the confirmed sandbox thread. Attachment conversion uses the same scoped pending-document writer as inbox. See test-zernio-sandbox-media-postgres. Settings permissions precede sandbox administration. Conversation restrictions and the provider switch remain independent."
     },
     {
       "path": "lib/portal-runner/src/admission/publishedProgrammeAdmission.ts",
       "ownership": "mixed_legacy",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Admissions Platform",
       "externalPilot": "quarantine",
-      "note": "Programme lookup can lock a row. The publishedProgrammeAdmissionKey match identifies a key helper. Review the consuming command."
+      "note": "Only a published programme admission version can supply matching rules. This selector cannot authorize publication or issue a grant. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "8b1893af8c338a61c1c205d3123e2ca682d9518b94643147d91ff22b07c25895"
     },
     {
       "path": "artifacts/api-server/src/lib/rollbackConnection.ts",
@@ -2581,17 +2734,18 @@
       "risk": "high",
       "owner": "Visa Preparation",
       "externalPilot": "quarantine",
-      "note": "Rechecks the same session on the tenant transaction client before and after the operation, including admin MFA, role and branch. Negative access tests deny foreign sessions, reassignment, unrelated students and cross-branch simulation. Portal users also need live case access.",
-      "reviewSha256": "aa4e39eb4b10753cc20126972738f970283fabc497d357c50cc1eeec6c71a99e"
+      "note": "Rechecks the same session on the tenant transaction client before and after the operation, including admin MFA, role and branch. Negative access tests deny foreign sessions, reassignment, unrelated students and cross-branch simulation. Portal users also need live case access. Only a direct central actor can open unbound examples. Branch cases retain application scope.",
+      "reviewSha256": "df55f89830b4f31709d2b807f39522d4aeb6a74f64f977173622fad16f790406"
     },
     {
       "path": "artifacts/api-server/src/lib/workPipelines.ts",
       "ownership": "tenant_owned",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Admissions Platform",
       "externalPilot": "quarantine",
-      "note": "Work board transactions, background capture and interactive session guards. Existing boards may have historical mixed-branch membership. Cross-branch policy review remains open."
+      "note": "Work transactions pin the tenant, revalidate the direct actor and check immutable board branch before role, creation or membership. Unbound boards are central only. Covered by staging board tests. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
+      "reviewSha256": "027de498367a009e63524122f324dc429ecdc8bf4f24486099e124ff5ea699b8"
     },
     {
       "path": "lib/portal-runner/src/stageWriteback.ts",

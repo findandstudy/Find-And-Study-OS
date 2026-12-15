@@ -19,7 +19,7 @@ async function readback() {
     .where(and(eq(usersTable.isActive, true), isNull(usersTable.deletedAt)))
     .orderBy(asc(usersTable.id)).limit(501);
   assert.ok(active.length > 0 && active.length <= 500);
-  const totals = { approved: 0, central: 0, branch: 0, agency: 0, self: 0, otherOrPending: 0 };
+  const totals = { approved: 0, central: 0, branch: 0, agency: 0, self: 0, separateInstitution: 0, pendingStudent: 0, pendingInternalOrAgency: 0 };
   for (const user of active) {
     const actor = { id: user.id, role: user.role, branchId: user.branchId, managingAgentId: user.managingAgentId };
     assert.equal(crmActionAllowed(actor, ["session.self"]), false);
@@ -31,7 +31,9 @@ async function readback() {
     if (!body) {
       if (user.role !== "institution_user") assert.equal(bound, false);
       assert.equal(crmActionAllowed(actor, ["session.self"]), false);
-      totals.otherOrPending++;
+      if (user.role === "institution_user") totals.separateInstitution++;
+      else if (user.role === "student") totals.pendingStudent++;
+      else totals.pendingInternalOrAgency++;
       continue;
     }
     assert.ok(bound);

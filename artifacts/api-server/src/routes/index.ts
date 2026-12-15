@@ -1,3 +1,4 @@
+import { crmRequired, crmActionAllowed } from "../lib/crmCeiling";
 import { Router, type IRouter } from "express";
 import healthRouter from "./health";
 import legacyOutboxOperatorRouter from "./legacyOutboxOperator";
@@ -168,6 +169,10 @@ router.use(async (req, res, next) => {
   // Email gate.
   if (!req.user.emailVerified) {
     res.status(403).json({ error: "Email verification required", code: "EMAIL_VERIFICATION_REQUIRED" });
+    return;
+  }
+  if (crmRequired() && !crmActionAllowed(req.user, ["session.self"])) {
+    res.status(403).json({ error: "Agency access unavailable", code: "AGENT_ACCESS_UNAVAILABLE" });
     return;
   }
   // Contract gate (primary onboarding only).

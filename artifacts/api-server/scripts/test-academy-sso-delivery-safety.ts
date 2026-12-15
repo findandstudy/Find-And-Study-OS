@@ -10,8 +10,11 @@ process.env.NODE_ENV = "test";
 process.env.ALLOW_LIVE_INTEGRATIONS = "false";
 process.env.DATABASE_URL = "postgres://fixture:fixture@127.0.0.1:1/fasos_apply_local";
 process.env.SSO_SHARED_SECRET = "synthetic-academy-sso-fixture-secret";
-process.env.APP_BASE_URL = "https://staging.findandstudy.com";
-process.env.BASE_URL = "https://staging.findandstudy.com";
+// This in-memory transport matrix switches origins per test. Bootstrap with
+// an isolated fixture identity, never a staged CRM or an application session.
+// The real signed package boundary is exercised by staging-crm-actions-readback.
+process.env.APP_BASE_URL = process.env.BASE_URL = "https://fixture.invalid";
+delete process.env.RELEASE_ID;
 
 let dbReads = 0, piiReads = 0, signedTokens = 0;
 const originalCreateHmac = crypto.createHmac;
@@ -146,7 +149,8 @@ test("staging and local deployments cannot mint production tokens even with the 
       process.env.APP_BASE_URL = process.env.BASE_URL = origin;
       const result = await invoke();
       assert.equal(result.status, 403);
-      assert.equal(result.body.error, "academy_environment_not_allowed");
+      assert.equal(result.body.error, flag === undefined && origin === "https://staging.findandstudy.com"
+        ? "live_integrations_disabled" : "academy_environment_not_allowed");
       assert.equal(result.redirect, undefined);
     }
   }

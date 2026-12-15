@@ -392,7 +392,7 @@ test("staged body replacement is detected before it can be published", async (co
 
 test("PUT route retains auth, ownership and processing before exclusive publication", async () => {
   const source = await fs.readFile(new URL("../src/routes/storage.ts", import.meta.url), "utf8");
-  const start = source.indexOf('router.put("/storage/local-upload/:encoded", requireAuth');
+  const start = source.indexOf('router.put("/storage/local-upload/:encoded", crmAction("documents.upload", "catalog.edit", "settings.edit", "social.manage", "contract_templates.manage"), requireAuth');
   assert.ok(start >= 0);
   const route = source.slice(start, source.indexOf('// Historical inbox rows', start));
   assert.match(route, /isValidLocalUploadPath\(relPath\)/);

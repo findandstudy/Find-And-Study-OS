@@ -32,6 +32,7 @@ import assert from "node:assert/strict";
 import { and, eq, isNull } from "drizzle-orm";
 import {
   db,
+  branchesTable,
   applicationsTable,
   studentsTable,
   portalAutomationSettingsTable,
@@ -98,6 +99,7 @@ const cleanupCatalogUniIds: number[] = [];
 const cleanupMembershipIds: number[] = [];
 const cleanupPipelineStageIds: number[] = [];
 let   settingsRowId: number | null   = null;
+let branchId = 0;
 let authUserId = 0;
 
 // Shared aggregator fixture state (set in before(), read in TAT8-TAT11)
@@ -109,6 +111,8 @@ let aggCatalogUniId: number | null = null;
 // ---------------------------------------------------------------------------
 before(async () => {
   catalog = await seedApplicationTarget(UNI_NAME, RUN);
+  const [branch] = await db.insert(branchesTable).values({name: "Auto " + RUN}).returning();
+  branchId = branch.id;
   const releaseId = currentPortalRuntimeReleaseId();
   assert.ok(releaseId, "portal auto-trigger fixture requires a release identity");
   await recordPortalWorkerHeartbeat({
@@ -284,6 +288,7 @@ after(async () => {
   for (const id of cleanupPipelineStageIds) {
     await db.delete(pipelineStagesTable).where(eq(pipelineStagesTable.id, id)).catch(() => {});
   }
+  if (branchId) await db.delete(branchesTable).where(eq(branchesTable.id, branchId));
   if (authUserId > 0) {
     await db.delete(usersTable).where(eq(usersTable.id, authUserId)).catch(() => {});
   }
@@ -295,7 +300,7 @@ after(async () => {
 // ---------------------------------------------------------------------------
 async function seedApp(): Promise<{ studentId: number; appId: number }> {
   const [student] = await db.insert(studentsTable).values({
-    ...await catalog.applicant(),
+    ...await catalog.applicant(), branchId,
     firstName: `TAT`,
     lastName:  `Test_${RUN}`,
     email:     `tat_${Date.now()}@test.local`,
@@ -304,7 +309,7 @@ async function seedApp(): Promise<{ studentId: number; appId: number }> {
 
   const [app] = await db.insert(applicationsTable).values({
     universityId: catalog.universityId, programId: catalog.programId,
-    studentId:     student.id,
+    studentId:     student.id, branchId,
     universityName: UNI_NAME,
     stage:         TRIGGER_STAGE,
     season:        "2026",

@@ -6,7 +6,7 @@ assert.equal(process.env.DATABASE_URL, "postgresql://fas_migrator@127.0.0.1:5433
 assert.equal(process.env.STAGING_AUDIT_DISPOSABLE, "1");
 for (const [k, v] of Object.entries({ ALLOW_LIVE_INTEGRATIONS: "false", EMAIL_DELIVERY_DISABLED: "true", BACKGROUND_JOBS_ENABLED: "false" }))
     assert.equal(process.env[k], v);
-const { db, pool, countriesTable, catalogOptionsTable, universitiesTable, programsTable, usersTable, studentsTable, applicationEligibilityReceiptsTable, applicationsTable } = await import("@workspace/db");
+const { db, pool, branchesTable, agentBranchesTable, countriesTable, catalogOptionsTable, universitiesTable, programsTable, usersTable, studentsTable, applicationEligibilityReceiptsTable, applicationsTable } = await import("@workspace/db");
 assert.deepEqual((await pool.query("SELECT current_database() db,current_user role")).rows[0], { db: "fasos_apply_local", role: "fas_migrator" });
 process.env.EMBED_TOKEN_SECRET ??= "SYNTHETIC_DISPOSABLE_" + randomUUID();
 const { default: app } = await import("../src/app");
@@ -42,6 +42,11 @@ try {
     check("unknown nationality is asked rather than guessed", [x.status, x.body.code], [422, "NATIONALITY_REQUIRED"]);
     check("no incomplete account from invalid nationality", (await db.select().from(usersTable).where(eq(usersTable.email, unknown.email))).length, 0);
     const accepted = body("accepted",{programName:"TEST FORGED PROGRAM",universityName:"TEST FORGED UNIVERSITY"});
+    delete process.env.PUBLIC_INTAKE_BRANCH_ID;
+    x = await post("/api/public/apply", accepted);
+    check("missing branch blocks even a valid programme", [x.status, x.body.code], [422, "BRANCH_REQUIRED"]);
+    const [branch] = await db.insert(branchesTable).values({name: "Intake " + tag}).returning();
+    process.env.PUBLIC_INTAKE_BRANCH_ID = String(branch.id);
     x = await post("/api/public/apply", accepted);
     check("academic shortfall accepted for review", x.status, 201);
     check("public response states review", x.body.status, "eligibility_review");
@@ -87,6 +92,7 @@ try {
     }
     const [agentUser]=await db.insert(usersTable).values({email:`intake-agent-${tag}@findandstudy.com`,role:"agent",firstName:"TEST",lastName:"AGENT",isActive:true,emailVerified:true}).returning();
     const [agency]=await db.insert(agentsTable).values({userId:agentUser.id,firstName:"TEST",lastName:"AGENCY",status:"active"}).returning();
+    await db.insert(agentBranchesTable).values({agentId:agency.id,branchId:branch.id});
     const agentCookie=await actorCookie(agentUser);
     const [agencyStudent]=await db.insert(studentsTable).values({...publicStudent,id:undefined,userId:null,email:`intake-agency-student-${tag}@findandstudy.com`,agentId:agency.id,passportNumber:`A${String(Date.now()).slice(-7)}`}).returning();
     x=await post("/api/applications",{studentId:agencyStudent.id,programId:program.id},agentCookie);check("agent own student uses review boundary",[x.status,x.body.stage],[201,"eligibility_review"]);
