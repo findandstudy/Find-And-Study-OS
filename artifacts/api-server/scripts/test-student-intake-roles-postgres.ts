@@ -9,8 +9,10 @@ for (const [name, value] of Object.entries({
   STAGING_AUDIT_DISPOSABLE: "1", ALLOW_LIVE_INTEGRATIONS: "false", NODE_ENV: "test",
   EMAIL_DELIVERY_DISABLED: "true", BACKGROUND_JOBS_ENABLED: "false",
 })) assert.equal(process.env[name], value);
+process.env.SESSION_SECRET ||= randomUUID()+randomUUID();
 const { db, pool, agentsTable, branchesTable, agentBranchesTable, usersTable, leadsTable,
-  studentsTable, emailVerificationCodesTable } = await import("@workspace/db");
+  studentsTable, emailVerificationCodesTable, universitiesTable, programsTable, countriesTable, applicationsTable,
+  documentsTable, programDocumentRequirementsTable, catalogOptionsTable } = await import("@workspace/db");
 assert.deepEqual((await pool.query("select current_database() db, current_user u, inet_server_port() p")).rows[0],
   { db: "fasos_apply_local", u: "fas_migrator", p: 5433 });
 const { createSession } = await import("../src/lib/replitAuth");
@@ -45,14 +47,15 @@ test("student intake through real HTTP and disposable accounts", async t => {
     await db.insert(agentBranchesTable).values({agentId:agency.id,branchId:local.id});
     return { owner, id:agency.id, member:await actor("agent_staff", agency.id) };
   }
-  async function post(url:string, body:unknown, as?:{sid:string}) {
+  async function post(url:string, body:unknown, as?:{sid?:string;draft?:string;intent?:string}) {
     const csrf=randomUUID();
     const resp=await fetch(origin+"/api"+url,{method:"POST",redirect:"error",headers:{
       "content-type":"application/json",origin,"x-csrf-token":csrf,
-      cookie:(as?"sid="+as.sid+"; ":"")+"csrf_token="+csrf
+      ...(as?.intent?{"x-registration-intent":as.intent}:{}),
+      cookie:(as?.sid?"sid="+as.sid+"; ":"")+(as?.draft?"student_intake="+as.draft+"; ":"")+"csrf_token="+csrf
     },body:JSON.stringify(body)});
     const data=await resp.json().catch(()=>({}));
-    return { status:resp.status, data };
+    return { status:resp.status, data, draft:resp.headers.get("set-cookie")?.match(/(?:^|, )student_intake=([^;]+)/)?.[1], sid:resp.headers.get("set-cookie")?.match(/(?:^|, )sid=([^;]+)/)?.[1] };
   }
   const admin=await actor("admin"), staff=await actor("staff");
   const main=await agency("agent"), sub=await agency("sub_agent",main.id);
@@ -61,7 +64,7 @@ test("student intake through real HTTP and disposable accounts", async t => {
   await db.update(usersTable).set({permissionOverrides:{"students.create":false}}).where(eq(usersTable.id,denied.id));
   const read=async(id:number)=>(await db.select().from(studentsTable).where(eq(studentsTable.id,id)))[0];
 
-  await t.test("registration verifies before creating a profile and never claims an archived dossier by address", async () => {
+  await t.test("registration verifies into a lead only and never claims an archived dossier by address", async () => {
     const form={ ...person(), password:randomUUID()+"Ok9!", matchingProfile:{targetEducationLevel:"Bachelor"} };
     const [archived]=await db.insert(studentsTable).values({...person(),email:form.email,deletedAt:new Date()}).returning();
     const created=await post("/auth/register",form);
@@ -69,20 +72,27 @@ test("student intake through real HTTP and disposable accounts", async t => {
     assert.equal(created.data.requiresVerification,true);
     const [account]=await db.select().from(usersTable).where(eq(usersTable.email,form.email));
     assert.equal(account.isActive,false);
+    const [initial]=await db.select().from(leadsTable).where(eq(leadsTable.email,form.email));
+    assert.equal(initial.source,"student_registration_pending");
     assert.equal((await db.select().from(studentsTable).where(eq(studentsTable.userId,account.id))).length,0);
     const [receipt]=await db.select().from(emailVerificationCodesTable).where(eq(emailVerificationCodesTable.email,form.email));
     const verify=()=>post("/auth/verify-email",{email:form.email,code:receipt.code});
     assert.equal((await verify()).status,200);
     assert.equal((await verify()).status,400);
     const rows=await db.select().from(studentsTable).where(eq(studentsTable.userId,account.id));
-    assert.equal(rows.length,1);
-    assert.equal(rows[0].branchId,local.id);
-    assert.equal(rows[0].interestedLevel,"Bachelor");
-    assert.equal(rows[0].originType,"direct");
+    assert.equal(rows.length,0);
+    const leads=await db.select().from(leadsTable).where(eq(leadsTable.email,form.email));
+    assert.equal(leads.length,1);
+    assert.equal(leads[0].id,initial.id);
+    assert.equal(leads[0].source,"student_registration");
+    assert.equal(leads[0].branchId,local.id);
+    assert.equal(leads[0].interestedLevel,"Bachelor");
+    assert.equal(leads[0].originType,"direct");
+    assert.equal(leads[0].convertedStudentId,null);
     assert.equal((await read(archived.id)).userId,null);
     assert.ok((await read(archived.id)).deletedAt);
   });
-  await t.test("a verification link creates the same single owned student as a code and invalidates all stale proofs", async ()=>{
+  await t.test("a verification link creates the same single owned lead as a code and invalidates all stale proofs", async ()=>{
     const { issueEmailVerificationToken }=await import("../src/lib/emailVerificationToken");
     const form={...person(),password:randomUUID()+"Aa1!",matchingProfile:{targetEducationLevel:"Bachelor"}};
     assert.equal((await post("/auth/register",form)).status,201);
@@ -102,13 +112,90 @@ test("student intake through real HTTP and disposable accounts", async t => {
     const locations=await Promise.all([open(token),open(token)]);
     assert.deepEqual(locations.sort(),["/login?verified=true","/login?verifyError=invalid"].sort());
     const rows=await db.select().from(studentsTable).where(eq(studentsTable.userId,user.id));
-    assert.equal(rows.length,1);
-    assert.equal(rows[0].branchId,local.id);
-    assert.equal(rows[0].email,form.email);
-    assert.equal((await db.select().from(leadsTable).where(eq(leadsTable.email,form.email))).length,1);
+    assert.equal(rows.length,0);
+    const leads=await db.select().from(leadsTable).where(eq(leadsTable.email,form.email));
+    assert.equal(leads.length,1);
+    assert.equal(leads[0].branchId,local.id);
+    assert.equal(leads[0].convertedStudentId,null);
     assert.equal((await post("/auth/verify-email",{email:form.email,code:code.code})).status,400);
     assert.ok((await db.select().from(emailVerificationCodesTable).where(eq(emailVerificationCodesTable.email,form.email))).every(row=>row.used));
   });
+  await t.test("first contact saves one lead, submit atomically converts it, verification only opens portal",async()=>{
+    let [country]=await db.select().from(countriesTable).where(eq(countriesTable.code,"TR"));
+    if(!country)[country]=await db.insert(countriesTable).values({name:"Türkiye",code:"TR"}).returning();
+    const [currency]=await db.select().from(catalogOptionsTable).where(eq(catalogOptionsTable.category,"currency"));
+    if(!currency)await db.insert(catalogOptionsTable).values({category:"currency",value:"USD",isActive:true});
+    const [uni]=await db.insert(universitiesTable).values({name:"TEST "+randomUUID(),country:country.name,universityType:"Private",isActive:true,status:"open"}).returning();
+    const [prog]=await db.insert(programsTable).values({universityId:uni.id,name:"TEST Candidate",degree:"Bachelor",language:"English",currency:"USD",tuitionFee:1000}).returning();
+    await db.insert(programDocumentRequirementsTable).values({programId:prog.id,documentType:"cv",mandatory:true});
+    const form={...person(),phone:"+12025550146",password:randomUUID()+"Aa3!",registrationStep:"start"};
+    const matchingProfile={targetEducationLevel:"bachelor",completedEducationLevel:"high_school",nationalityCode:country.code,selectedProgramId:prog.id};
+    const [foreign]=await db.insert(leadsTable).values({...person(),email:form.email,branchId:away.id,source:"website"}).returning();
+    const registered=await post("/auth/register",form);
+    assert.equal(registered.status,201,registered.data.error);
+    assert.equal(registered.data.requiresVerification,false);
+    assert.ok(registered.draft && registered.data.registrationIntent);
+    assert.equal(registered.sid,undefined);
+    assert.equal(registered.data.leadId,undefined);
+    const accounts=()=>db.select().from(usersTable).where(eq(usersTable.email,form.email));
+    const proofs=()=>db.select().from(emailVerificationCodesTable).where(eq(emailVerificationCodesTable.email,form.email));
+    assert.equal((await accounts()).length,0);
+    assert.equal((await proofs()).length,0);
+    const candidate={draft:registered.draft,intent:registered.data.registrationIntent};
+    const [lead]=(await db.select().from(leadsTable).where(eq(leadsTable.email,form.email))).filter(l=>l.id!==foreign.id);
+    assert.equal(lead.branchId,local.id);
+    assert.equal(lead.convertedStudentId,null);
+    const {PDFDocument}=await import("pdf-lib");
+    const pdf=await PDFDocument.create();pdf.addPage();
+    const doc={label:"cv",mediaType:"application/pdf",data:Buffer.from(await pdf.save()).toString("base64")};
+    const payload={programId:prog.id,matchingProfile,documents:[doc],details:{firstName:"Corrected",highSchool:"EDITED"},confirmed:true};
+    assert.equal((await post("/auth/registration/submit",payload)).status,403);
+    assert.equal((await post("/auth/registration/submit",payload,{...candidate,intent:"0".repeat(64)})).status,403);
+    assert.equal((await post("/auth/registration/submit",payload,{...candidate,draft:"invalid"})).status,403);
+    const submit=(input:unknown)=>post("/auth/registration/submit",input,candidate);
+    assert.equal((await submit({...payload,documents:[]})).status,422);
+    assert.equal((await submit({...payload,documents:[{...doc,label:"other"}]})).status,422);
+    assert.equal((await submit({...payload,programId:prog.id+1})).status,409);
+    assert.equal((await accounts()).length,0);
+    assert.equal((await db.select().from(applicationsTable).where(eq(applicationsTable.leadId,lead.id))).length,0);
+    const results=await Promise.all([submit(payload),submit(payload)]);
+    assert.deepEqual(results.map(r=>r.status).sort(),[201,409],JSON.stringify(results.map(r=>r.data?.error)));
+    const success=results.find(r=>r.status===201)!;
+    assert.deepEqual(success.data,{submitted:true,requiresVerification:true,verificationSent:false});
+    const [account]=await accounts();
+    assert.equal(account.isActive,false);
+    assert.equal(account.emailVerified,false);
+    assert.equal(success.sid,undefined);
+    assert.equal((await proofs()).length,1);
+    assert.equal((await post("/auth/login",{email:form.email,password:form.password})).status,403);
+    const profiles=await db.select().from(studentsTable).where(eq(studentsTable.userId,account.id));
+    assert.equal(profiles.length,1);
+    assert.equal(profiles[0].originLeadId,lead.id);
+    assert.equal(profiles[0].highSchool,"EDITED");
+    assert.equal(profiles[0].firstName,"CORRECTED");
+    const apps=await db.select().from(applicationsTable).where(eq(applicationsTable.leadId,lead.id));
+    assert.equal(apps.length,1);
+    assert.equal(apps[0].branchId,local.id);
+    assert.equal(apps[0].studentId,profiles[0].id);
+    const docs=await db.select().from(documentsTable).where(eq(documentsTable.studentId,profiles[0].id));
+    assert.equal(docs.length,2);
+    assert.ok(docs.every(d=>d.status==="pending"));
+    assert.equal(docs.filter(d=>d.applicationId===apps[0].id).length,1);
+    const allLeads=await db.select().from(leadsTable).where(eq(leadsTable.email,form.email));
+    assert.equal(allLeads.find(l=>l.id===foreign.id)?.convertedStudentId,null);
+    assert.equal(allLeads.find(l=>l.id===lead.id)?.convertedStudentId,profiles[0].id);
+    const {issueEmailVerificationToken}=await import("../src/lib/emailVerificationToken");
+    const token=await issueEmailVerificationToken(form.email);
+    const verify=()=>fetch(origin+"/api/auth/verify-email-token/"+token,{redirect:"manual"});
+    assert.equal((await verify()).headers.get("location"),"/login?verified=true");
+    assert.equal((await verify()).headers.get("location"),"/login?verifyError=invalid");
+    const [verified]=await accounts();
+    assert.equal(verified.emailVerified,true);assert.equal(verified.isActive,true);
+    assert.equal((await db.select().from(leadsTable).where(eq(leadsTable.email,form.email))).length,2);
+    assert.equal((await db.select().from(applicationsTable).where(eq(applicationsTable.leadId,lead.id))).length,1);
+    assert.equal((await db.select().from(studentsTable).where(eq(studentsTable.userId,account.id))).length,1);
+  });
+
   await t.test("a new registration cannot pick an archived profile from another branch",async()=>{
     const form={...person(),password:randomUUID()+"Aa9!"};
     const bcrypt=(await import("bcryptjs")).default;

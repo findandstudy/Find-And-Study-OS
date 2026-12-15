@@ -124,7 +124,7 @@ function getDocTypesForDegree(degree: string | null | undefined): DocType[] {
   if (normalized.includes("foundation")) return DEGREE_DOC_MAP.foundation;
   return DEFAULT_DOC_TYPES;
 }
-type UploadedDoc = { key: string; label: string; file: File; base64: string; mediaType: string; isImage: boolean; partCount?: number };
+export type UploadedDoc = { key: string; label: string; file: File; base64: string; mediaType: string; isImage: boolean; partCount?: number };
 
 function compressImage(file: File, maxWidth = 1600, quality = 0.78): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -162,7 +162,8 @@ async function prepareDoc(file: File): Promise<{ base64: string; mediaType: stri
   return { base64: await fileToBase64(file), mediaType: file.type || "application/pdf", isImage: false };
 }
 
-function DropZone({ docType, uploaded, onUpload, onRemove, applicationSession }: {
+export function DropZone({ docType, uploaded, onUpload, onRemove, applicationSession, onProcessing }: {
+  onProcessing?: (busy:boolean)=>void;
   docType: DocType;
   uploaded?: UploadedDoc;
   onUpload: (d: UploadedDoc) => void;
@@ -178,7 +179,7 @@ function DropZone({ docType, uploaded, onUpload, onRemove, applicationSession }:
   const { toast } = useToast();
 
   async function handleFiles(files: File[]) {
-    if (files.length === 0) return;
+    if (merging || files.length === 0) return;
     const labelText = docType.label ?? t(docType.labelKey);
     const currentPartCount = uploaded?.partCount || (uploaded ? 1 : 0);
     if (isSingleImageDocumentType(docType.key) && (uploaded || files.length > 1)) {
@@ -201,6 +202,7 @@ function DropZone({ docType, uploaded, onUpload, onRemove, applicationSession }:
     }
 
     setMerging(true);
+    onProcessing?.(true);
     try {
       const prepared = await Promise.all(safeFiles.map(prepareDoc));
       if (!uploaded && prepared.length === 1) {
@@ -229,6 +231,7 @@ function DropZone({ docType, uploaded, onUpload, onRemove, applicationSession }:
       toast({ title: translateUi(uiLanguage, "Documents could not be combined"), description: error instanceof Error ? error.message : translateUi(uiLanguage, "Please try again."), variant: "destructive" });
     } finally {
       setMerging(false);
+      onProcessing?.(false);
     }
   }
 
@@ -239,7 +242,7 @@ function DropZone({ docType, uploaded, onUpload, onRemove, applicationSession }:
   if (uploaded) {
     return (
       <div className="relative flex flex-col items-center gap-1.5 p-3 border-2 border-green-300 bg-green-50 dark:bg-green-950/30 rounded-2xl text-center min-h-[110px] justify-center">
-        <button type="button" onClick={onRemove} className="absolute top-2 right-2 w-5 h-5 bg-destructive/10 hover:bg-destructive/20 text-destructive rounded-full flex items-center justify-center">
+        <button type="button" aria-label={t("common.remove")+" "+(docType.label ?? t(docType.labelKey))} disabled={merging} onClick={onRemove} className="absolute top-2 right-2 w-5 h-5 bg-destructive/10 hover:bg-destructive/20 text-destructive rounded-full flex items-center justify-center">
           <X className="w-3 h-3" />
         </button>
         <CheckCircle2 className="w-5 h-5 text-green-500" />
@@ -274,7 +277,7 @@ function DropZone({ docType, uploaded, onUpload, onRemove, applicationSession }:
       onDrop={(e) => { e.preventDefault(); setDragging(false); void handleFiles(Array.from(e.dataTransfer.files)); }}
     >
       <span className="text-2xl">{docType.icon}</span>
-      <p className="text-xs font-semibold text-foreground">{docType.label ?? t(docType.labelKey)}</p>
+      <button type="button" disabled={merging} className="text-xs font-semibold text-foreground whitespace-normal break-words max-w-full hover:underline">{docType.label ?? t(docType.labelKey)}</button>
       {docType.subtitleKey && <span className="text-[10px] text-muted-foreground">{t(docType.subtitleKey)}</span>}
       {docType.required
         ? <span className="text-[10px] bg-rose-100 text-rose-600 px-1.5 py-0.5 rounded-full font-semibold dark:bg-rose-900/40 dark:text-rose-300">{t("apply.required")}</span>

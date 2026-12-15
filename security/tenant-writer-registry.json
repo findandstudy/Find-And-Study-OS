@@ -176,8 +176,8 @@
       "risk": "critical",
       "owner": "Platform Security",
       "externalPilot": "quarantine",
-      "note": "Staging-only CRM read guard. Signed principal and exact version constrained by live branch, self or partner joins under transaction-local RLS. Disposable enrollment checks tampered capabilities, revoked assignments, suspended principals and changed subjects. No enrollment endpoint.",
-      "reviewSha256": "0a44eee5a99689667e1813ede0e03163a1e2c455200256ef70316aad70c3d869"
+      "note": "Staging-only CRM read guard. Signed principal and exact version constrained by live branch, self or partner joins under transaction-local RLS. Disposable enrollment checks tampered capabilities, revoked assignments, suspended principals and changed subjects. No enrollment endpoint. Student intake: pending registrations require an active exact branch, direct ownership and no conflicting principal or package. No CRM grants are issued.",
+      "reviewSha256": "c3e049d00a941bdce9455cea7f71f8e578ed4b9d51278316799b1682df908fac"
     },
     {
       "path": "artifacts/api-server/src/lib/crmExcelExport.ts",
@@ -1631,8 +1631,8 @@
       "risk": "critical",
       "owner": "Platform Security",
       "externalPilot": "quarantine",
-      "note": "Account ingress and recovery bind a verified subject to one current, locked identity and live branch before provisioning. One-use hash/code claim at the database clock, transactional session and grant retirement on password change, MFA before administrative sessions. test-student-intake-roles-postgres covers concurrent proof consumption, stale code after a link, and foreign archived profiles. Staging MFA checks deny stale and replayed proofs. No legacy role migration or real delivery approval.",
-      "reviewSha256": "81e70b82aab3c29f1e303ff78433fac81eff8dc9c8142db3e01dd131c3adc551"
+      "note": "Account ingress and recovery bind a verified subject to one current, locked identity and live branch before provisioning. One-use hash/code claim at the database clock, transactional session and grant retirement on password change, MFA before administrative sessions. test-student-intake-roles-postgres covers concurrent proof consumption, stale code after a link, and foreign archived profiles. Staging MFA checks deny stale and replayed proofs. No legacy role migration or real delivery approval. Student intake: the first step saves only a branch-bound lead. A short-lived HttpOnly sealed continuation with a per-tab nonce or a verified prior candidate session allows a single conversion under lock. Documents, applicant and application commit together. A new account cannot enter the portal before verification.",
+      "reviewSha256": "bcfa2e7dee18d9342b886443dadb28829ea494c9dcdf695b0be9347e90ce9006"
     },
     {
       "path": "artifacts/api-server/src/routes/blogCategories.ts",

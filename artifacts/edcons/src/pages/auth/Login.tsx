@@ -1,5 +1,5 @@
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
-import { useState, useEffect, useMemo, useRef, startTransition } from "react";
+import { lazy, Suspense, useState, useEffect, useMemo, useRef, startTransition } from "react";
 import { useLocation } from "wouter";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/use-auth";
@@ -18,11 +18,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PhoneCodePicker } from "@/components/ui/phone-code-picker";
 import { CountryFlag } from "@/components/CountryFlag";
-import { StudentMatchingOnboarding, type StudentMatchingProfile } from "@/components/auth/StudentMatchingOnboarding";
 import { AuthenticatorRecoveryCodes, AuthenticatorStep, type AuthenticatorMethod, type AuthenticatorPrompt } from "@/components/auth/AuthenticatorStep";
 
 import { motion, AnimatePresence } from "framer-motion";
 
+const CandidateApplication = lazy(()=>import("@/components/auth/CandidateApplication"));
 const BASE_URL = import.meta.env.BASE_URL?.replace(/\/$/, "") || "";
 
 async function safeJson(res: Response): Promise<any> {
@@ -106,7 +106,7 @@ export default function Login() {
   const verifiedSuccess = urlParams.get("verified") === "true";
   const verifyError = urlParams.get("verifyError");
 
-  const [tab, setTab] = useState<Tab>(passwordToken ? "set-password" : "login");
+  const [tab, setTab] = useState<Tab>(passwordToken ? "set-password" : urlParams.get("tab")==="register" ? "register" : "login");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -121,7 +121,12 @@ export default function Login() {
   const [authenticator, setAuthenticator] = useState<AuthenticatorPrompt | null>(null);
   const [enrollment, setEnrollment] = useState<{ user: NonNullable<typeof user>; recoveryCodes: string[] } | null>(null);
   const [registerForm, setRegisterForm] = useState({ email: "", password: "", confirmPassword: "", firstName: "", lastName: "", phoneCode: "", phone: "" });
-  const [matchingProfile, setMatchingProfile] = useState<StudentMatchingProfile | null>(null);
+  const [intent,setIntent]=useState<string|null>(null);
+  const [deliveryFailed,setDeliveryFailed] = useState(false);
+  function clearRegistration() {
+    setIntent(null); setError(""); setVerifyCode(""); setDeliveryFailed(false);
+    setRegisterForm({email:"",password:"",confirmPassword:"",firstName:"",lastName:"",phoneCode:"",phone:""});
+  }
   const [verifyEmail, setVerifyEmail] = useState("");
   const [verifyCode, setVerifyCode] = useState("");
   const [resending, setResending] = useState(false);
@@ -150,7 +155,8 @@ export default function Login() {
   useEffect(() => {
     if (!isLoading && user && !authenticator && !enrollment) {
       if (user.role === "student") {
-        const limited = (user as { accessMode?: string }).accessMode === "self_read_only";
+        const mode = (user as { accessMode?:string }).accessMode;
+        const limited = mode === "self_read_only" || mode === "registration";
         const destination = !limited && returnTo && /^\/student(?:[/?#]|$)/.test(returnTo)
           ? returnTo : "/student";
         startTransition(() => setLocation(destination, { replace: true }));
@@ -222,6 +228,12 @@ export default function Login() {
       }, 0);
       const data = await safeJson(res);
       if (!res.ok) {
+        if (data.code === "REGISTRATION_VERIFY_EMAIL") {
+          setVerifyEmail(loginForm.email.trim()); setDeliveryFailed(false); setVerifyCode("");
+          setLoginForm(form=>({...form,password:""}));
+          setError(lang==="tr"?"Portala giriş için e-postandaki bağlantıyla adresini doğrula.":"Verify your email using the link in your inbox before signing in.");
+          return;
+        }
         if (data.code === "PACKAGE_REQUIRED") {
           clearAuthCache();
           setError(lang === "tr" ? "Erişim için yönetici onayı bekleniyor." : "Your portal access is awaiting approval.");
@@ -288,6 +300,7 @@ export default function Login() {
 
   async function handleRegister(e: React.FormEvent) {
     e.preventDefault();
+    if(loading || intent) return;
     setError("");
 
     const firstName = registerForm.firstName.trim();
@@ -321,7 +334,7 @@ export default function Login() {
           firstName: registerForm.firstName,
           lastName: registerForm.lastName,
           phone: `${registerForm.phoneCode}${registerForm.phone}`,
-          matchingProfile,
+          registrationStep:"start",
         }),
       });
       const data = await res.json();
@@ -329,6 +342,13 @@ export default function Login() {
         setError(data.error || t("login.connectionError"));
         return;
       }
+      setDeliveryFailed(data.verificationSent===false);
+      setRegisterForm(form=>({...form,password:"",confirmPassword:""}));
+      if (typeof data.registrationIntent==="string" && data.registrationIntent.length===64) {
+        setIntent(data.registrationIntent);
+        return;
+      }
+      if (!data.requiresVerification) {setError(t("login.connectionError"));return;}
       setVerifyEmail(registerForm.email);
       setTab("verify");
     } catch {
@@ -359,12 +379,7 @@ export default function Login() {
       // existing redirect-on-user-detect effect at the top of this
       // component logs the student straight into their portal.
       if (data.user) {
-        // Persist the freshly-authenticated user across all three caches
-        // (in-memory sticky, React Query, and localStorage) BEFORE the
-        // redirect-effect navigates to the portal. Without the localStorage
-        // write, the next mount of `useAuth` could see neither a sticky
-        // user (race) nor a cached one and bounce the user back to /login,
-        // creating a redirect loop between /login and the portal.
+        // Registration sessions stay in memory. A reload rechecks the server session.
         setStickyUser(data.user as any);
         setAuthCache(data.user);
         queryClient.setQueryData(["/api/auth/me"], data.user);
@@ -389,13 +404,14 @@ export default function Login() {
     setResending(true);
     setError("");
     try {
-      await fetch(`${BASE_URL}/api/auth/resend-code`, {
+      const response = await fetch(`${BASE_URL}/api/auth/resend-code`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: verifyEmail }),
       });
+      setDeliveryFailed(!response.ok);
       setError("");
-    } catch {} finally {
+    } catch { setDeliveryFailed(true); } finally {
       setResending(false);
     }
   }
@@ -588,10 +604,10 @@ export default function Login() {
           )}
 
           {!authenticator && !enrollment && tab !== "verify" && tab !== "set-password" && tab !== "forgot-password" && (
-            <div className="flex rounded-xl bg-secondary/50 p-1 mb-8">
+            <div className="grid grid-cols-3 rounded-xl bg-secondary/50 p-1 mb-8 [&>button]:min-w-0 [&>button]:px-1 [&>button]:text-xs sm:[&>button]:px-3 sm:[&>button]:text-sm [&>button]:[overflow-wrap:anywhere]">
               <button
                 aria-label={translateUi(uiLanguage, "Login tab")}
-                onClick={() => { setTab("login"); setError(""); }}
+                onClick={() => { clearRegistration();setTab("login"); }}
                 className={`flex-1 py-2.5 px-4 rounded-lg text-sm font-semibold transition-all ${tab === "login" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}
               >
                 {t("login.signIn")}
@@ -687,14 +703,12 @@ export default function Login() {
 
             {tab === "register" && (
               <motion.div key="register" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }}>
-                {!matchingProfile ? (
-                  <StudentMatchingOnboarding language={lang} onComplete={setMatchingProfile} />
-                ) : (<>
+                {intent ? <Suspense fallback={<p role="status">{t("common.loading")}</p>}>
+                  <CandidateApplication candidate={{email:registerForm.email.trim(),firstName:registerForm.firstName,lastName:registerForm.lastName}}
+                    intent={intent} onSignIn={()=>{const email=registerForm.email.trim();clearRegistration();setLoginForm({email,password:""});setTab("login");}}/>
+                </Suspense> : <>
                 <h2 className="text-3xl font-display font-bold text-foreground mb-2">{t("login.createAccount")}</h2>
-                <p className="text-muted-foreground mb-8">{t("login.registerSubtitle")}</p>
-
-                <button type="button" onClick={() => setMatchingProfile(null)} className="text-sm text-primary hover:underline mb-4">← {translateUi(lang, "Change recommendations", "Önerileri değiştir")}</button>
-
+                <p className="text-muted-foreground mb-6">{t("login.registerSubtitle")}</p>
                 <form onSubmit={handleRegister} className="space-y-4">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="space-y-1.5">
@@ -788,14 +802,15 @@ export default function Login() {
                   <Button type="submit" size="lg" disabled={loading}
                     className="w-full rounded-xl py-5 text-base font-semibold shadow-lg shadow-primary/25 hover:shadow-xl transition-all hover:-translate-y-0.5">
                     {loading ? <Loader2 className="w-5 h-5 animate-spin mr-2" /> : <User className="w-5 h-5 mr-2" />}
-                    {t("login.createAccountButton")}
+                    {lang==="tr"?"Devam et":lang==="en"?"Continue":t("login.createAccountButton")}
                   </Button>
 
                   <p className="text-xs text-muted-foreground text-center">
-                    {t("login.verificationNote")}
+                    {lang==="tr"?"Devam ettiğinde aday kaydın oluşturulur. E-postanı başvurunu gönderdikten sonra doğrulayacaksın."
+                      :"Continuing saves your contact details. You’ll verify your email after submitting your application."}
                   </p>
                 </form>
-                </>)}
+                </>}
               </motion.div>
             )}
 
@@ -807,7 +822,7 @@ export default function Login() {
                   </div>
                   <h2 className="text-2xl font-display font-bold text-foreground mb-2">{t("login.verifyTitle")}</h2>
                   <p className="text-muted-foreground text-sm">
-                    {t("login.verifySubtitle", { email: "" })}<br />
+                    {deliveryFailed ? (lang==="tr"?"Doğrulama kodu gönderilemedi. Gönderim açık olduğunda tekrar deneyebilirsin.":"We couldn’t send a verification code. You can retry when email delivery is available.") : t("login.verifySubtitle", { email: "" })}<br />
                     <span className="font-semibold text-foreground">{verifyEmail}</span>
                   </p>
                 </div>
@@ -845,7 +860,7 @@ export default function Login() {
                     </button>
                   </div>
 
-                  <button type="button" onClick={() => { setTab("login"); setError(""); }}
+                  <button type="button" onClick={() => { clearRegistration();setTab("login"); }}
                     className="w-full text-sm text-muted-foreground hover:text-foreground text-center">
                     {t("login.backToLogin")}
                   </button>
@@ -912,7 +927,7 @@ export default function Login() {
                         {t("login.sendResetLink") || translateUi(uiLanguage, "Send Reset Link")}
                       </Button>
 
-                      <button type="button" onClick={() => { setTab("login"); setError(""); }}
+                      <button type="button" onClick={() => { clearRegistration();setTab("login"); }}
                         className="w-full text-sm text-muted-foreground hover:text-foreground text-center">
                         {t("login.backToLogin") || translateUi(uiLanguage, "Back to Sign In")}
                       </button>
@@ -999,7 +1014,7 @@ export default function Login() {
                         {t("login.setPasswordButton")}
                       </Button>
 
-                      <button type="button" onClick={() => { setTab("login"); setError(""); }}
+                      <button type="button" onClick={() => { clearRegistration();setTab("login"); }}
                         className="w-full text-sm text-muted-foreground hover:text-foreground text-center">
                         {t("login.backToLogin")}
                       </button>

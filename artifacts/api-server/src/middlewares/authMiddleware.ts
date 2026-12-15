@@ -13,7 +13,7 @@ import {
 } from "../lib/replitAuth";
 import { getSessionCookieOptions } from "../lib/cookieOptions";
 import { extractBearerToken, lookupApiToken } from "../lib/apiTokenAuth";
-import { bindCrmCeiling, pendingSelf, pendingSelfRoute, crmRequired, readCrmCeiling } from "../lib/crmCeiling";
+import { bindCrmCeiling, pendingSelf, pendingSelfRoute, registrationAccess, registrationLeadId, crmRequired, readCrmCeiling } from "../lib/crmCeiling";
 import { agencyMemberSwitches, applyPermissionOverrides, bindRequestPackage, defaultRoleGrants } from "../lib/permissions";
 import { getRemainingSessionCookieTtl, resolveSessionIssuedAt } from "../lib/sessionLifetime";
 import { isAuthoritativeImpersonationParent } from "../lib/impersonationPolicy";
@@ -272,6 +272,32 @@ export async function authMiddleware(
   }
 
   req.user = buildSessionUser(dbUser);
+  if (registrationLeadId(dbUser.createdFromSource) && !leaveSession) {
+    res.set("Cache-Control", "private, no-store");
+    if (anonymousStudentPage(req.method, req.path) ||
+        (req.method === "GET" && (/^\/api\/public\/programs\/[1-9]\d*\/document-requirements$/.test(req.path) ||
+          ["/api/catalog-options","/api/public/countries","/api/public/ai/document-provider-policy"].includes(req.path))) ||
+        (req.method === "POST" && ["/api/public/student-registration/matches","/api/public/documents/merge-parts",
+          "/api/public/ai/extract-document"].includes(req.path))) {
+      delete req.user;
+      next();
+      return;
+    }
+    const self = req.method === "GET" && req.path === "/api/auth/me";
+    const submit = req.method === "POST" && req.path === "/api/auth/registration/submit";
+    if ((self || submit) && !req.impersonatedSession && !req.headers.authorization &&
+        session.authority?.branchId === dbUser.branchId && session.user.email === dbUser.email) {
+      const access = await db.transaction(tx => registrationAccess(tx, dbUser));
+      if (access) {
+        if (self) res.json({ ...req.user, ...access, isImpersonating:false, originalUserId:null });
+        else next(); // CSRF check and a second ownership check under the submit transaction.
+        return;
+      }
+    }
+    if (self) await clearSession(res, sid, req);
+    res.status(403).json({ error:"Registration access required" });
+    return;
+  }
   if (!isPublicApplyPendingVerification && !leaveSession && !await enrichWithEffectivePerms(req.user,dbUser,rolePermissions)) {
     res.set("Cache-Control","private, no-store");
     if (dbUser.role === "student" && !req.impersonatedSession && !req.headers.authorization &&

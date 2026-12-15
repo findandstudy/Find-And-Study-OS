@@ -189,7 +189,12 @@ export async function pendingStudentProfile(tx:Tx,user:User) {
     where s.user_id=${user.id} and u.role='student' and u.is_active and u.email_verified and u.deleted_at is null
       and u.activation_pending is not true and u.managing_agent_id is null
       and u.branch_id is not distinct from ${user.branchId} and (u.branch_id is null or u.branch_id=s.branch_id)
-      and s.deleted_at is null and s.status='active' and length(trim(s.email))>0 and lower(trim(s.email))=lower(trim(u.email))
+      and s.deleted_at is null and (s.status='active' or (
+        u.created_from_source='student_registration' and s.status='done' and exists (
+          select 1 from leads l join applications a on a.lead_id=l.id and a.student_id=s.id
+          where l.id=s.origin_lead_id and l.converted_student_id=s.id and l.branch_id=s.branch_id
+            and a.branch_id=s.branch_id and l.source='student_registration' and l.deleted_at is null and a.deleted_at is null
+        ))) and length(trim(s.email))>0 and lower(trim(s.email))=lower(trim(u.email))
       and not exists(select 1 from students other where other.user_id=u.id and other.deleted_at is null and other.id<>s.id)
     for share of u,s,b,l,t,o`);
   let profile=result.rows.length===1 ? result.rows[0] : null;
@@ -213,10 +218,66 @@ export class CrmApprovalRequired extends Error {
 }
 
 export type LoginAccess = {
-  accessMode: "approved" | "self_read_only" | "verify_email" | "institution";
+  accessMode: "approved" | "self_read_only" | "verify_email" | "institution" | "registration";
+  registration?: { programId: number | null; programName: string | null; universityName: string | null };
   permissions: string[];
   agentStaffPermissions: string[];
 };
+
+// A verified candidate has one server-created lead. Never resolve ownership
+// from a contact address or accept an applicant identifier from the client.
+export function registrationLeadId(source: string | null) {
+  const match = /^student_registration:([1-9]\d{0,9})$/.exec(source ?? "");
+  return match && Number(match[1]) <= 2147483647 ? Number(match[1]) : null;
+}
+
+// Shared by a first public submission and an existing candidate session.
+// This read grants no actor rights or access to existing dossiers.
+export async function registrationBranchAllowed(tx:Tx,user:typeof usersTable.$inferSelect) {
+  if (!user.branchId || user.role !== "student" || user.managingAgentId!=null || user.deletedAt) return false;
+  if (crmRequired()) {
+    if (!adminMfaStagingAvailable()) return false;
+    const ctx = await tx.execute<{prior:string|null}>(sql`select current_setting('app.tenant_id',true) as prior`);
+    const prior = ctx.rows[0]?.prior;
+    if (prior && prior !== tenant) return false;
+    await tx.execute(sql`select set_config('app.tenant_id',${tenant},true)`);
+    const scope = await tx.execute(sql`select 1 from tenant_organization_legacy_branches l
+      join organizations o on o.id=l.organization_id and o.tenant_id=l.tenant_id and o.id=${organization} and o.status='ACTIVE'
+      join tenants t on t.id=l.tenant_id and t.status='ACTIVE' and t.policy_version=1
+      where l.tenant_id=${tenant} and l.legacy_branch_id=${user.branchId}
+        and not exists(select 1 from principals where legacy_user_id=${user.id})
+        and not exists(select 1 from role_package_versions where constraint_document->'body'->>'kind'='crm_ceiling_v1'
+          and constraint_document->'body'->>'user'=${String(user.id)})
+      for share of l,o,t`);
+    await tx.execute(sql`select set_config('app.tenant_id',${prior || ""},true)`);
+    if (scope.rows.length !== 1) return false;
+  }
+  return true;
+}
+
+export async function registrationAccess(tx:Tx, user:typeof usersTable.$inferSelect): Promise<LoginAccess|null> {
+  const leadId = registrationLeadId(user.createdFromSource);
+  if (!leadId || user.role !== "student" || user.deletedAt || !user.isActive || !user.emailVerified ||
+      user.activationPending || user.managingAgentId != null || !user.branchId || !user.email) return null;
+  if (!await registrationBranchAllowed(tx,user)) return null;
+  const owned = await tx.execute<NonNullable<LoginAccess["registration"]>>(sql`
+    select r.selected_program_id as "programId",p.name as "programName",i.name as "universityName"
+    from users u join leads l on l.id=${leadId} and u.created_from_source='student_registration:'||l.id::text
+      join branches b on b.id=l.branch_id and b.archived_at is null
+      join student_registration_profiles r on r.user_id=u.id
+      left join programs p on p.id=r.selected_program_id
+      left join universities i on i.id=p.university_id
+    where u.id=${user.id} and u.role='student' and u.deleted_at is null and u.email_verified and u.is_active
+      and not u.activation_pending and u.managing_agent_id is null and u.email=${user.email}
+      and u.branch_id=${user.branchId} and u.branch_id=l.branch_id and l.email=u.email
+      and l.source='student_registration' and l.origin_type='direct' and l.agent_id is null
+      and l.agency_assigned_to_id is null and l.deleted_at is null and l.converted_student_id is null
+      and l.status <> 'converted' and r.declaration_status='declared'
+      and not exists(select 1 from students s where s.user_id=u.id or s.origin_lead_id=l.id)
+    for share of u,l,b,r`);
+  if (owned.rows.length !== 1) return null;
+  return { accessMode:"registration", registration:owned.rows[0], permissions:[], agentStaffPermissions:[] };
+}
 
 // Called with the subject row locked, before the session cap or any credential
 // is changed. Session projections are display hints and never re-used as grants.
@@ -237,6 +298,11 @@ export async function crmLoginAccess(tx:Tx,user:User,delegated:boolean):Promise<
 }
 
 export async function checkSessionPackage(tx:Tx,user:typeof usersTable.$inferSelect,delegated:boolean) {
+  if (registrationLeadId(user.createdFromSource)) {
+    const access = !delegated && await registrationAccess(tx, user);
+    if (!access) throw new CrmApprovalRequired();
+    return access;
+  }
   if (!crmRequired()) return undefined;
   if (!adminMfaStagingAvailable() || user.deletedAt) throw new CrmApprovalRequired();
   if (!user.isActive) {

@@ -52,7 +52,7 @@ export interface ApplicationMandatoryDocumentStatus {
 export async function getEffectiveDocRequirements(opts: {
   programId?: number | null;
   level?: string | null;
-}): Promise<EffectiveDocRequirement[]> {
+}, reader: Pick<typeof db, "select"> = db): Promise<EffectiveDocRequirement[]> {
   const programId =
     opts.programId != null && Number.isFinite(Number(opts.programId))
       ? Number(opts.programId)
@@ -61,7 +61,7 @@ export async function getEffectiveDocRequirements(opts: {
 
   const [programReqs, degreeOptRows] = await Promise.all([
     programId
-      ? db
+      ? reader
           .select({
             documentType: programDocumentRequirementsTable.documentType,
             mandatory: programDocumentRequirementsTable.mandatory,
@@ -77,7 +77,7 @@ export async function getEffectiveDocRequirements(opts: {
           }[],
         ),
     level
-      ? db
+      ? reader
           .select({ id: catalogOptionsTable.id })
           .from(catalogOptionsTable)
           .where(
@@ -91,7 +91,7 @@ export async function getEffectiveDocRequirements(opts: {
 
   const degreeOpt = degreeOptRows[0] ?? null;
   const degreeReqs = degreeOpt
-    ? await db
+    ? await reader
         .select({
           documentType: degreeDocumentRequirementsTable.documentType,
           mandatory: degreeDocumentRequirementsTable.mandatory,

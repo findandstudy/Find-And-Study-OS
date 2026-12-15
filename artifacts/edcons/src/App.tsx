@@ -814,6 +814,8 @@ function Router() {
   return <ErrorBoundary><Suspense fallback={<PageLoader />}><NotFound /></Suspense></ErrorBoundary>;
 }
 
+import type { Candidate } from "@/components/auth/registrationDraft";
+const CandidateApplication = lazyRetry(()=>import("@/components/auth/CandidateApplication"));
 const LimitedProfile = lazyRetry(() => import("@/components/auth/LimitedProfile"));
 
 function AuthPrefetch({ children }: { children: React.ReactNode }) {
@@ -856,6 +858,10 @@ function AuthPrefetch({ children }: { children: React.ReactNode }) {
   // Mount no workspace, trackers or branding requests for a limited session.
   const denied = (result.error as { status?:number } | null)?.status === 403;
   const limited = (result.data as { accessMode?:string } | undefined)?.accessMode === "self_read_only";
+  const candidate = result.data as unknown as Candidate | undefined;
+  if (!denied && candidate?.accessMode === "registration") {
+    return <><CandidateApplication key={candidate.id} candidate={candidate}/><LazyToaster/></>;
+  }
   if (denied || limited) return <LimitedProfile denied={denied} />;
   return <>{children}</>;
 }

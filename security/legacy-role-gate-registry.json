@@ -8,14 +8,14 @@
     "defaultEnforcement": "legacy_quarantine"
   },
   "totals": {
-    "routeRegistrations": 1130,
+    "routeRegistrations": 1131,
     "requireAuth": 859,
     "requireRole": 550,
     "requirePermission": 194,
     "requireScope": 0,
-    "directRoleChecks": 64,
+    "directRoleChecks": 65,
     "authOnlyRouteCandidates": 144,
-    "publicRouteCandidates": 373
+    "publicRouteCandidates": 374
   },
   "files": [
     {
@@ -275,15 +275,15 @@
     },
     {
       "path": "artifacts/api-server/src/routes/auth.ts",
-      "sha256": "81e70b82aab3c29f1e303ff78433fac81eff8dc9c8142db3e01dd131c3adc551",
-      "routeRegistrations": 11,
+      "sha256": "bcfa2e7dee18d9342b886443dadb28829ea494c9dcdf695b0be9347e90ce9006",
+      "routeRegistrations": 12,
       "requireAuth": 0,
       "requireRole": 0,
       "requirePermission": 0,
       "requireScope": 0,
-      "directRoleChecks": 0,
+      "directRoleChecks": 1,
       "authOnlyRouteCandidates": 0,
-      "publicRouteCandidates": 11,
+      "publicRouteCandidates": 12,
       "enforcement": "legacy_quarantine",
       "owner": "Platform Engineering",
       "note": "The MFA challenge verification endpoint precedes login. Review challenge lifetime, attempt limits and effective permissions on session issuance."
@@ -590,7 +590,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/embed.ts",
-      "sha256": "da4573a2b238a33c2690470a216cc29a5a4aae25842ae3af4f226ad39382e581",
+      "sha256": "7a066cf2a64f16131099494be65833b9ccd086b4c86b24f1ec7a135609055cc2",
       "routeRegistrations": 32,
       "requireAuth": 15,
       "requireRole": 14,
@@ -1250,7 +1250,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/studentRegistrationMatching.ts",
-      "sha256": "f438e8d3c0d50b72ea4cd42673b1bdd1b45aacf2fb006601abf59cdcc3f04554",
+      "sha256": "768b62f82816a49155f7ad4376aa5bb9a57e7e9fafdb448cc628d4437e5cf560",
       "routeRegistrations": 1,
       "requireAuth": 0,
       "requireRole": 0,

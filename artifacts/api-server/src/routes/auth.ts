@@ -1,5 +1,20 @@
-import { CrmApprovalRequired, type LoginAccess } from "../lib/crmCeiling";
-import { branchRequired, intakeBranch, requireActiveBranch } from "../lib/branchAssignment";
+import { json } from "express";
+import { encryptString, decryptString, isEncrypted, isEncryptionKeyConfigured } from "../lib/encryption";
+import { isAbsoluteSessionExpired } from "../lib/sessionLifetime";
+import { createApplicationForStudent } from "./public-apply";
+import { findMissingMandatoryTypes } from "@workspace/doc-equivalence";
+import { getEffectiveDocRequirements, mandatoryDocTypes } from "../lib/effectiveDocRequirements";
+import { prepareApplicationDocuments } from "../lib/prepareApplicationDocuments";
+import { EMBED_DOCUMENT_MANIFEST_LIMIT, normalizeEmbedDocumentManifest } from "../lib/embedDocumentManifest";
+import { registrationScoreSnapshot } from "../lib/studentRegistrationMatching";
+import { respondApplicationEligibilityProblem, ApplicationEligibilityError } from "../lib/applicationEligibilityErrors";
+import { buildDocNameFromParts } from "../lib/docNaming";
+import { requestStudentEducationReview } from "../lib/documentProfileReview";
+import { recomputeStudentPhoto } from "../lib/studentPhoto";
+import { validatePassportNumber } from "@workspace/portal-adapters/identity-validation";
+import { passportRenewalReason } from "../lib/passportRenewal";
+import { registrationLeadId, registrationAccess, registrationBranchAllowed, CrmApprovalRequired, type LoginAccess } from "../lib/crmCeiling";
+import { intakeBranch, requireActiveBranch } from "../lib/branchAssignment";
 import { publicRegistrationConditions } from "../lib/publicCatalogQueryPolicy";
 import { getCurrentSeason } from "../lib/season";
 import { admissionRuleSelection } from "../lib/applicationEligibilityRepository";
@@ -11,10 +26,11 @@ import bcrypt from "bcryptjs";
 import crypto from "crypto";
 import { z } from "zod";
 import { toLatinUpper, normalizePhoneField } from "../lib/textNormalize";
-import { db, usersTable, emailVerificationCodesTable, studentsTable, leadsTable, studentRegistrationProfilesTable, countriesTable, programsTable, universitiesTable, auditLogsTable, sessionsTable } from "@workspace/db";
+import { db, documentsTable, usersTable, emailVerificationCodesTable, studentsTable, leadsTable, studentRegistrationProfilesTable, countriesTable, programsTable, universitiesTable, auditLogsTable, sessionsTable } from "@workspace/db";
 import { agencyMemberSwitches, getEffectivePermissionSet } from "../lib/permissions";
 import { eq, and, desc, gt, sql, isNotNull, isNull, or } from "drizzle-orm";
 import { sendEmail } from "../lib/email";
+import { emailDeliveryAllowed } from "../lib/emailDeliveryPolicy";
 import { directOrigin } from "../lib/originHelper";
 import { applyLeadAssignmentRules } from "../lib/leadAssignment";
 import { toE164 } from "../lib/inbox/phone";
@@ -37,7 +53,6 @@ import { PasswordSchema } from "../lib/passwordPolicy";
 import { logAudit } from "../lib/auth";
 import { validate, getValidated } from "../middlewares/validate";
 import { consumeEmailVerificationToken, findEmailVerificationRecipient, issueEmailVerificationToken } from "../lib/emailVerificationToken";
-import { registrationScoreSnapshot } from "../lib/studentRegistrationMatching";
 import { evaluateProgramEligibility } from "../lib/programEligibility";
 import { registrationIdentitySchema } from "../lib/registrationIdentitySchema";
 import {
@@ -337,6 +352,11 @@ router.post("/auth/login", validate({ body: loginBodySchema }), async (req: Requ
     }
 
     if (!user.isActive) {
+      if (user.role === "student" && user.activationPending && !user.emailVerified &&
+          user.createdFromSource==="student_registration") {
+        res.status(403).json({error:"Verify your email before signing in.",code:"REGISTRATION_VERIFY_EMAIL"});
+        return;
+      }
       const isPublicApplyPendingVerification = user.role === "student" && user.activationPending
         && user.createdFromSource === "public_apply" && !user.emailVerified;
       if (!isPublicApplyPendingVerification) {
@@ -397,6 +417,27 @@ router.post("/auth/login", validate({ body: loginBodySchema }), async (req: Requ
   }
 });
 
+// A lead owns no login session and no portal rights. Bind its continuation to
+// both an HttpOnly, path-limited cookie and the open tab, never an email lookup.
+const DRAFT_COOKIE = "student_intake";
+const DRAFT_PATH = "/api/auth/registration";
+const DRAFT_TTL = 2 * 60 * 60 * 1000;
+const intentSchema = z.object({
+  kind:z.literal("student-intake-v1"), nonce:z.string().length(64), expires:z.number().int(),
+  leadId:z.number().int().positive(), branchId:z.number().int().positive(),
+  email:z.string().email(), phone:z.string(), passwordHash:z.string().length(60),
+}).strict();
+type IntakeIntent = z.infer<typeof intentSchema>;
+function readIntakeIntent(req:Request): IntakeIntent | null {
+  const cookie = req.cookies?.[DRAFT_COOKIE];
+  if (typeof cookie!=="string" || cookie.length>3072 || !isEncrypted(cookie)) return null;
+  try {
+    const intent = intentSchema.parse(JSON.parse(decryptString(cookie)));
+    if (req.get("x-registration-intent")!==intent.nonce || Date.now()>=intent.expires) return null;
+    return intent;
+  } catch { return null; }
+}
+
 router.post("/auth/register", async (req: Request, res: Response) => {
   const identity = registrationIdentitySchema.safeParse(req.body);
   if (!identity.success) {
@@ -435,6 +476,42 @@ router.post("/auth/register", async (req: Request, res: Response) => {
   }
 
   const [existing] = await db.select().from(usersTable).where(eq(usersTable.email, normalizedEmail));
+  if (req.body.registrationStep === "start") {
+    res.set("Cache-Control","private, no-store");
+    if (req.user || req.apiTokenAuth || req.impersonatedSession || req.headers.authorization) {
+      res.status(403).json({error:"Sign out before starting a new registration."}); return;
+    }
+    if (existing) {
+      res.status(409).json({error:"An account with this email already exists"}); return;
+    }
+    const contact = phone ? normalizePhoneField(phone) : "";
+    if (!contact || !toE164(contact) || !toLatinUpper(firstName).trim() || !toLatinUpper(lastName).trim() ||
+        /[<>\u0000-\u001F]/.test(firstName+lastName) || matchingProfile) {
+      res.status(422).json({error:"Please check your contact information."}); return;
+    }
+    if (!isEncryptionKeyConfigured()) {
+      res.status(503).json({error:"Registration is temporarily unavailable."}); return;
+    }
+    const nonce = crypto.randomBytes(32).toString("hex");
+    const passwordHash = await bcrypt.hash(password,10);
+    const { lead,cookie } = await db.transaction(async tx=>{
+      const branchId = await intakeBranch(tx);
+      const [lead] = await tx.insert(leadsTable).values({
+        firstName:toLatinUpper(firstName), lastName:toLatinUpper(lastName), email:normalizedEmail,
+        phone:contact, phoneE164:toE164(contact), source:"student_registration_pending",
+        status:"new", branchId, season:await getCurrentSeason(tx), ...directOrigin(),
+      }).returning();
+      const intent = intentSchema.parse({kind:"student-intake-v1",nonce,leadId:lead.id,branchId,
+        email:normalizedEmail,phone:contact,passwordHash,expires:Date.now()+DRAFT_TTL});
+      await tx.insert(auditLogsTable).values({userId:null,action:"registration.started",resource:"lead",
+        resourceId:lead.id,changes:JSON.stringify({branchId})});
+      return { lead, cookie:encryptString(JSON.stringify(intent)) };
+    });
+    await assignRegisteredLead(lead,req.ip);
+    res.cookie(DRAFT_COOKIE,cookie,{...getSessionCookieOptions(req,DRAFT_TTL),path:DRAFT_PATH,sameSite:"strict"});
+    res.status(201).json({registrationIntent:nonce,requiresVerification:false});
+    return;
+  }
   if (existing) {
     if (existing.role !== "student") {
       res.status(409).json({ error: "An account with this email already exists" });
@@ -500,13 +577,14 @@ router.post("/auth/register", async (req: Request, res: Response) => {
         return true;
       });
       if (restored) {
+        let verificationSent = false;
         try {
           const emailContent = buildVerificationCodeEmail(firstName.trim(), code);
-          await sendEmail(normalizedEmail, emailContent);
+          verificationSent = await sendEmail(normalizedEmail, emailContent);
         } catch {
           console.error("[EMAIL VERIFICATION] Archived student code could not be delivered");
         }
-        res.status(201).json({ message: "Account restored. Please verify your email.", requiresVerification: true, email: normalizedEmail });
+        res.status(201).json({ verificationSent, message: "Account restored. Please verify your email.", requiresVerification: true, email: normalizedEmail });
         return;
       }
     }
@@ -516,7 +594,8 @@ router.post("/auth/register", async (req: Request, res: Response) => {
   }
 
   // A matching address alone is not proof of ownership of an archived dossier.
-  // A new registration may create its own profile only after email verification.
+  // Capture a new, unverified lead at account submission. Verification can only
+  // activate that same registration. It cannot attach a dossier by email.
 
   const code = generateVerificationCode();
   const hash = await bcrypt.hash(password, 10);
@@ -528,6 +607,8 @@ router.post("/auth/register", async (req: Request, res: Response) => {
       phone: phone ? normalizePhoneField(phone) : null,
       passwordHash: hash,
       role: "student",
+      createdFromSource: "student_registration",
+      branchId: await intakeBranch(tx),
       isActive: false,
       activationPending: true,
       emailVerified: false,
@@ -536,32 +617,34 @@ router.post("/auth/register", async (req: Request, res: Response) => {
     if (!created) return null;
     await tx.update(emailVerificationCodesTable).set({ used: true })
       .where(eq(emailVerificationCodesTable.email, normalizedEmail));
-    if (matchingProfile?.success) {
-      await tx.insert(studentRegistrationProfilesTable).values({
-        userId: created.id,
-        ...matchingProfile.data,
-        languageTestDate: matchingProfile.data.languageTestDate ? new Date(matchingProfile.data.languageTestDate) : null,
-      });
-    }
+    const answers = matchingProfile?.success ? matchingProfile.data : null;
+    await tx.insert(studentRegistrationProfilesTable).values({
+      userId: created.id,
+      ...answers,
+      languageTestDate: answers?.languageTestDate ? new Date(answers.languageTestDate) : null,
+    });
     await tx.insert(emailVerificationCodesTable).values({
       email: normalizedEmail,
       code,
       expiresAt: new Date(Date.now() + 15 * 60 * 1000),
     });
+    const lead = await provisionRegistrationLead(tx, created, "account");
+    if (!lead) throw new Error("REGISTRATION_LEAD_REQUIRED");
     return created;
   });
   if (!user) {
     res.status(409).json({ error: "An account with this email already exists" });
     return;
   }
+  let verificationSent = false;
   try {
-    const emailContent = buildVerificationCodeEmail(firstName.trim(), code);
-    await sendEmail(normalizedEmail, emailContent);
-  } catch (err) {
-    console.error("[EMAIL VERIFICATION] Failed to send verification email:", err);
+    verificationSent = await sendEmail(normalizedEmail, buildVerificationCodeEmail(firstName.trim(), code));
+  } catch {
+    console.error("[EMAIL VERIFICATION] Could not deliver the registration code");
   }
 
   res.status(201).json({
+    verificationSent,
     message: "Account created. Please verify your email.",
     requiresVerification: true,
     email: normalizedEmail,
@@ -570,64 +653,51 @@ router.post("/auth/register", async (req: Request, res: Response) => {
 
 // Both paths hold the account row lock until the verification and related
 // CRM writes commit. No existing dossier is selected by email.
-async function provisionVerifiedRegistration(
-  tx: Parameters<Parameters<typeof db.transaction>[0]>[0], user: typeof usersTable.$inferSelect, method: "code" | "link",
+async function provisionRegistrationLead(
+  tx: Parameters<Parameters<typeof db.transaction>[0]>[0], user: typeof usersTable.$inferSelect, method: "account" | "code" | "link",
 ) {
-  let createdLead: typeof leadsTable.$inferSelect | undefined;
-  if (user.role === "student" && user.email) {
-    const [profile] = await tx.select().from(studentRegistrationProfilesTable)
-      .where(eq(studentRegistrationProfilesTable.userId, user.id)).limit(1).for("share");
-    // A link issued for a different onboarding flow must not create CRM data.
-    if (method === "link" && !profile) return;
-    const season = await getCurrentSeason(tx);
-    const dossiers = await tx.select({ branchId: studentsTable.branchId }).from(studentsTable)
-      .where(and(eq(studentsTable.userId, user.id), isNull(studentsTable.deletedAt))).limit(2).for("share");
-    const [prior] = dossiers;
-    if (dossiers.length > 1 || (prior && user.branchId !== null && user.branchId !== prior.branchId))
-      throw branchRequired();
-    const branchId = prior ? await requireActiveBranch(tx, prior.branchId) : await intakeBranch(tx, null, user.branchId);
-    if (profile) {
-      const [country] = profile.nationalityCode
-        ? await tx.select({ name: countriesTable.name }).from(countriesTable).where(eq(countriesTable.code, profile.nationalityCode)).limit(1)
-        : [];
-      if (!prior) {
-        await tx.insert(studentsTable).values({
-          season, branchId,
-          userId: user.id,
-          firstName: toLatinUpper((user.firstName || "").trim()).slice(0, 100) || "STUDENT",
-          lastName: toLatinUpper((user.lastName || "").trim()).slice(0, 100) || "REGISTRATION",
-          email: user.email.slice(0, 255),
-          phone: user.phone ? normalizePhoneField(user.phone).slice(0, 30) : null,
-          phoneE164: toE164(user.phone ? normalizePhoneField(user.phone) : null),
-          nationality: country?.name ?? profile.nationalityCode,
-          interestedLevel: profile.targetEducationLevel,
-          ...registrationScoreSnapshot(profile, await loadGradingSystems(tx), await loadExams(tx)),
-          ...directOrigin(),
-        });
-      }
-    }
-    const [existingLead] = await tx
-      .select({ id: leadsTable.id })
-      .from(leadsTable)
-      .where(and(eq(leadsTable.email, user.email), isNull(leadsTable.deletedAt)))
-      .limit(1);
-    if (!existingLead) {
-      const phone = user.phone ? normalizePhoneField(user.phone).slice(0, 30) : null;
-      [createdLead] = await tx.insert(leadsTable).values({
-        branchId,
-        season,
-        firstName: toLatinUpper((user.firstName || "").trim()).slice(0, 100) || "STUDENT",
-        lastName: toLatinUpper((user.lastName || "").trim()).slice(0, 100) || "REGISTRATION",
-        email: user.email.slice(0, 255),
-        phone,
-        phoneE164: toE164(phone),
-        source: "student_registration",
-        status: "new",
-        ...directOrigin(),
-      }).returning();
-    }
+  if (user.role !== "student" || !user.email || user.managingAgentId != null) return;
+  const leadId = registrationLeadId(user.createdFromSource);
+  if (leadId) {
+    if (method === "account" || !user.branchId || !user.emailVerified || !user.isActive) return;
+    const [verified] = await tx.update(leadsTable).set({source:"student_registration"})
+      .where(and(eq(leadsTable.id,leadId), eq(leadsTable.branchId,user.branchId),
+        eq(leadsTable.source,"student_registration_pending"), eq(leadsTable.email,user.email),
+        eq(leadsTable.originType,"direct"), isNull(leadsTable.deletedAt), isNull(leadsTable.agentId),
+        isNull(leadsTable.agencyAssignedToId), isNull(leadsTable.convertedStudentId))).returning();
+    return verified;
   }
-  return createdLead;
+  // Older unverified accounts predate the first-step lead.
+  const [profile] = await tx.select().from(studentRegistrationProfilesTable)
+    .where(eq(studentRegistrationProfilesTable.userId, user.id)).limit(1).for("share");
+  if (!profile || (user.createdFromSource != null && user.createdFromSource !== "student_registration")) return;
+  // An archived or existing dossier has its own recovery path. A shared
+  // email, even when verified, is not a claim on an existing lead.
+  const prior = await tx.select({ id: studentsTable.id }).from(studentsTable)
+    .where(eq(studentsTable.userId, user.id)).limit(1).for("share");
+  if (prior.length) return;
+  const branchId = await intakeBranch(tx, null, user.branchId);
+  const [country] = profile.nationalityCode
+    ? await tx.select({ name: countriesTable.name }).from(countriesTable)
+      .where(eq(countriesTable.code,profile.nationalityCode)).limit(1) : [];
+  const [choice] = profile.selectedProgramId
+    ? await tx.select({ name:programsTable.name, university:universitiesTable.name }).from(programsTable)
+      .innerJoin(universitiesTable, eq(universitiesTable.id,programsTable.universityId))
+      .where(and(eq(programsTable.id,profile.selectedProgramId), ...await publicRegistrationConditions())).limit(1) : [];
+  const phone = user.phone ? normalizePhoneField(user.phone).slice(0,30) : null;
+  const [lead] = await tx.insert(leadsTable).values({
+    branchId, season:await getCurrentSeason(tx),
+    firstName:toLatinUpper((user.firstName || "").trim()).slice(0,100) || "STUDENT",
+    lastName:toLatinUpper((user.lastName || "").trim()).slice(0,100) || "REGISTRATION",
+    email:user.email, phone, phoneE164:toE164(phone), nationality:country?.name ?? profile.nationalityCode,
+    interestedLevel:profile.targetEducationLevel, interestedProgram:choice?.name, interestedUniversity:choice?.university,
+    source:method==="account"?"student_registration_pending":"student_registration", status:"new", ...directOrigin(),
+  }).returning();
+  await tx.update(usersTable).set({ branchId, createdFromSource:`student_registration:${lead.id}` })
+    .where(eq(usersTable.id,user.id));
+  await tx.insert(auditLogsTable).values({ userId:user.id, action:"registration.lead_created", resource:"lead",
+    resourceId:lead.id, changes:JSON.stringify({branchId,method}) });
+  return lead;
 }
 
 async function assignRegisteredLead(createdLead: typeof leadsTable.$inferSelect | undefined, ip?: string) {
@@ -687,7 +757,7 @@ router.post("/auth/verify-email", async (req: Request, res: Response) => {
       activationPending: account.activationPending && !activate,
       emailVerificationToken: null,
     }).where(eq(usersTable.id, account.id)).returning();
-    const createdLead = await provisionVerifiedRegistration(tx, user, "code");
+    const createdLead = await provisionRegistrationLead(tx, user, "code");
     await tx.insert(auditLogsTable).values({
       userId: user.id, action: "auth.email_verify", resource: "user", resourceId: user.id,
       changes: JSON.stringify({ method: "code" }), ipAddress: req.ip ?? null,
@@ -718,6 +788,217 @@ router.post("/auth/verify-email", async (req: Request, res: Response) => {
   res.json({ verified: true });
 });
 
+const optionalDate = z.string().date().optional();
+const registrationSubmission = z.object({
+  programId:z.number().int().positive().max(2147483647),
+  confirmed:z.literal(true),
+  matchingProfile:registrationProfileSchema,
+  details:z.object({
+    firstName:z.string().trim().min(1).max(100).transform(v=>toLatinUpper(v).trim()).refine(name=>!!name && !/[<>\u0000-\u001F]/.test(name)).optional(),
+    lastName:z.string().trim().min(1).max(100).transform(v=>toLatinUpper(v).trim()).refine(name=>!!name && !/[<>\u0000-\u001F]/.test(name)).optional(),
+    passportNumber:z.string().trim().min(1).max(50).transform(value=>value.toUpperCase())
+      .refine(value=>!validatePassportNumber(value)).optional(),
+    dateOfBirth:optionalDate, passportIssueDate:optionalDate, passportExpiry:optionalDate,
+    gender:z.enum(["male","female"]).optional(),
+    highSchool:z.string().trim().min(1).max(200).optional(),
+    graduationYear:z.number().int().min(1900).max(2100).optional(),
+    address:z.string().trim().min(1).max(300).optional(),
+    motherName:z.string().trim().min(1).max(100).optional(),
+    fatherName:z.string().trim().min(1).max(100).optional(),
+  }).strict(),
+  documents:z.array(z.object({
+    label:z.string().trim().toLowerCase().min(1).max(64),
+    mediaType:z.enum(["image/jpeg","image/png","application/pdf"]),
+    data:z.string().min(4).max(8*1024*1024).refine(s=>Buffer.from(s,"base64").toString("base64")===s),
+  }).strict()).min(1).max(EMBED_DOCUMENT_MANIFEST_LIMIT),
+}).strict();
+
+class RegistrationProblem extends Error {
+  constructor(readonly status:number, readonly reason:string) { super(reason); }
+}
+
+type RegistrationTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+async function lockCandidate(tx:RegistrationTx, req:Request, intent:IntakeIntent|null, details:z.infer<typeof registrationSubmission>["details"]) {
+  const changed = () => new RegistrationProblem(409,"REGISTRATION_CHANGED");
+  if (intent) {
+    const [lead] = await tx.select().from(leadsTable).where(eq(leadsTable.id,intent.leadId)).for("update");
+    if (Date.now()>=intent.expires || !lead || lead.deletedAt || lead.convertedStudentId!=null || lead.status==="converted" ||
+        lead.branchId!==intent.branchId || lead.email!==intent.email || lead.phone!==intent.phone ||
+        lead.source!=="student_registration_pending" || lead.originType!=="direct" || lead.agentId!=null || lead.agencyAssignedToId!=null)
+      throw changed();
+    await requireActiveBranch(tx,intent.branchId);
+    const [prior] = await tx.select({id:studentsTable.id}).from(studentsTable).where(eq(studentsTable.originLeadId,lead.id)).limit(1);
+    if (prior) throw changed();
+    // Never update or attach an account discovered by matching its address.
+    const [account]=await tx.insert(usersTable).values({
+      role:"student",isActive:false,activationPending:true,emailVerified:false,
+      createdFromSource:"student_registration",branchId:intent.branchId,
+      firstName:details.firstName ?? lead.firstName, lastName:details.lastName ?? lead.lastName,
+      email:intent.email,phone:intent.phone,passwordHash:intent.passwordHash,
+    }).onConflictDoNothing({target:usersTable.email}).returning();
+    if (!account || !await registrationBranchAllowed(tx,account)) throw changed();
+    await tx.insert(studentRegistrationProfilesTable).values({userId:account.id});
+    return {lead,account};
+  }
+  // Older accounts may already have verified their email before choosing a program.
+  const userId=req.user?.id;
+  if (!userId) throw changed();
+  const [account] = await tx.select().from(usersTable).where(eq(usersTable.id,userId)).for("update");
+  const [live] = await tx.select({sess:sessionsTable.sess}).from(sessionsTable)
+    .where(and(eq(sessionsTable.sid,req.cookies[SESSION_COOKIE]),eq(sessionsTable.userId,userId),
+      gt(sessionsTable.expire,sql`clock_timestamp()`))).for("share");
+  const session = live?.sess as SessionData | undefined;
+  const leadId = registrationLeadId(account?.createdFromSource);
+  if (!account || !session || session.user?.id !== userId || session.user.role !== "student" ||
+      session.user.email !== account.email || session.originalSid || session.authority?.branchId !== account.branchId ||
+      !session.issued_at || isAbsoluteSessionExpired(session.issued_at) || !account.email || !leadId) throw changed();
+  const [lead] = await tx.select().from(leadsTable).where(eq(leadsTable.id,leadId)).for("update");
+  if (!lead || !await registrationAccess(tx, account)) throw changed();
+  return {lead,account};
+}
+
+router.post("/auth/registration/submit", async (req,res,next) => {
+  res.set("Cache-Control","private, no-store");
+  const intent = readIntakeIntent(req);
+  const valid = req.user
+    ? req.user.role === "student" && !req.get("x-registration-intent") && !!req.cookies?.[SESSION_COOKIE]
+    : !!intent;
+  if (!valid || req.impersonatedSession || req.apiTokenAuth || req.headers.authorization) {
+    res.status(403).json({error:"REGISTRATION_REQUIRED"}); return;
+  }
+  try { await rateLimiter.consume(intent?"intake-submit:"+intent.leadId:"registration-submit:"+req.user!.id); }
+  catch { res.status(429).json({error:"REGISTRATION_RETRY_LATER"}); return; }
+  next();
+}, json({limit:"29mb"}), async (req,res) => {
+  const parsed = registrationSubmission.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(422).json({ error:"REGISTRATION_INCOMPLETE", fields:parsed.error.issues.map(i=>i.path.join(".")) });
+    return;
+  }
+  const intent = readIntakeIntent(req);
+  if (!intent && !req.user) {res.status(403).json({error:"REGISTRATION_REQUIRED"});return;}
+  const { programId, details, documents, matchingProfile } = parsed.data;
+  if (matchingProfile.selectedProgramId !== programId) {
+    res.status(409).json({error:"REGISTRATION_CHANGED"}); return;
+  }
+  if (!matchingProfile.nationalityCode || !matchingProfile.completedEducationLevel || !matchingProfile.targetEducationLevel ||
+      (!matchingProfile.languageTest && (matchingProfile.languageOverall!=null || matchingProfile.languageTestDate ||
+        Object.keys(matchingProfile.languageSubscores).length))) {
+    res.status(422).json({error:"REGISTRATION_INCOMPLETE"}); return;
+  }
+  if (await rejectInvalidExamScores(res,matchingProfile)) return;
+  if (!await selectedProgramMatchesDeclaration(matchingProfile)) {
+    res.status(422).json({error:"PROGRAM_UNAVAILABLE"}); return;
+  }
+  if (documents.reduce((total,doc)=>total+Buffer.byteLength(doc.data,"base64"),0)>20*1024*1024) {
+    res.status(422).json({error:"INVALID_DOCUMENTS"}); return;
+  }
+  const manifest = normalizeEmbedDocumentManifest(documents.map(d=>d.label));
+  if (manifest.length !== documents.length || new Set(documents.map(d=>crypto.createHash("sha256").update(d.data).digest("hex"))).size !== documents.length) {
+    res.status(422).json({error:"INVALID_DOCUMENTS"}); return;
+  }
+  try {
+    const prepared = await prepareApplicationDocuments(documents);
+    if (prepared.warnings.length || prepared.validDocs.length !== manifest.length)
+      throw new RegistrationProblem(422,"INVALID_DOCUMENTS");
+    const published = await publicRegistrationConditions();
+    const receipt = await db.transaction(async tx => {
+      const {account,lead} = await lockCandidate(tx,req,intent,details);
+      const leadId = lead.id, userId = account.id;
+      if (!account.email) throw new RegistrationProblem(409,"REGISTRATION_CHANGED");
+      // Replace optional declarations as a unit. Clearing an exam must also
+      // clear any previously stored score, date and subscores.
+      const [answers] = await tx.update(studentRegistrationProfilesTable).set({
+        ...matchingProfile,
+        gradeValue:matchingProfile.gradeValue ?? null, gradeScale:matchingProfile.gradeScale ?? null,
+        languageTest:matchingProfile.languageTest ?? null, languageOverall:matchingProfile.languageOverall ?? null,
+        languageTestDate:matchingProfile.languageTestDate ? new Date(matchingProfile.languageTestDate) : null,
+        declarationStatus:"declared",
+      }).where(eq(studentRegistrationProfilesTable.userId,userId)).returning();
+      if (!answers?.nationalityCode || !answers.targetEducationLevel || !answers.completedEducationLevel)
+        throw new RegistrationProblem(422,"REGISTRATION_INCOMPLETE");
+      const [country] = await tx.select({name:countriesTable.name}).from(countriesTable)
+        .where(eq(countriesTable.code,answers.nationalityCode)).for("share");
+      const [program] = await tx.select({name:programsTable.name,degree:programsTable.degree,university:universitiesTable.name})
+        .from(programsTable).innerJoin(universitiesTable,eq(universitiesTable.id,programsTable.universityId))
+        .where(and(eq(programsTable.id,programId),...published)).for("share");
+      if (!program || !country) throw new RegistrationProblem(409,"REGISTRATION_CHANGED");
+      const requirements = await getEffectiveDocRequirements({programId,level:program.degree},tx);
+      const slots = new Set(requirements.map(r=>r.documentType.toLowerCase()));
+      if (!slots.size) slots.add("other");
+      if (manifest.some(label=>!slots.has(label)) || findMissingMandatoryTypes(mandatoryDocTypes(requirements),new Set(manifest)).length)
+        throw new RegistrationProblem(422,"DOCUMENTS_REQUIRED");
+      const branchId = await requireActiveBranch(tx, account.branchId);
+      if (lead.assignedToId) {
+        const [owner] = await tx.select({id:usersTable.id}).from(usersTable).where(and(eq(usersTable.id,lead.assignedToId),
+          eq(usersTable.branchId,branchId),eq(usersTable.isActive,true),isNull(usersTable.deletedAt))).for("share");
+        if (!owner) throw new RegistrationProblem(409,"REGISTRATION_CHANGED");
+      }
+      const scores = registrationScoreSnapshot(answers,await loadGradingSystems(tx),await loadExams(tx));
+      const [student] = await tx.insert(studentsTable).values({
+        ...details, ...scores, ...directOrigin(), userId, originLeadId:leadId, branchId, season:await getCurrentSeason(tx),
+        firstName:details.firstName ?? account.firstName!,lastName:details.lastName ?? account.lastName!,email:account.email,
+        phone:account.phone,phoneE164:toE164(account.phone),nationality:country.name,
+        interestedLevel:answers.targetEducationLevel,assignedToId:lead.assignedToId,
+      }).returning();
+      const reason = passportRenewalReason(details.passportExpiry,!!details.passportNumber || slots.has("passport") && manifest.includes("passport"));
+      const created = await createApplicationForStudent(student.id,programId,program.name,program.university,
+        scores.gpa,scores.languageScore,leadId,"public_apply",tx,
+        reason ? {reason,consent:{email:false,whatsapp:false}} : undefined);
+      if (created.quotaError) throw new ApplicationEligibilityError("QUOTA_FULL");
+      const applicationId = created.appId;
+      if (!applicationId) throw new RegistrationProblem(409,"APPLICATION_INCOMPLETE");
+      for (const doc of prepared.validDocs) {
+        const file = {studentId:student.id,name:buildDocNameFromParts(student.firstName,student.lastName,doc.label,doc.mediaType),
+          type:doc.label,status:"pending",fileData:doc.data,mimeType:doc.mediaType,sizeBytes:doc.sizeBytes};
+        await tx.insert(documentsTable).values([file,{...file,leadId,applicationId}]);
+      }
+      await requestStudentEducationReview(tx,student.id,null);
+      await recomputeStudentPhoto(student.id,tx,true);
+      const [converted] = await tx.update(leadsTable).set({
+        status:"converted", convertedStudentId:student.id, source:"student_registration",
+        firstName:student.firstName,lastName:student.lastName,nationality:country.name, interestedLevel:answers.targetEducationLevel,
+        interestedUniversity:program.university, interestedProgram:program.name,
+      })
+        .where(and(eq(leadsTable.id,leadId),eq(leadsTable.branchId,branchId),isNull(leadsTable.convertedStudentId),
+          isNull(leadsTable.deletedAt))).returning({id:leadsTable.id});
+      if (!converted) throw new RegistrationProblem(409,"REGISTRATION_CHANGED");
+      await tx.update(usersTable).set({createdFromSource:"student_registration",firstName:student.firstName,
+        lastName:student.lastName}).where(eq(usersTable.id,userId));
+      await tx.insert(auditLogsTable).values({userId,action:"registration.submitted",resource:"application",resourceId:applicationId,
+        changes:JSON.stringify({branchId,leadId,studentId:student.id,programId,documentCount:manifest.length})});
+      const verificationToken = intent ? await issueEmailVerificationToken(intent.email,tx) : null;
+      return {verificationToken,firstName:student.firstName,submitted:true,applicationId,reviewRequired:!!reason || created.eligibilityReceipt?.decision !== "compatible"};
+    },{isolationLevel:"repeatable read"});
+    const {verificationToken,firstName,...result} = receipt;
+    if (intent && verificationToken) {
+      // Delivery is deliberately after commit. A mail outage cannot lose a
+      // submitted application or trigger another conversion on a retry.
+      res.clearCookie(DRAFT_COOKIE,{path:DRAFT_PATH});
+      let verificationSent=false;
+      if (emailDeliveryAllowed()) {
+        try {
+          const {buildVerificationEmail,getAppBaseUrl}=await import("../lib/email");
+          const content=await buildVerificationEmail({firstName,verifyEmailUrl:getAppBaseUrl()+"/api/auth/verify-email-token/"+verificationToken});
+          verificationSent=await sendEmail(intent.email,content);
+        } catch { console.error("[registration] Verification link could not be sent"); }
+      }
+      res.status(201).json({submitted:true,requiresVerification:true,verificationSent});
+      return;
+    }
+    res.status(201).json(result);
+  } catch (error) {
+    if (respondApplicationEligibilityProblem(res,error)) return;
+    if (error instanceof RegistrationProblem) { res.status(error.status).json({error:error.reason}); return; }
+    const problem = error as {code?:string;cause?:{code?:string}};
+    if ([problem.code,problem.cause?.code].some(code=>code==="40001" || code==="23505" || code==="40P01")) {
+      res.status(409).json({error:"REGISTRATION_CHANGED"}); return;
+    }
+    console.error("[registration] Submission rolled back");
+    res.status(500).json({error:"APPLICATION_INCOMPLETE"});
+  }
+});
+
 router.post("/auth/resend-code", async (req: Request, res: Response) => {
   const { email } = req.body ?? {};
   if (typeof email !== "string" || !email.trim() || email.length > 320) {
@@ -736,6 +1017,10 @@ router.post("/auth/resend-code", async (req: Request, res: Response) => {
     return;
   }
 
+  if (!emailDeliveryAllowed()) {
+    res.status(503).json({ error:"Email delivery is currently unavailable." });
+    return;
+  }
   const code = generateVerificationCode();
   const user = await db.transaction(async tx => {
     const [account] = await tx.select().from(usersTable)
@@ -957,17 +1242,17 @@ router.get("/auth/verify-email-token/:token", async (req: Request, res: Response
     await tx.update(emailVerificationCodesTable).set({used:true})
       .where(and(eq(emailVerificationCodesTable.email,verifiedEmail),eq(emailVerificationCodesTable.used,false)));
     const activate = account.activationPending && account.role === "student" && Boolean(account.passwordHash);
-    await tx.update(usersTable).set({
+    const [activated] = await tx.update(usersTable).set({
       emailVerified: true,
       emailVerificationToken: null,
       isActive: account.isActive || activate,
       activationPending: account.activationPending && !activate,
-    }).where(eq(usersTable.id, account.id));
+    }).where(eq(usersTable.id, account.id)).returning();
     await tx.insert(auditLogsTable).values({
       userId: account.id, action: "auth.email_verify", resource: "user", resourceId: account.id,
       changes: JSON.stringify({ method: "token" }), ipAddress: req.ip ?? null,
     });
-    return { createdLead: await provisionVerifiedRegistration(tx, account, "link") };
+    return { createdLead: await provisionRegistrationLead(tx, activated, "link") };
   });
   if (!user) {
     res.redirect("/login?verifyError=invalid");
@@ -999,6 +1284,9 @@ router.post("/auth/resend-verification-email", async (req: Request, res: Respons
     return;
   }
 
+  if (!emailDeliveryAllowed()) {
+    res.status(503).json({error:"Email delivery is currently unavailable."}); return;
+  }
   const [user] = await db.select().from(usersTable).where(accountFilter);
   if (!user || user.emailVerified || user.deletedAt || (!user.isActive && !user.activationPending)) {
     res.json({ message: "If the email is registered and unverified, a verification link has been sent." });

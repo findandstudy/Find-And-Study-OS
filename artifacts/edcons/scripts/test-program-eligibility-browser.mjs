@@ -11,21 +11,41 @@ const server=createServer(async(req,res)=>{try{const p=new URL(req.url,"http://l
 await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
 const base=`http://127.0.0.1:${server.address().port}`,browser=await chromium.launch({headless:true,executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE||"/usr/bin/chromium"});
 await mkdir("/tmp/program-eligibility-browser",{recursive:true});
-const selected={id:101,name:"TEST Computer Engineering",universityName:"TEST University",country:"Türkiye",countryCode:"TR",academicStatus:"not_met",status:"review_required",reasons:[{code:"grade_not_met",outcome:"fail"}]};
+const selected={id:101,name:"TEST Computer Engineering",universityName:"TEST University",country:"Türkiye",countryCode:"TR",language:"English",field:"Engineering",academicStatus:"not_met",status:"review_required",reasons:[{code:"grade_not_met",outcome:"fail"}]};
 const alternative={...selected,id:102,universityName:"TEST Alternative",academicStatus:"met",status:"compatible",city:"Istanbul",fee:10100,currency:"USD",feeType:"Per Year",reasons:[]};
-try{for(const locale of ["en","tr"])for(const width of [1440,390]){
- const page=await browser.newPage({viewport:{width,height:950}}),errors=[],requests=[];
+try{for(const locale of ["en","tr"])for(const width of [1440,768,390]){
+ let reads=0,begun=0,submitted=0;const page=await browser.newPage({viewport:{width,height:950}}),errors=[],requests=[];
  page.setDefaultTimeout(12000);page.on("pageerror",error=>errors.push(error.message));await page.addInitScript(lang=>localStorage.setItem("edcons_lang",lang),locale);
  let failNext=false;
  await page.route("**/*",async route=>{const url=new URL(route.request().url());if(url.origin!==base){await route.abort();return;}if(!url.pathname.startsWith("/api/")){await route.continue();return;}
  let body={},status=200;
  if(url.pathname==="/api/auth/me"){status=401;body={error:"Unauthorized"};}
+ else if(url.pathname==="/api/auth/register"){
+   const input=route.request().postDataJSON();
+   assert.equal(input.registrationStep,"start");assert.equal(input.matchingProfile,undefined);begun++;
+   status=201;body={registrationIntent:"a".repeat(64),requiresVerification:false};
+ }
+ else if(url.pathname==="/api/auth/registration/submit"){
+   const request=route.request(),payload=request.postDataJSON();submitted++;
+   assert.equal(request.headers()["x-registration-intent"],"a".repeat(64));
+   assert.equal(payload.details.firstName,"EDITED");assert.equal(payload.details.highSchool,"Corrected school");
+   assert.equal(payload.matchingProfile.selectedProgramId,102);assert.equal(payload.programId,102);
+   assert.equal(payload.confirmed,true);assert.equal(payload.documents.length,1);assert.equal(payload.documents[0].label,"cv");
+   assert(!("leadId" in payload));assert(!("email" in payload.details));
+   status=201;body={submitted:true,requiresVerification:true,verificationSent:width!==390};
+ }
  else if(url.pathname==="/api/public/countries")body={data:[{code:"TR",name:"Türkiye"}]};
  else if(url.pathname==="/api/catalog-options")body={grouped:{grading_systems:[],exams:[]}};
+ else if(url.pathname==="/api/public/programs/102/document-requirements")body=[{documentType:"cv",mandatory:true}];
+ else if(url.pathname==="/api/public/ai/document-provider-policy")body={hash:"d".repeat(64),providers:[{provider:"openai",model:"Test"}]};
+ else if(url.pathname==="/api/public/ai/extract-document"){
+   const command=route.request().postDataJSON();assert.equal(command.providerConsent,true);reads++;
+   body={extracted:{firstName:"Test",lastName:"Example",highSchool:"Synthetic school"}};
+ }
  else if(url.pathname==="/api/public/student-registration/matches"){
   const input=route.request().postDataJSON();requests.push(input);assert.equal(input.nationalityCode,"TR");
   if(failNext){failNext=false;status=503;body={error:"INTERNAL_DATABASE_SECRET_MUST_NOT_APPEAR"};}
-  else {const current=input.selectedProgramId===102?alternative:selected;body={programs:[selected,alternative],destinations:[{code:"TR",name:"Türkiye",compatible:1,reviewRequired:1}],meta:{compatible:1,reviewRequired:1,excluded:0,truncated:true,alternativeSearchLimited:false},preview:input.selectedProgramId?{hash:"a".repeat(64),body:{selected:current,assessment:{academicStatus:current.academicStatus,decision:current.status,reasons:current.reasons},alternatives:current.id===101?[{program:alternative,location:"same_city",priceComparison:"comparable"},{program:{...alternative,id:103,currency:"EUR",feeType:"Per Semester"},location:"same_city",priceComparison:"separate"}]:[],authorizationEffect:"NONE"}}:null};}
+  else {const current=input.selectedProgramId===102?alternative:selected;body={details:{id:current.id,duration:"48 months",intakes:"September",description:"Public course description",tuition:{amount:10100,currency:"USD",verified:true}},programs:[selected,alternative,...Array.from({length:105},(_,i)=>({...selected,id:200+i,name:`ZZZ ${i}`,universityName:"ZZZ College",language:"French",field:"Arts"}))],destinations:[{code:"TR",name:"Türkiye",compatible:1,reviewRequired:1}],meta:{compatible:1,reviewRequired:1,excluded:0,truncated:true,alternativeSearchLimited:false},preview:input.selectedProgramId?{hash:"a".repeat(64),body:{selected:current,assessment:{academicStatus:current.academicStatus,decision:current.status,reasons:current.reasons},alternatives:current.id===101?[{program:alternative,location:"same_city",priceComparison:"comparable"},{program:{...alternative,id:103,currency:"EUR",feeType:"Per Semester"},location:"same_city",priceComparison:"separate"}]:[],authorizationEffect:"NONE"}}:null};}
  }
  else if(route.request().method()!=="GET")throw new Error(`Unexpected write ${url.pathname}`);
  await route.fulfill({status,contentType:"application/json",body:JSON.stringify(body)});
@@ -33,23 +53,76 @@ try{for(const locale of ["en","tr"])for(const width of [1440,390]){
  await page.goto(`${base}/${locale}/login`);
  const copy=JSON.parse(await readFile(new URL(`../src/lib/i18n/translations/${locale}.json`,import.meta.url),"utf8"));
  await page.getByRole("button",{name:copy.login.studentRegistration,exact:true}).click();
+ await page.getByRole("heading",{name:copy.login.createAccount,exact:true}).waitFor();
+ assert.equal(await page.locator("#study-nationality").count(),0);
+ assert.equal(begun,0);
+ const form=page.locator("form").filter({has:page.locator("#register-first-name")});
+ await page.locator("#register-first-name").fill("Student");await page.locator("#register-last-name").fill("Test");
+ await page.locator("#register-email").fill("applicant@example.invalid");
+ await page.locator("#register-phone").locator("..").getByRole("button").first().click();
+ await page.getByRole("button",{name:/\+90$/}).first().click();
+ await page.locator("#register-phone").fill("5550000000");
+ for(const input of ["#register-password","#register-confirm"])await page.locator(input).fill("Example-only-123");
+ await form.locator("button[type=submit]").click();
+ await page.locator("#study-nationality").waitFor();
+ assert.equal(begun,1);assert.equal(submitted,0);
  const find=page.getByRole("button",{name:locale==="tr"?"Uygun seçenekleri bul":"Find matching options",exact:true});assert.equal(await find.isDisabled(),true);
- const combos=page.getByRole("combobox");await combos.nth(0).click();await page.getByRole("option",{name:"Türkiye",exact:true}).click();
- await combos.nth(1).click();await page.getByRole("option").first().click();await combos.nth(2).click();await page.getByRole("option").first().click();
+ await page.locator("#study-nationality").click();await page.getByRole("option",{name:"Türkiye",exact:true}).click();
+ await page.locator("#study-education").click();await page.getByRole("option").first().click();await page.locator("#study-target").click();await page.getByRole("option").first().click();
+ const exam=page.locator('select').filter({has:page.locator('option[value="__none__"]')});
+ await exam.selectOption({label:locale==="tr"?"Henüz girmedim":"Not taken yet"});
  await find.click();
  await page.getByText(locale==="tr"?"Kontrol edilen katalog sınırlıdır; sonuçlar bütün seçenekleri kapsamaz.":"The checked catalogue is limited; these results are not exhaustive.",{exact:true}).waitFor();
+ const search=page.locator("#match-search");
+ await search.fill("zzz 104");
+ await page.getByText("ZZZ 104",{exact:true}).waitFor();
+ await page.locator("#match-language").click();await page.getByRole("option",{name:"English",exact:true}).click();
+ assert.equal(await page.getByText("ZZZ 104",{exact:true}).count(),0);
+ await page.locator("#match-language").click();await page.getByRole("option",{name:"French",exact:true}).click();
+ await page.locator("#match-field").click();await page.getByRole("option",{name:"Arts",exact:true}).click();
+ await page.getByText("ZZZ 104",{exact:true}).waitFor();
+ assert.equal(requests.length,1);assert.equal(requests[0].languageTest,undefined);assert.equal(requests[0].languageOverall,undefined);
+ await page.getByRole("heading",{name:/Suggested programs|Önerilen programlar/i}).locator("..").getByRole("button").click();
+ assert.equal(await search.inputValue(),"");
  const choose=locale==="tr"?"Seç":"Choose";
- await page.getByRole("button",{name:choose,exact:true}).first().click();
+ await page.getByText("TEST University · Türkiye",{exact:false}).first().locator("../..").getByRole("button",{name:choose,exact:true}).click();
  const preview=page.getByRole("region",{name:locale==="tr"?"Seçim önizlemesi":"Selection preview",exact:true});await preview.waitFor();
  await preview.getByText(locale==="tr"?"Bilinen koşulları karşılayan alternatifler":"Alternatives matching known requirements",{exact:true}).waitFor();
  await preview.getByText(locale==="tr"?"Notun gerekli asgari puanın altında.":"Your grade is below the required minimum.",{exact:true}).waitFor();
  assert((await preview.innerText()).includes(locale==="tr"?"akademik koşulları karşılamıyor":"does not meet these academic requirements"));
  await preview.getByText(locale==="tr"?"Ücreti ayrı gösterilir; fiyat sırasına katılmaz":"Fee shown separately; not price-ranked",{exact:false}).waitFor();
- const previous=await preview.innerText();failNext=true;await page.getByRole("button",{name:locale==="tr"?"Seçildi":"Selected",exact:true}).click();await page.getByRole("alert").waitFor();assert.equal((await page.locator("body").innerText()).includes("INTERNAL_DATABASE_SECRET"),false);assert.equal(await preview.innerText(),previous);
+ const previous=await preview.innerText();failNext=true;await preview.getByRole("button",{name:choose,exact:true}).first().click();await page.getByRole("alert").waitFor();assert.equal((await page.locator("body").innerText()).includes("INTERNAL_DATABASE_SECRET"),false);assert.equal(await preview.innerText(),previous);
  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1));
  await page.screenshot({path:`/tmp/program-eligibility-browser/${locale}-${width}.png`,fullPage:true});
- await preview.getByRole("button",{name:choose,exact:true}).first().click();await preview.getByText(locale==="tr"?"Kontrol edilen katalogda doğrulanmış alternatif bulunamadı.":"No verified alternative was found",{exact:false}).waitFor();
- await page.getByRole("button",{name:locale==="tr"?"Hesap oluşturmaya devam et":"Continue to create account",exact:true}).click();
- await page.getByRole("heading",{name:copy.login.createAccount,exact:true}).waitFor(); // Account form only; never submit.
- assert.deepEqual(errors,[]);assert.equal(requests.filter(r=>r.selectedProgramId===101).length,2);console.log(JSON.stringify({locale,width,mandatoryNationality:true,academicReviewPreview:true,comparableAndSeparateFees:true,errorPreservesPreview:true,noApplicationOrAccountWrite:true,errors}));await page.close();
+ await preview.getByRole("button",{name:choose,exact:true}).first().click();
+ await page.locator("#registration-next-documents").waitFor();
+ await page.getByText("Public course description",{exact:true}).waitFor();
+ await page.getByText("48 months",{exact:true}).waitFor();
+ assert.equal(await page.locator("#registration-documents-title").count(),0);
+ await page.locator("#registration-next-documents").click();
+ await page.locator("#registration-documents-title").waitFor();
+ assert.equal(await page.locator("#match-search").count(),0);
+ assert.equal(await page.locator("#register-first-name").count(),0);
+ const manual=page.getByRole("button",{name:/Enter my details manually|Bilgilerimi elle gireceğim/i});
+ assert.equal(await manual.isDisabled(),true);
+ await page.locator("input[type=file]").first().setInputFiles({name:"sample.pdf",mimeType:"application/pdf",buffer:Buffer.from("%PDF-1.7 synthetic")});
+ const analyze=page.getByRole("button",{name:copy.apply.analyzeWithAi,exact:true});
+ await analyze.waitFor();assert.equal(await analyze.isDisabled(),true);assert.equal(reads,0);
+ const consent=page.getByTestId("document-ai-disclosure").getByRole("checkbox");await consent.check();
+ await analyze.click();
+ await page.getByRole("heading",{name:copy.apply.stepReview,exact:true}).waitFor();
+ assert.equal(reads,1);assert.equal(await page.locator("#review-firstName").inputValue(),"TEST");
+ await page.locator("#review-firstName").fill("Edited");
+ assert.equal(await page.locator("#registration-highSchool").inputValue(),"Synthetic school");
+ await page.locator("#registration-highSchool").fill("Corrected school");
+ assert.equal(submitted,0);
+ const submit=page.getByRole("button",{name:copy.apply.submitApplication,exact:true});
+ assert.equal(await submit.isDisabled(),true);
+ await page.locator('form input[type=checkbox]').check();
+ await submit.click();
+ await page.getByRole("heading",{name:copy.apply.appSubmitted,exact:true}).waitFor();
+ assert.equal(submitted,1);assert.equal(begun,1);
+ if(width===390)assert.match(await page.locator("body").innerText(),/gönderilemedi|couldn’t send/i);
+ assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1));
+ assert.deepEqual(errors,[]);assert.equal(requests.filter(r=>r.selectedProgramId===102).length,2);console.log(JSON.stringify({locale,width,mandatoryNationality:true,academicReviewPreview:true,comparableAndSeparateFees:true,errorPreservesPreview:true,mockedRegistration:true,submissionCount:submitted,errors}));await page.close();
 }}catch(error){for(const context of browser.contexts())for(const page of context.pages()){await page.screenshot({path:"/tmp/program-eligibility-browser/failure.png",fullPage:true});console.error("OVERFLOW",await page.evaluate(()=>Array.from(document.querySelectorAll("body *")).filter(node=>{const r=node.getBoundingClientRect();return r.right>innerWidth+1||r.left< -1;}).slice(0,12).map(node=>({tag:node.tagName,text:node.textContent?.slice(0,100),width:node.getBoundingClientRect().width,right:node.getBoundingClientRect().right,classes:node.className}))));}throw error;}finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
