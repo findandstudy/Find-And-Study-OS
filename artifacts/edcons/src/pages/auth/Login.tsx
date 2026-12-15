@@ -562,7 +562,7 @@ export default function Login() {
             className="flex items-center gap-1.5 px-3 py-2 rounded-lg hover:bg-secondary/80 transition-colors text-sm font-medium"
             aria-label={translateUi(uiLanguage, "Select language")}
           >
-            <CountryFlag code={LANGUAGE_COUNTRY_CODES[lang]} size="sm" />
+            <CountryFlag code={LANGUAGE_COUNTRY_CODES[lang]} size="sm" hideOnError={wide} />
             <span className="text-foreground">{LANGUAGE_META[lang].code.toUpperCase()}</span>
             <ChevronDown className={`w-3.5 h-3.5 text-muted-foreground transition-transform ${langOpen ? "rotate-180" : ""}`} />
           </button>
@@ -579,7 +579,7 @@ export default function Login() {
                       code === lang ? "bg-primary/10 text-primary font-semibold" : "text-foreground"
                     }`}
                   >
-                    <CountryFlag code={LANGUAGE_COUNTRY_CODES[code]} size="md" />
+                    <CountryFlag code={LANGUAGE_COUNTRY_CODES[code]} size="md" hideOnError={wide} />
                     <span>{meta.nativeName}</span>
                     <span className="text-muted-foreground text-xs ms-auto">{meta.code.toUpperCase()}</span>
                   </button>

@@ -1,6 +1,6 @@
 import { publicCatalogRequirements } from "../lib/publicCatalogRequirements";
 import { publicCatalogPath } from "../lib/publicCatalogRouteContract";
-import { programWithCurrentPublicFees, projectPublicTuition } from "../lib/publicCatalogTuition";
+import { programWithCurrentPublicFees, projectPublicTuition, publicMinorAmount } from "../lib/publicCatalogTuition";
 import { readPublicCatalogPrices } from "../lib/publicCatalogPriceReadModel";
 import { publicRegistrationConditions } from "../lib/publicCatalogQueryPolicy";
 import { admissionRuleSelection } from "../lib/applicationEligibilityRepository";
@@ -9,11 +9,10 @@ import { rejectInvalidExamScores, loadExams, loadGradingSystems } from "../lib/e
 import { Router, type IRouter } from "express";
 import { and, eq, sql, or, ilike, inArray } from "drizzle-orm";
 import { z } from "zod/v4";
-import { db, programsTable, universitiesTable, countriesTable, catalogOptionsTable } from "@workspace/db";
+import { db, programsTable, universitiesTable, countriesTable, catalogOptionsTable, priceComponentsTable } from "@workspace/db";
 import { evaluateProgramEligibility, freezeProgramAlternatives } from "../lib/programEligibility";
 import { publicStudentMatchingLimiter } from "../lib/limiters";
 import { courseFinderUniversityLogoUrl } from "../lib/courseFinderVisibility";
-import { publicMinorAmount } from "../lib/publicCatalogTuition";
 import { registrationFacets } from "../lib/registrationFacets";
 
 const router: IRouter = Router();
@@ -98,6 +97,27 @@ router.post("/public/student-registration/matches", publicStudentMatchingLimiter
   if (fields.length) conditions.push(or(...fields.map(field =>
     sql`lower(trim(regexp_replace(${programsTable.field}, '[[:space:]]+', ' ', 'g'))) = lower(${field.replace(/\s+/g, " ")})`))!);
   if (cards?.universityId) conditions.push(eq(universitiesTable.id,cards.universityId));
+  if (cards?.tuition) {
+    // Avoid filling the scan window with unrelated fees. Retain candidates that
+    // might have a matching intake price even if their legacy currency differs.
+    // The bounded, verified public projection below always makes the final check.
+    const {currency,min=0,max}=cards.tuition;
+    const fee=sql`coalesce(${programsTable.discountedFee},${programsTable.tuitionFee})`;
+    const pc=priceComponentsTable;
+    const unit=publicMinorAmount(1,currency);
+    const minorUnits=unit ? Math.round(1/unit) : null;
+    conditions.push(or(
+      and(sql`upper(trim(${programsTable.currency})) = ${currency}`, sql`${fee} >= ${min}::real`,
+        max==null ? undefined : sql`${fee} <= ${max}::real`),
+      sql`exists (
+        select 1 from ${pc}
+        where ${pc.programId} = ${programsTable.id} and ${pc.componentType} = 'TUITION'
+          and ${pc.status} = 'ACTIVE' and upper(trim(${pc.currencyCode})) = ${currency}
+          and ${pc.amountMinor} >= ${min}::numeric * ${minorUnits}::numeric
+          ${max==null ? sql`` : sql`and ${pc.amountMinor} <= ${max}::numeric * ${minorUnits}::numeric`}
+      )`
+    )!);
+  }
   const selectCandidates = () => db.select({
     id: programsTable.id,
     name: programsTable.name,
@@ -117,8 +137,7 @@ router.post("/public/student-registration/matches", publicStudentMatchingLimiter
     ...admissionRuleSelection,
   }).from(programsTable)
     .innerJoin(universitiesTable, eq(programsTable.universityId, universitiesTable.id))
-    .leftJoin(countriesTable, sql`lower(trim(${countriesTable.name})) = lower(trim(${universitiesTable.country}))`)
-;
+    .leftJoin(countriesTable, sql`lower(trim(${countriesTable.name})) = lower(trim(${universitiesTable.country}))`);
   const browsing = browseAfterId !== undefined || !!cards;
   if (browsing) {
     if (browseAfterId !== undefined) conditions.push(sql`${programsTable.id} > ${browseAfterId}`);

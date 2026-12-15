@@ -6,6 +6,7 @@ interface CountryFlagProps {
   className?: string;
   rounded?: boolean;
   alt?: string;
+  hideOnError?: boolean;
 }
 
 const SIZES = {
@@ -17,12 +18,14 @@ const SIZES = {
   "3xl": { w: 108, h: 81, cls: "w-[108px] h-[81px]" },
 };
 
-export function CountryFlag({ code, size = "md", className = "", rounded = false, alt }: CountryFlagProps) {
+export function CountryFlag({ code, size = "md", className = "", rounded = false, alt, hideOnError }: CountryFlagProps) {
   if (!code) return null;
   const lc = code.toLowerCase();
   const s = SIZES[size];
   return (
     <img
+      key={hideOnError ? lc : undefined}
+      onError={hideOnError ? event => { event.currentTarget.style.display="none"; } : undefined}
       src={`${FLAG_CDN}/${s.w}x${s.h}/${lc}.png`}
       srcSet={`${FLAG_CDN}/${s.w * 2}x${s.h * 2}/${lc}.png 2x`}
       alt={alt ?? code.toUpperCase()}

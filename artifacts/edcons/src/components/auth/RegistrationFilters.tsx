@@ -53,7 +53,7 @@ function Controls({filters:f,options:o,update}:Props) {
             onClick={()=>update({countries:selected?f.countries.filter(c=>c!==code):[...f.countries,code]})}
             className={`flex min-h-10 w-full items-center gap-2 rounded-lg px-2 py-1.5 text-start text-sm hover:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary disabled:opacity-50 ${selected?"bg-primary/10 font-semibold text-primary":""}`}>
             <span className={`grid size-4 shrink-0 place-items-center rounded border ${selected?"border-primary bg-primary text-primary-foreground":"border-input"}`}>{selected&&<Check className="size-3"/>}</span>
-            <CountryFlag code={code} size="sm"/><span className="flex-1 [overflow-wrap:anywhere]">{name}</span>
+            <CountryFlag code={code} size="sm" alt="" hideOnError/><span className="flex-1 [overflow-wrap:anywhere]">{name}</span>
             <span className="text-xs tabular-nums text-muted-foreground">{count.toLocaleString(lang)}</span>
           </button>;
         })}

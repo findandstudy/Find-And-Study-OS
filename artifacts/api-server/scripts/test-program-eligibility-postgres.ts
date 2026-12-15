@@ -71,7 +71,24 @@ try{
  const cards=(options:object={},patch:object={})=>post("/api/public/student-registration/matches",{
    ...answers,preferredCountryCodes:[],cards:{offset:0,...options},...patch,
  });
+ // A school's own name also matches the search. Unrelated courses must not
+ // consume the first scan window before applying field, language or fee bounds.
+ for(let batch=0;batch<25;batch++) {
+   await db.insert(programsTable).values(Array.from({length:200},(_,i)=>({
+     universityId:far.id,name:"SYNTH "+(batch*200+i),degree:"Bachelor",language:"English",
+     field:"Business",tuitionFee:9520,currency:"USD",feeType:"Per Year",
+   })));
+ }
+ const [late]=await db.insert(programsTable).values({universityId:far.id,name:"ZZZZ Test Arts",degree:"Bachelor",
+   language:" French / German ",field:" Applied  Arts ",tuitionFee:15200,currency:"USD",feeType:"Per Year"}).returning();
  x=await cards();
+ check("bounded page",x.body.programs?.length,48);
+ check("off-page program absent from first batch",x.body.programs.some((p:any)=>p.id===late.id),false);
+ check("off-page field available",x.body.facets.rows.some((r:any)=>r.field?.includes("Applied")),true);
+ const more=await cards({offset:x.body.meta.nextOffset});
+ check("two disjoint pages",new Set([...x.body.programs,...more.body.programs].map((p:any)=>p.id)).size,96);
+ const found=await cards({field:"Applied Arts",universityId:far.id},{browseSearch:"Test Arts",browseLanguage:"German",preferredCountryCodes:["TR"]});
+ check("mixed language beyond 5000",found.body.programs.map((p:any)=>p.id),[late.id]);
  check("wide preview succeeds with private cache policy",[x.status,x.cache],[200,"private, no-store"]);
  check("hidden school and known mismatch absent from options",x.body.facets.universities.some((u:any)=>[primary.id,hidden.id].includes(u.id)),false);
  const card=x.body.programs.find((p:any)=>p.id===near.id);

@@ -1250,7 +1250,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/studentRegistrationMatching.ts",
-      "sha256": "b59a07579cab17913aca188a70266d9d1bb077a5071b639ccf3ea4dc71e5fab2",
+      "sha256": "51a0b8e612b315c2a7f160e85e3d0d6bb743a9621621bcfcebe55ca1b8f225c3",
       "routeRegistrations": 1,
       "requireAuth": 0,
       "requireRole": 0,

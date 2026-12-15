@@ -166,7 +166,7 @@ export function ProgramDetail({preview,p,info,loading,limited,onOpen,onDocuments
           [BookOpen,t("registrationBrowse.mode"),value("mode")]]}/>
         {p.description&&<p className="whitespace-pre-line text-sm leading-relaxed">{p.description}</p>}
         <h2 className="border-t pt-5 text-lg font-semibold">{t("programs.requirements")}</h2>
-        <Facts rows={[[GraduationCap,t("leadsPage.priorEducation"),p.requiredEducationLevel],
+        <Facts rows={[[GraduationCap,t("leadsPage.priorEducation"),p.requiredEducationLevel==="__review_required__"?null:p.requiredEducationLevel?.replaceAll("_"," ")],
           [BookOpen,t("universityOnboarding.minimumGrade"),p.minGradeValue!=null?[p.minGradeValue.toLocaleString(lang),p.gradeScale].filter(Boolean).join(" / "):null],
           [Languages,t("apply.languageScore"),language]]}/>
         {!!requirements.length && <ul className="list-disc space-y-2 ps-5 text-sm leading-relaxed">{requirements.map((line,i)=><li key={i}>{line}</li>)}</ul>}
