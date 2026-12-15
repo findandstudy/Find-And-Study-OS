@@ -37,7 +37,14 @@ export function crmAction(first: string, ...others: string[]) {
   const alternatives = [first, ...others];
   return (req: Request, res: Response, next: NextFunction): void => {
     if (!crmRequired()) return next();
-    if (first === "optional.catalog" && !req.user) return next();
+    // These GETs have a separate anonymous projection. Never expose an
+    // internal variant merely because a visitor has a valid session.
+    if ((first === "optional.catalog" || first === "optional.editorial") && ["GET", "HEAD"].includes(req.method) && !req.apiTokenAuth &&
+        !req.headers.authorization && !req.impersonatedSession &&
+        (!req.user || !crmActionAllowed(req.user, alternatives))) {
+      delete req.user;
+      return next();
+    }
     if (!activeActor(req, res)) return;
     if (!crmActionAllowed(req.user, alternatives)) {
       res.status(403).json({ error: "Permission denied" });

@@ -172,6 +172,7 @@ before(async () => {
   // Create portal_universities row for test university (standalone — TAT1-TAT7)
   const [pu] = await db.insert(portalUniversitiesTable).values({
     universityKey: UNI_KEY,
+    crmUniversityId: catalog.universityId,
     universityName: UNI_NAME,
     adapterKey:    ADAPTER_KEY,
     isActive:      true,

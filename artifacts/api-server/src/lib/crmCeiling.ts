@@ -342,7 +342,14 @@ function currentProof(actor: Identity) {
 // verification, may issue this proof. No session or JSON claims are consulted.
 export function crmActionAllowed(actor: Identity, alternatives: readonly string[]) {
   const proof = currentProof(actor);
-  if (!proof || !alternatives.length) return false;
+  return !!proof && permitsApprovedAction(proof, alternatives);
+}
+
+// Decision only. A value passed here cannot create a request proof.
+export function permitsApprovedAction(
+  proof: Pick<Proof, "role" | "grants" | "switches">,
+  alternatives: readonly string[],
+) {
   return alternatives.some(key => {
     if (key === "session.self") return true;
     if (key === "agency.commissions")
@@ -350,6 +357,7 @@ export function crmActionAllowed(actor: Identity, alternatives: readonly string[
         isAgentRole(proof.role) && proof.grants.has("finance.commissions_view");
     if (key === "inbox.member")
       return proof.role === "agent_staff" ? proof.switches.has("messages") : proof.grants.has("dashboard.view");
+    if (key === "optional.editorial") return proof.grants.has("catalog.edit");
     if (key === "optional.catalog")
       return proof.grants.has("course_finder.access") &&
         (proof.role !== "agent_staff" || proof.switches.has("course_finder"));

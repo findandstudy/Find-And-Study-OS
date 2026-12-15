@@ -69,18 +69,21 @@ export async function checkOfferLetterExpiries(): Promise<void> {
       const [app] = await db.select({
         id: applicationsTable.id,
         studentId: applicationsTable.studentId,
+        branchId: applicationsTable.branchId,
         agentId: applicationsTable.agentId,
         assignedToId: applicationsTable.assignedToId,
         universityName: applicationsTable.universityName,
         programName: applicationsTable.programName,
       }).from(applicationsTable).where(and(eq(applicationsTable.id, doc.applicationId), isNull(applicationsTable.deletedAt)));
-      if (!app) continue;
+      if (!app?.branchId) continue;
 
       const [student] = await db.select({
         firstName: studentsTable.firstName,
         lastName: studentsTable.lastName,
         userId: studentsTable.userId,
-      }).from(studentsTable).where(eq(studentsTable.id, app.studentId));
+      }).from(studentsTable).where(and(eq(studentsTable.id, app.studentId),
+        eq(studentsTable.branchId, app.branchId), isNull(studentsTable.deletedAt)));
+      if (!student) continue;
       const studentName = student ? `${student.firstName || ""} ${student.lastName || ""}`.trim() : "";
 
       const recipientUserIds = new Set<number>();
@@ -89,7 +92,8 @@ export async function checkOfferLetterExpiries(): Promise<void> {
         .from(usersTable)
         .where(and(
           inArray(usersTable.role, ["super_admin", "admin", "manager", "staff", "consultant"]),
-          eq(usersTable.isActive, true),
+          eq(usersTable.isActive, true), isNull(usersTable.deletedAt),
+          sql`(${usersTable.role} = 'super_admin' OR ${usersTable.branchId} = ${app.branchId})`,
         ));
       for (const u of adminUsers) recipientUserIds.add(u.id);
 
@@ -148,7 +152,10 @@ export async function checkOfferLetterExpiries(): Promise<void> {
       const updated = [...alreadyNotified, String(matched)].join(",");
       await db.update(applicationStageDocumentsTable)
         .set({ expiryNotifiedThresholds: updated })
-        .where(eq(applicationStageDocumentsTable.id, doc.id));
+        .where(and(eq(applicationStageDocumentsTable.id, doc.id),
+          eq(applicationStageDocumentsTable.applicationId, app.id),
+          eq(applicationStageDocumentsTable.validUntil, doc.validUntil),
+          sql`${applicationStageDocumentsTable.expiryNotifiedThresholds} IS NOT DISTINCT FROM ${doc.expiryNotifiedThresholds}`));
 
       console.log(`[OFFER-EXPIRY] Notified ${recipientUserIds.size} recipient(s) for doc ${doc.id} — ${daysLeft}d left, threshold ${matched}`);
     }

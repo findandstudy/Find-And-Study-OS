@@ -202,6 +202,7 @@ test("all four kinds: durable intents, template rendering, mock WA, last-mile ch
       boardId,
       {
         name: "Synthetic board",
+        branchId: branch.id,
         createdBy: maker.id,
         memberIds: [],
         archived: false,

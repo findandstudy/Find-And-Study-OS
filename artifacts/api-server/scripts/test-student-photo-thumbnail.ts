@@ -123,7 +123,7 @@ test("only successful identical representations get conditional304; legacy place
 test("thumbnail route checks both permissions and the document revision before returning 304", async () => {
   const source = await readFile(new URL("../src/routes/students.ts", import.meta.url), "utf8");
   const route = source.slice(source.indexOf('router.get("/students/:id/photo/thumbnail"'), source.indexOf('router.get("/students",'));
-  assert.ok(route.includes('"/students/:id/photo/thumbnail", photoAccessGuard'));
+  assert.ok(route.includes('"/students/:id/photo/thumbnail", crmAction("students.view"), photoAccessGuard'));
   const guard = source.slice(source.indexOf("const photoAccessGuard ="), source.indexOf('router.get("/students/:id/photo"'));
   assert.match(guard, /await assertCanAccessStudent/);
   assert.match(guard, /documents\.download/);

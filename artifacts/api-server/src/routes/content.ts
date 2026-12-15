@@ -59,7 +59,7 @@ const BLOG_PATCH_FIELDS = [
 ];
 const ANN_PATCH_FIELDS = ["title", "content", "audience", "isActive", "expiresAt"];
 
-router.get("/blog", async (req, res): Promise<void> => {
+router.get("/blog", crmAction("optional.editorial"), async (req, res): Promise<void> => {
   const { locale, published, page = "1", limit = "20" } = req.query as Record<string, string>;
   const pageNum = Math.max(1, Math.min(100_000, parseInt(page, 10) || 1));
   const limitNum = Math.min(50, Math.max(1, parseInt(limit, 10) || 20));

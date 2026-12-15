@@ -182,7 +182,7 @@ async function persistCountryUniversityTypeRule(
 
 /* ─── COUNTRIES ─────────────────────────────────────────────── */
 
-router.get("/countries", async (req, res): Promise<void> => {
+router.get("/countries", crmAction("optional.catalog", "catalog.view"), async (req, res): Promise<void> => {
   const { search, name, code, status, withDialCode, page = "1", limit = "200" } = req.query as Record<string, string>;
   const safeInt = (v: string, fallback: number) => /^\d+$/.test(v) ? parseInt(v, 10) : fallback;
   const pageNum = Math.max(1, safeInt(page, 1));
@@ -606,7 +606,7 @@ router.post("/catalog/weather/refresh-due", crmAction("catalog.edit"), requireAu
   }
 });
 
-router.get("/cities", async (req, res): Promise<void> => {
+router.get("/cities", crmAction("optional.catalog", "catalog.view"), async (req, res): Promise<void> => {
   const { countryId, search, name, status, page = "1", limit = "500" } = req.query as Record<string, string>;
   const safeInt = (v: string, fallback: number) => /^\d+$/.test(v) ? parseInt(v, 10) : fallback;
   const pageNum = Math.max(1, safeInt(page, 1));

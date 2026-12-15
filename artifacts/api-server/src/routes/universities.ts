@@ -365,7 +365,7 @@ router.get("/universities/cities", async (_req, res): Promise<void> => {
   res.json(rows.map(r => r.city).filter(Boolean));
 });
 
-router.get("/universities", async (req, res): Promise<void> => {
+router.get("/universities", crmAction("optional.catalog", "catalog.view"), async (req, res): Promise<void> => {
   const { country, city, type, status, qs, search, name, page = "1", limit = "20", summary } = req.query as Record<string, string>;
   const safeInt = (v: string, fallback: number) => /^\d+$/.test(v) ? parseInt(v, 10) : fallback;
   const pageNum = Math.max(1, safeInt(page, 1));
@@ -621,12 +621,15 @@ router.patch("/universities/bulk-status", crmAction("catalog.import"), requireAu
   res.json({ updated: updated.length, ids: updated.map(row => row.id), isActive: input.isActive });
 });
 
-router.get("/universities/:id", async (req, res): Promise<void> => {
+router.get("/universities/:id", crmAction("optional.catalog", "catalog.view"), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
   const [uni] = await db.select().from(universitiesTable).where(eq(universitiesTable.id, id));
-  if (!uni) { res.status(404).json({ error: "University not found" }); return; }
-  const userRole = (req as any).user?.role;
+  if (!uni || (!uni.isActive && (!req.user || !isManagerRole(req.user.role)))) {
+    res.status(404).json({ error: "University not found" });
+    return;
+  }
+  const userRole = req.user?.role;
   const types = await loadUniversityTypeCatalog();
   res.json(maskContacts({ ...uni, universityType: resolveUniversityType(uni.universityType, types) }, userRole));
 });
@@ -850,7 +853,7 @@ router.patch("/universities/:id", crmAction("catalog.edit"), requireAuth, requir
     res.status(500).json({ error: "Failed to update university" });
     return;
   }
-  if (!uni || (!req.user && !uni.isActive)) { res.status(404).json({ error: "University not found" }); return; }
+  if (!uni) { res.status(404).json({ error: "University not found" }); return; }
   invalidatePublicCatalogRenderCache({ entityType: "catalog" });
   invalidatePublicWebDiscoveryCache();
 
@@ -912,7 +915,7 @@ async function loadTranslationSummaries(programIds: number[]): Promise<Map<numbe
   }]));
 }
 
-router.get("/programs", async (req, res): Promise<void> => {
+router.get("/programs", crmAction("optional.catalog", "catalog.view"), async (req, res): Promise<void> => {
   const { universityId, language, search, name, degree, field, status, page = "1", limit = "20" } = req.query as Record<string, string>;
   const locale = normalizeProgramLocale(req.query.locale);
   const localized = locale !== "en";
@@ -1176,7 +1179,7 @@ router.patch("/programs/bulk-status", crmAction("catalog.import"), requireAuth, 
   res.json({ updated: updated.length, ids: updated.map(row => row.id), isActive });
 });
 
-router.get("/programs/:id", async (req, res): Promise<void> => {
+router.get("/programs/:id", crmAction("optional.catalog", "catalog.view"), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
   const locale = normalizeProgramLocale(req.query.locale);

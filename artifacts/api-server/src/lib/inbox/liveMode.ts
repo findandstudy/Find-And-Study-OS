@@ -14,6 +14,16 @@ export function isLiveIntegrationsEnabled(): boolean {
   if (process.env.ALLOW_LIVE_INTEGRATIONS !== undefined) {
     return process.env.ALLOW_LIVE_INTEGRATIONS === "true";
   }
+  // A production build also runs on staging. Missing configuration must
+  // not turn a simulated channel into a real delivery.
+  const origin = "https://staging.findandstudy.com";
+  if (process.env.APP_BASE_URL === origin || process.env.BASE_URL === origin ||
+      process.env.RELEASE_ID?.startsWith("staging-")) return false;
+  if (process.env.DATABASE_URL) {
+    try {
+      if (new URL(process.env.DATABASE_URL).pathname === "/fasos_staging") return false;
+    } catch { return false; }
+  }
   return process.env.NODE_ENV === "production";
 }
 

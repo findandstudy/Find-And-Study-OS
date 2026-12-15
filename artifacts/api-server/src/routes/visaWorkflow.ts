@@ -517,7 +517,7 @@ router.get(
 );
 router.post(
   base + "/applications/:id/reconcile",
-  crmAction("applications.view"),
+  crmAction("applications.edit"),
   handler(async (req, res) => {
     manager(req);
     const id = z.coerce.number().int().positive().max(999999).parse(req.params.id);
@@ -536,7 +536,7 @@ router.post(
 );
 router.post(
   base + "/applications/:id/activate",
-  crmAction("applications.view"),
+  crmAction("applications.edit"),
   handler(async (req, res) => {
     manager(req);
     const id = z.coerce
@@ -1194,9 +1194,9 @@ router.post(
 
 router.post(
   base + "/mock-delivery",
-  crmAction("applications.view"),
+  crmAction("settings.edit"),
   handler(async (req, res) => {
-    manager(req);
+    requireVisaOwner(req);
     const input = z.object({ revision: expected }).parse(req.body);
     const result = await visaRequestTransaction(req, async (client, tenant) => {
       const current = await readVisaWorkflow(client, tenant);

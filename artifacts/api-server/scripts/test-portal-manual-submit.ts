@@ -166,6 +166,7 @@ test("MSUB0: seed fixtures", async () => {
     .insert(portalUniversitiesTable)
     .values({
       universityKey:  UNI_KEY,
+      crmUniversityId: catalog.universityId,
       universityName: UNI_NAME,
       adapterKey:     `adapter_${RUN}`,
       isActive:       true,
@@ -201,10 +202,12 @@ test("MSUB0: seed fixtures", async () => {
   appE = e.id;
 
   const unverifiedUniversityName = `Unverified Portal Uni ${RUN}`;
+  const unverifiedTarget = await seedApplicationTarget(unverifiedUniversityName, RUN + "_unverified");
   const [unverifiedPortal] = await db
     .insert(portalUniversitiesTable)
     .values({
       universityKey: `unverified_${RUN}`,
+      crmUniversityId: unverifiedTarget.universityId,
       universityName: unverifiedUniversityName,
       adapterKey: `unverified_adapter_${RUN}`,
       isActive: true,
@@ -215,6 +218,7 @@ test("MSUB0: seed fixtures", async () => {
     .insert(applicationsTable)
     .values({
       studentId, branchId:officeId,
+      universityId: unverifiedTarget.universityId, programId: unverifiedTarget.programId,
       universityName: unverifiedUniversityName,
       stage: "offer",
     })

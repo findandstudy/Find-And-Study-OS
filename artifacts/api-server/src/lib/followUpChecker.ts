@@ -68,7 +68,11 @@ export async function checkFollowUpsDue(): Promise<void> {
         await db
           .update(followUpsTable)
           .set({ notifiedAt: now })
-          .where(eq(followUpsTable.id, task.id));
+          .where(and(eq(followUpsTable.id, task.id), isNull(followUpsTable.notifiedAt),
+            eq(followUpsTable.completed, false), lte(followUpsTable.scheduledAt, now),
+            sql`${followUpsTable.assignedToId} IS NOT DISTINCT FROM ${task.assignedToId}`,
+            sql`${followUpsTable.leadId} IS NOT DISTINCT FROM ${task.leadId}`,
+            sql`${followUpsTable.studentId} IS NOT DISTINCT FROM ${task.studentId}`));
       } catch (err) {
         console.error(`[FOLLOW-UP] dispatch error for task ${task.id}:`, err);
       }

@@ -106,6 +106,30 @@ test("staging access boundaries with disposable organisations and sessions", asy
     await db.delete(documentsTable).where(eq(documentsTable.leadId,lead.id));
     await db.delete(leadsTable).where(eq(leadsTable.id,lead.id));
   });
+  await t.test("approved actions require a known grant, agency switch and matching purpose", async () => {
+    const { permitsApprovedAction: permits } = await import("../src/lib/crmCeiling");
+    const grants = new Set(["students.view", "course_finder.access", "not.a.capability"]);
+    const switches = new Set(["students"]);
+    const member = { role: "agent_staff", grants, switches };
+    assert.equal(permits(member, ["students.view"]), true);
+    assert.equal(permits(member, ["students.edit"]), false);
+    assert.equal(permits(member, ["agency.commissions"]), false);
+    assert.equal(permits(member, ["not.a.capability"]), false);
+    assert.equal(permits(member, []), false);
+    switches.delete("students");
+    assert.equal(permits(member, ["students.view"]), false);
+    assert.equal(permits(member, ["optional.catalog"]), false);
+    switches.add("course_finder");
+    assert.equal(permits(member, ["optional.catalog"]), true);
+    switches.add("commissions");
+    assert.equal(permits(member, ["agency.commissions"]), true);
+    assert.equal(permits({ ...member, role: "staff" }, ["agency.commissions"]), false);
+    assert.equal(permits({ ...member, role: "super_admin" }, ["documents.download"]), false);
+    assert.equal(permits({ ...member, role: "super_admin" }, ["optional.editorial"]), false);
+    grants.delete("course_finder.access");
+    assert.equal(permits(member, ["optional.catalog"]), false);
+  });
+
   await t.test("an active role and a copied permission array do not prove a signed package",async()=>{
     const {crmActionAllowed}=await import("../src/lib/crmCeiling");
     const actor={id:manager.id,role:"super_admin",branchId:local.id,effectivePermissions:["settings.edit"]};
@@ -440,9 +464,10 @@ test("staging access boundaries with disposable organisations and sessions", asy
       await lockInteractiveActor(c, req);
       await withWorkRequest(req, async () => {
         await lockWorkRequest(c);
-        await validateWorkMembers(c, [staff.id]);
-        await assert.rejects(validateWorkMembers(c, [other.id]), WorkError);
-        await assert.rejects(validateWorkMembers(c, [first.member.id]), WorkError);
+        await assert.rejects(validateWorkMembers(c, [staff.id]), WorkError);
+        await validateWorkMembers(c, [staff.id], who.branchId!);
+        await assert.rejects(validateWorkMembers(c, [other.id], who.branchId!), WorkError);
+        await assert.rejects(validateWorkMembers(c, [first.member.id], who.branchId!), WorkError);
       });
       await assert.rejects(lockInteractiveActor(c, {...req,headers:{authorization:"Bearer disabled"}}),WriteAuthorityChanged);
       await assert.rejects(lockInteractiveActor(c, {...req,cookies:{sid:staff.sid}}),WriteAuthorityChanged);

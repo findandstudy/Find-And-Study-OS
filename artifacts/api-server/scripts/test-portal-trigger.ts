@@ -139,6 +139,7 @@ before(async () => {
     .insert(portalUniversitiesTable)
     .values({
       universityKey:  UNI_KEY,
+      crmUniversityId: catalog.universityId,
       universityName: UNI_NAME,
       adapterKey:     ADAPTER_KEY,
       isActive:       true,
