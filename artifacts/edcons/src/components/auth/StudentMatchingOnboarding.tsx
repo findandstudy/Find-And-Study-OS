@@ -337,7 +337,7 @@ export function StudentMatchingOnboarding({ language, onComplete, draft, onChang
     {!!result.meta.nextAfterId && !!hasFilters && !allResults &&
       <Button type="button" className="w-full min-h-11" disabled={loading} onClick={()=>void findMatches(undefined,false,true)}>
         {language==="tr"?"Tüm uygun programlarda ara":"Search all eligible programs"}</Button>}
-    <div ref={listRef} className="space-y-2 max-h-[min(42dvh,420px)] overflow-y-auto overscroll-contain pe-1">
+    <div ref={listRef} className="space-y-2 overflow-y-auto overscroll-contain pe-1" style={{maxHeight:"min(42dvh, 420px)"}}>
       {filtered.length === 0 ? <p className="rounded-xl border p-4 text-sm text-muted-foreground">{hasFilters ? t("programs.noResults") : c.noResults}</p> : filtered.slice(0, limit).map(program => <div key={program.id} className={`rounded-xl border p-3 ${profile.selectedProgramId === program.id ? "border-primary bg-primary/5" : ""}`}>
           <div className="flex items-start justify-between gap-3"><div className="min-w-0 [overflow-wrap:anywhere]"><p className="font-semibold text-sm">{program.name}</p><p className="text-xs text-muted-foreground">{program.universityName} · {program.country}</p>
             <p className="text-xs mt-1 text-muted-foreground">{[program.language, program.field].filter(Boolean).join(" · ")}</p></div>

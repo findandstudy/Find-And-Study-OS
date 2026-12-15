@@ -100,7 +100,7 @@ export default function RegistrationDocuments({ programId, initial, onContinue, 
       <p className="text-sm text-muted-foreground">{tr?"Dosyaları bırak, seç veya telefonunla tara.":"Drop your files, choose them from your device or scan with your camera."}</p>
       <p className="text-xs text-muted-foreground">PDF, JPG, PNG · {tr?"Dosya başına 5 MB, toplam 20 MB":"5 MB per file, 20 MB total"}</p>
     </div>
-    <fieldset disabled={analyzing || disabled} className="grid min-w-0 grid-cols-1 gap-3 min-[370px]:grid-cols-2">
+    <fieldset disabled={analyzing || disabled} className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
       {slots.map(slot=><DropZone key={slot.key} docType={slot} uploaded={Object.hasOwn(docs,slot.key)?docs[slot.key]:undefined}
         applicationSession={session} onProcessing={busy=>setProcessing(value=>value+(busy?1:-1))}
         onUpload={doc=>{setError("");setDocs(current=>({...current,[slot.key]:doc}));}}

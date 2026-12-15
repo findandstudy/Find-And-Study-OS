@@ -473,7 +473,9 @@ export default function Login() {
     }
   }
 
-  if (isLoading) {
+  // The disclosure hook also observes /auth/me. Its anonymous recheck must not
+  // unmount the in-memory application and discard the selected program/files.
+  if (isLoading && !intent) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-primary/5 to-accent/5">
         <div className="flex flex-col items-center gap-4">
@@ -604,24 +606,24 @@ export default function Login() {
           )}
 
           {!authenticator && !enrollment && tab !== "verify" && tab !== "set-password" && tab !== "forgot-password" && (
-            <div className="grid grid-cols-3 rounded-xl bg-secondary/50 p-1 mb-8 [&>button]:min-w-0 [&>button]:px-1 [&>button]:text-xs sm:[&>button]:px-3 sm:[&>button]:text-sm [&>button]:[overflow-wrap:anywhere]">
+            <div className="grid grid-cols-3 rounded-xl bg-secondary/50 p-1 mb-8">
               <button
                 aria-label={translateUi(uiLanguage, "Login tab")}
                 onClick={() => { clearRegistration();setTab("login"); }}
-                className={`flex-1 py-2.5 px-4 rounded-lg text-sm font-semibold transition-all ${tab === "login" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}
+                className={`min-w-0 py-2.5 px-1 sm:px-3 rounded-lg text-xs sm:text-sm [overflow-wrap:anywhere] font-semibold transition-all ${tab === "login" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}
               >
                 {t("login.signIn")}
               </button>
               <button
                 onClick={() => { setTab("register"); setError(""); }}
-                className={`flex-1 py-2.5 px-4 rounded-lg text-sm font-semibold transition-all ${tab === "register" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}
+                className={`min-w-0 py-2.5 px-1 sm:px-3 rounded-lg text-xs sm:text-sm [overflow-wrap:anywhere] font-semibold transition-all ${tab === "register" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}
               >
                 {t("login.studentRegistration")}
               </button>
               <button
                 type="button"
                 onClick={() => setLocation(localePath("/agency/apply"))}
-                className="flex-1 py-2.5 px-3 rounded-lg text-sm font-semibold text-muted-foreground hover:text-foreground hover:bg-background/70 transition-all"
+                className="min-w-0 py-2.5 px-1 sm:px-3 rounded-lg text-xs sm:text-sm [overflow-wrap:anywhere] font-semibold text-muted-foreground hover:text-foreground hover:bg-background/70 transition-all"
               >
                 {t("footer.becomePartner")}
               </button>
