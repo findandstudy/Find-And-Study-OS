@@ -124,7 +124,7 @@ export default function CandidateApplication({candidate,intent,onSignIn}:{
         </div>:<Button className="w-full" onClick={refresh}>{tr?"Profilime git":"Go to my profile"}</Button>}
       </div> : profile && draft &&
         <form onSubmit={submit} className="space-y-4">
-          <fieldset className="min-w-0 space-y-4" disabled={saving} onChange={e=>{if((e.target as HTMLInputElement).type!=="checkbox")setConfirmed(false);}}>
+          <fieldset className="min-w-0 space-y-4" disabled={saving}>
             <ul className="space-y-2">{Object.values(draft.docs).map(doc=><li key={doc.key} className="flex min-w-0 items-center gap-2 text-sm">
               <FileCheck2 className="size-4 shrink-0 text-primary"/><span className="truncate">{doc.label} · {doc.file.name}</span></li>)}</ul>
             <Button type="button" variant="link" className="h-auto px-0" onClick={backToDocuments}>
@@ -136,11 +136,11 @@ export default function CandidateApplication({candidate,intent,onSignIn}:{
                 {(["firstName","lastName"] as const).map(key=><div key={key} className="min-w-0 space-y-1.5">
                   <Label htmlFor={"review-"+key}>{t("login."+key)}</Label>
                   <Input id={"review-"+key} required value={name[key]} autoComplete="off" maxLength={100}
-                    onChange={event=>setName({...name,[key]:toLatinUpper(event.target.value)})} />
+                    onChange={event=>{setConfirmed(false);setName({...name,[key]:toLatinUpper(event.target.value)});}} />
                 </div>)}
               </div>
             </div>
-            <RegistrationDetails value={draft.details} onChange={details=>setDraft({...draft,details})}/>
+            <RegistrationDetails value={draft.details} onChange={details=>{setConfirmed(false);setDraft({...draft,details});}}/>
             <label className="flex items-start gap-3 rounded-xl border p-3 text-sm">
               <input required className="mt-0.5 size-4 shrink-0" type="checkbox" checked={confirmed}
                 onChange={e=>setConfirmed(e.target.checked)}/>

@@ -191,6 +191,14 @@ test("student intake through real HTTP and disposable accounts", async t => {
     assert.equal((await verify()).headers.get("location"),"/login?verifyError=invalid");
     const [verified]=await accounts();
     assert.equal(verified.emailVerified,true);assert.equal(verified.isActive,true);
+    const login=await post("/auth/login",{email:form.email,password:form.password});
+    assert.equal(login.status,200,login.data.code);
+    assert.ok(login.sid);
+    const me=await fetch(origin+"/api/auth/me",{headers:{cookie:"sid="+login.sid}});
+    assert.equal(me.status,200);
+    const sessionUser=await me.json();
+    assert.equal(sessionUser.role,"student");
+    assert.equal(sessionUser.id,verified.id);
     assert.equal((await db.select().from(leadsTable).where(eq(leadsTable.email,form.email))).length,2);
     assert.equal((await db.select().from(applicationsTable).where(eq(applicationsTable.leadId,lead.id))).length,1);
     assert.equal((await db.select().from(studentsTable).where(eq(studentsTable.userId,account.id))).length,1);

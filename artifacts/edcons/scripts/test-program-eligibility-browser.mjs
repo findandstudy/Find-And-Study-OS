@@ -34,7 +34,7 @@ try{for(const locale of ["en","tr"])for(const width of [1440,768,390]){
    assert(!("leadId" in payload));assert(!("email" in payload.details));
    status=201;body={submitted:true,requiresVerification:true,verificationSent:width!==390};
  }
- else if(url.pathname==="/api/public/countries")body={data:[{code:"TR",name:"Türkiye"}]};
+ else if(url.pathname==="/api/public/countries")body={data:[{code:"TR",name:"Türkiye",dialCode:"+90"}]};
  else if(url.pathname==="/api/catalog-options")body={grouped:{grading_systems:[],exams:[]}};
  else if(url.pathname==="/api/public/programs/102/document-requirements")body=[{documentType:"cv",mandatory:true}];
  else if(url.pathname==="/api/public/ai/document-provider-policy")body={hash:"d".repeat(64),providers:[{provider:"openai",model:"Test"}]};
