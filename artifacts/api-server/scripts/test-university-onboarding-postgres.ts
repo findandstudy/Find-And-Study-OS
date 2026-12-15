@@ -153,8 +153,8 @@ try {
   // Disposable database only. Simulate expiry after the PATCH acquired the
   // row, before it could commit any answers or a successful audit event.
   assert.ok(Number.isSafeInteger(stored.id));
-  await pool.query(`CREATE FUNCTION test_expire_university_invite() RETURNS trigger LANGUAGE plpgsql AS $
-    BEGIN NEW.expires_at := clock_timestamp() - interval '1 second'; RETURN NEW; END; $;
+  await pool.query(`CREATE FUNCTION test_expire_university_invite() RETURNS trigger LANGUAGE plpgsql AS $expire$
+    BEGIN NEW.expires_at := clock_timestamp() - interval '1 second'; RETURN NEW; END; $expire$;
     CREATE TRIGGER test_expire_university_invite BEFORE UPDATE ON university_onboarding
     FOR EACH ROW WHEN (OLD.id = ${stored.id}) EXECUTE FUNCTION test_expire_university_invite()`);
   try {
