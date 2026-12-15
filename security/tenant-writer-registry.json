@@ -1926,10 +1926,12 @@
     {
       "path": "artifacts/api-server/src/routes/portalMgmt.ts",
       "ownership": "external_integration",
-      "enforcement": "quarantine_required",
+      "enforcement": "runtime_scoped",
       "risk": "critical",
       "owner": "Portal Automation",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Shared portal settings require current privileged actors with live settings grants rechecked inside all 17 mutation transactions. Credential routing resets and audits are atomic. Login jobs use scoped commands. Safe job projection requires requester or super admin. Covered by staging authority, portal management and durable audit suites.",
+      "reviewSha256": "73075f0d4fe0fd8c3617018d9bb619cdb28f9edcff9e8e5389a0804c8333be2f"
     },
     {
       "path": "artifacts/api-server/src/routes/portalProgramFallbacks.ts",
@@ -2614,20 +2616,22 @@
     {
       "path": "lib/portal-runner/src/workerJobs.ts",
       "ownership": "external_integration",
-      "enforcement": "quarantine_required",
+      "enforcement": "receipt_guarded",
       "risk": "critical",
       "owner": "Portal Automation",
       "externalPilot": "quarantine",
-      "note": "Track job authority checks, manual and scheduled queues, exact attempts and atomic completion receipts."
+      "note": "Release and command identity, owner, lease attempt and payload bind terminal receipts. Management jobs check the direct issuing session and partner generation. Scheduled status jobs have a distinct source. Staging worker control-plane and access suites verify replay, stale claims, role, logout and target changes. External execution remains gated.",
+      "reviewSha256": "9e986ca1ec1127e45b8b13d6171e4a96025526b73cb7a34e9fe6e8702e330be7"
     },
     {
       "path": "artifacts/api-server/src/lib/portalManagementCommands.ts",
       "ownership": "external_integration",
-      "enforcement": "quarantine_required",
+      "enforcement": "receipt_guarded",
       "risk": "critical",
       "owner": "Portal Automation",
       "externalPilot": "quarantine",
-      "note": "Session-bound queue admission, job generation and synchronous audit. Verify against ephemeral jobs and revoked grants."
+      "note": "The direct actor is locked and rechecked inside the transaction. Only super admin can start a manual global sweep. Live target generation, session, actor and permission state bind queue admission. Enqueue and audit commit atomically. Offline staging covers read-only access, conflicts, stale authority and partner changes.",
+      "reviewSha256": "6074a266ff099940c95377b077e94e9f472f4e00d475e5b7bd53b15bac2d1ffe"
     }
   ]
 }
