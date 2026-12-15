@@ -1,4 +1,5 @@
-import { db, websiteBlogPostsTable } from "@workspace/db";
+import { db, usersTable, websiteBlogPostsTable } from "@workspace/db";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import { dispatchNotification } from "./notificationDispatcher";
 
 export type ToolInput = {
@@ -31,19 +32,29 @@ function slugify(s: string): string {
     .slice(0, 80);
 }
 
+// These runs have no branch attribution. A caller-supplied recipient list is only a ceiling.
+async function globalReviewers(candidates: number[]) {
+  const ids = [...new Set(candidates.filter(x => Number.isSafeInteger(x) && x > 0 && x <= 2147483647))];
+  if (!ids.length || ids.length > 1000) return [];
+  const rows = await db.select({ id: usersTable.id }).from(usersTable).where(and(
+    inArray(usersTable.id, ids), eq(usersTable.role, "super_admin"), eq(usersTable.isActive, true), isNull(usersTable.deletedAt)));
+  return rows.map(row => row.id);
+}
+
 const notificationTool: ToolDef = {
   key: "notification",
   label: "In-app notification",
   description: "Posts the LLM result as an in-app notification to admins.",
   sideEffect: true,
-  async run({ personaName, llmOutput, adminUserIds }) {
+  async run({ personaName, adminUserIds: candidates }) {
+    const adminUserIds = await globalReviewers(candidates);
     if (adminUserIds.length === 0) {
       return { ok: false, detail: "No admin recipients found" };
     }
     await dispatchNotification({
       event: "ai_persona.advisor_output",
       title: `AI Persona: ${personaName}`,
-      body: llmOutput.slice(0, 500),
+      body: "A new AI result is ready for review.",
       recipientUserIds: adminUserIds,
       data: { source: "ai_persona", persona: personaName },
     });
@@ -56,14 +67,15 @@ const internalMsgTool: ToolDef = {
   label: "Internal message (digest)",
   description: "Dispatches the result as an internal admin digest notification.",
   sideEffect: true,
-  async run({ personaName, llmOutput, adminUserIds }) {
+  async run({ personaName, adminUserIds: candidates }) {
+    const adminUserIds = await globalReviewers(candidates);
     if (adminUserIds.length === 0) {
       return { ok: false, detail: "No admin recipients found" };
     }
     await dispatchNotification({
       event: "ai_persona.internal_digest",
       title: `Digest from ${personaName}`,
-      body: llmOutput.slice(0, 800),
+      body: "A new AI result is ready for review.",
       recipientUserIds: adminUserIds,
       data: { source: "ai_persona_digest", persona: personaName },
     });
@@ -77,6 +89,7 @@ const blogDraftTool: ToolDef = {
   description: "Inserts the LLM output as a draft blog post — never publishes.",
   sideEffect: true,
   async run({ personaName, llmOutput }) {
+    if (!llmOutput.trim() || llmOutput.length > 200_000) return {ok: false, detail: "Invalid draft length"};
     const firstLine = llmOutput.split("\n").find((l) => l.trim().length > 0) || "AI draft";
     const title = firstLine.replace(/^#+\s*/, "").slice(0, 180) || `Draft by ${personaName}`;
     const baseSlug = slugify(title) || `ai-draft-${Date.now()}`;

@@ -1,3 +1,4 @@
+import { lockWriteActor } from "../lib/writeAuthority";
 import { crmAction } from "../lib/auth";
 import { writeAuditInTransaction } from "../lib/transactionAudit";
 import { adminCatalogConditions } from "../lib/adminCatalogFilters";
@@ -578,6 +579,7 @@ router.post("/universities", crmAction("catalog.create"), requireAuth, requireRo
   try {
     const preparedLogo = await resolveUniversityLogoUpload(req.user!.id, logoUrl);
     uni = await db.transaction(async (tx) => {
+      await lockWriteActor(tx, req, ["catalog.create"]);
       const selectedType = universityTypeForWrite(universityType, await loadUniversityTypeCatalog(tx));
       if (preparedLogo && !await consumeFinalizedUploadGrantInDrizzle(tx, {
         objectPath: preparedLogo.objectPath,
@@ -590,6 +592,7 @@ router.post("/universities", crmAction("catalog.create"), requireAuth, requireRo
       return created;
     });
   } catch (error) {
+    if (error instanceof WriteAuthorityChanged) throw error;
     if (error instanceof UniversityTypeSelectionError) { res.status(400).json({ error: error.message, code: error.code }); return; }
     if (sendUniversityLogoError(res, error)) return;
     console.error("Create university error:", error);
@@ -608,6 +611,7 @@ router.patch("/universities/bulk-status", crmAction("catalog.import"), requireAu
   catch (error) { res.status(400).json({ error: (error as Error).message }); return; }
   // Do not overwrite child program flags: reactivation must preserve individually inactive programs.
   const updated = await db.transaction(async tx => {
+    await lockWriteActor(tx, req, ["catalog.import"]);
     const updated = await tx.update(universitiesTable).set({ isActive: input.isActive })
     .where(inArray(universitiesTable.id, input.ids)).returning({ id: universitiesTable.id });
     await writeAuditInTransaction(tx, req.user!.id, input.isActive ? "bulk_activate_universities" : "bulk_deactivate_universities", "university", undefined, { requestedCount: input.ids.length, updatedCount: updated.length, universityIds: input.ids.slice(0, 100), truncated: input.ids.length > 100 }, req.ip);
@@ -665,6 +669,7 @@ router.put("/universities/:id/application-periods", crmAction("catalog.edit"), r
   }
   try {
     const saved = await db.transaction(async tx => {
+      await lockWriteActor(tx, req, ["catalog.edit"]);
       const [school] = await tx.select({ id: universitiesTable.id }).from(universitiesTable)
         .where(eq(universitiesTable.id, universityId)).for("update");
       if (!school) return { status: "missing" } as const;
@@ -714,6 +719,7 @@ router.put("/universities/:id/application-periods", crmAction("catalog.edit"), r
     if (saved.status === "changed") { res.status(409).json({ error: "APPLICATION_CALENDAR_CHANGED" }); return; }
     res.json({ data: saved.data, revision: saved.revision });
   } catch (error) {
+    if (error instanceof WriteAuthorityChanged) throw error;
     res.status(400).json({ error: error instanceof Error ? error.message : "Application calendar could not be saved" });
   }
 });
@@ -833,6 +839,7 @@ router.patch("/universities/:id", crmAction("catalog.edit"), requireAuth, requir
   try {
     const preparedLogo = await resolveUniversityLogoUpload(req.user!.id, updates.logoUrl);
     uni = await db.transaction(async (tx) => {
+      await lockWriteActor(tx, req, ["catalog.edit"]);
       const types = await loadUniversityTypeCatalog(tx);
       if (updates.universityType !== undefined) updates.universityType = universityTypeForWrite(updates.universityType, types);
       if (preparedLogo && !await consumeFinalizedUploadGrantInDrizzle(tx, {
@@ -847,6 +854,7 @@ router.patch("/universities/:id", crmAction("catalog.edit"), requireAuth, requir
       return { ...saved, universityType: resolveUniversityType(saved.universityType, types) };
     });
   } catch (error) {
+    if (error instanceof WriteAuthorityChanged) throw error;
     if (error instanceof UniversityTypeSelectionError) { res.status(400).json({ error: error.message, code: error.code }); return; }
     if (sendUniversityLogoError(res, error)) return;
     console.error("Update university error:", error);
@@ -864,6 +872,7 @@ router.delete("/universities/:id", crmAction("catalog.delete"), requireAuth, req
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
   await db.transaction(async tx => {
+    await lockWriteActor(tx, req, ["catalog.delete"]);
     await tx.delete(universitiesTable).where(eq(universitiesTable.id, id));
     await writeAuditInTransaction(tx, req.user!.id, "delete_university", "university", id, {}, req.ip);
 
@@ -1059,6 +1068,7 @@ router.post("/programs", crmAction("catalog.create"), requireAuth, requireRole(.
     });
   } catch (error) { res.status(400).json({ error: (error as Error).message }); return; }
   const [prog] = await db.transaction(async tx => {
+    await lockWriteActor(tx, req, ["catalog.create"]);
     const [prog] = await tx.insert(programsTable).values({
     universityId: Number(universityId), name, description: description || null, degree: degree || null, field: field || null,
     language: language || null, duration: duration || null,
@@ -1156,6 +1166,7 @@ router.patch("/programs/bulk-status", crmAction("catalog.import"), requireAuth, 
   }
 
   const updated = await db.transaction(async tx => {
+    await lockWriteActor(tx, req, ["catalog.import"]);
     const updated = await tx.update(programsTable)
     .set({ isActive })
     .where(inArray(programsTable.id, ids))
@@ -1420,6 +1431,7 @@ router.patch("/programs/:id", crmAction("catalog.edit"), requireAuth, requireRol
   } catch (error) { res.status(400).json({ error: (error as Error).message }); return; }
   if (Object.keys(updates).length === 0) { res.status(400).json({ error: "No valid fields" }); return; }
   const [prog] = await db.transaction(async tx => {
+    await lockWriteActor(tx, req, ["catalog.edit"]);
   const [prog] = await tx.update(programsTable).set(updates).where(eq(programsTable.id, id)).returning();
     if (prog) await writeAuditInTransaction(tx,req.user!.id,"update_program","program",id,{changedFields:Object.keys(updates).sort()},req.ip);
     return [prog];
@@ -1435,6 +1447,7 @@ router.delete("/programs/:id", crmAction("catalog.delete"), requireAuth, require
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
   await db.transaction(async tx => {
+    await lockWriteActor(tx, req, ["catalog.delete"]);
     await tx.delete(programsTable).where(eq(programsTable.id, id));
     await writeAuditInTransaction(tx, req.user!.id, "delete_program", "program", id, {}, req.ip);
 
@@ -1445,8 +1458,9 @@ router.delete("/programs/:id", crmAction("catalog.delete"), requireAuth, require
   res.sendStatus(204);
 });
 
-router.delete("/programs", crmAction("catalog.delete"), requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
+router.delete("/programs", crmAction("catalog.delete"), requireAuth, requireRole("super_admin"), async (req, res): Promise<void> => {
   const result = await db.transaction(async tx => {
+    await lockWriteActor(tx, req, ["catalog.delete"]);
     const result = await tx.delete(programsTable).returning({ id: programsTable.id });
     await writeAuditInTransaction(tx, req.user!.id, "delete_all_programs", "program", undefined, { count: result.length }, req.ip);
     return result;

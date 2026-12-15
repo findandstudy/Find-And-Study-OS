@@ -1,6 +1,8 @@
+import { lockWriteActor } from "../lib/writeAuthority";
 import { crmAction } from "../lib/auth";
+import { crmRequired, crmStudentTarget } from "../lib/crmCeiling";
 import { lockIntakeActor, handleWriteAuthorityError } from "../lib/writeAuthority";
-import { intakeBranch, requireActiveBranch, requireBranchLinks } from "../lib/branchAssignment";
+import { requireActiveBranch, requireBranchLinks } from "../lib/branchAssignment";
 import { applicantNationalityContext, courseFinderNationalityScope, NationalitySearchError } from "../lib/courseFinderNationality";
 import { currentApplicationAgencyAuthority } from "../lib/applicationAgencyAuthority";
 import { respondApplicationEligibilityProblem } from "../lib/applicationEligibilityErrors";
@@ -62,7 +64,6 @@ import {
   normaliseCountryRules,
   normaliseStringList,
 } from "../lib/publicCatalogPolicy";
-import { resolveResidenceAddress } from "../lib/studentAddressDefaults";
 import { coalesceRead } from "../lib/readPathCoalescing";
 import { normalizeProgramLocale } from "../lib/programTranslationContract";
 import { publicCatalogPath } from "../lib/publicCatalogRouteContract";
@@ -794,6 +795,7 @@ router.patch(
       updatedAt: new Date(),
     };
     const saved = await db.transaction(async (tx) => {
+      await lockWriteActor(tx, req, ["settings.edit"]);
       const [row] = existing
         ? await tx.update(settingsTable).set(update)
           .where(and(eq(settingsTable.id, existing.id), eq(settingsTable.updatedAt, existing.updatedAt)))
@@ -928,22 +930,13 @@ router.post("/course-finder/apply", crmAction("applications.create", "course_fin
   let resolvedStudentId = isStudentRole ? null : positiveApplicationCommandId(studentId);
   if (!isStudentRole && !resolvedStudentId) { res.status(400).json({ error: "Invalid studentId" }); return; }
   if (isStudentRole) {
-    let [myStudent] = await db.select().from(studentsTable).where(eq(studentsTable.userId, req.user!.id));
-    if (!myStudent) {
-      const [me] = await db.select().from(usersTable).where(eq(usersTable.id, req.user!.id));
-      if (!me) { res.status(404).json({ error: "User not found" }); return; }
-      [myStudent] = await db.transaction(async tx => tx.insert(studentsTable).values({
-        branchId: await intakeBranch(tx),
-        season: await getCurrentSeason(tx),
-        userId: me.id,
-        firstName: me.firstName || "",
-        lastName: me.lastName || "",
-        email: me.email || "",
-        phone: me.phone || null,
-        ...resolveResidenceAddress({}),
-      }).returning());
-    }
-    resolvedStudentId = myStudent.id;
+      const target = crmStudentTarget(req.user!);
+      const owned = await db.select({ id: studentsTable.id }).from(studentsTable)
+        .where(and(eq(studentsTable.userId, req.user!.id), isNull(studentsTable.deletedAt))).limit(2);
+      if (owned.length !== 1 || (crmRequired() && target?.id !== owned[0].id)) {
+        res.status(403).json({ error: "A linked student profile is required" }); return;
+      }
+      resolvedStudentId = owned[0].id;
   }
 
   if (!resolvedStudentId || !programId) {
@@ -1098,7 +1091,7 @@ router.post("/course-finder/apply", crmAction("applications.create", "course_fin
     .select(programSnapshotColumns)
     .from(programsTable)
     .innerJoin(universitiesTable, eq(programsTable.universityId, universitiesTable.id))
-    .where(eq(programsTable.id, Number(programId)));
+    .where(and(eq(programsTable.isActive, true), eq(universitiesTable.isActive, true), eq(programsTable.id, Number(programId))));
 
   if (!program) { res.status(404).json({ error: "Program not found" }); return; }
 
@@ -1178,7 +1171,7 @@ router.post("/course-finder/apply", crmAction("applications.create", "course_fin
     }
     const [currentProgramSnapshot] = await tx.select(programSnapshotColumns).from(programsTable)
       .innerJoin(universitiesTable, eq(programsTable.universityId, universitiesTable.id))
-      .where(eq(programsTable.id, program.id)).for("share", { of: [programsTable, universitiesTable] });
+      .where(and(eq(programsTable.isActive, true), eq(universitiesTable.isActive, true), eq(programsTable.id, program.id))).for("share", { of: [programsTable, universitiesTable] });
     if (!currentProgramSnapshot || JSON.stringify(currentProgramSnapshot) !== JSON.stringify(program)) {
       throw Object.assign(new Error("Program details changed; refresh before applying"), { status: 409 });
     }
@@ -1391,28 +1384,41 @@ router.get("/wishlists/details", crmAction("course_finder.access"), requireAuth,
     })
     .from(programsTable)
     .innerJoin(universitiesTable, eq(programsTable.universityId, universitiesTable.id))
-    .where(inArray(programsTable.id, programIds));
+    .where(and(eq(programsTable.isActive, true), eq(universitiesTable.isActive, true), inArray(programsTable.id, programIds)));
   res.json(programs);
 });
 
 router.post("/wishlists", crmAction("course_finder.access"), requireAuth, async (req, res): Promise<void> => {
   const userId = req.user!.id;
-  const { programId } = req.body;
+  const programId = positiveApplicationCommandId(req.body?.programId);
   if (!programId) { res.status(400).json({ error: "programId required" }); return; }
   try {
-    const [row] = await db.insert(wishlistsTable).values({ userId, programId }).returning();
+    const row = await db.transaction(async tx => {
+      await lockWriteActor(tx, req, ["course_finder.access"]);
+      const [program] = await tx.select({id: programsTable.id}).from(programsTable)
+        .innerJoin(universitiesTable, eq(programsTable.universityId, universitiesTable.id))
+        .where(and(eq(programsTable.id, programId), eq(programsTable.isActive, true), eq(universitiesTable.isActive, true))).for("share");
+      if (!program) return null;
+      const [created] = await tx.insert(wishlistsTable).values({userId, programId}).returning();
+      return created;
+    });
+    if (!row) { res.status(404).json({error: "Program not found"}); return; }
     res.status(201).json(row);
-  } catch {
+  } catch (error) {
+    if ((error as {code?: string})?.code !== "23505" && (error as {cause?: {code?: string}})?.cause?.code !== "23505") throw error;
     res.status(409).json({ error: "Already in wishlist" });
   }
 });
 
 router.delete("/wishlists/:programId", crmAction("course_finder.access"), requireAuth, async (req, res): Promise<void> => {
   const userId = req.user!.id;
-  const programId = parseInt(String(req.params.programId), 10);
-  if (isNaN(programId)) { res.status(400).json({ error: "Invalid programId" }); return; }
-  await db.delete(wishlistsTable)
-    .where(and(eq(wishlistsTable.userId, userId), eq(wishlistsTable.programId, programId)));
+  const programId = positiveApplicationCommandId(req.params.programId);
+  if (!programId) { res.status(400).json({ error: "Invalid programId" }); return; }
+  await db.transaction(async tx => {
+    await lockWriteActor(tx, req, ["course_finder.access"]);
+    return tx.delete(wishlistsTable)
+      .where(and(eq(wishlistsTable.userId, userId), eq(wishlistsTable.programId, programId)))
+  });
   res.sendStatus(204);
 });
 

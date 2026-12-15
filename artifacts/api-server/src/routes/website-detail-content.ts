@@ -1,3 +1,4 @@
+import { lockWriteActor } from "../lib/writeAuthority";
 import { crmAction } from "../lib/auth";
 import { Router } from "express";
 import {
@@ -143,6 +144,7 @@ router.post("/draft", crmAction("catalog.edit"), async (req, res) => {
     const editorContext = await readDetailContentEditorContext(parsedContent.kind, parsedContent.entityId, parsedContent.locale);
     const content = ensureDetailSeo(parsedContent, detailSeoFacts(parsedContent.kind, editorContext));
     await db.transaction(async (tx) => {
+      await lockWriteActor(tx, req, ["catalog.edit"]);
       await lockWebsiteAdmin(tx, req.user!.id, req);
       await tx.execute(sql`SET LOCAL lock_timeout = '2s'`);
       await tx.execute(sql`SET LOCAL statement_timeout = '10s'`);

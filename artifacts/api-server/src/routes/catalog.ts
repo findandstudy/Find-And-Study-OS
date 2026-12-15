@@ -1,3 +1,4 @@
+import { lockWriteActor, WriteAuthorityChanged } from "../lib/writeAuthority";
 import { crmAction } from "../lib/auth";
 import { writeAuditInTransaction } from "../lib/transactionAudit";
 import { adminCatalogConditions } from "../lib/adminCatalogFilters";
@@ -247,6 +248,7 @@ router.post("/countries", crmAction("catalog.create"), requireAuth, requireRole(
   const publicUniversityTypes = readCountryUniversityTypeInput(req.body.publicUniversityTypes);
   try {
     const country = await db.transaction(async tx => {
+      await lockWriteActor(tx, req, ["catalog.create"]);
       const [created] = await tx.insert(countriesTable).values({ name, code: code.toUpperCase(), flagEmoji, dialCode: normalizeDialCode(dialCode), isActive, sourceMetadata, showInHomeHero: showInHomeHero ?? true }).returning();
       if (publicUniversityTypes) {
         const sourceCountryNames = await persistCountryUniversityTypeRule(tx, created, publicUniversityTypes);
@@ -268,6 +270,7 @@ router.post("/countries", crmAction("catalog.create"), requireAuth, requireRole(
 
     res.status(201).json(country);
   } catch (error) {
+    if (error instanceof WriteAuthorityChanged) throw error;
     if (error instanceof InvalidCountryUniversityTypeError) { res.status(400).json({ error: error.message }); return; }
     res.status(409).json({ error: "Country code or name already exists" });
   }
@@ -282,6 +285,7 @@ router.post("/countries/bulk", crmAction("catalog.import"), bulkJson, requireAut
   catch (error) { res.status(400).json({ error: (error as Error).message }); return; }
   if (values.some(value => !value.name || !value.code)) { res.status(400).json({ error: "Every country row requires name and code" }); return; }
   const inserted = await db.transaction(async tx => {
+    await lockWriteActor(tx, req, ["catalog.import"]);
     const inserted = await tx.insert(countriesTable).values(values).onConflictDoNothing().returning();
     await writeAuditInTransaction(tx, req.user!.id, "bulk_import_countries", "country", undefined, { count: inserted.length }, req.ip);
     return inserted;
@@ -343,6 +347,7 @@ router.patch("/countries/:id/public-university-types", crmAction("catalog.edit")
   let saved: { kind: "missing" } | { kind: "saved" };
   try {
     saved = await db.transaction(async (tx) => {
+      await lockWriteActor(tx, req, ["catalog.edit"]);
       const [country] = await tx.select().from(countriesTable).where(eq(countriesTable.id, id)).limit(1).for("update");
       if (!country) return { kind: "missing" as const };
       const sourceCountryNames = await persistCountryUniversityTypeRule(tx, country, { inheritDefault, universityTypes: selectedTypes });
@@ -357,6 +362,7 @@ router.patch("/countries/:id/public-university-types", crmAction("catalog.edit")
       return { kind: "saved" as const };
     });
   } catch (error) {
+    if (error instanceof WriteAuthorityChanged) throw error;
     if (error instanceof InvalidCountryUniversityTypeError) { res.status(400).json({ error: error.message }); return; }
     throw error;
   }
@@ -388,6 +394,7 @@ router.patch("/countries/:id", crmAction("catalog.edit"), requireAuth, requireRo
   let country: typeof countriesTable.$inferSelect | undefined;
   try {
     country = await db.transaction(async tx => {
+      await lockWriteActor(tx, req, ["catalog.edit"]);
       const [previous] = await tx.select({ showInHomeHero: countriesTable.showInHomeHero }).from(countriesTable).where(eq(countriesTable.id, id)).for("update");
       if (!previous) return undefined;
       const [updated] = await tx.update(countriesTable).set(updates).where(eq(countriesTable.id, id)).returning();
@@ -407,6 +414,7 @@ router.patch("/countries/:id", crmAction("catalog.edit"), requireAuth, requireRo
       return updated;
     });
   } catch (error) {
+    if (error instanceof WriteAuthorityChanged) throw error;
     if (error instanceof InvalidCountryUniversityTypeError) { res.status(400).json({ error: error.message }); return; }
     throw error;
   }
@@ -418,7 +426,10 @@ router.patch("/countries/:id", crmAction("catalog.edit"), requireAuth, requireRo
 
 router.delete("/countries/:id", crmAction("catalog.delete"), requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
-  await db.delete(countriesTable).where(eq(countriesTable.id, id));
+  await db.transaction(async tx => {
+    await lockWriteActor(tx, req, ["catalog.delete"]);
+    return tx.delete(countriesTable).where(eq(countriesTable.id, id))
+  });
   invalidatePublicCatalogRenderCache({ entityType: "catalog" });
   invalidatePublicWebDiscoveryCache();
   res.sendStatus(204);
@@ -485,6 +496,7 @@ router.put("/catalog/weather/settings", crmAction("catalog.edit"), requireAuth, 
 
   const encryptedConfig = encryptConfig({ apiKey, automaticSyncEnabled, batchSize });
   const saved = await db.transaction(async (tx) => {
+    await lockWriteActor(tx, req, ["catalog.edit"]);
     const [integration] = await tx.insert(integrationsTable).values({
       key: "openweather",
       name: "OpenWeather",
@@ -601,6 +613,7 @@ router.post("/catalog/weather/refresh-due", crmAction("catalog.edit"), requireAu
     }, req.ip);
     res.json({ ...result, continuation });
   } catch (error) {
+    if (error instanceof WriteAuthorityChanged) throw error;
     const code = error instanceof Error ? error.message : "weather_sync_failed";
     res.status(502).json({ error: code, code });
   }
@@ -635,6 +648,7 @@ router.post("/cities", crmAction("catalog.create"), requireAuth, requireRole(...
   try { sourceMetadata = normalizeCatalogSourceMetadata("city", req.body.sourceMetadata); }
   catch (error) { res.status(400).json({ error: (error as Error).message }); return; }
   const [city] = await db.transaction(async tx => {
+    await lockWriteActor(tx, req, ["catalog.create"]);
     const [city] = await tx.insert(citiesTable).values({ name, countryId, isActive,
     transportModes: textList(transportModes),
     campusGeography: campusGeography || null, latitude: optionalNumber(latitude), longitude: optionalNumber(longitude), sourceMetadata }).returning();
@@ -670,25 +684,29 @@ router.post("/cities/bulk", crmAction("catalog.import"), bulkJson, requireAuth, 
   const values = sourceRows.map(row => row.value);
 
   if (values.length === 0) { res.status(400).json({ error: "No valid rows (countryId or countryCode required)" }); return; }
-  const inserted = await db.insert(citiesTable).values(values).returning();
-  for (let index = 0; index < inserted.length; index++) {
-    const source = sourceRows[index]?.source;
-    if (!source || !["climateProvider", "climateSourceUrl", "climateSummary", "housingProvider", "housingSourceUrl", "housingSummary", "climateMonthsJson", "housingFormatsJson"].some(key => source[key])) continue;
-    await db.insert(cityExternalFactsTable).values({
-      cityId: inserted[index].id,
-      climateProvider: String(source.climateProvider ?? "").trim() || null,
-      climateSourceUrl: String(source.climateSourceUrl ?? "").trim() || null,
-      climateSummary: String(source.climateSummary ?? "").trim() || null,
-      climateAnnualAverageC: optionalNumber(source.climateAnnualAverageC),
-      climateMonths: jsonArray(source.climateMonthsJson) as Array<{ month: string; highC?: number; lowC?: number; condition?: string }>,
-      climateVerifiedAt: optionalDate(source.climateVerifiedAt),
-      housingProvider: String(source.housingProvider ?? "").trim() || null,
-      housingSourceUrl: String(source.housingSourceUrl ?? "").trim() || null,
-      housingSummary: String(source.housingSummary ?? "").trim() || null,
-      housingFormats: jsonArray(source.housingFormatsJson) as Array<{ name: string; area?: string; priceFrom?: number; currency?: string; billingPeriod?: string; url?: string }>,
-      housingVerifiedAt: optionalDate(source.housingVerifiedAt),
-    });
-  }
+  const inserted = await db.transaction(async tx => {
+    await lockWriteActor(tx, req, ["catalog.import"]);
+    const inserted = await tx.insert(citiesTable).values(values).returning();
+    for (let index = 0; index < inserted.length; index++) {
+      const source = sourceRows[index]?.source;
+      if (!source || !["climateProvider", "climateSourceUrl", "climateSummary", "housingProvider", "housingSourceUrl", "housingSummary", "climateMonthsJson", "housingFormatsJson"].some(key => source[key])) continue;
+      await tx.insert(cityExternalFactsTable).values({
+        cityId: inserted[index].id,
+        climateProvider: String(source.climateProvider ?? "").trim() || null,
+        climateSourceUrl: String(source.climateSourceUrl ?? "").trim() || null,
+        climateSummary: String(source.climateSummary ?? "").trim() || null,
+        climateAnnualAverageC: optionalNumber(source.climateAnnualAverageC),
+        climateMonths: jsonArray(source.climateMonthsJson) as Array<{ month: string; highC?: number; lowC?: number; condition?: string }>,
+        climateVerifiedAt: optionalDate(source.climateVerifiedAt),
+        housingProvider: String(source.housingProvider ?? "").trim() || null,
+        housingSourceUrl: String(source.housingSourceUrl ?? "").trim() || null,
+        housingSummary: String(source.housingSummary ?? "").trim() || null,
+        housingFormats: jsonArray(source.housingFormatsJson) as Array<{ name: string; area?: string; priceFrom?: number; currency?: string; billingPeriod?: string; url?: string }>,
+        housingVerifiedAt: optionalDate(source.housingVerifiedAt),
+      });
+    }
+    return inserted;
+  });
   if (inserted.length > 0) {
     invalidatePublicCatalogRenderCache({ entityType: "catalog" });
     invalidatePublicWebDiscoveryCache();
@@ -724,6 +742,7 @@ router.post("/cities/bulk-coordinates", crmAction("catalog.import"), bulkJson, r
   let updated = 0;
   let skipped = 0;
   await db.transaction(async tx => {
+    await lockWriteActor(tx, req, ["catalog.import"]);
     for (const row of rows) {
       const id = Number(row.id);
       const city = Number.isSafeInteger(id) ? cityById.get(id) : undefined;
@@ -792,7 +811,10 @@ router.patch("/cities/:id", crmAction("catalog.edit"), requireAuth, requireRole(
     try { updates.sourceMetadata = normalizeCatalogSourceMetadata("city", req.body.sourceMetadata); }
     catch (error) { res.status(400).json({ error: (error as Error).message }); return; }
   }
-  const [city] = await db.update(citiesTable).set(updates).where(eq(citiesTable.id, id)).returning();
+  const [city] = await db.transaction(async tx => {
+    await lockWriteActor(tx, req, ["catalog.edit"]);
+    return tx.update(citiesTable).set(updates).where(eq(citiesTable.id, id)).returning()
+  });
   if (!city) { res.status(404).json({ error: "Not found" }); return; }
   invalidatePublicCatalogRenderCache({ entityType: "catalog" });
   invalidatePublicWebDiscoveryCache();
@@ -825,6 +847,7 @@ router.put("/cities/:id/external-facts", crmAction("catalog.edit"), requireAuth,
     updatedAt: new Date(),
   };
   const [facts] = await db.transaction(async tx => {
+    await lockWriteActor(tx, req, ["catalog.edit"]);
     const [facts] = await tx.insert(cityExternalFactsTable).values(value).onConflictDoUpdate({ target: cityExternalFactsTable.cityId, set: value }).returning();
     await writeAuditInTransaction(tx, req.user!.id, "update_city_external_facts", "city", cityId, { climateProvider: value.climateProvider, housingProvider: value.housingProvider }, req.ip);
     return [facts];
@@ -867,6 +890,7 @@ router.post("/cities/:id/weather/refresh", crmAction("catalog.edit"), requireAut
     await logAudit(req.user!.id, "refresh_city_weather", "city", cityId, { provider: "openweather", fetchedAt: snapshot.fetchedAt }, req.ip);
     res.json({ snapshot });
   } catch (error) {
+    if (error instanceof WriteAuthorityChanged) throw error;
     const code = error instanceof Error ? error.message : "weather_sync_failed";
     const status = code === "weather_city_not_found" ? 404
       : code === "weather_city_coordinates_missing" ? 400
@@ -878,7 +902,10 @@ router.post("/cities/:id/weather/refresh", crmAction("catalog.edit"), requireAut
 
 router.delete("/cities/:id", crmAction("catalog.delete"), requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
-  await db.delete(citiesTable).where(eq(citiesTable.id, id));
+  await db.transaction(async tx => {
+    await lockWriteActor(tx, req, ["catalog.delete"]);
+    return tx.delete(citiesTable).where(eq(citiesTable.id, id))
+  });
   invalidatePublicCatalogRenderCache({ entityType: "catalog" });
   invalidatePublicWebDiscoveryCache();
   res.sendStatus(204);
@@ -933,6 +960,7 @@ router.post("/universities/bulk", crmAction("catalog.import"), bulkJson, require
   let insertedCount: number;
   try {
     insertedCount = await db.transaction(async tx => {
+      await lockWriteActor(tx, req, ["catalog.import"]);
       const types = await loadUniversityTypeCatalog(tx);
       const normalized = values.map(row => ({ ...row, universityType: universityTypeForWrite(row.universityType, types) }));
       const inserted = await tx.insert(universitiesTable).values(normalized).onConflictDoNothing().returning({ id: universitiesTable.id });
@@ -940,6 +968,7 @@ router.post("/universities/bulk", crmAction("catalog.import"), bulkJson, require
       return inserted.length;
     });
   } catch (error) {
+    if (error instanceof WriteAuthorityChanged) throw error;
     if (!(error instanceof UniversityTypeSelectionError)) throw error;
     res.status(400).json({ error: error.message, code: error.code });
     return;
@@ -1239,6 +1268,7 @@ router.post("/programs/bulk", crmAction("catalog.import"), requireAuth, requireR
   }
   const docKeyOrder = new Map(docKeys.map((k, i) => [k, i]));
   const result = await db.transaction(async tx => {
+    await lockWriteActor(tx, req, ["catalog.import"]);
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('program-catalog-import'))`);
     const reviewed = await reviewProgramImport(normalizedRows, tx);
     const previewRevision = req.get("X-Program-Import-Preview");
@@ -1561,6 +1591,7 @@ router.post("/programs/bulk", crmAction("catalog.import"), requireAuth, requireR
   invalidatePublicWebDiscoveryCache();
   res.json(result);
   } catch (error) {
+    if (error instanceof WriteAuthorityChanged) throw error;
     if (error instanceof ProgramImportReviewError) { res.status(error.status).json({ error: error.message }); return; }
     console.error("[programs/bulk] database write failed");
     res.status(500).json({ error: "Bulk import failed" });
@@ -1586,6 +1617,7 @@ router.get("/catalog-options", async (_req, res): Promise<void> => {
 
 router.post("/catalog-options/grading-systems/defaults", crmAction("catalog.edit"), requireAuth, requireRole(...MANAGER_ROLES), async(req,res):Promise<void>=>{
   const added=await db.transaction(async tx=>{
+    await lockWriteActor(tx, req, ["catalog.edit"]);
     await tx.execute(sql`SELECT pg_advisory_xact_lock(61742,931)`);
     const current=await tx.select().from(catalogOptionsTable).where(eq(catalogOptionsTable.category,"grading_systems"));
     let count=0;
@@ -1607,6 +1639,7 @@ router.post("/catalog-options/:category/defaults", crmAction("catalog.edit"), re
   if (!examCatalogueCategory(category)) { res.status(404).json({ error: "Exam catalogue not found" }); return; }
   const { parse, defaults } = examCatalogues[category];
   const count = await db.transaction(async tx => {
+    await lockWriteActor(tx, req, ["catalog.edit"]);
     await tx.execute(sql`SELECT pg_advisory_xact_lock(61742, 930)`);
     const current = await tx.select().from(catalogOptionsTable).where(eq(catalogOptionsTable.category,category));
     const codes = new Set(current.map(o => parse(o.metadata)?.code));
@@ -1628,7 +1661,10 @@ router.post("/catalog-options", crmAction("catalog.create"), requireAuth, requir
   const category = catalogOptionCategories.find(key => key === req.body?.category);
   if (!category) { res.status(400).json({ error: "Invalid category" }); return; }
   try {
-    const option = await db.transaction(tx => createCatalogOption(tx, category, req.body, { id: req.user!.id, ip: req.ip }));
+    const option = await db.transaction(async tx => {
+    await lockWriteActor(tx, req, ["catalog.create"]);
+    return createCatalogOption(tx, category, req.body, { id: req.user!.id, ip: req.ip });
+  });
     invalidateCatalogOptionViews(option.category);
     res.status(201).json(option);
   } catch (error) {
@@ -1641,7 +1677,10 @@ router.patch("/catalog-options/:id", crmAction("catalog.edit"), requireAuth, req
   const id = Number(req.params.id);
   if (!Number.isSafeInteger(id) || id < 1 || id > 2_147_483_647) { res.status(404).json({ error: "Not found" }); return; }
   try {
-    const option = await db.transaction(tx => updateCatalogOption(tx, id, req.body, { id: req.user!.id, ip: req.ip }));
+    const option = await db.transaction(async tx => {
+    await lockWriteActor(tx, req, ["catalog.edit"]);
+    return updateCatalogOption(tx, id, req.body, { id: req.user!.id, ip: req.ip });
+  });
     invalidateCatalogOptionViews(option.category);
     res.json(option);
   } catch (error) {
@@ -1838,6 +1877,7 @@ router.post("/catalog-options/orphans/cleanup", crmAction("catalog.edit"), requi
     let removed = 0;
     let conflict = false;
     await db.transaction(async (tx) => {
+      await lockWriteActor(tx, req, ["catalog.edit"]);
       const [live] = await tx.select({ id: catalogOptionsTable.id })
         .from(catalogOptionsTable)
         .where(and(eq(catalogOptionsTable.category, "documents"), eq(catalogOptionsTable.value, key)))
@@ -1870,7 +1910,10 @@ router.post("/catalog-options/orphans/cleanup", crmAction("catalog.edit"), requi
     .where(and(eq(catalogOptionsTable.category, "documents"), eq(catalogOptionsTable.value, key)));
   if (existing) {
     if (!existing.isActive) {
-      await db.update(catalogOptionsTable).set({ isActive: true }).where(eq(catalogOptionsTable.id, existing.id));
+      await db.transaction(async tx => {
+        await lockWriteActor(tx, req, ["catalog.edit"]);
+        return tx.update(catalogOptionsTable).set({ isActive: true }).where(eq(catalogOptionsTable.id, existing.id))
+      });
     }
     invalidateDocCatalogCache();
     await logAudit(req.user!.id, "restore_orphan_document_to_catalog", "catalog_option", existing.id, { documentType: key, reactivated: !existing.isActive }, req.ip);
@@ -1882,6 +1925,7 @@ router.post("/catalog-options/orphans/cleanup", crmAction("catalog.edit"), requi
     .replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim()
     .split(" ").map((w) => w ? w[0].toUpperCase() + w.slice(1) : w).join(" ");
   const [opt] = await db.transaction(async tx => {
+    await lockWriteActor(tx, req, ["catalog.edit"]);
     const [opt] = await tx.insert(catalogOptionsTable).values({
     category: "documents",
     value: key,
@@ -1934,6 +1978,7 @@ router.delete("/catalog-options/:id", crmAction("catalog.delete"), requireAuth, 
   let blocked: BlockedReason | null = null;
 
   await db.transaction(async (tx) => {
+    await lockWriteActor(tx, req, ["catalog.delete"]);
     const [row] = await tx
       .select()
       .from(catalogOptionsTable)

@@ -1,3 +1,4 @@
+import { lockWriteActor, WriteAuthorityChanged } from "../lib/writeAuthority";
 import { crmAction } from "../lib/auth";
 import { sparsePartial } from "../lib/zodPatch";
 import { Router, type IRouter, json } from "express";
@@ -37,7 +38,7 @@ router.get(
   "/ai-personas/status",
   crmAction("settings.view"),
   requireAuth,
-  requireRole(...ADMIN_ROLES),
+  requireRole("super_admin"),
   (_req, res): void => {
     res.setHeader("Cache-Control", "private, no-store");
     res.json({
@@ -54,7 +55,7 @@ router.get(
 // Legacy records have no trustworthy project ownership. Do not expose their
 // list/history, review, configuration or retry paths while adopting scoped flow.
 // No role (including Super Admin), body field or Guardian caller bypasses this.
-router.use("/ai-personas", requireAuth, requireRole(...ADMIN_ROLES), function personaLegacyScopeQuarantine(_req, res) {
+router.use("/ai-personas", requireAuth, requireRole("super_admin"), function personaLegacyScopeQuarantine(_req, res) {
   res.status(409).json({ error: "PERSONA_OWNERSHIP_ADOPTION_REQUIRED", executed: false });
 });
 
@@ -102,7 +103,7 @@ router.get(
   "/ai-personas/registry/scopes",
   crmAction("settings.view"),
   requireAuth,
-  requireRole(...ADMIN_ROLES),
+  requireRole("super_admin"),
   (_req, res): void => {
     res.json({ scopes: listScopes() });
   },
@@ -115,7 +116,7 @@ router.post(
   "/ai-personas/runs/:runId/retry",
   crmAction("settings.edit"),
   requireAuth,
-  requireRole(...ADMIN_ROLES),
+  requireRole("super_admin"),
   async (req, res): Promise<void> => {
     const runId = Number(req.params.runId);
     if (!Number.isFinite(runId) || runId <= 0) {
@@ -173,7 +174,7 @@ router.get(
   "/ai-personas/registry/tools",
   crmAction("settings.view"),
   requireAuth,
-  requireRole(...ADMIN_ROLES),
+  requireRole("super_admin"),
   (_req, res): void => {
     res.json({ tools: listTools() });
   },
@@ -184,7 +185,7 @@ router.get(
   "/ai-personas",
   crmAction("settings.view"),
   requireAuth,
-  requireRole(...ADMIN_ROLES),
+  requireRole("super_admin"),
   async (_req, res): Promise<void> => {
     const rows = await db
       .select()
@@ -199,7 +200,7 @@ router.get(
   "/ai-personas/:id",
   crmAction("settings.view"),
   requireAuth,
-  requireRole(...ADMIN_ROLES),
+  requireRole("super_admin"),
   async (req, res): Promise<void> => {
     const id = Number(req.params.id);
     if (!Number.isFinite(id)) {
@@ -220,7 +221,7 @@ router.post(
   "/ai-personas",
   crmAction("settings.edit"),
   requireAuth,
-  requireRole(...ADMIN_ROLES),
+  requireRole("super_admin"),
   personaConfigBody,
   async (req, res): Promise<void> => {
     const parsed = personaSchema.safeParse(req.body);
@@ -242,6 +243,7 @@ router.post(
     }
     try {
       const inserted = await db.transaction(async (tx) => {
+        await lockWriteActor(tx, req, ["settings.edit"]);
         await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('ai-persona-management'), 0)`);
         const [created] = await tx.insert(aiPersonasTable).values({
           name: data.name,
@@ -274,6 +276,7 @@ router.post(
       });
       res.status(201).json({ persona: inserted });
     } catch (e) {
+      if (e instanceof WriteAuthorityChanged) throw e;
       const msg = (e as Error).message;
       if (/unique|duplicate/i.test(msg)) {
         res.status(409).json({ error: "Slug already exists" });
@@ -289,7 +292,7 @@ router.put(
   "/ai-personas/:id",
   crmAction("settings.edit"),
   requireAuth,
-  requireRole(...ADMIN_ROLES),
+  requireRole("super_admin"),
   personaConfigBody,
   async (req, res): Promise<void> => {
     const id = Number(req.params.id);
@@ -313,6 +316,7 @@ router.put(
       updates.monthlyCostCapUsd =
         data.monthlyCostCapUsd == null ? null : String(data.monthlyCostCapUsd);
     const result = await db.transaction(async (tx) => {
+      await lockWriteActor(tx, req, ["settings.edit"]);
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('ai-persona-management'), 0)`);
       const [current] = await tx.select().from(aiPersonasTable).where(eq(aiPersonasTable.id, id)).for("update");
       if (!current) return { status: "missing" as const };
@@ -344,7 +348,7 @@ router.delete(
   "/ai-personas/:id",
   crmAction("settings.edit"),
   requireAuth,
-  requireRole(...ADMIN_ROLES),
+  requireRole("super_admin"),
   async (req, res): Promise<void> => {
     const id = Number(req.params.id);
     if (!Number.isSafeInteger(id) || id <= 0) {
@@ -352,6 +356,7 @@ router.delete(
       return;
     }
     const result = await db.transaction(async (tx) => {
+      await lockWriteActor(tx, req, ["settings.edit"]);
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('ai-persona-management'), 0)`);
       const [current] = await tx.select().from(aiPersonasTable).where(eq(aiPersonasTable.id, id)).for("update");
       if (!current) return "missing" as const;
@@ -384,7 +389,7 @@ router.post(
   "/ai-personas/:id/run",
   crmAction("settings.edit"),
   requireAuth,
-  requireRole(...ADMIN_ROLES),
+  requireRole("super_admin"),
   async (req, res): Promise<void> => {
     const id = Number(req.params.id);
     if (!Number.isFinite(id)) {
@@ -405,7 +410,8 @@ router.post(
       });
       res.json(result);
     } catch (e) {
-      res.status(400).json({ error: (e as Error).message });
+      if (e instanceof WriteAuthorityChanged) throw e;
+      res.status(400).json({ error: "AI_PERSONA_RUN_FAILED" });
     }
   },
 );
@@ -415,7 +421,7 @@ router.get(
   "/ai-personas/:id/runs",
   crmAction("settings.view"),
   requireAuth,
-  requireRole(...ADMIN_ROLES),
+  requireRole("super_admin"),
   async (req, res): Promise<void> => {
     const id = Number(req.params.id);
     if (!Number.isFinite(id)) {
@@ -459,7 +465,7 @@ router.get(
   "/ai-personas/queue/actions",
   crmAction("settings.view"),
   requireAuth,
-  requireRole(...ADMIN_ROLES),
+  requireRole("super_admin"),
   async (_req, res): Promise<void> => {
     const legacyGuardianNoise = sql<boolean>`
       ${aiActionQueueTable.actionType} = 'portal_fix_proposal'
@@ -516,7 +522,7 @@ router.post(
   "/ai-personas/queue/actions/:id/review",
   crmAction("settings.edit"),
   requireAuth,
-  requireRole(...ADMIN_ROLES),
+  requireRole("super_admin"),
   async (req, res): Promise<void> => {
     const id = Number(req.params.id);
     const parsed = reviewActionSchema.safeParse(req.body);
@@ -647,6 +653,7 @@ router.post(
         staging: regenerated,
       });
       const transactionResult = await db.transaction(async (tx) => {
+        await lockWriteActor(tx, req, ["settings.edit"]);
         const [reviewed] = await tx
           .update(aiActionQueueTable)
           .set({
@@ -782,6 +789,7 @@ router.post(
         return;
       }
       const updatedRows = await db.transaction(async (tx) => {
+        await lockWriteActor(tx, req, ["settings.edit"]);
         const reviewed = await tx
           .update(aiActionQueueTable)
           .set({
@@ -843,51 +851,56 @@ router.post(
       return;
     }
 
-    const updatedRows = await db
-      .update(aiActionQueueTable)
-      .set({
-        status: parsed.data.decision,
-        reviewedBy: req.user!.id,
-        reviewedAt: new Date(),
-      })
-      .where(
-        and(
-          eq(aiActionQueueTable.id, id),
-          eq(aiActionQueueTable.status, "pending_approval"),
-        ),
-      )
-      .returning();
-    const updated = updatedRows[0];
+  const updated = await db.transaction(async tx => {
+    await lockWriteActor(tx, req, ["settings.edit"]);
+      const updatedRows = await tx
+        .update(aiActionQueueTable)
+        .set({
+          status: parsed.data.decision,
+          reviewedBy: req.user!.id,
+          reviewedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(aiActionQueueTable.id, id),
+            eq(aiActionQueueTable.status, "pending_approval"),
+          ),
+        )
+        .returning();
+      const updated = updatedRows[0];
+    if (!updated) return undefined;
+      if (isPortalAction) {
+        const submissionId = Number(context.submissionId);
+        const fingerprint = String(context.fingerprint ?? "");
+        if (Number.isFinite(submissionId) && fingerprint) {
+          await tx
+            .update(portalSubmissionsTable)
+            .set({
+              resultJson: sql`coalesce(${portalSubmissionsTable.resultJson}, '{}'::jsonb) || jsonb_build_object(
+                'aiGuardian',
+                coalesce(${portalSubmissionsTable.resultJson}->'aiGuardian', '{}'::jsonb)
+                  || jsonb_build_object(
+                    'status', ${current.actionType === "portal_deploy_proposal" ? "deploy_rejected" : "proposal_rejected"},
+                    'reviewedAt', ${new Date().toISOString()}
+                  )
+              )`,
+            })
+            .where(
+              and(
+                eq(portalSubmissionsTable.id, submissionId),
+                sql`coalesce(${portalSubmissionsTable.resultJson}->'aiGuardian'->>'fingerprint', '') = ${fingerprint}`,
+              ),
+            );
+        }
+      }
+    return updated;
+  });
     if (!updated) {
       res.status(409).json({
         error: "ACTION_NOT_PENDING",
         message: "This action was already reviewed or does not exist",
       });
       return;
-    }
-    if (isPortalAction) {
-      const submissionId = Number(context.submissionId);
-      const fingerprint = String(context.fingerprint ?? "");
-      if (Number.isFinite(submissionId) && fingerprint) {
-        await db
-          .update(portalSubmissionsTable)
-          .set({
-            resultJson: sql`coalesce(${portalSubmissionsTable.resultJson}, '{}'::jsonb) || jsonb_build_object(
-              'aiGuardian',
-              coalesce(${portalSubmissionsTable.resultJson}->'aiGuardian', '{}'::jsonb)
-                || jsonb_build_object(
-                  'status', ${current.actionType === "portal_deploy_proposal" ? "deploy_rejected" : "proposal_rejected"},
-                  'reviewedAt', ${new Date().toISOString()}
-                )
-            )`,
-          })
-          .where(
-            and(
-              eq(portalSubmissionsTable.id, submissionId),
-              sql`coalesce(${portalSubmissionsTable.resultJson}->'aiGuardian'->>'fingerprint', '') = ${fingerprint}`,
-            ),
-          );
-      }
     }
     await logAudit(
       req.user!.id,

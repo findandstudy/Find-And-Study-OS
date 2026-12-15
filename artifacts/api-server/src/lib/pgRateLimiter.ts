@@ -25,6 +25,7 @@ export async function checkAndIncrementRateLimit(
   max: number,
   windowMs: number,
 ): Promise<boolean> {
+  if (!key || !Number.isSafeInteger(max) || max < 1 || !Number.isSafeInteger(windowMs) || windowMs < 1) return false;
   const now = Date.now();
   const resetAt = new Date(now + windowMs);
 
@@ -57,7 +58,8 @@ export class PgRateLimitStore implements Store {
   localKeys = true;
   prefix: string;
 
-  constructor(windowMs: number, prefix: string = "") {
+  constructor(windowMs: number, prefix: string = "default") {
+    if (!Number.isSafeInteger(windowMs) || windowMs < 1 || !prefix.trim()) throw new Error("Invalid rate limit configuration");
     this.windowMs = windowMs;
     this.prefix = prefix;
   }
@@ -65,7 +67,7 @@ export class PgRateLimitStore implements Store {
   init(_options: Options): void {}
 
   private ns(key: string): string {
-    return this.prefix ? `${this.prefix}:${key}` : key;
+    return `${this.prefix}:${key}`;
   }
 
   async increment(key: string): Promise<ClientRateLimitInfo> {
@@ -89,10 +91,11 @@ export class PgRateLimitStore implements Store {
     );
 
     const row = result.rows[0];
-    return {
-      totalHits: row?.count ?? 1,
-      resetTime: row?.reset_at ?? resetAt,
-    };
+    if (!row || !Number.isSafeInteger(row.count) || row.count < 1 ||
+        !(row.reset_at instanceof Date) || !Number.isFinite(row.reset_at.getTime())) {
+      throw new Error("Invalid rate limit result");
+    }
+    return { totalHits: row.count, resetTime: row.reset_at };
   }
 
   async decrement(key: string): Promise<void> {
@@ -104,9 +107,5 @@ export class PgRateLimitStore implements Store {
 
   async resetKey(key: string): Promise<void> {
     await pool.query(`DELETE FROM pg_rate_limits WHERE key = $1`, [this.ns(key)]);
-  }
-
-  async resetAll(): Promise<void> {
-    await pool.query(`DELETE FROM pg_rate_limits`);
   }
 }

@@ -167,6 +167,23 @@ function registrations(name, code) {
   return found;
 }
 
+test("every medium writer has independent evidence, pilot isolation and a reviewed enforcement boundary", () => {
+  const writers = JSON.parse(read("security/tenant-writer-registry.json")).files;
+  const medium = writers.filter(file => file.risk === "medium");
+  assert.ok(medium.length > 0);
+  for (const file of medium) {
+    assert.notEqual(file.enforcement, "quarantine_required", file.path);
+    assert.equal(file.externalPilot, "quarantine", file.path);
+    assert.match(file.reviewSha256 ?? "", /^[a-f0-9]{64}$/, file.path);
+    assert.ok(file.note?.length > 50, file.path);
+  }
+  const api = "artifacts/api-server/src/";
+  assert.doesNotMatch(read(api + "lib/dataCleanup.ts"), /\b(?:import|require|truncate|delete|drop|execute|query)\b/i);
+  assert.doesNotMatch(read(api + "lib/pgRateLimiter.ts"), /resetAll\s*\(/);
+  assert.doesNotMatch(read(api + "routes/course-finder.ts"), /\.insert\(studentsTable\)/);
+  assert.doesNotMatch(read(api + "lib/aiExtractorService.ts"), /extractedPayload:\s*\(?input\./);
+});
+
 test("a removed or ineffective action guard fails independently of source hashes", () => {
   const sample = (guard) => registrations("fixture.ts", 'router.post("/saved", ' + guard + ', handler)')[0].granted;
   assert.equal(sample('requireAuth, requireRole("admin")'), false);

@@ -21,31 +21,22 @@ const CURRENCIES: CurrencySeed[] = [
 ];
 
 export async function seedCurrencies(pool: { query: (...args: any[]) => Promise<any> }): Promise<void> {
-  try {
-    // Race-safe uniqueness — relies on the index seedDocumentTypes also
-    // creates. Create here too in case currencies are seeded standalone.
-    await pool.query(`
-      CREATE UNIQUE INDEX IF NOT EXISTS catalog_options_category_value_uq
-      ON catalog_options (category, value)
-    `);
-
-    let touched = 0;
-    for (let i = 0; i < CURRENCIES.length; i++) {
-      const { code, label, symbol } = CURRENCIES[i];
-      const metadata = { label, symbol };
-      const res = await pool.query(
-        `INSERT INTO catalog_options (category, value, sort_order, is_active, metadata)
-         VALUES ('currency', $1, $2, true, $3::jsonb)
-         ON CONFLICT (category, value) DO UPDATE
-           SET metadata = COALESCE(catalog_options.metadata, EXCLUDED.metadata)`,
-        [code, i, JSON.stringify(metadata)],
-      );
-      if (res.rowCount && res.rowCount > 0) touched++;
-    }
-    if (touched > 0) {
-      console.log(`[seed] Currencies: ${touched} rows upserted`);
-    }
-  } catch (err) {
-    console.error("[seed] seedCurrencies error:", err);
+  if (process.env.NODE_ENV !== "test") throw new Error("Currency seed is limited to test fixtures");
+  // Schema changes belong to migrations. Never replace an existing value or its metadata.
+  let touched = 0;
+  for (let i = 0; i < CURRENCIES.length; i++) {
+    const { code, label, symbol } = CURRENCIES[i];
+    const metadata = { label, symbol };
+    const res = await pool.query(
+      `INSERT INTO catalog_options (category, value, sort_order, is_active, metadata)
+     SELECT 'currency', $1, $2, true, $3::jsonb
+     WHERE NOT EXISTS (SELECT 1 FROM catalog_options WHERE category='currency' AND value=$1)
+     ON CONFLICT DO NOTHING`,
+      [code, i, JSON.stringify(metadata)],
+    );
+    if (res.rowCount && res.rowCount > 0) touched++;
+  }
+  if (touched > 0) {
+    console.log(`[seed] Currencies: ${touched} rows inserted`);
   }
 }

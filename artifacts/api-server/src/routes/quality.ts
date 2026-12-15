@@ -1,9 +1,8 @@
+import { conversationInBranch } from "../lib/workforceScope";
 import { crmAction } from "../lib/auth";
 // Sohbet Kalite Puanlama — API routes (Faz 1).
 //
-// Visibility model: admin/manager roles see everything. Other staff see ONLY
-// their own scores, and only when the aiAgentConfig.quality.selfVisible
-// toggle is ON (default OFF). Agents/students never see quality data.
+// Branch admins see their own team. Self-reporting still requires the visibility setting.
 import { Router, type IRouter, type Request, type Response } from "express";
 import { db, pool } from "@workspace/db";
 import { ADMIN_ROLES, STAFF_ROLES, isAdminRole } from "@workspace/roles";
@@ -36,6 +35,21 @@ async function resolveScope(req: Request): Promise<"all" | number | null> {
   return null;
 }
 
+function scoreScope(req: Request, params: unknown[]): string {
+  const actor = req.user!;
+  if (actor.role === "super_admin") return "TRUE";
+  if (!actor.branchId) return "FALSE";
+  const branch = params.push(actor.branchId);
+  const actorId = params.push(actor.id);
+  return `EXISTS (SELECT 1 FROM branches report_branch
+    JOIN users viewer ON viewer.id=$${actorId} AND viewer.branch_id=report_branch.id
+    JOIN users scored ON scored.id=q.user_id AND scored.branch_id=report_branch.id
+    JOIN conversations c ON c.id=q.conversation_id
+    WHERE report_branch.id=$${branch} AND report_branch.archived_at IS NULL
+      AND viewer.is_active AND viewer.deleted_at IS NULL AND scored.deleted_at IS NULL
+      AND ${conversationInBranch})`;
+}
+
 // ── Settings ────────────────────────────────────────────────────────────────
 
 router.get("/quality/settings", crmAction("reporting.workforce"), requireAuth, requireRole(...STAFF_ROLES), async (req: Request, res: Response): Promise<void> => {
@@ -49,7 +63,7 @@ router.get("/quality/settings", crmAction("reporting.workforce"), requireAuth, r
   res.json({ selfVisible: cfg.selfVisible });
 });
 
-router.patch("/quality/settings", requireAuth, requireRole(...ADMIN_ROLES), requirePermission("settings.view", "settings.edit"), async (req: Request, res: Response): Promise<void> => {
+router.patch("/quality/settings", requireAuth, requireRole("super_admin"), requirePermission("settings.view", "settings.edit"), async (req: Request, res: Response): Promise<void> => {
   const allowed = ["enabled", "model", "minStaffMessages", "idleHours", "batchSize", "runHourUtc", "selfVisible"] as const;
   const patch: Record<string, unknown> = {};
   for (const k of allowed) {
@@ -98,6 +112,7 @@ router.get("/quality/staff-summary", crmAction("reporting.workforce"), requireAu
     JOIN users u ON u.id = q.user_id
     WHERE q.scored_at >= NOW() - ($1 || ' days')::interval
     ${userFilter}
+      AND ${scoreScope(req, params)}
     GROUP BY q.user_id, u.first_name, u.last_name, u.email, u.role
     ORDER BY avg_overall DESC
     `,
@@ -150,7 +165,7 @@ router.get("/quality/conversations", crmAction("reporting.workforce"), requireAu
   const maxOverall = Number.isFinite(maxOverallRaw) ? Math.min(Math.max(maxOverallRaw, 0), 100) : null;
 
   const params: unknown[] = [String(days)];
-  const conds: string[] = [`q.scored_at >= NOW() - ($1 || ' days')::interval`];
+  const conds: string[] = [scoreScope(req, params), `q.scored_at >= NOW() - ($1 || ' days')::interval`];
   let requestedUser = req.query.userId != null ? Number(req.query.userId) : null;
   if (scope !== "all") {
     if (requestedUser != null && requestedUser !== scope) {
@@ -228,14 +243,16 @@ router.get("/quality/topics", crmAction("reporting.workforce"), requireAuth, req
     FROM conversation_quality_scores q
     WHERE q.scored_at >= NOW() - ($1 || ' days')::interval
     ${langFilter}
+      AND ${scoreScope(req, params)}
     GROUP BY 1
     ORDER BY count DESC
     LIMIT 50
     `,
     params,
   );
+  const langParams: unknown[] = [];
   const { rows: langs } = await pool.query(
-    `SELECT DISTINCT language FROM conversation_quality_scores WHERE language IS NOT NULL ORDER BY language`,
+    `SELECT DISTINCT q.language FROM conversation_quality_scores q WHERE q.language IS NOT NULL AND ${scoreScope(req, langParams)} ORDER BY q.language`, langParams,
   );
   res.json({
     days,
@@ -249,17 +266,18 @@ router.get("/quality/topics", crmAction("reporting.workforce"), requireAuth, req
 
 router.get("/quality/team-trend", crmAction("reporting.workforce"), requireAuth, requireRole(...ADMIN_ROLES), async (req: Request, res: Response): Promise<void> => {
   const days = parseDays(req.query.days);
+  const params: unknown[] = [String(days)];
   const { rows } = await pool.query(
     `
     SELECT TO_CHAR(q.scored_at::date, 'YYYY-MM-DD') AS day,
            COUNT(*)::int AS count,
            ROUND(AVG(q.overall))::int AS avg_overall
     FROM conversation_quality_scores q
-    WHERE q.scored_at >= NOW() - ($1 || ' days')::interval
+    WHERE q.scored_at >= NOW() - ($1 || ' days')::interval AND ${scoreScope(req, params)}
     GROUP BY 1
     ORDER BY 1
     `,
-    [String(days)],
+    params,
   );
   res.json({ days, trend: rows.map((r: any) => ({ day: r.day, count: Number(r.count), avgOverall: Number(r.avg_overall) })) });
 });
@@ -268,17 +286,18 @@ router.get("/quality/team-trend", crmAction("reporting.workforce"), requireAuth,
 
 router.get("/quality/export.xlsx", crmAction("reporting.workforce"), requireAuth, requireRole(...ADMIN_ROLES), async (req: Request, res: Response): Promise<void> => {
   const days = parseDays(req.query.days);
+  const params: unknown[] = [String(days)];
   const { rows } = await pool.query(
     `
     SELECT q.*, u.first_name, u.last_name, u.email, c.title AS conversation_title, c.channel
     FROM conversation_quality_scores q
     JOIN users u ON u.id = q.user_id
     JOIN conversations c ON c.id = q.conversation_id
-    WHERE q.scored_at >= NOW() - ($1 || ' days')::interval
+    WHERE q.scored_at >= NOW() - ($1 || ' days')::interval AND ${scoreScope(req, params)}
     ORDER BY q.scored_at DESC
     LIMIT 5000
     `,
-    [String(days)],
+    params,
   );
   const col = (key: string, header: string, kind: "string" | "number" = "string") => ({ key, header, kind });
   const buffer = await buildWorkbookBuffer({
@@ -330,7 +349,7 @@ router.get("/quality/export.xlsx", crmAction("reporting.workforce"), requireAuth
 
 // ── Manual batch trigger (admin) ─────────────────────────────────────────────
 
-router.post("/quality/run-batch", crmAction("settings.edit"), requireAuth, requireRole(...ADMIN_ROLES), async (req: Request, res: Response): Promise<void> => {
+router.post("/quality/run-batch", crmAction("settings.edit"), requireAuth, requireRole("super_admin"), async (req: Request, res: Response): Promise<void> => {
   const limitRaw = Number(req.body?.limit);
   const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(Math.floor(limitRaw), 200) : undefined;
   try {

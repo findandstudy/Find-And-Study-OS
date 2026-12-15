@@ -1,3 +1,4 @@
+import { lockWriteActor, WriteAuthorityChanged } from "../lib/writeAuthority";
 import { crmAction } from "../lib/auth";
 import { Router, type IRouter, type Request, type Response, json } from "express";
 import rateLimit from "express-rate-limit";
@@ -114,7 +115,7 @@ router.post(
       }
       console.error("[document-part-merge] authenticated merge failed", {
         userId: (req as any).user?.id,
-        error: error instanceof Error ? error.message : String(error),
+        error: "MERGE_FAILED",
       });
       res.status(500).json({ error: "Document parts could not be merged." });
     }
@@ -151,11 +152,15 @@ router.post("/ai/extract-document", crmAction("documents.upload"), ...aiPanelAcc
     const studentId=Number(requestedStudentId),access=await assertCanAccessStudent(req,studentId);
     if(!access.ok){res.status(access.status).json({error:access.error});return;}
     try {
-      const requested=await db.transaction(tx=>requestStudentEducationReview(tx,studentId,req.user!.id,access.student));
+      const requested=await db.transaction(async tx => {
+      await lockWriteActor(tx, req, ["documents.upload"]);
+      return requestStudentEducationReview(tx,studentId,req.user!.id,access.student);
+    });
       if(!requested){res.status(422).json({error:"INTAKE_STORED_DOCUMENT_REQUIRED",profileUpdated:false});return;}
       res.status(202).json({requiresStudentApproval:true,profileUpdated:false,extracted:{},education:[],warnings:["STUDENT_APPROVAL_REQUIRED"],
         eduUpserted:{skipped:true,level:null},actionUrl:"/student/documents"});return;
     }catch(error){
+      if (error instanceof WriteAuthorityChanged) throw error;
       if(error instanceof Error&&error.message==="INTAKE_REFRESH_REQUIRED"){res.status(409).json({error:"INTAKE_REFRESH_REQUIRED"});return;}
       logOperationalError("documents.operation_failed",error);res.status(503).json({error:"INTAKE_UNAVAILABLE"});return;
     }

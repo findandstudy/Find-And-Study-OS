@@ -140,7 +140,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/ai-extract.ts",
-      "sha256": "8bfde11507bc93d9945fd73d8d70ee5486c7772398bbb194363b7a5649a4ed02",
+      "sha256": "e0ce80f28cc8bd8f07a35aa947fd9762acae13ef86abcb0b8433d5c218de744f",
       "routeRegistrations": 5,
       "requireAuth": 6,
       "requireRole": 4,
@@ -151,11 +151,11 @@
       "publicRouteCandidates": 2,
       "enforcement": "corridor_migrated",
       "owner": "Platform Engineering",
-      "note": "Staging CRM. Read, upload and import authority precedes document extraction. Disclosure and approved transport remain required. See test-staging-route-policy and STAGING_CRM_ENFORCEMENT.md."
+      "note": "Education review locks requester upload authority and existing student links before requesting review. No automatic profile update or raw merge failure logging. Staging only."
     },
     {
       "path": "artifacts/api-server/src/routes/ai-extractors.ts",
-      "sha256": "2e234958dfe3001a630dd0987a0b2c0acf1a3d6cb57328cc88abef548ac5ce5d",
+      "sha256": "279ca462bca23e11bae28cbe909d48b1a534f39c8db140963d7874b79ad37f64",
       "routeRegistrations": 8,
       "requireAuth": 9,
       "requireRole": 8,
@@ -166,11 +166,11 @@
       "publicRouteCandidates": 0,
       "enforcement": "corridor_migrated",
       "owner": "Platform Engineering",
-      "note": "Staging CRM. Reading and changing extractor configuration have different rights. See test-staging-route-policy and STAGING_CRM_ENFORCEMENT.md."
+      "note": "Extractor mutations lock current settings grants alongside their audit. Run history exposes only an explicit metrics projection. Staging only."
     },
     {
       "path": "artifacts/api-server/src/routes/ai-personas.ts",
-      "sha256": "08898baec17fa21012d301c0846afb612c5710b911c378bd6ef32e040392c4a8",
+      "sha256": "f946452fbe257b9a15be6c677d4b31cac4169f0c864e504fac5981884704b2af",
       "routeRegistrations": 13,
       "requireAuth": 15,
       "requireRole": 14,
@@ -181,7 +181,7 @@
       "publicRouteCandidates": 0,
       "enforcement": "corridor_migrated",
       "owner": "Platform Engineering",
-      "note": "Staging CRM. Persona configuration reads and writes use settings authority. The mock principal cannot issue a CRM package. See test-staging-route-policy and STAGING_CRM_ENFORCEMENT.md."
+      "note": "Global AI settings, queue and unscoped results are restricted to central reviewers. Mutations recheck grants and pending status. Rejection updates share the transaction. Staging only."
     },
     {
       "path": "artifacts/api-server/src/routes/aiBots.ts",
@@ -335,7 +335,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/catalog.ts",
-      "sha256": "c71beba8997f62bf6b5b06cb9e95b98c1c499e8fae4fbd4f69d34cbf57552a76",
+      "sha256": "c7de2c7f4c8cf319ddc416b1955d9fc75ea438314c69516b597cff6c7d31e85a",
       "routeRegistrations": 36,
       "requireAuth": 34,
       "requireRole": 32,
@@ -346,7 +346,7 @@
       "publicRouteCandidates": 4,
       "enforcement": "corridor_migrated",
       "owner": "Platform Engineering",
-      "note": "Staging CRM. Catalog edits, imports, creation and deletion are separate. Optional reads fall back to a public projection without a suitable grant. See test-staging-route-policy and STAGING_CRM_ENFORCEMENT.md."
+      "note": "Create, edit, delete and import grants are locked separately. Bulk city and fact writes share a transaction, including catalog option recovery. Staging only."
     },
     {
       "path": "artifacts/api-server/src/routes/channelAccounts.ts",
@@ -365,7 +365,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/cms.ts",
-      "sha256": "cec8b62604c83184b60c03b690b70c6fe09ed7318d0e68f3d64f765082a5b349",
+      "sha256": "fa7acbc51fbce98f55613f948edef39f8dce14001cc44d0693ff36be6fe692ac",
       "routeRegistrations": 8,
       "requireAuth": 2,
       "requireRole": 1,
@@ -376,7 +376,7 @@
       "publicRouteCandidates": 8,
       "enforcement": "corridor_migrated",
       "owner": "Platform Engineering",
-      "note": "Staging CRM. Team and office public projections remain available. Administrative changes require settings authority. See test-staging-route-policy and STAGING_CRM_ENFORCEMENT.md."
+      "note": "Team and office mutations bind the settings grant to the existing transactional audit. Staging only."
     },
     {
       "path": "artifacts/api-server/src/routes/companyContracts.ts",
@@ -395,7 +395,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/content.ts",
-      "sha256": "871f78e9bcd9222d92331fbd891c9f864f0e9e4c4bfc94292c409a42ca10e3ff",
+      "sha256": "0c459d93c219f171c3e38e4ecf984b9a8ad7851d088e49386ddda5e5358b3594",
       "routeRegistrations": 9,
       "requireAuth": 7,
       "requireRole": 6,
@@ -406,7 +406,7 @@
       "publicRouteCandidates": 3,
       "enforcement": "corridor_migrated",
       "owner": "Platform Engineering",
-      "note": "Staging CRM. Only approved editors can access unpublished blog listings. Public detail remains published-only. See test-staging-route-policy and STAGING_CRM_ENFORCEMENT.md."
+      "note": "Public reads require published content. Blog and announcement mutations recheck catalog edit inside the write transaction. Staging only."
     },
     {
       "path": "artifacts/api-server/src/routes/contractBrands.ts",
@@ -455,7 +455,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/course-finder.ts",
-      "sha256": "db05859799997bb6800f0c443d63ec178a91cc37171b0b7b99de545abbc3e53d",
+      "sha256": "872717d2ab59e1aea1b6b459be55db858a4911a8cf86e40399dd7f6ace9f382b",
       "routeRegistrations": 11,
       "requireAuth": 9,
       "requireRole": 3,
@@ -466,11 +466,11 @@
       "publicRouteCandidates": 3,
       "enforcement": "corridor_migrated",
       "owner": "Platform Engineering",
-      "note": "Staging CRM. Anonymous results stay public. Account projections require catalogue authority and the member switch. Apply retains subject, branch and programme checks. See test-staging-route-policy and STAGING_CRM_ENFORCEMENT.md."
+      "note": "Self-application requires a unique active signed student. No implicit enrollment. Program and institution eligibility are checked again under lock. Wishlist mutations bind the current actor. Staging only."
     },
     {
       "path": "artifacts/api-server/src/routes/dataQuality.ts",
-      "sha256": "6c963fb4f2da3497d20534f107c2045e678d0f771c8b569fd35a02c10f1e777c",
+      "sha256": "f5d62259148317ab7901ab1e4a962b2a0eb96955a589d4a972ad603b5b07bfa6",
       "routeRegistrations": 5,
       "requireAuth": 6,
       "requireRole": 5,
@@ -481,7 +481,7 @@
       "publicRouteCandidates": 0,
       "enforcement": "corridor_migrated",
       "owner": "Platform Engineering",
-      "note": "Staging CRM. Reporting and correction require different capabilities. The consistency checker cannot repair data on its own. See test-staging-route-policy and STAGING_CRM_ENFORCEMENT.md."
+      "note": "Global diagnostics require a super admin. Link approval locks a live application, branch and matching agency, lead, conversion and student before replay or mutation. Staging only."
     },
     {
       "path": "artifacts/api-server/src/routes/deadlineReminders.ts",
@@ -661,7 +661,7 @@
       "publicRouteCandidates": 3,
       "enforcement": "corridor_migrated",
       "owner": "Platform Engineering",
-      "note": "Staging CRM. Public health reports availability. The privileged diagnostic endpoint requires approved settings access. See test-staging-route-policy and STAGING_CRM_ENFORCEMENT.md."
+      "note": "Public liveness uses SELECT 1. Operational metrics require settings access, use no-store and omit raw failures. Staging only."
     },
     {
       "path": "artifacts/api-server/src/routes/inbox.ts",
@@ -890,7 +890,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/personFeed.ts",
-      "sha256": "94bb747c0453ae8e398c66e2d3b41d7478edc0ecef9b785dfbe54bf41328a054",
+      "sha256": "179be1aecb5afd39a72d1e7944631f6d9bf22f34834cfe8b6fb65027d807620d",
       "routeRegistrations": 6,
       "requireAuth": 7,
       "requireRole": 6,
@@ -901,26 +901,26 @@
       "publicRouteCandidates": 0,
       "enforcement": "corridor_migrated",
       "owner": "Platform Engineering",
-      "note": "Staging CRM. Entity history retains the appropriate reader and editor checks and current record visibility. See test-staging-route-policy and STAGING_CRM_ENFORCEMENT.md."
+      "note": "Person feed rechecks live session, branch, current linked records, agency, assignee and grants on reads, mutations and live events. Staging only."
     },
     {
       "path": "artifacts/api-server/src/routes/pipeline.ts",
-      "sha256": "a4d51714eacad047f8fe2f2ea4f1719b5885b79b76e4351d81c8d02f2489297a",
+      "sha256": "d46812006cbf9418f005d9fe4fdbdd2cbcef76c61e75fabfd25fc64f15adeb91",
       "routeRegistrations": 5,
       "requireAuth": 6,
       "requireRole": 5,
       "requirePermission": 0,
       "requireScope": 0,
-      "directRoleChecks": 0,
+      "directRoleChecks": 1,
       "authOnlyRouteCandidates": 0,
       "publicRouteCandidates": 0,
       "enforcement": "corridor_migrated",
       "owner": "Platform Engineering",
-      "note": "Staging CRM. Stage configuration requires settings authority. Pipeline visibility is subject to the permitted module and entity. See test-staging-route-policy and STAGING_CRM_ENFORCEMENT.md."
+      "note": "Empty read paths return defaults without inserting records. Stage changes lock current settings access. Global notice history and automatic trigger changes require central authority. Staging only."
     },
     {
       "path": "artifacts/api-server/src/routes/popups.ts",
-      "sha256": "9915834766d675cf487e96dad23ace9e30e1edca35e800cdcdcb972c790fad17",
+      "sha256": "004c9de840971d703392f809f80572a40e993a1b5e724bf05eebbddefab30f3a",
       "routeRegistrations": 7,
       "requireAuth": 8,
       "requireRole": 5,
@@ -931,7 +931,7 @@
       "publicRouteCandidates": 0,
       "enforcement": "corridor_migrated",
       "owner": "Platform Engineering",
-      "note": "Staging CRM. Personal state is subject bound. Read and edit settings actions govern popup administration. See test-staging-route-policy and STAGING_CRM_ENFORCEMENT.md."
+      "note": "Popup changes validate URL schemes and permissions. Dismissal rechecks the current audience and dates under a per-user lock. Staging only."
     },
     {
       "path": "artifacts/api-server/src/routes/portalAutomation.ts",
@@ -1070,7 +1070,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/quality.ts",
-      "sha256": "b00e24cba13a0f475a1f69b53867175189c69853ebdbf2159d433a491680127a",
+      "sha256": "6a1b4362cf8c3f0908b5532951229925a228796afd31f0b90caf3e4942642bb2",
       "routeRegistrations": 8,
       "requireAuth": 9,
       "requireRole": 8,
@@ -1081,11 +1081,11 @@
       "publicRouteCandidates": 0,
       "enforcement": "corridor_migrated",
       "owner": "Platform Engineering",
-      "note": "Staging CRM. Workforce reports are distinct from settings mutations. Transcript provider execution is controlled independently. See test-staging-route-policy and STAGING_CRM_ENFORCEMENT.md."
+      "note": "Reports, languages, topics, trend and export check current branch, scored employee and linked conversation. Global batch and settings mutations require central authority. Staging only."
     },
     {
       "path": "artifacts/api-server/src/routes/quickLinks.ts",
-      "sha256": "1e9896476a87e49dbf1c852cfa327be3e897dacfc24364d42ea6f58a9777e04d",
+      "sha256": "47b17e7b00969df81f2ea2252a883df4d48e13a70bb47d5515e155ce925509c8",
       "routeRegistrations": 5,
       "requireAuth": 6,
       "requireRole": 4,
@@ -1096,7 +1096,7 @@
       "publicRouteCandidates": 0,
       "enforcement": "corridor_migrated",
       "owner": "Platform Engineering",
-      "note": "Staging CRM. User links are subject bound. Shared configuration requires administrative permission. See test-staging-route-policy and STAGING_CRM_ENFORCEMENT.md."
+      "note": "Administrative mutations revalidate settings rights. Only root-relative or HTTP(S) links without userinfo or control characters are accepted. Staging only."
     },
     {
       "path": "artifacts/api-server/src/routes/reporting.ts",
@@ -1175,22 +1175,22 @@
     },
     {
       "path": "artifacts/api-server/src/routes/staffCards.ts",
-      "sha256": "eb5ba421a3407aadbff06a56a564d7a26328b5fe5c32ed762f52bee2c5660803",
+      "sha256": "986a5cb1ee49fff7e13ffbaa0c3d89cc6119356f71f97ac690cb0c3cd0660f19",
       "routeRegistrations": 23,
       "requireAuth": 24,
       "requireRole": 1,
       "requirePermission": 0,
       "requireScope": 0,
-      "directRoleChecks": 2,
+      "directRoleChecks": 3,
       "authOnlyRouteCandidates": 23,
       "publicRouteCandidates": 0,
       "enforcement": "corridor_migrated",
       "owner": "Platform Engineering",
-      "note": "Staging CRM. Staff profile, employee administration and financial views retain distinct checks. See test-staging-route-policy and STAGING_CRM_ENFORCEMENT.md."
+      "note": "Staff targets require live role and branch checks. Profile responses use a projection. Salary, assignment, commission and file access have separate grants. Target writes are locked. Staging only."
     },
     {
       "path": "artifacts/api-server/src/routes/stats.ts",
-      "sha256": "95c0c908569a2c203e9096b89dfe194da05ac2d2fd5bb315e726d335ff657301",
+      "sha256": "c32801e0c3b851028344dba0582c8f4c08a5654c1b73cf53a68eb2ee4781fad2",
       "routeRegistrations": 4,
       "requireAuth": 5,
       "requireRole": 4,
@@ -1201,7 +1201,7 @@
       "publicRouteCandidates": 0,
       "enforcement": "corridor_migrated",
       "owner": "Platform Engineering",
-      "note": "Staging CRM. Dashboard use requires the dashboard grant. Staff and branch visibility and financial grants govern the data returned. See test-staging-route-policy and STAGING_CRM_ENFORCEMENT.md."
+      "note": "Dashboard counts, reply windows and follow-ups inherit branch and assignment constraints. Both linked contact and author must satisfy report scope. Staging only."
     },
     {
       "path": "artifacts/api-server/src/routes/storage.ts",
@@ -1310,7 +1310,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/universities.ts",
-      "sha256": "139a03e416852b34a1b90acc1c5d7f6c14425310b078c120e25e1586a08beefe",
+      "sha256": "4b9f523840c760d0fd44dc3e4a03f397ca49bedcd90423a340b49ed2de94733b",
       "routeRegistrations": 27,
       "requireAuth": 21,
       "requireRole": 18,
@@ -1321,7 +1321,7 @@
       "publicRouteCandidates": 7,
       "enforcement": "corridor_migrated",
       "owner": "Platform Engineering",
-      "note": "Staging CRM. Private catalogue details are gated separately from active public listings. Mutation and import permissions remain distinct. See test-staging-route-policy and STAGING_CRM_ENFORCEMENT.md."
+      "note": "Catalog permissions are revalidated under lock per operation. Bulk removal requires a super admin. Translation commands retain current actor verification. Staging only."
     },
     {
       "path": "artifacts/api-server/src/routes/universityContracts.ts",
@@ -1415,7 +1415,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/website-detail-content.ts",
-      "sha256": "63f830b6d81e9e4d15d7ce25d248efd53c113bb5ae0fdf9d059ebcc90d435a73",
+      "sha256": "b7149aa6ea018a38c008936fa2545cb08b200604470885ac1442146a7811e337",
       "routeRegistrations": 3,
       "requireAuth": 2,
       "requireRole": 1,
@@ -1426,7 +1426,7 @@
       "publicRouteCandidates": 3,
       "enforcement": "corridor_migrated",
       "owner": "Catalog & Content",
-      "note": "Staging CRM. Catalogue content read and edit permissions bound detail workflows. Provider sync is subject to deployment policy. See test-staging-route-policy and STAGING_CRM_ENFORCEMENT.md."
+      "note": "Detail authoring checks the edit grant inside the existing direct administrator session and revision transaction. Staging only."
     },
     {
       "path": "artifacts/api-server/src/routes/website-translation-jobs.ts",
@@ -1445,18 +1445,18 @@
     },
     {
       "path": "artifacts/api-server/src/routes/website.ts",
-      "sha256": "dbf353738cfe49f20dcdf781fd1f89a693b0d5d7b7f7e82d0e514716c18daed8",
+      "sha256": "9d445e88a2a534b5743950dde2c1699adc66aa46bd2eee26afb329860dd6a18e",
       "routeRegistrations": 53,
-      "requireAuth": 2,
-      "requireRole": 1,
+      "requireAuth": 3,
+      "requireRole": 2,
       "requirePermission": 0,
       "requireScope": 0,
-      "directRoleChecks": 0,
+      "directRoleChecks": 1,
       "authOnlyRouteCandidates": 0,
       "publicRouteCandidates": 52,
       "enforcement": "corridor_migrated",
       "owner": "Platform Engineering",
-      "note": "Staging CRM. Published pages and bounded public forms have separate ingress. Administrative content actions require catalogue authority. See test-staging-route-policy and STAGING_CRM_ENFORCEMENT.md."
+      "note": "Generic authoring protects metadata, revisions and submission evidence. Reads scope linked submissions. Public forms admit configured fields and webhook delivery requires live mode. Staging only."
     },
     {
       "path": "artifacts/api-server/src/routes/workPipelines.ts",

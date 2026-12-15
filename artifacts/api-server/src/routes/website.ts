@@ -1,4 +1,8 @@
+import { lockWriteActor } from "../lib/writeAuthority";
 import { crmAction } from "../lib/auth";
+import { isLiveIntegrationsEnabled } from "../lib/inbox/liveMode";
+import { userHasPermission } from "../lib/permissions";
+import { financeBranch } from "../lib/financeBranchScope";
 import { reserveDirectWebsiteBudget } from "../lib/websiteTranslationQueue";
 import { WriteAuthorityChanged } from "../lib/writeAuthority";
 import { lockWebsiteAdmin } from "../lib/websiteTranslationAuthority";
@@ -146,6 +150,7 @@ router.put("/website/ai/content-settings", crmAction("catalog.edit"), ...adminOn
     const settings = parseWebsiteAiSettings(req.body);
     if (!settings) return void res.status(400).json({ error: "Invalid AI content settings" });
     await db.transaction(async tx => {
+      await lockWriteActor(tx, req, ["catalog.edit"]);
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext('website-ai-content-settings'))`);
       const [existing] = await tx.select().from(settingsTable).limit(1).for("update");
       const featureFlags = mergeWebsiteAiSettings(existing?.featureFlags, settings);
@@ -154,7 +159,7 @@ router.put("/website/ai/content-settings", crmAction("catalog.edit"), ...adminOn
       await tx.insert(auditLogsTable).values({ userId: req.user!.id, action: "website_ai_content_settings_update", resource: "settings", resourceId: existing?.id, changes: JSON.stringify({ provider: settings.provider, enabled: settings.enabled, allowedKinds: settings.allowedKinds, allowedLocales: settings.allowedLocales, limits: { requests: settings.dailyRequestLimit, tokens: settings.dailyEstimatedTokenLimit }, automation: settings.automaticTranslationEnabled, publicationPolicy: settings.publicationPolicy }) });
     });
     res.json({ settings });
-  } catch { res.status(503).json({ error: "AI content settings could not be saved" }); }
+  } catch (error) { if (error instanceof WriteAuthorityChanged) throw error; res.status(503).json({ error: "AI content settings could not be saved" }); }
 });
 
 function managedPagePublicPath(page: Pick<typeof websitePagesTable.$inferSelect, "locale" | "slug" | "template">): string {
@@ -339,6 +344,7 @@ router.post("/website/detail-layouts/draft", crmAction("catalog.edit"), ...admin
   }
   try {
     await db.transaction(async tx => {
+      await lockWriteActor(tx, req, ["catalog.edit"]);
       const slug = detailLayoutSlug(layout.kind);
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${slug}))`);
       const [existing] = await tx.select().from(websitePagesTable).where(eq(websitePagesTable.slug, slug)).for("update");
@@ -350,7 +356,8 @@ router.post("/website/detail-layouts/draft", crmAction("catalog.edit"), ...admin
       await tx.insert(websitePageBlocksTable).values({ pageId: page.id, blockType: "detail_layout", content: layout, sortOrder: 0 });
     });
     res.json(await readDetailLayoutDraft(layout.kind));
-  } catch (error) { res.status(error instanceof Error && error.message === "CONFLICT" ? 409 : 503).json({ error: "Save failed; reload before retrying" }); }
+  } catch (error) {
+    if (error instanceof WriteAuthorityChanged) throw error; res.status(error instanceof Error && error.message === "CONFLICT" ? 409 : 503).json({ error: "Save failed; reload before retrying" }); }
 });
 
 // Presentation-template batch only. Does not activate governed entity publication or indexing.
@@ -371,6 +378,7 @@ router.post("/website/detail-layouts/publish", crmAction("catalog.edit"), ...adm
   }
   try {
     const result = await db.transaction(async tx => {
+      await lockWriteActor(tx, req, ["catalog.edit"]);
       await tx.execute(sql`SET LOCAL lock_timeout = '2s'`);
       await tx.execute(sql`SET LOCAL statement_timeout = '10s'`);
       const receipts = [];
@@ -395,6 +403,7 @@ router.post("/website/detail-layouts/publish", crmAction("catalog.edit"), ...adm
     for (const receipt of result) invalidatePublicCatalogRenderCache({ detailTemplate: receipt.kind });
     res.json({ receipts: result });
   } catch (error) {
+    if (error instanceof WriteAuthorityChanged) throw error;
     const reason = error instanceof Error ? error.message : "UNAVAILABLE";
     res.status(reason === "CONFLICT" ? 409 : 503).json({ error: "Publication failed; refresh and review again" });
   }
@@ -446,6 +455,28 @@ const VALID_BLOCK_TYPES = new Set([
   WEBSITE_SOURCE_BLOCK,
 ]);
 
+async function submissionScope(req: Request) {
+  if (!await userHasPermission(req.user!, "leads.view")) return sql`false`;
+  if (req.user!.role === "super_admin") return sql`true`;
+  return sql`exists (select 1 from leads where leads.id=${websiteFormSubmissionsTable.leadId}
+    and leads.deleted_at is null and ${financeBranch(req.user!, leadsTable.branchId)})`;
+}
+
+// Generic CMS forms may not forge authorship, overwrite revision history or publish via a draft save.
+function editableValues(table: AnyPgTable, req: Request, create: boolean) {
+  if (!req.body || typeof req.body !== "object" || Array.isArray(req.body)) return null;
+  const excluded = new Set(["id", "createdAt", "updatedAt", "createdBy", "updatedBy", "publishedAt",
+    "approvedBy", "approvedAt", "tenantId", "branchId", "__proto__", "constructor", "prototype"]);
+  const values = Object.fromEntries(Object.entries(req.body).filter(([key]) => !excluded.has(key)));
+  if (!Object.keys(values).length) return null;
+  if (table === websitePagesTable || table === websiteBlogPostsTable) {
+    values.status = "draft";
+    values.publishedAt = null;
+    if (create) values.createdBy = req.user!.id;
+  }
+  return values;
+}
+
 function registerCrud(
   basePath: string,
   table: AnyPgTable,
@@ -453,59 +484,73 @@ function registerCrud(
   orderCol?: AnyPgColumn,
   onMutation?: (id: number) => void,
 ): void {
-  router.get(basePath, crmAction("catalog.view"), ...adminOnly, async (_req: Request, res: Response): Promise<void> => {
+  router.get(basePath, crmAction("catalog.view"), ...adminOnly, async (req: Request, res: Response): Promise<void> => {
     try {
-      const rows = await db.select().from(table).orderBy(orderCol ? asc(orderCol) : asc(idCol));
+      const rows = await db.select().from(table).where(table === websiteFormSubmissionsTable ? await submissionScope(req) : undefined).orderBy(orderCol ? asc(orderCol) : asc(idCol));
       res.json(rows);
     } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : "Internal server error";
-      res.status(500).json({ error: msg });
+      res.status(500).json({ error: "WEBSITE_OPERATION_FAILED" });
     }
   });
 
   router.get(`${basePath}/:id`, crmAction("catalog.view"), ...adminOnly, async (req: Request, res: Response): Promise<void> => {
     try {
-      const [row] = await db.select().from(table).where(eq(idCol, Number(req.params.id)));
+      const [row] = await db.select().from(table).where(and(eq(idCol, Number(req.params.id)), table === websiteFormSubmissionsTable ? await submissionScope(req) : undefined));
       if (!row) { res.status(404).json({ error: "Not found" }); return; }
       res.json(row);
     } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : "Internal server error";
-      res.status(500).json({ error: msg });
+      res.status(500).json({ error: "WEBSITE_OPERATION_FAILED" });
     }
   });
 
   router.post(basePath, crmAction("catalog.edit"), ...adminOnly, async (req: Request, res: Response): Promise<void> => {
     try {
-      const [row] = await db.insert(table).values(req.body).returning();
+      if (table === websiteFormSubmissionsTable || table === websitePageVersionsTable) return void res.sendStatus(405);
+      const values = editableValues(table, req, true);
+      if (!values) return void res.sendStatus(400);
+      const [row] = await db.transaction(async tx => {
+        await lockWriteActor(tx, req, ["catalog.edit"]);
+        return tx.insert(table).values(values).returning()
+      });
       if (row && onMutation) onMutation(Number((row as { id: number }).id));
       res.status(201).json(row);
     } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : "Internal server error";
-      res.status(500).json({ error: msg });
+      if (e instanceof WriteAuthorityChanged) throw e;
+      res.status(500).json({ error: "WEBSITE_OPERATION_FAILED" });
     }
   });
 
   router.put(`${basePath}/:id`, crmAction("catalog.edit"), ...adminOnly, async (req: Request, res: Response): Promise<void> => {
     try {
-      const [row] = await db.update(table).set(req.body).where(eq(idCol, Number(req.params.id))).returning();
+      if (table === websiteFormSubmissionsTable || table === websitePageVersionsTable) return void res.sendStatus(405);
+      const values = editableValues(table, req, false);
+      if (!values) return void res.sendStatus(400);
+      const [row] = await db.transaction(async tx => {
+        await lockWriteActor(tx, req, ["catalog.edit"]);
+        return tx.update(table).set(values).where(eq(idCol, Number(req.params.id))).returning()
+      });
       if (!row) { res.status(404).json({ error: "Not found" }); return; }
       if (onMutation) onMutation(Number((row as { id: number }).id));
       res.json(row);
     } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : "Internal server error";
-      res.status(500).json({ error: msg });
+      if (e instanceof WriteAuthorityChanged) throw e;
+      res.status(500).json({ error: "WEBSITE_OPERATION_FAILED" });
     }
   });
 
   router.delete(`${basePath}/:id`, crmAction("catalog.edit"), ...adminOnly, async (req: Request, res: Response): Promise<void> => {
     try {
-      const [row] = await db.delete(table).where(eq(idCol, Number(req.params.id))).returning();
+      if (table === websiteFormSubmissionsTable || table === websitePageVersionsTable) return void res.sendStatus(405);
+      const [row] = await db.transaction(async tx => {
+        await lockWriteActor(tx, req, ["catalog.edit"]);
+        return tx.delete(table).where(eq(idCol, Number(req.params.id))).returning()
+      });
       if (!row) { res.status(404).json({ error: "Not found" }); return; }
       if (onMutation) onMutation(Number((row as { id: number }).id));
       res.json({ success: true });
     } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : "Internal server error";
-      res.status(500).json({ error: msg });
+      if (e instanceof WriteAuthorityChanged) throw e;
+      res.status(500).json({ error: "WEBSITE_OPERATION_FAILED" });
     }
   });
 }
@@ -530,6 +575,7 @@ const createPageDraft: RequestHandler = async (req, res): Promise<void> => {
   }
   try {
     const page = await db.transaction(async tx => {
+      await lockWriteActor(tx, req, ["catalog.edit"]);
       const [created] = await tx.insert(websitePagesTable).values({ ...draft.page, createdBy: req.user?.id, updatedBy: req.user?.id }).returning();
       if (draft.blocks.length) await tx.insert(websitePageBlocksTable).values(draft.blocks.map(block => ({ ...block, pageId: created.id })));
       return created;
@@ -537,6 +583,7 @@ const createPageDraft: RequestHandler = async (req, res): Promise<void> => {
     invalidatePagePublicationCaches(page.id);
     res.status(201).json(page);
   } catch (error) {
+    if (error instanceof WriteAuthorityChanged) throw error;
     const cause = error as { code?: string; cause?: { code?: string } };
     if (cause.code === "23505" || cause.cause?.code === "23505") {
       res.status(409).json({ error: "A page already uses this address" }); return;
@@ -619,8 +666,7 @@ router.get("/website/pages/:pageId/blocks", crmAction("catalog.view"), ...adminO
       .orderBy(asc(websitePageBlocksTable.sortOrder));
     res.json(rows);
   } catch (e: unknown) {
-    const msg = e instanceof Error ? e.message : "Internal server error";
-    res.status(500).json({ error: msg });
+    res.status(500).json({ error: "WEBSITE_OPERATION_FAILED" });
   }
 });
 
@@ -645,8 +691,7 @@ router.get("/website/pages/:pageId/versions", crmAction("catalog.view"), ...admi
       .orderBy(desc(websitePageVersionsTable.versionNumber));
     res.json(rows);
   } catch (e: unknown) {
-    const msg = e instanceof Error ? e.message : "Internal server error";
-    res.status(500).json({ error: msg });
+    res.status(500).json({ error: "WEBSITE_OPERATION_FAILED" });
   }
 });
 
@@ -742,8 +787,7 @@ router.post("/website/forms/export", crmAction("catalog.edit"), ...adminOnly, as
     res.setHeader("Content-Disposition", `attachment; filename="website-forms-${new Date().toISOString().slice(0,10)}.xlsx"`);
     res.send(buf);
   } catch (e: unknown) {
-    const msg = e instanceof Error ? e.message : "Internal server error";
-    res.status(500).json({ error: msg });
+    res.status(500).json({ error: "WEBSITE_OPERATION_FAILED" });
   }
 });
 
@@ -859,8 +903,7 @@ router.get("/website/forms/template", crmAction("catalog.view"), ...adminOnly, a
     res.setHeader("Content-Disposition", `attachment; filename="website-forms-template.xlsx"`);
     res.send(buf);
   } catch (e: unknown) {
-    const msg = e instanceof Error ? e.message : "Internal server error";
-    res.status(500).json({ error: msg });
+    res.status(500).json({ error: "WEBSITE_OPERATION_FAILED" });
   }
 });
 
@@ -966,6 +1009,7 @@ router.post(
 
         if (existing && conflict === "overwrite") {
           await db.transaction(async (tx) => {
+            await lockWriteActor(tx, req, ["catalog.edit"]);
             await tx.update(websiteFormsTable).set(formValues).where(eq(websiteFormsTable.id, existing.id));
             await tx.delete(websiteFormFieldsTable).where(eq(websiteFormFieldsTable.formId, existing.id));
             if (fieldRows.length > 0) {
@@ -982,6 +1026,7 @@ router.post(
             status = "renamed";
           }
           await db.transaction(async (tx) => {
+            await lockWriteActor(tx, req, ["catalog.edit"]);
             const [created] = await tx.insert(websiteFormsTable).values({ ...formValues, slug: finalSlug }).returning();
             if (fieldRows.length > 0) {
               await tx.insert(websiteFormFieldsTable).values(fieldRows.map((f) => ({ ...f, formId: created.id })));
@@ -993,6 +1038,7 @@ router.post(
           ? { index: i, slug, status, finalSlug }
           : { index: i, slug: finalSlug, status });
       } catch (err) {
+        if (err instanceof WriteAuthorityChanged) throw err;
         const msg = err instanceof Error ? err.message : String(err);
         tallyResult(summary, { index: i, slug: typeof item.slug === "string" ? item.slug : null, status: "error", error: msg });
       }
@@ -1009,8 +1055,7 @@ router.get("/website/forms/:formId/fields", crmAction("catalog.view"), ...adminO
       .orderBy(asc(websiteFormFieldsTable.sortOrder));
     res.json(rows);
   } catch (e: unknown) {
-    const msg = e instanceof Error ? e.message : "Internal server error";
-    res.status(500).json({ error: msg });
+    res.status(500).json({ error: "WEBSITE_OPERATION_FAILED" });
   }
 });
 
@@ -1021,8 +1066,7 @@ router.get("/website/menus/:menuId/items", crmAction("catalog.view"), ...adminOn
       .orderBy(asc(websiteNavigationItemsTable.sortOrder));
     res.json(rows);
   } catch (e: unknown) {
-    const msg = e instanceof Error ? e.message : "Internal server error";
-    res.status(500).json({ error: msg });
+    res.status(500).json({ error: "WEBSITE_OPERATION_FAILED" });
   }
 });
 
@@ -1034,6 +1078,7 @@ router.post("/website/pages/:id/request-review", crmAction("catalog.edit"), ...a
       return void res.status(400).json({ error: "A valid page revision is required" });
     }
     const result = await db.transaction(async tx => {
+      await lockWriteActor(tx, req, ["catalog.edit"]);
       const [current] = await tx.select().from(websitePagesTable).where(eq(websitePagesTable.id, pageId)).for("update");
       if (!current) return null;
       if (current.updatedAt.toISOString() !== expectedUpdatedAt || current.status !== "draft") throw new Error("PAGE_REVISION_CONFLICT");
@@ -1054,6 +1099,7 @@ router.post("/website/pages/:id/request-review", crmAction("catalog.edit"), ...a
     res.setHeader("Cache-Control", "private, no-store");
     res.json(result);
   } catch (e: unknown) {
+    if (e instanceof WriteAuthorityChanged) throw e;
     if (e instanceof Error && e.message === "PAGE_REVISION_CONFLICT") return void res.status(409).json({ error: "Page changed or is not a draft; reload before review." });
     if (e instanceof Error && e.message === "PUBLICATION_PREFLIGHT_FAILED") return void res.status(422).json({ error: "Resolve publication blockers before requesting review." });
     if (e instanceof Error && e.message === "CANONICAL_CONFLICT") return void res.status(422).json({ error: "Another page already uses this canonical URL." });
@@ -1106,6 +1152,7 @@ router.post("/website/pages/:id/request-changes", crmAction("catalog.edit"), ...
       return void res.status(400).json({ error: "Exact revision, reason and comment are required" });
     }
     const result = await db.transaction(async tx => {
+      await lockWriteActor(tx, req, ["catalog.edit"]);
       const [current] = await tx.select().from(websitePagesTable).where(eq(websitePagesTable.id, pageId)).for("update");
       if (!current) return null;
       if (current.updatedAt.toISOString() !== expectedUpdatedAt || current.status !== "in_review") throw new Error("PAGE_REVISION_CONFLICT");
@@ -1128,6 +1175,7 @@ router.post("/website/pages/:id/request-changes", crmAction("catalog.edit"), ...
     res.setHeader("Cache-Control", "private, no-store");
     res.json(result);
   } catch (e: unknown) {
+    if (e instanceof WriteAuthorityChanged) throw e;
     if (e instanceof Error && e.message === "PAGE_REVISION_CONFLICT") return void res.status(409).json({ error: "Page changed or is no longer awaiting review." });
     if (e instanceof Error && e.message === "REVIEWER_REQUIRED") return void res.status(403).json({ error: "A different administrator must review this page." });
     res.status(500).json({ error: e instanceof Error ? e.message : "Internal server error" });
@@ -1143,6 +1191,7 @@ router.post("/website/pages/:id/publish", crmAction("catalog.edit"), ...adminOnl
       return void res.status(400).json({ error: "Explicit approval and exact page revision are required" });
     }
     const result = await db.transaction(async (tx) => {
+      await lockWriteActor(tx, req, ["catalog.edit"]);
       const [current] = await tx.select().from(websitePagesTable).where(eq(websitePagesTable.id, pageId)).for("update");
       if (!current) return null;
       if (current.updatedAt.toISOString() !== expectedUpdatedAt || current.status !== "in_review") throw new Error("PAGE_REVISION_CONFLICT");
@@ -1203,61 +1252,70 @@ router.post("/website/pages/:id/publish", crmAction("catalog.edit"), ...adminOnl
     invalidatePublicWebDiscoveryCache({ entityType: "page", entityId: pageId });
     res.json(result);
   } catch (e: unknown) {
+    if (e instanceof WriteAuthorityChanged) throw e;
     if (e instanceof Error && e.message === "PAGE_REVISION_CONFLICT") return void res.status(409).json({ error: "Page changed or is not awaiting review; reload before publishing." });
     if (e instanceof Error && e.message === "PREFLIGHT_DIGEST_CONFLICT") return void res.status(409).json({ error: "Publication inputs changed after preflight; run the check again." });
     if (e instanceof Error && e.message === "REVIEWER_REQUIRED") return void res.status(403).json({ error: "A different administrator must review and approve this page." });
     if (e instanceof Error && e.message === "PUBLICATION_PREFLIGHT_FAILED") return void res.status(422).json({ error: "Publication preflight found blocking issues." });
     if (e instanceof Error && e.message === "CANONICAL_CONFLICT") return void res.status(422).json({ error: "Another page already uses this canonical URL." });
-    const msg = e instanceof Error ? e.message : "Internal server error";
-    res.status(500).json({ error: msg });
+    res.status(500).json({ error: "WEBSITE_OPERATION_FAILED" });
   }
 });
 
 router.post("/website/pages/:id/unpublish", crmAction("catalog.edit"), ...adminOnly, async (req: Request, res: Response): Promise<void> => {
   try {
-    const [page] = await db.update(websitePagesTable)
-      .set({ status: "draft", publishedAt: null })
-      .where(eq(websitePagesTable.id, Number(req.params.id)))
-      .returning();
+    const [page] = await db.transaction(async tx => {
+      await lockWriteActor(tx, req, ["catalog.edit"]);
+      return tx.update(websitePagesTable)
+        .set({ status: "draft", publishedAt: null })
+        .where(eq(websitePagesTable.id, Number(req.params.id)))
+        .returning()
+    });
     if (!page) return void res.status(404).json({ error: "Not found" });
     invalidatePublicCatalogRenderCache({ entityType: "page", entityId: page.id });
     invalidatePublicWebDiscoveryCache({ entityType: "page", entityId: page.id });
     res.json(page);
   } catch (e: unknown) {
-    const msg = e instanceof Error ? e.message : "Internal server error";
-    res.status(500).json({ error: msg });
+    if (e instanceof WriteAuthorityChanged) throw e;
+    res.status(500).json({ error: "WEBSITE_OPERATION_FAILED" });
   }
 });
 
 router.post("/website/blog-posts/:id/publish", crmAction("catalog.edit"), ...adminOnly, async (req: Request, res: Response): Promise<void> => {
   try {
-    const [post] = await db.update(websiteBlogPostsTable)
-      .set({ status: "published", publishedAt: new Date() })
-      .where(eq(websiteBlogPostsTable.id, Number(req.params.id)))
-      .returning();
+    const [post] = await db.transaction(async tx => {
+      await lockWriteActor(tx, req, ["catalog.edit"]);
+      return tx.update(websiteBlogPostsTable)
+        .set({ status: "published", publishedAt: new Date() })
+        .where(eq(websiteBlogPostsTable.id, Number(req.params.id)))
+        .returning()
+    });
     if (!post) return void res.status(404).json({ error: "Not found" });
     invalidatePublicCatalogRenderCache({ entityType: "article", entityId: post.id });
     invalidatePublicWebDiscoveryCache({ entityType: "article", entityId: post.id });
     res.json(post);
   } catch (e: unknown) {
-    const msg = e instanceof Error ? e.message : "Internal server error";
-    res.status(500).json({ error: msg });
+    if (e instanceof WriteAuthorityChanged) throw e;
+    res.status(500).json({ error: "WEBSITE_OPERATION_FAILED" });
   }
 });
 
 router.post("/website/blog-posts/:id/unpublish", crmAction("catalog.edit"), ...adminOnly, async (req: Request, res: Response): Promise<void> => {
   try {
-    const [post] = await db.update(websiteBlogPostsTable)
-      .set({ status: "draft", publishedAt: null })
-      .where(eq(websiteBlogPostsTable.id, Number(req.params.id)))
-      .returning();
+    const [post] = await db.transaction(async tx => {
+      await lockWriteActor(tx, req, ["catalog.edit"]);
+      return tx.update(websiteBlogPostsTable)
+        .set({ status: "draft", publishedAt: null })
+        .where(eq(websiteBlogPostsTable.id, Number(req.params.id)))
+        .returning()
+    });
     if (!post) return void res.status(404).json({ error: "Not found" });
     invalidatePublicCatalogRenderCache({ entityType: "article", entityId: post.id });
     invalidatePublicWebDiscoveryCache({ entityType: "article", entityId: post.id });
     res.json(post);
   } catch (e: unknown) {
-    const msg = e instanceof Error ? e.message : "Internal server error";
-    res.status(500).json({ error: msg });
+    if (e instanceof WriteAuthorityChanged) throw e;
+    res.status(500).json({ error: "WEBSITE_OPERATION_FAILED" });
   }
 });
 
@@ -1274,6 +1332,7 @@ router.put("/website/theme-tokens/batch", crmAction("catalog.edit"), ...adminOnl
       }
     }
     const results = await db.transaction(async (tx) => {
+      await lockWriteActor(tx, req, ["catalog.edit"]);
       const out = [];
       for (const t of tokens) {
         const existing = await tx.select().from(websiteThemeTokensTable)
@@ -1304,18 +1363,21 @@ router.put("/website/theme-tokens/batch", crmAction("catalog.edit"), ...adminOnl
     });
     res.json(results);
   } catch (e: unknown) {
-    const msg = e instanceof Error ? e.message : "Internal server error";
-    res.status(500).json({ error: msg });
+    if (e instanceof WriteAuthorityChanged) throw e;
+    res.status(500).json({ error: "WEBSITE_OPERATION_FAILED" });
   }
 });
 
-router.delete("/website/theme-tokens/all", crmAction("catalog.edit"), ...adminOnly, async (_req: Request, res: Response): Promise<void> => {
+router.delete("/website/theme-tokens/all", crmAction("catalog.edit"), requireAuth, requireRole("super_admin"), async (req: Request, res: Response): Promise<void> => {
   try {
-    await db.delete(websiteThemeTokensTable);
+    await db.transaction(async tx => {
+      await lockWriteActor(tx, req, ["catalog.edit"]);
+      return tx.delete(websiteThemeTokensTable)
+    });
     res.json({ success: true });
   } catch (e: unknown) {
-    const msg = e instanceof Error ? e.message : "Internal server error";
-    res.status(500).json({ error: msg });
+    if (e instanceof WriteAuthorityChanged) throw e;
+    res.status(500).json({ error: "WEBSITE_OPERATION_FAILED" });
   }
 });
 
@@ -1334,7 +1396,9 @@ router.post("/website/pages/seed", crmAction("catalog.edit"), ...adminOnly, asyn
     const existingSystemKeys = new Set(existing.map(page => `${page.locale}:${page.template}:${page.slug}`));
     const missing = DEFAULT_PAGES.filter(page => !existingSystemKeys.has(`en:${page.template}:${page.slug}`));
     const created = missing.length > 0
-      ? await db.insert(websitePagesTable).values(
+      ? await db.transaction(async tx => {
+        await lockWriteActor(tx, req, ["catalog.edit"]);
+        return tx.insert(websitePagesTable).values(
           missing.map(page => ({
             ...page,
             status: "draft" as const,
@@ -1344,12 +1408,13 @@ router.post("/website/pages/seed", crmAction("catalog.edit"), ...adminOnly, asyn
             robotsFollow: true,
             ...buildWebsiteSeoDraft({ title: page.title, locale: "en" }),
           })),
-        ).returning()
+        ).returning();
+      })
       : [];
     res.status(created.length > 0 ? 201 : 200).json({ seeded: created.length > 0, created, pages: [...existing, ...created] });
   } catch (e: unknown) {
-    const msg = e instanceof Error ? e.message : "Internal server error";
-    res.status(500).json({ error: msg });
+    if (e instanceof WriteAuthorityChanged) throw e;
+    res.status(500).json({ error: "WEBSITE_OPERATION_FAILED" });
   }
 });
 
@@ -1375,6 +1440,7 @@ router.post("/website/pages/:pageId/save-draft", crmAction("catalog.edit"), ...a
     }
 
     const result = await db.transaction(async (tx) => {
+      await lockWriteActor(tx, req, ["catalog.edit"]);
       const [current] = await tx.select().from(websitePagesTable)
         .where(eq(websitePagesTable.id, pageId))
         .for("update");
@@ -1452,12 +1518,12 @@ router.post("/website/pages/:pageId/save-draft", crmAction("catalog.edit"), ...a
     res.setHeader("Cache-Control", "private, no-store");
     res.json(result);
   } catch (e: unknown) {
+    if (e instanceof WriteAuthorityChanged) throw e;
     if (e instanceof Error && e.message === "PAGE_REVISION_CONFLICT") {
       res.status(409).json({ error: "This page changed after you opened it. Reload and compare before saving." });
       return;
     }
-    const msg = e instanceof Error ? e.message : "Internal server error";
-    res.status(500).json({ error: msg });
+    res.status(500).json({ error: "WEBSITE_OPERATION_FAILED" });
   }
 });
 
@@ -1479,6 +1545,7 @@ router.post("/website/pages/:pageId/restore-version/:versionId", crmAction("cata
     }>;
 
     await db.transaction(async (tx) => {
+      await lockWriteActor(tx, req, ["catalog.edit"]);
       await tx.delete(websitePageBlocksTable).where(eq(websitePageBlocksTable.pageId, pageId));
       if (Array.isArray(snapshot) && snapshot.length > 0) {
         await tx.insert(websitePageBlocksTable).values(
@@ -1531,8 +1598,8 @@ router.post("/website/pages/:pageId/restore-version/:versionId", crmAction("cata
       .orderBy(asc(websitePageBlocksTable.sortOrder));
     res.json({ page, blocks });
   } catch (e: unknown) {
-    const msg = e instanceof Error ? e.message : "Internal server error";
-    res.status(500).json({ error: msg });
+    if (e instanceof WriteAuthorityChanged) throw e;
+    res.status(500).json({ error: "WEBSITE_OPERATION_FAILED" });
   }
 });
 
@@ -1546,17 +1613,17 @@ router.get("/website/forms/:formId/submissions", crmAction("catalog.view"), ...a
     const offset = (pageNum - 1) * limitNum;
 
     const formId = Number(req.params.formId);
+    const visible = await submissionScope(req);
     const [{ count }] = await db.select({ count: sql<number>`count(*)` })
       .from(websiteFormSubmissionsTable)
-      .where(eq(websiteFormSubmissionsTable.formId, formId));
+      .where(and(eq(websiteFormSubmissionsTable.formId, formId), visible));
     const rows = await db.select().from(websiteFormSubmissionsTable)
-      .where(eq(websiteFormSubmissionsTable.formId, formId))
+      .where(and(eq(websiteFormSubmissionsTable.formId, formId), visible))
       .orderBy(desc(websiteFormSubmissionsTable.createdAt))
       .limit(limitNum).offset(offset);
     res.json({ data: rows, meta: { total: Number(count), page: pageNum, limit: limitNum, totalPages: Math.ceil(Number(count) / limitNum) } });
   } catch (e: unknown) {
-    const msg = e instanceof Error ? e.message : "Internal server error";
-    res.status(500).json({ error: msg });
+    res.status(500).json({ error: "WEBSITE_OPERATION_FAILED" });
   }
 });
 
@@ -1580,12 +1647,20 @@ router.post("/public/website-forms/:slug/submit", publicFormLimiter, async (req:
     if (!form || !form.isActive) return void res.status(404).json({ error: "Form not found" });
     formRecord = form;
 
-    const { _hp, ...formData } = req.body;
+    if (!req.body || typeof req.body !== "object" || Array.isArray(req.body)) return void res.sendStatus(400);
+    const { _hp, ...submitted } = req.body;
     if (_hp) return void res.json({ success: true });
 
     const fields = await db.select().from(websiteFormFieldsTable)
       .where(eq(websiteFormFieldsTable.formId, form.id))
       .orderBy(asc(websiteFormFieldsTable.sortOrder));
+    const fieldNames = new Set(fields.map(field => field.name));
+    const formData: Record<string, unknown> = Object.create(null);
+    for (const [key, value] of Object.entries(submitted)) {
+      if (!fieldNames.has(key) || key.startsWith("_") || key === "constructor" || key === "prototype") continue;
+      if (JSON.stringify(value)?.length > 16384) return void res.sendStatus(413);
+      formData[key] = value;
+    }
 
     for (const field of fields) {
       const val = formData[field.name];
@@ -1655,14 +1730,14 @@ router.post("/public/website-forms/:slug/submit", publicFormLimiter, async (req:
     const [submission] = await db.insert(websiteFormSubmissionsTable).values({
       formId: form.id,
       data: submissionData,
-      sourceUrl: req.headers.referer || null,
+      sourceUrl: req.get("referer")?.split(/[?#]/, 1)[0]?.slice(0, 1024) || null,
       ipAddress: (getClientIp(req) ?? "").slice(0, 45),
       userAgent: (req.headers["user-agent"] || "").slice(0, 500),
       leadId,
       status: "new",
     }).returning();
 
-    if (form.submitAction === "webhook" && form.submitWebhookUrl) {
+    if (isLiveIntegrationsEnabled() && form.submitAction === "webhook" && form.submitWebhookUrl) {
       const webhookUrl = form.submitWebhookUrl;
       safeOutboundRequest(webhookUrl, {
           method: "POST",
@@ -1675,12 +1750,9 @@ router.post("/public/website-forms/:slug/submit", publicFormLimiter, async (req:
           allowedPorts: [443],
         }).then((response) => {
           if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        }).catch(err => console.error(`[FORM] Webhook delivery failed for ${form.slug}:`, err.message));
+      }).catch(() => console.error("[FORM] Webhook delivery failed"));
     }
 
-    if (form.submitAction === "email" && form.submitEmail) {
-      console.log(`[FORM] Email notification queued for ${form.submitEmail} (form: ${form.slug}, submission: ${submission.id})`);
-    }
 
     res.status(201).json({
       success: true,
@@ -1688,9 +1760,8 @@ router.post("/public/website-forms/:slug/submit", publicFormLimiter, async (req:
       message: form.successMessage || "Thank you! Your submission has been received.",
     });
   } catch (e: unknown) {
-    const msg = e instanceof Error ? e.message : "Internal server error";
     res.status(500).json({
-      error: msg,
+      error: "FORM_SUBMISSION_FAILED",
       message: formRecord?.errorMessage || "Something went wrong. Please try again later.",
     });
   }
@@ -1742,8 +1813,7 @@ router.get("/website/seo-overview", crmAction("catalog.view"), ...adminOnly, asy
       return { ...page, issues: [...new Set(issues)] };
     }));
   } catch (e: unknown) {
-    const msg = e instanceof Error ? e.message : "Internal server error";
-    res.status(500).json({ error: msg });
+    res.status(500).json({ error: "WEBSITE_OPERATION_FAILED" });
   }
 });
 
@@ -1919,8 +1989,7 @@ router.get("/website/pages/:id/seo", crmAction("catalog.view"), ...adminOnly, as
     if (!page) return void res.status(404).json({ error: "Page not found" });
     res.json(page);
   } catch (e: unknown) {
-    const msg = e instanceof Error ? e.message : "Internal server error";
-    res.status(500).json({ error: msg });
+    res.status(500).json({ error: "WEBSITE_OPERATION_FAILED" });
   }
 });
 
@@ -1948,17 +2017,20 @@ router.put("/website/pages/:id/seo", crmAction("catalog.edit"), ...adminOnly, as
     }
     updates.status = "draft";
     updates.publishedAt = null;
-    const [page] = await db.update(websitePagesTable)
-      .set(updates)
-      .where(eq(websitePagesTable.id, Number(req.params.id)))
-      .returning();
+    const [page] = await db.transaction(async tx => {
+      await lockWriteActor(tx, req, ["catalog.edit"]);
+      return tx.update(websitePagesTable)
+        .set(updates)
+        .where(eq(websitePagesTable.id, Number(req.params.id)))
+        .returning()
+    });
     if (!page) return void res.status(404).json({ error: "Not found" });
     invalidatePublicCatalogRenderCache({ entityType: "page", entityId: page.id });
     invalidatePublicWebDiscoveryCache({ entityType: "page", entityId: page.id });
     res.json(page);
   } catch (e: unknown) {
-    const msg = e instanceof Error ? e.message : "Internal server error";
-    res.status(500).json({ error: msg });
+    if (e instanceof WriteAuthorityChanged) throw e;
+    res.status(500).json({ error: "WEBSITE_OPERATION_FAILED" });
   }
 });
 
@@ -2040,8 +2112,7 @@ router.post("/website/ai/generate", crmAction("catalog.edit"), ...adminOnly, asy
     const result = await aiService.generate({ action, context, locale });
     res.json({ result, action });
   } catch (e: unknown) {
-    const msg = e instanceof Error ? e.message : "Internal server error";
-    res.status(500).json({ error: msg });
+    res.status(500).json({ error: "WEBSITE_OPERATION_FAILED" });
   }
 });
 
@@ -2051,8 +2122,7 @@ router.get("/website/ai/status", crmAction("catalog.view"), ...adminOnly, async 
     const status = await inspectAiIntegration(settings);
     res.json({ configured: status.configured, enabled: settings.enabled, provider: status.config?.provider || null, reason: status.reason, message: aiIntegrationMessage(status.reason), settingsPath: "/admin/settings?tab=integrations#ai-provider-integrations", reviewRequired: true, publicationPolicy: "draft_only" });
   } catch (e: unknown) {
-    const msg = e instanceof Error ? e.message : "Internal server error";
-    res.status(500).json({ error: msg });
+    res.status(500).json({ error: "WEBSITE_OPERATION_FAILED" });
   }
 });
 
@@ -2231,6 +2301,7 @@ router.post("/website/ai/generate-blog-post", crmAction("catalog.edit"), ...admi
       : draft.slug;
     const articleText = draft.bodyHtml.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
     const post = await db.transaction(async tx => {
+      await lockWriteActor(tx, req, ["catalog.edit"]);
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('website_blog_categories_hierarchy'))`);
       if (category) {
         const [currentCategory] = await tx.select({ id: websiteBlogCategoriesTable.id }).from(websiteBlogCategoriesTable).where(eq(websiteBlogCategoriesTable.id, category.id));
@@ -2294,6 +2365,7 @@ router.post("/website/ai/generate-blog-post", crmAction("catalog.edit"), ...admi
       provider: aiService.getProvider(),
     });
   } catch (e: unknown) {
+    if (e instanceof WriteAuthorityChanged) throw e;
     const msg = e instanceof Error ? e.message : "Blog draft could not be generated";
     const status = msg.startsWith("AI_BLOG_") ? 422 : 500;
     res.status(status).json({ error: msg });
@@ -2332,8 +2404,7 @@ router.get("/website/translations/status", crmAction("catalog.view"), ...adminOn
 
     res.json({ locales, pages, posts });
   } catch (e: unknown) {
-    const msg = e instanceof Error ? e.message : "Internal server error";
-    res.status(500).json({ error: msg });
+    res.status(500).json({ error: "WEBSITE_OPERATION_FAILED" });
   }
 });
 
@@ -2343,17 +2414,20 @@ router.put("/website/pages/:id/translations", crmAction("catalog.edit"), ...admi
     const [current] = await db.select().from(websitePagesTable).where(eq(websitePagesTable.id, pageId)).limit(1);
     if (!current) return void res.status(404).json({ error: "Not found" });
     const translationsJson = enrichWebsiteTranslationSeo(req.body.translations || {}, current.translationsJson, current.title);
-    const [page] = await db.update(websitePagesTable)
-      .set({ translationsJson, status: "draft", publishedAt: null })
-      .where(eq(websitePagesTable.id, pageId))
-      .returning();
+    const [page] = await db.transaction(async tx => {
+      await lockWriteActor(tx, req, ["catalog.edit"]);
+      return tx.update(websitePagesTable)
+        .set({ translationsJson, status: "draft", publishedAt: null })
+        .where(eq(websitePagesTable.id, pageId))
+        .returning()
+    });
     if (!page) return void res.status(404).json({ error: "Not found" });
     invalidatePublicCatalogRenderCache({ entityType: "page", entityId: page.id });
     invalidatePublicWebDiscoveryCache({ entityType: "page", entityId: page.id });
     res.json(page);
   } catch (e: unknown) {
-    const msg = e instanceof Error ? e.message : "Internal server error";
-    res.status(500).json({ error: msg });
+    if (e instanceof WriteAuthorityChanged) throw e;
+    res.status(500).json({ error: "WEBSITE_OPERATION_FAILED" });
   }
 });
 
@@ -2371,17 +2445,20 @@ router.put("/website/blog-posts/:id/translations", crmAction("catalog.edit"), ..
     const [previous]=await db.select().from(websiteBlogPostsTable).where(eq(websiteBlogPostsTable.id,Number(req.params.id)));
     if(!previous)return void res.status(404).json({error:'Not found'});
     const {stampBlogTranslations}=await import('../lib/blogRevision');
-    const [post] = await db.update(websiteBlogPostsTable)
-      .set({ translationsJson: stampBlogTranslations(previous,previous,req.body.translations || {}) })
-      .where(eq(websiteBlogPostsTable.id, Number(req.params.id)))
-      .returning();
+    const [post] = await db.transaction(async tx => {
+      await lockWriteActor(tx, req, ["catalog.edit"]);
+      return tx.update(websiteBlogPostsTable)
+        .set({ translationsJson: stampBlogTranslations(previous,previous,req.body.translations || {}) })
+        .where(eq(websiteBlogPostsTable.id, Number(req.params.id)))
+        .returning()
+    });
     if (!post) return void res.status(404).json({ error: "Not found" });
     invalidatePublicCatalogRenderCache({ entityType: "article", entityId: post.id });
     invalidatePublicWebDiscoveryCache({ entityType: "article", entityId: post.id });
     res.json(post);
   } catch (e: unknown) {
-    const msg = e instanceof Error ? e.message : "Internal server error";
-    res.status(500).json({ error: msg });
+    if (e instanceof WriteAuthorityChanged) throw e;
+    res.status(500).json({ error: "WEBSITE_OPERATION_FAILED" });
   }
 });
 

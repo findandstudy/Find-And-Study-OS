@@ -1,3 +1,4 @@
+import { lockWriteActor, WriteAuthorityChanged } from "../lib/writeAuthority";
 import { crmAction } from "../lib/auth";
 import {configurePipelineNotice} from "../lib/notifications/pipelineNoticeConfiguration";
 import {NOTICE_VARIABLES} from "../lib/notifications/pipelineNoticeContext";
@@ -396,18 +397,13 @@ router.get("/pipeline-stages/:entityType", crmAction("dashboard.view", "document
     .where(eq(pipelineStagesTable.entityType, entityType))
     .orderBy(asc(pipelineStagesTable.sortOrder));
 
-  if (stages.length === 0) {
-    const defaults = DEFAULT_STAGES[entityType];
-    if (defaults) {
-      await db.insert(pipelineStagesTable)
-        .values(defaults.map(d => ({ ...d, entityType })))
-        .onConflictDoNothing();
-      stages = await db
-        .select()
-        .from(pipelineStagesTable)
-        .where(eq(pipelineStagesTable.entityType, entityType))
-        .orderBy(asc(pipelineStagesTable.sortOrder));
-    }
+  // Read-only previews never seed persistent configuration. Only the guarded PUT saves stages.
+  if (!stages.length) {
+    const defaults = DEFAULT_STAGES[entityType] ?? [];
+    res.json(defaults.map((stage, index) => ({
+      ...stage, entityType, id: -(index + 1), completionTargetStageId: null, completionTargetStageKey: null,
+    })));
+    return;
   }
 
   const includeHidden = req.query.includeHidden === "1"
@@ -431,7 +427,7 @@ router.get("/pipeline-stages/:entityType", crmAction("dashboard.view", "document
   res.json(stages);
 });
 
-router.get("/pipeline-stages/:entityType/delivery-history", crmAction("dashboard.view", "documents.view", "applications.view"), requireAuth, requireRole(...ADMIN_ROLES), async (req, res): Promise<void> => {
+router.get("/pipeline-stages/:entityType/delivery-history", crmAction("dashboard.view", "documents.view", "applications.view"), requireAuth, requireRole("super_admin"), async (req, res): Promise<void> => {
   const kind = String(req.params.entityType);
   if (kind !== "lead" && kind !== "student" && kind !== "application") {
     res.status(400).json({ error: "Invalid entity type" });
@@ -664,6 +660,7 @@ router.put("/pipeline-stages/:entityType", crmAction("settings.edit"), requireAu
 
   try {
     const { rows: inserted, triggerStageReconciliation } = await db.transaction(async (tx) => {
+      await lockWriteActor(tx, req, ["settings.edit"]);
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('pipeline_stages_write:' || ${entityType}))`);
       if (entityType === "application") {
         await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('portal_automation_trigger_stages_v1'))`);
@@ -756,6 +753,7 @@ router.put("/pipeline-stages/:entityType", crmAction("settings.edit"), requireAu
             (settings.isEnabled || settings.autoProcessEnabled);
 
           if (removedKeys.length > 0 || automationDisabled) {
+          if (req.user!.role !== "super_admin") throw new WriteAuthorityChanged();
             await tx
               .update(portalAutomationSettingsTable)
               .set({
@@ -845,6 +843,7 @@ router.put("/pipeline-stages/:entityType", crmAction("settings.edit"), requireAu
       warnings,
     });
   } catch (err: any) {
+    if (err instanceof WriteAuthorityChanged) throw err;
     if (err instanceof ActionValidationError) {
       res.status(400).json({ error: err.message, code: "INVALID_ACTION" });
       return;

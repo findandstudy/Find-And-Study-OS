@@ -1,3 +1,4 @@
+import { lockWriteActor, WriteAuthorityChanged } from "../lib/writeAuthority";
 import { crmAction } from "../lib/auth";
 import { Router, type IRouter, type Request, type Response } from "express";
 import { db, websiteCollectionsTeamMembersTable, websiteCollectionsOfficesTable, auditLogsTable } from "@workspace/db";
@@ -87,6 +88,7 @@ router.post("/cms/team-members", crmAction("settings.edit"), ...adminOnly, async
     }
     const translations = boundedTranslations(translationsJson);
     const row = await db.transaction(async tx => {
+      await lockWriteActor(tx, req, ["settings.edit"]);
       const [created] = await tx.insert(websiteCollectionsTeamMembersTable).values({
       name: name.trim().slice(0, 200),
       title: boundedText(title, 300),
@@ -103,6 +105,7 @@ router.post("/cms/team-members", crmAction("settings.edit"), ...adminOnly, async
     });
     res.status(201).json(row);
   } catch (e: unknown) {
+    if (e instanceof WriteAuthorityChanged) throw e;
     sendCmsError(e, res);
   }
 });
@@ -127,6 +130,7 @@ router.patch("/cms/team-members/:id", crmAction("settings.edit"), ...adminOnly, 
     if (body.translationsJson !== undefined) updates.translationsJson = boundedTranslations(body.translationsJson);
     if (Object.keys(updates).length === 0) { res.status(400).json({ error: "No fields to update" }); return; }
     const row = await db.transaction(async tx => {
+      await lockWriteActor(tx, req, ["settings.edit"]);
       const [saved] = await tx.update(websiteCollectionsTeamMembersTable).set(updates).where(eq(websiteCollectionsTeamMembersTable.id, id)).returning();
       if (!saved) return null;
       await writeCmsAudit(tx, req, "cms.team_member.update", "website_collections_team_members", id, Object.keys(updates));
@@ -135,6 +139,7 @@ router.patch("/cms/team-members/:id", crmAction("settings.edit"), ...adminOnly, 
     if (!row) { res.status(404).json({ error: "Not found" }); return; }
     res.json(row);
   } catch (e: unknown) {
+    if (e instanceof WriteAuthorityChanged) throw e;
     sendCmsError(e, res);
   }
 });
@@ -144,6 +149,7 @@ router.delete("/cms/team-members/:id", crmAction("settings.edit"), ...adminOnly,
     const id = validId(req.params.id);
     if (!id) { res.status(400).json({ error: "Invalid id" }); return; }
     const row = await db.transaction(async tx => {
+      await lockWriteActor(tx, req, ["settings.edit"]);
       const [deleted] = await tx.delete(websiteCollectionsTeamMembersTable).where(eq(websiteCollectionsTeamMembersTable.id, id)).returning();
       if (!deleted) return null;
       await writeCmsAudit(tx, req, "cms.team_member.delete", "website_collections_team_members", id, ["deleted"]);
@@ -152,6 +158,7 @@ router.delete("/cms/team-members/:id", crmAction("settings.edit"), ...adminOnly,
     if (!row) { res.status(404).json({ error: "Not found" }); return; }
     res.json({ success: true });
   } catch (e: unknown) {
+    if (e instanceof WriteAuthorityChanged) throw e;
     sendCmsError(e, res);
   }
 });
@@ -192,6 +199,7 @@ router.post("/cms/offices", crmAction("settings.edit"), ...adminOnly, async (req
     }
     const translations = boundedTranslations(body.translationsJson);
     const row = await db.transaction(async tx => {
+      await lockWriteActor(tx, req, ["settings.edit"]);
       const [created] = await tx.insert(websiteCollectionsOfficesTable).values({
       name: String(body.name).trim().slice(0, 200),
       city: boundedText(body.city, 200),
@@ -210,6 +218,7 @@ router.post("/cms/offices", crmAction("settings.edit"), ...adminOnly, async (req
     });
     res.status(201).json(row);
   } catch (e: unknown) {
+    if (e instanceof WriteAuthorityChanged) throw e;
     sendCmsError(e, res);
   }
 });
@@ -236,6 +245,7 @@ router.patch("/cms/offices/:id", crmAction("settings.edit"), ...adminOnly, async
     if (body.translationsJson !== undefined) updates.translationsJson = boundedTranslations(body.translationsJson);
     if (Object.keys(updates).length === 0) { res.status(400).json({ error: "No fields to update" }); return; }
     const row = await db.transaction(async tx => {
+      await lockWriteActor(tx, req, ["settings.edit"]);
       const [saved] = await tx.update(websiteCollectionsOfficesTable).set(updates).where(eq(websiteCollectionsOfficesTable.id, id)).returning();
       if (!saved) return null;
       await writeCmsAudit(tx, req, "cms.office.update", "website_collections_offices", id, Object.keys(updates));
@@ -244,6 +254,7 @@ router.patch("/cms/offices/:id", crmAction("settings.edit"), ...adminOnly, async
     if (!row) { res.status(404).json({ error: "Not found" }); return; }
     res.json(row);
   } catch (e: unknown) {
+    if (e instanceof WriteAuthorityChanged) throw e;
     sendCmsError(e, res);
   }
 });
@@ -253,6 +264,7 @@ router.delete("/cms/offices/:id", crmAction("settings.edit"), ...adminOnly, asyn
     const id = validId(req.params.id);
     if (!id) { res.status(400).json({ error: "Invalid id" }); return; }
     const row = await db.transaction(async tx => {
+      await lockWriteActor(tx, req, ["settings.edit"]);
       const [deleted] = await tx.delete(websiteCollectionsOfficesTable).where(eq(websiteCollectionsOfficesTable.id, id)).returning();
       if (!deleted) return null;
       await writeCmsAudit(tx, req, "cms.office.delete", "website_collections_offices", id, ["deleted"]);
@@ -261,6 +273,7 @@ router.delete("/cms/offices/:id", crmAction("settings.edit"), ...adminOnly, asyn
     if (!row) { res.status(404).json({ error: "Not found" }); return; }
     res.json({ success: true });
   } catch (e: unknown) {
+    if (e instanceof WriteAuthorityChanged) throw e;
     sendCmsError(e, res);
   }
 });

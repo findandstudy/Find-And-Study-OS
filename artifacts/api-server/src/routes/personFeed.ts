@@ -1,12 +1,15 @@
 import { crmAction } from "../lib/auth";
-import { Router } from "express";
+import { Router, type Request } from "express";
 import { db, leadsTable, studentsTable, applicationsTable, notesTable, followUpsTable, auditLogsTable, usersTable, externalContactsTable } from "@workspace/db";
 import { and, eq, or, inArray, isNull, desc, lt, sql } from "drizzle-orm";
 import { z } from "zod";
 import { requireAuth, requireRole } from "../lib/auth";
 import { STAFF_ROLES, ADMIN_ROLES, AGENT_ROLES, isAgentRole, isStaffRole } from "../lib/roles";
-import { getAgentVisibleIds } from "../lib/agentVisibility";
-import { assertCanAccessStudent } from "../lib/studentAccess";
+import { lockWriteActor, WriteAuthorityChanged } from "../lib/writeAuthority";
+import { canAccessAssignedRecord } from "../lib/permissions";
+import { requireActiveBranch } from "../lib/branchAssignment";
+import { currentApplicationAgencyAuthority } from "../lib/applicationAgencyAuthority";
+import { lockAssignmentTarget } from "../lib/applicationWriteScope";
 import { feedBus, personKeys } from "../lib/feedBus";
 
 const router = Router();
@@ -76,30 +79,71 @@ async function resolvePersonIds(context: string, id: number): Promise<PersonIds 
 
 type AccessResult = { ok: true; isStaff: boolean } | { ok: false; status: number; error: string };
 
-async function checkPersonAccess(req: any, ids: PersonIds, context: string): Promise<AccessResult> {
-  const user = req.user!;
-  const staff = isStaffRole(user.role) || ["super_admin", "admin", "manager"].includes(user.role);
-  if (staff) return { ok: true, isStaff: true };
-
-  if (isAgentRole(user.role)) {
-    const visibleIds = await getAgentVisibleIds(user.id, user.role);
-    if (ids.studentId) {
-      const result = await assertCanAccessStudent(req, ids.studentId);
-      if (!result.ok) return { ok: false, status: result.status, error: result.error };
-      return { ok: true, isStaff: false };
-    }
-    if (ids.leadId) {
-      const [lead] = await db.select({ agentId: leadsTable.agentId })
-        .from(leadsTable).where(and(eq(leadsTable.id, ids.leadId), isNull(leadsTable.deletedAt)));
-      if (!lead || !lead.agentId || !visibleIds.includes(lead.agentId)) {
-        return { ok: false, status: 403, error: "Access denied" };
-      }
-      return { ok: true, isStaff: false };
-    }
-    return { ok: false, status: 403, error: "Access denied" };
+// A feed can span a converted lead, student and application. A caller must be able
+// to see each linked record. Re-read the exact links under the mutation lock.
+async function lockPersonFeed(tx: PersonFeedTransaction, req: Request, ids: PersonIds, context: string,
+  write = false, assignedTo?: number | null) {
+  const actor = req.user!;
+  const grants = await lockWriteActor(tx, req, [
+    ...(ids.leadId ? ["leads.view"] : []), ...(ids.studentId ? ["students.view"] : []),
+    ...(ids.applicationId ? ["applications.view"] : []),
+    ...(write ? [ids.studentId ? "students.edit" : "leads.edit"] : []),
+  ]);
+  const [student] = ids.studentId ? await tx.select({ origin: studentsTable.originLeadId,
+    branchId: studentsTable.branchId, agentId: studentsTable.agentId, assigned: studentsTable.assignedToId })
+    .from(studentsTable).where(and(eq(studentsTable.id, ids.studentId), isNull(studentsTable.deletedAt))).for("share") : [];
+  const [lead] = ids.leadId ? await tx.select({ converted: leadsTable.convertedStudentId,
+    branchId: leadsTable.branchId, agentId: leadsTable.agentId, assigned: leadsTable.assignedToId })
+    .from(leadsTable).where(and(eq(leadsTable.id, ids.leadId), isNull(leadsTable.deletedAt))).for("share") : [];
+  const [app] = ids.applicationId ? await tx.select({ studentId: applicationsTable.studentId,
+    branchId: applicationsTable.branchId, agentId: applicationsTable.agentId, assigned: applicationsTable.assignedToId })
+    .from(applicationsTable).where(and(eq(applicationsTable.id, ids.applicationId), isNull(applicationsTable.deletedAt))).for("share") : [];
+  const primary = student ?? lead;
+  if (!primary?.branchId || (ids.studentId && !student) || (ids.leadId && !lead) ||
+      (ids.applicationId && (!app || app.studentId !== ids.studentId)) ||
+      (context === "lead" ? lead?.converted !== ids.studentId : student?.origin !== ids.leadId) ||
+      (lead?.converted && lead.converted !== ids.studentId) || (student?.origin && student.origin !== ids.leadId)) {
+    throw new WriteAuthorityChanged();
   }
+  const branchId = await requireActiveBranch(tx, primary.branchId);
+  const isStaff = isStaffRole(actor.role);
+  if (isStaff) {
+    if (actor.role !== "super_admin" && actor.branchId !== branchId) throw new WriteAuthorityChanged();
+  } else {
+    if (!isAgentRole(actor.role) || !primary.agentId || !await currentApplicationAgencyAuthority(tx,
+        { ...actor, managingAgentId: actor.managingAgentId ?? null }, primary.agentId, branchId)) throw new WriteAuthorityChanged();
+  }
+  for (const entry of [student, lead, app]) {
+    if (!entry) continue;
+    if (entry.branchId !== branchId || entry.agentId !== primary.agentId ||
+        (isStaff && actor.role !== "super_admin" && !canAccessAssignedRecord(grants,
+          entry === app ? entry.assigned ?? student?.assigned ?? null : entry.assigned, actor.id))) throw new WriteAuthorityChanged();
+  }
+  if (assignedTo !== undefined && assignedTo !== actor.id) {
+    if (!isStaff || !grants.has("records.change_assigned")) throw new WriteAuthorityChanged();
+    await lockAssignmentTarget(tx, assignedTo, [{branchId}]);
+  }
+  return isStaff;
+}
 
-  return { ok: false, status: 403, error: "Access denied" };
+async function checkPersonAccess(req: Request, ids: PersonIds, context: string): Promise<AccessResult> {
+  try {
+    const isStaff = await db.transaction(tx => lockPersonFeed(tx, req, ids, context));
+    return { ok: true, isStaff };
+  } catch (error) {
+    if (error instanceof WriteAuthorityChanged || [403, 422].includes(Number((error as {status?: number})?.status)))
+      return { ok: false, status: 403, error: "Access denied" };
+    throw error;
+  }
+}
+
+function followUpScope(ids: PersonIds) {
+  return and(
+    ids.leadId ? or(isNull(followUpsTable.leadId), eq(followUpsTable.leadId, ids.leadId)) : isNull(followUpsTable.leadId),
+    ids.studentId ? or(isNull(followUpsTable.studentId), eq(followUpsTable.studentId, ids.studentId)) : isNull(followUpsTable.studentId),
+    or(ids.leadId ? eq(followUpsTable.leadId, ids.leadId) : undefined,
+       ids.studentId ? eq(followUpsTable.studentId, ids.studentId) : undefined),
+  );
 }
 
 function buildNotesConditions(ids: PersonIds) {
@@ -165,10 +209,7 @@ router.get("/persons/feed", crmAction("leads.view", "students.view"), requireAut
       updatedAt: followUpsTable.updatedAt,
     }).from(followUpsTable).where(
       and(
-        or(
-          ...(ids.leadId ? [eq(followUpsTable.leadId, ids.leadId)] : []),
-          ...(ids.studentId ? [eq(followUpsTable.studentId, ids.studentId)] : []),
-        ),
+        followUpScope(ids),
         ...(beforeDate ? [lt(followUpsTable.createdAt, beforeDate)] : []),
       )
     ).orderBy(desc(followUpsTable.createdAt)).limit(limit),
@@ -291,6 +332,7 @@ router.post("/persons/feed/notes", crmAction("leads.edit", "students.edit"), req
   const resourceId = (ids.studentId ?? ids.leadId)!;
 
   const note = await db.transaction(async (tx) => {
+    await lockPersonFeed(tx, req, ids, context, true);
     const [created] = await tx.insert(notesTable).values({
       content,
       authorId: req.user!.id,
@@ -338,7 +380,7 @@ router.delete("/persons/feed/notes/:noteId", crmAction("leads.edit", "students.e
 
   const contextOrConds = buildNotesConditions(ids);
   const [note] = await db.select().from(notesTable).where(
-    and(eq(notesTable.id, noteId), or(...contextOrConds)),
+    and(eq(notesTable.id, noteId), or(...contextOrConds), access.isStaff ? undefined : eq(notesTable.isInternal, false)),
   );
   if (!note) { res.status(404).json({ error: "Note not found" }); return; }
 
@@ -348,7 +390,8 @@ router.delete("/persons/feed/notes/:noteId", crmAction("leads.edit", "students.e
   }
 
   const deleted = await db.transaction(async (tx) => {
-    const removed = await tx.delete(notesTable).where(eq(notesTable.id, noteId)).returning({ id: notesTable.id });
+    await lockPersonFeed(tx, req, ids, context, true);
+    const removed = await tx.delete(notesTable).where(and(eq(notesTable.id, noteId), or(...contextOrConds), eq(notesTable.authorId, note.authorId!), access.isStaff ? undefined : eq(notesTable.isInternal, false))).returning({ id: notesTable.id });
     if (removed.length === 0) return false;
     await writePersonFeedAudit(tx, req, "delete_note", note.resourceType, note.resourceId, { noteId });
     return true;
@@ -383,6 +426,7 @@ router.post("/persons/feed/follow-ups", crmAction("leads.edit", "students.edit")
   const resourceType: "lead" | "student" = ids.studentId ? "student" : "lead";
 
   const fu = await db.transaction(async (tx) => {
+    await lockPersonFeed(tx, req, ids, context, true, bodyParsed.data.assignedToId);
     const [created] = await tx.insert(followUpsTable).values({
       leadId: ids.leadId,
       studentId: ids.studentId,
@@ -452,13 +496,10 @@ router.patch("/persons/feed/follow-ups/:fuId", crmAction("leads.edit", "students
   if (notes !== undefined) updates.notes = notes;
   if (assignedToId !== undefined) updates.assignedToId = assignedToId;
 
-  const fuContextConds = [
-    ...(ids.leadId ? [eq(followUpsTable.leadId, ids.leadId)] : []),
-    ...(ids.studentId ? [eq(followUpsTable.studentId, ids.studentId)] : []),
-  ];
   const updated = await db.transaction(async (tx) => {
+    await lockPersonFeed(tx, req, ids, context, true, bodyParsed.data.assignedToId);
     const [saved] = await tx.update(followUpsTable).set(updates as any).where(
-      and(eq(followUpsTable.id, fuId), fuContextConds.length > 0 ? or(...fuContextConds) : sql`false`),
+      and(eq(followUpsTable.id, fuId), followUpScope(ids)),
     ).returning();
     if (!saved) return null;
     await writePersonFeedAudit(
@@ -502,12 +543,21 @@ router.get("/persons/feed/stream", crmAction("leads.view", "students.view"), req
     try { res.write(`event: heartbeat\ndata: ${JSON.stringify({ ts: Date.now() })}\n\n`); } catch { /* ignore */ }
   }, 25000);
 
-  const handler = (event: { personKeys: string[]; action: string; itemId: number }) => {
+  const handler = async (event: { personKeys: string[]; action: string; itemId: number }) => {
     if (!event.personKeys.some(k => myKeys.has(k))) return;
     try {
+      const accessNow = await checkPersonAccess(req, ids, context);
+      if (!accessNow.ok || res.writableEnded) { cleanup(); return; }
+      if (!accessNow.isStaff && event.action.startsWith("note_")) {
+        // A deleted note no longer carries a visibility proof.
+        if (event.action === "note_deleted") return;
+        const [visible] = await db.select({id: notesTable.id}).from(notesTable).where(and(
+          eq(notesTable.id, event.itemId), eq(notesTable.isInternal, false), or(...buildNotesConditions(ids))));
+        if (!visible) return;
+      }
       res.write(`event: feed_update\n`);
       res.write(`data: ${JSON.stringify({ action: event.action, itemId: event.itemId })}\n\n`);
-    } catch { /* ignore */ }
+    } catch { cleanup(); }
   };
 
   const unsubscribe = feedBus.subscribe(handler);

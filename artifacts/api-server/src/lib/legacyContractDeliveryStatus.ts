@@ -17,6 +17,10 @@ export async function readLegacyContractDeliveryStatus(sessionId: number, agentI
       FROM public.signed_contract_deliveries d JOIN signed_contracts sc ON sc.id=d.signed_contract_id
       JOIN signing_sessions ss ON ss.id=d.signing_session_id AND ss.id=sc.signing_session_id
       WHERE d.signing_session_id=$1 AND ss.status='signed' AND ss.revoked_at IS NULL
+        AND ss.agent_id IS NOT DISTINCT FROM sc.agent_id
+        AND lower(btrim(ss.signer_email))=lower(btrim(sc.signer_email))
+        AND (ss.expected_email IS NULL OR lower(btrim(ss.expected_email))=lower(btrim(sc.signer_email)))
+        AND (ss.verified_email IS NULL OR lower(btrim(ss.verified_email))=lower(btrim(sc.signer_email)))
         AND ($2::integer IS NULL OR sc.agent_id=$2) LIMIT 2`, [sessionId, agentId ?? null]);
     const row = result.rows[0];
     if (result.rows.length !== 1 || !row) return unknown;

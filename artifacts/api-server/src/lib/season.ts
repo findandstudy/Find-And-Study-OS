@@ -30,21 +30,24 @@ export function normalizeYears(raw: unknown): YearDetail[] {
 }
 
 let cache: { ts: number; details: YearDetail[] } | null = null;
+let generation = 0;
 const TTL_MS = 30_000;
 
 type SeasonReader = Pick<typeof db, "select">;
 
 export async function getYearDetails(reader: SeasonReader = db): Promise<YearDetail[]> {
   const now = Date.now();
-  if (cache && now - cache.ts < TTL_MS) return cache.details;
+  if (reader === db && cache && now - cache.ts < TTL_MS) return structuredClone(cache.details);
+  const started = generation;
   const [row] = await reader.select({ availableYears: settingsTable.availableYears }).from(settingsTable);
   const details = normalizeYears(row?.availableYears ?? null);
   // Never cache settings from an uncommitted write transaction.
-  if (reader === db) cache = { ts: now, details };
+  if (reader === db && started === generation) cache = { ts: now, details: structuredClone(details) };
   return details;
 }
 
 export function invalidateSeasonCache() {
+  generation++;
   cache = null;
 }
 

@@ -1,4 +1,6 @@
+import { lockWriteActor } from "../lib/writeAuthority";
 import { crmAction } from "../lib/auth";
+import { isDisplayUrl } from "../lib/displayUrl";
 import { Router, type IRouter } from "express";
 import { db, quickLinksTable } from "@workspace/db";
 import { eq, and, asc, sql } from "drizzle-orm";
@@ -30,7 +32,7 @@ const logoUrlSchema = z
   .refine(
     // Root-relative path (`/...`) but NOT protocol-relative (`//host` would
     // resolve to an external origin), or an absolute http(s) URL.
-    v => (v.startsWith("/") && !v.startsWith("//")) || /^https?:\/\//i.test(v),
+    isDisplayUrl,
     { message: "logoUrl must be an absolute http(s) URL or a root-relative path" },
   )
   .optional()
@@ -38,7 +40,7 @@ const logoUrlSchema = z
 
 const createQuickLinkBodySchema = z.object({
   title: z.string().trim().min(1),
-  url: z.string().trim().min(1),
+  url: z.string().trim().min(1).refine(isDisplayUrl, "Invalid URL"),
   target: targetSchema,
   icon: z.string().trim().optional().nullable(),
   logoUrl: logoUrlSchema,
@@ -48,7 +50,7 @@ const createQuickLinkBodySchema = z.object({
 
 const patchQuickLinkBodySchema = z.object({
   title: z.string().trim().min(1).optional(),
-  url: z.string().trim().min(1).optional(),
+  url: z.string().trim().min(1).refine(isDisplayUrl, "Invalid URL").optional(),
   target: targetSchema.optional(),
   icon: z.string().trim().optional().nullable(),
   logoUrl: logoUrlSchema,
@@ -91,15 +93,18 @@ router.get("/quick-links/admin", crmAction("settings.view"), requireAuth, requir
 
 router.post("/quick-links", crmAction("settings.edit"), requireAuth, requireRole(...MANAGER_ROLES), validate({ body: createQuickLinkBodySchema }), async (req, res): Promise<void> => {
   const { title, url, icon, logoUrl, color, target, sortOrder } = getValidated<{ body: typeof createQuickLinkBodySchema }>(req).body;
-  const [link] = await db.insert(quickLinksTable).values({
-    title,
-    url,
-    icon: icon || null,
-    logoUrl: logoUrl || null,
-    color: color || null,
-    target,
-    sortOrder,
-  }).returning();
+  const [link] = await db.transaction(async tx => {
+    await lockWriteActor(tx, req, ["settings.edit"]);
+    return tx.insert(quickLinksTable).values({
+      title,
+      url,
+      icon: icon || null,
+      logoUrl: logoUrl || null,
+      color: color || null,
+      target,
+      sortOrder,
+    }).returning()
+  });
   res.status(201).json(link);
 });
 
@@ -112,7 +117,10 @@ router.patch("/quick-links/:id", crmAction("settings.edit"), requireAuth, requir
     if ((body as Record<string, unknown>)[key] !== undefined) updates[key] = (body as Record<string, unknown>)[key];
   }
   if (Object.keys(updates).length === 0) { res.status(400).json({ error: "No fields to update" }); return; }
-  const [updated] = await db.update(quickLinksTable).set(updates).where(eq(quickLinksTable.id, id)).returning();
+  const [updated] = await db.transaction(async tx => {
+    await lockWriteActor(tx, req, ["settings.edit"]);
+    return tx.update(quickLinksTable).set(updates).where(eq(quickLinksTable.id, id)).returning()
+  });
   if (!updated) { res.status(404).json({ error: "Quick link not found" }); return; }
   res.json(updated);
 });
@@ -120,7 +128,10 @@ router.patch("/quick-links/:id", crmAction("settings.edit"), requireAuth, requir
 router.delete("/quick-links/:id", crmAction("settings.edit"), requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
-  const [deleted] = await db.delete(quickLinksTable).where(eq(quickLinksTable.id, id)).returning();
+  const [deleted] = await db.transaction(async tx => {
+    await lockWriteActor(tx, req, ["settings.edit"]);
+    return tx.delete(quickLinksTable).where(eq(quickLinksTable.id, id)).returning()
+  });
   if (!deleted) { res.status(404).json({ error: "Quick link not found" }); return; }
   res.json({ success: true });
 });

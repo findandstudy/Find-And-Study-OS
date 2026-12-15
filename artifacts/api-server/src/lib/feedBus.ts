@@ -7,6 +7,16 @@ export interface FeedBusEvent {
   itemId: number;
 }
 
+export function isFeedEvent(value: unknown): value is FeedBusEvent {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const { personKeys: keys, itemId, action } = value as Partial<FeedBusEvent>;
+  return Object.keys(value).length === 3 && Number.isSafeInteger(itemId) && itemId! > 0 && itemId! <= 2147483647 &&
+    typeof action === "string" && ["note_added", "note_deleted", "followup_added", "followup_updated"].includes(action) &&
+    Array.isArray(keys) && keys.length > 0 && keys.length <= 2 &&
+    new Set(keys.map(k => typeof k === "string" ? k.split("_")[0] : "")).size === keys.length &&
+    keys.every(k => typeof k === "string" && /^(student|lead)_[1-9]\d{0,9}$/.test(k) && Number(k.split("_")[1]) <= 2147483647);
+}
+
 const CHANNEL = "feed_events";
 const RECONNECT_DELAY_MS = 1_000;
 
@@ -41,13 +51,16 @@ async function connectListenClient(): Promise<void> {
         if (msg.channel !== CHANNEL || !msg.payload) return;
         try {
           const event = JSON.parse(msg.payload) as FeedBusEvent;
-          localEmitter.emit("feed", event);
+          if (isFeedEvent(event)) localEmitter.emit("feed", event);
         } catch (err) {
-          console.error("[feedBus] failed to parse notification payload", err);
+          console.error("[feedBus] invalid payload");
         }
       };
 
+      let failed = false;
       const handleError = (err: Error) => {
+        if (failed) return;
+        failed = true;
         console.error("[feedBus] LISTEN client error, reconnecting", err);
         try {
           client.removeListener("notification", handleNotification);
@@ -56,13 +69,15 @@ async function connectListenClient(): Promise<void> {
         } catch {
           // ignore release errors
         }
-        listenClient = null;
+        if (listenClient === client) listenClient = null;
         scheduleReconnect();
       };
 
       client.on("notification", handleNotification);
       client.on("error", handleError);
-      await client.query(`LISTEN ${CHANNEL}`);
+      try { await client.query(`LISTEN ${CHANNEL}`); }
+      catch (error) { handleError(error as Error); return; }
+      if (failed) return;
       listenClient = client;
       console.log("[feedBus] LISTEN connection established");
     } finally {
@@ -79,6 +94,7 @@ export const feedBus = {
    *   {"personKeys":["lead_12345","student_67890"],"action":"note_added","itemId":999}
    */
   publish(event: FeedBusEvent): void {
+    if (!isFeedEvent(event)) return;
     const payload = JSON.stringify(event);
     pool
       .query("SELECT pg_notify($1, $2)", [CHANNEL, payload])
@@ -113,12 +129,13 @@ export const feedBus = {
       clearTimeout(reconnectTimer);
       reconnectTimer = null;
     }
+    await connecting?.catch(() => undefined);
     const client = listenClient;
     listenClient = null;
     if (!client) return;
     try {
       await client.query(`UNLISTEN ${CHANNEL}`);
-      client.release();
+      client.release(true);
       console.log("[feedBus] LISTEN connection released");
     } catch {
       try { client.release(true); } catch { /* ignore */ }

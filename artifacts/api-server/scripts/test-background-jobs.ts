@@ -125,6 +125,32 @@ test("only one scheduler set owns the advisory lock and ownership transfers afte
   await second.shutdown();
 });
 
+test("a lost connection drains late starters exactly once and discards the client", async () => {
+  const { EventEmitter } = await import("node:events");
+  const released: boolean[] = [];
+  const client = Object.assign(new EventEmitter(), {
+    query: async <T>() => ({rows: [{locked: true} as T]}),
+    release: (destroy = false) => { released.push(destroy); },
+  });
+  const timers = fakeTimers();
+  let finish!: (stop: () => void) => void;
+  const wait = new Promise<() => void>(resolve => { finish = resolve; });
+  let stops = 0;
+  const coordinator = new BackgroundJobCoordinator({connect: async () => client},
+    [{name:"test", offsetMs:1, start: () => wait}], timers.schedule, timers.cancel);
+  assert.deepEqual(await Promise.all([coordinator.start(true), coordinator.start(true)]), [true, false]);
+  for (const timer of timers.pending) timer.callback();
+  await new Promise(resolve => setImmediate(resolve));
+  client.emit("end");
+  assert.deepEqual(released, []);
+  finish(() => { stops++; });
+  await Promise.all([coordinator.shutdown(), coordinator.shutdown()]);
+  assert.deepEqual(released, [true]);
+  assert.equal(stops, 1);
+  assert.equal(client.listenerCount("error"), 0);
+  assert.equal(await coordinator.start(true), false);
+});
+
 test("shutdown clears pending starts before releasing the lock", async () => {
   const database = new FakeAdvisoryDatabase();
   const timers = fakeTimers();

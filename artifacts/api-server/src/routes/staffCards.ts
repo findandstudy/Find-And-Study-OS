@@ -1,3 +1,4 @@
+import { requireActiveBranch } from "../lib/branchAssignment";
 import { crmAction } from "../lib/auth";
 import { financeBranch, ledgerScope, newLedgerScope } from "../lib/financeBranchScope";
 import { sparsePartial } from "../lib/zodPatch";
@@ -48,6 +49,48 @@ const STAFF_CARD_ADMINS = ["super_admin", "admin"];
 const requireStaffCardAdmin = requireRole(...STAFF_CARD_ADMINS);
 
 type StaffCardTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+const staffFields = {
+  id: usersTable.id,
+  email: usersTable.email,
+  firstName: usersTable.firstName,
+  lastName: usersTable.lastName,
+  role: usersTable.role,
+  avatarUrl: usersTable.avatarUrl,
+  isActive: usersTable.isActive,
+  locationCountry: usersTable.locationCountry,
+  locationCity: usersTable.locationCity,
+  timezone: usersTable.timezone,
+  createdAt: usersTable.createdAt,
+  phone: usersTable.phone,
+  startDate: usersTable.startDate,
+  homeAddress: usersTable.homeAddress,
+  emergencyContactName: usersTable.emergencyContactName,
+  emergencyContactPhone: usersTable.emergencyContactPhone,
+  branchId: usersTable.branchId,
+};
+
+function staffScope(req: Request) {
+  const roles = ["admin", "manager", "staff", "consultant", "editor", "accountant"];
+  if (req.user!.role === "super_admin") roles.push("super_admin");
+  return and(isNull(usersTable.deletedAt), inArray(usersTable.role, roles),
+    financeBranch(req.user!, usersTable.branchId))!;
+}
+
+async function lockStaffTarget(tx: StaffCardTransaction, req: Request, userId: number, required: string[] = ["users.edit"]) {
+  const grants = await lockWriteActor(tx, req, required);
+  const [target] = await tx.select({ branchId: usersTable.branchId, isActive: usersTable.isActive, role: usersTable.role })
+    .from(usersTable).where(and(eq(usersTable.id, userId), staffScope(req))).for("update");
+  if (!target) throw new WriteAuthorityChanged();
+  return { target, grants };
+}
+
+async function checkStaffTarget(req: Request, userId: number, res: Response) {
+  if (!parsePositiveRouteId(req.params.userId)) { res.status(400).json({error: "Invalid user id"}); return false; }
+  const [target] = await db.select({id: usersTable.id}).from(usersTable)
+    .where(and(eq(usersTable.id, userId), staffScope(req)));
+  if (!target) { res.status(404).json({error: "User not found"}); return false; }
+  return true;
+}
 
 async function writeStaffCardAudit(
   tx: StaffCardTransaction,
@@ -105,10 +148,7 @@ async function prepareStaffDocumentUpload(input: {
 // ─────────────────────────────────────────────────────────────────────────────
 router.get("/staff-cards", crmAction("users.view"), requireAuth, requireStaffCardAdmin, async (req, res): Promise<void> => {
   const { search, role } = req.query as Record<string, string>;
-  const conditions = [
-    isNull(usersTable.deletedAt),
-    inArray(usersTable.role, ["super_admin", "admin", "manager", "staff", "consultant", "editor", "accountant"]),
-  ];
+  const conditions = [staffScope(req)];
   if (role) conditions.push(eq(usersTable.role, role));
   if (search) {
     conditions.push(
@@ -177,12 +217,11 @@ router.get("/staff-cards/me/revenue-month", crmAction("session.self"), requireAu
 });
 
 router.get("/staff-cards/:userId", crmAction("users.view"), requireAuth, requireStaffCardAdmin, async (req, res): Promise<void> => {
-  const userId = parseInt(String(req.params.userId), 10);
-  if (Number.isNaN(userId)) { res.status(400).json({ error: "Invalid user id" }); return; }
-
-  const [user] = await db.select().from(usersTable).where(eq(usersTable.id, userId));
-  if (!user) { res.status(404).json({ error: "User not found" }); return; }
-  const { passwordHash: _ph, replitId: _ri, passwordResetToken: _prt, emailVerificationToken: _evt, ...safeUser } = user;
+  const userId = parsePositiveRouteId(req.params.userId);
+  if (!userId) { res.status(400).json({ error: "Invalid user id" }); return; }
+  const [safeUser] = await db.select(staffFields).from(usersTable)
+    .where(and(eq(usersTable.id, userId), staffScope(req)));
+  if (!safeUser) { res.status(404).json({ error: "User not found" }); return; }
 
   const schedules = await db.select().from(staffWorkSchedulesTable)
     .where(eq(staffWorkSchedulesTable.userId, userId))
@@ -194,7 +233,7 @@ router.get("/staff-cards/:userId", crmAction("users.view"), requireAuth, require
   const countries = await db.select().from(staffCountriesTable)
     .where(eq(staffCountriesTable.userId, userId));
 
-  const documents = await db.select({
+  const documents = await userHasPermission(req.user!, "documents.view") ? await db.select({
     id: staffDocumentsTable.id,
     docType: staffDocumentsTable.docType,
     filename: staffDocumentsTable.filename,
@@ -205,9 +244,9 @@ router.get("/staff-cards/:userId", crmAction("users.view"), requireAuth, require
   })
     .from(staffDocumentsTable)
     .where(and(eq(staffDocumentsTable.userId, userId), isNull(staffDocumentsTable.deletedAt)))
-    .orderBy(desc(staffDocumentsTable.uploadedAt));
+    .orderBy(desc(staffDocumentsTable.uploadedAt)) : [];
 
-  const assignedAgents = await db.select({
+  const assignedAgents = await userHasPermission(req.user!, "agents.view") ? await db.select({
     id: agentsTable.id,
     firstName: agentsTable.firstName,
     lastName: agentsTable.lastName,
@@ -221,9 +260,9 @@ router.get("/staff-cards/:userId", crmAction("users.view"), requireAuth, require
     .innerJoin(agentsTable, eq(agencyAssignedStaffTable.agentId, agentsTable.id))
     .where(and(eq(agencyAssignedStaffTable.userId, userId), isNull(agentsTable.deletedAt), validAgencyStaff(agentsTable.id, userId),
       req.user!.role === "super_admin" ? undefined : validAgencyStaff(agentsTable.id, req.user!.id)))
-    .orderBy(agentsTable.companyName);
+    .orderBy(agentsTable.companyName) : [];
 
-  const assignedStudents = await db.select({
+  const assignedStudents = await userHasPermission(req.user!, "students.view") ? await db.select({
     id: studentsTable.id,
     firstName: studentsTable.firstName,
     lastName: studentsTable.lastName,
@@ -233,11 +272,11 @@ router.get("/staff-cards/:userId", crmAction("users.view"), requireAuth, require
   })
     .from(studentsTable)
     .where(and(financeBranch(req.user!, studentsTable.branchId), eq(studentsTable.assignedToId, userId), isNull(studentsTable.deletedAt)))
-    .orderBy(studentsTable.firstName);
+    .orderBy(studentsTable.firstName) : [];
 
-  const salaryPayments = await db.select().from(staffSalaryPaymentsTable)
+  const salaryPayments = await userHasPermission(req.user!, "finance.view") ? await db.select().from(staffSalaryPaymentsTable)
     .where(eq(staffSalaryPaymentsTable.userId, userId))
-    .orderBy(desc(staffSalaryPaymentsTable.payDate));
+    .orderBy(desc(staffSalaryPaymentsTable.payDate)) : [];
 
   const seeCommissions = await userHasPermission(req.user!, "finance.view") &&
     await userHasPermission(req.user!, "finance.commissions_view");
@@ -302,7 +341,12 @@ router.put("/staff-cards/:userId/profile", crmAction("users.edit"), requireAuth,
   const updates = parsed.data;
   if (Object.keys(updates).length === 0) { res.status(400).json({ error: "No fields" }); return; }
   const u = await db.transaction(async (tx) => {
-    const [updated] = await tx.update(usersTable).set(updates).where(eq(usersTable.id, userId)).returning();
+    const { target } = await lockStaffTarget(tx, req, userId);
+    if (updates.isActive !== undefined && updates.isActive !== target.isActive &&
+        (userId === req.user!.id || target.role === "super_admin" || target.role === "admin")) {
+      throw new WriteAuthorityChanged();
+    }
+    const [updated] = await tx.update(usersTable).set(updates).where(eq(usersTable.id, userId)).returning({id: usersTable.id});
     if (!updated) return null;
     await writeStaffCardAudit(tx, req, "staff_card.profile.update", userId, { fields: Object.keys(updates).sort() });
     return updated;
@@ -342,6 +386,7 @@ router.put("/staff-cards/:userId/schedule", crmAction("users.edit"), requireAuth
     }
   }
   await db.transaction(async (tx) => {
+    await lockStaffTarget(tx, req, userId);
     await tx.delete(staffWorkSchedulesTable).where(eq(staffWorkSchedulesTable.userId, userId));
     if (parsed.data.entries.length > 0) {
       await tx.insert(staffWorkSchedulesTable).values(
@@ -367,6 +412,7 @@ router.put("/staff-cards/:userId/languages", crmAction("users.edit"), requireAut
   }).safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ error: "Invalid body" }); return; }
   await db.transaction(async (tx) => {
+    await lockStaffTarget(tx, req, userId);
     await tx.delete(staffLanguagesTable).where(eq(staffLanguagesTable.userId, userId));
     if (parsed.data.languages.length > 0) {
       await tx.insert(staffLanguagesTable).values(
@@ -383,6 +429,7 @@ router.put("/staff-cards/:userId/languages", crmAction("users.edit"), requireAut
 // ─────────────────────────────────────────────────────────────────────────────
 router.get("/staff-cards/:userId/countries", crmAction("users.view"), requireAuth, requireStaffCardAdmin, async (req, res): Promise<void> => {
   const userId = parseInt(String(req.params.userId), 10);
+  if (!await checkStaffTarget(req, userId, res)) return;
   if (Number.isNaN(userId)) { res.status(400).json({ error: "Invalid user id" }); return; }
   const rows = await db.select({ country: staffCountriesTable.country }).from(staffCountriesTable)
     .where(eq(staffCountriesTable.userId, userId));
@@ -398,6 +445,7 @@ router.put("/staff-cards/:userId/countries", crmAction("users.edit"), requireAut
   if (!parsed.success) { res.status(400).json({ error: "Invalid body" }); return; }
   const deduped = Array.from(new Set(parsed.data.countries));
   await db.transaction(async (tx) => {
+    await lockStaffTarget(tx, req, userId);
     await tx.delete(staffCountriesTable).where(eq(staffCountriesTable.userId, userId));
     if (deduped.length > 0) {
       await tx.insert(staffCountriesTable).values(
@@ -425,6 +473,7 @@ const documentRegisterSchema = z.object({
 
 router.post("/staff-cards/:userId/documents", crmAction("users.edit"), requireAuth, requireStaffCardAdmin, async (req, res): Promise<void> => {
   const userId = parseInt(String(req.params.userId), 10);
+  if (!await checkStaffTarget(req, userId, res)) return;
   const parsed = documentRegisterSchema.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ error: "Invalid body" }); return; }
   const { docType, filename, objectPath, sizeBytes, mimeType } = parsed.data;
@@ -477,6 +526,7 @@ router.post("/staff-cards/:userId/documents", crmAction("users.edit"), requireAu
   let doc: typeof staffDocumentsTable.$inferSelect;
   try {
     doc = await db.transaction(async (tx) => {
+      await lockStaffTarget(tx, req, userId, ["users.edit", "documents.upload"]);
       if (!await consumeFinalizedUploadGrantInDrizzle(tx, {
         objectPath,
         uploadedBy: req.user!.id,
@@ -516,7 +566,11 @@ router.delete("/staff-cards/:userId/documents/:docId", crmAction("users.edit"), 
     .where(and(eq(staffDocumentsTable.id, docId), eq(staffDocumentsTable.userId, userId), isNull(staffDocumentsTable.deletedAt)));
   if (!doc) { res.status(404).json({ error: "Document not found" }); return; }
   await db.transaction(async (tx) => {
-    await tx.update(staffDocumentsTable).set({ deletedAt: sql`now()` }).where(eq(staffDocumentsTable.id, docId));
+    await lockStaffTarget(tx, req, userId, ["users.edit", "documents.delete"]);
+    const [removed] = await tx.update(staffDocumentsTable).set({ deletedAt: sql`now()` })
+      .where(and(eq(staffDocumentsTable.id, docId), eq(staffDocumentsTable.userId, userId), isNull(staffDocumentsTable.deletedAt)))
+      .returning({ id: staffDocumentsTable.id });
+    if (!removed) throw new WriteAuthorityChanged();
     await writeStaffCardAudit(tx, req, "staff_card.document.delete", userId, { docId, docType: doc.docType });
   });
   res.sendStatus(204);
@@ -524,6 +578,8 @@ router.delete("/staff-cards/:userId/documents/:docId", crmAction("users.edit"), 
 
 router.get("/staff-cards/:userId/documents/:docId/download", crmAction("users.view"), requireAuth, requireStaffCardAdmin, async (req: Request, res: Response): Promise<void> => {
   const userId = parseInt(String(req.params.userId), 10);
+  if (!await checkStaffTarget(req, userId, res)) return;
+  if (!await userHasPermission(req.user!, "documents.view") || !await userHasPermission(req.user!, "documents.download")) { res.sendStatus(403); return; }
   const docId = parseInt(String(req.params.docId), 10);
   const [doc] = await db.select().from(staffDocumentsTable)
     .where(and(eq(staffDocumentsTable.id, docId), eq(staffDocumentsTable.userId, userId), isNull(staffDocumentsTable.deletedAt)));
@@ -553,7 +609,7 @@ router.post("/staff-cards/:userId/assigned-agents", crmAction("users.edit"), req
   if (!parsed.success) { res.status(400).json({ error: "Invalid body" }); return; }
   const { agentId, isPrimary } = parsed.data;
   await db.transaction(async (tx) => {
-    await lockWriteActor(tx, req, ["agents.edit"]);
+    await lockStaffTarget(tx, req, userId, ["users.edit", "agents.edit"]);
     const branches = await lockAgencyAssignmentTarget(tx, agentId, req.user!);
     if (!branches) throw new WriteAuthorityChanged();
     await lockAgencyStaff(tx, [userId], branches);
@@ -573,7 +629,7 @@ router.delete("/staff-cards/:userId/assigned-agents/:agentId", crmAction("users.
   const agentId = parsePositiveRouteId(req.params.agentId);
   if (!userId || !agentId) { res.status(400).json({ error: "Invalid id" }); return; }
   await db.transaction(async (tx) => {
-    await lockWriteActor(tx, req, ["agents.edit"]);
+    await lockStaffTarget(tx, req, userId, ["users.edit", "agents.edit"]);
     const branches = await lockAgencyAssignmentTarget(tx, agentId, req.user!);
     if (!branches) throw new WriteAuthorityChanged();
     if (req.user!.role !== "super_admin") await lockAgencyStaff(tx, [userId], branches);
@@ -598,10 +654,13 @@ router.post("/staff-cards/:userId/assigned-students", crmAction("users.edit"), r
   const parsed = z.object({ studentId: z.number().int().positive() }).safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ error: "Invalid body" }); return; }
   const { studentId } = parsed.data;
-  const canCascadeAdd = await userHasPermission({ id: req.user!.id, role: req.user!.role }, "records.cascade_assignment");
   const updated = await db.transaction(async (tx) => {
+    const { grants, target } = await lockStaffTarget(tx, req, userId, ["users.edit", "students.view", "records.change_assigned"]);
+    if (!target.isActive) throw new WriteAuthorityChanged();
+    const branchId = await requireActiveBranch(tx, target.branchId);
+    const canCascadeAdd = grants.has("records.cascade_assignment");
     const [student] = await tx.update(studentsTable).set({ assignedToId: userId })
-      .where(eq(studentsTable.id, studentId)).returning();
+      .where(and(eq(studentsTable.id, studentId), eq(studentsTable.branchId, branchId), isNull(studentsTable.deletedAt))).returning();
     if (!student) return null;
     if (canCascadeAdd) {
       await cascadeStudentAssignment({
@@ -624,10 +683,12 @@ router.delete("/staff-cards/:userId/assigned-students/:studentId", crmAction("us
   const userId = parsePositiveRouteId(req.params.userId);
   const studentId = parsePositiveRouteId(req.params.studentId);
   if (!userId || !studentId) { res.status(400).json({ error: "Invalid id" }); return; }
-  const canCascadeRemove = await userHasPermission({ id: req.user!.id, role: req.user!.role }, "records.cascade_assignment");
   await db.transaction(async (tx) => {
+    const { grants, target } = await lockStaffTarget(tx, req, userId, ["users.edit", "students.view", "records.change_assigned"]);
+    const branchId = await requireActiveBranch(tx, target.branchId);
+    const canCascadeRemove = grants.has("records.cascade_assignment");
     const [student] = await tx.update(studentsTable).set({ assignedToId: null })
-      .where(and(eq(studentsTable.id, studentId), eq(studentsTable.assignedToId, userId)))
+      .where(and(eq(studentsTable.branchId, branchId), isNull(studentsTable.deletedAt), eq(studentsTable.id, studentId), eq(studentsTable.assignedToId, userId)))
       .returning({ id: studentsTable.id });
     if (!student) return false;
     if (canCascadeRemove) {
@@ -665,6 +726,7 @@ router.post("/staff-cards/:userId/salary-payments", crmAction("finance.view"), r
   if (!parsed.success) { res.status(400).json({ error: parsed.error.issues[0]?.message || "Invalid body" }); return; }
   const d = parsed.data;
   const row = await db.transaction(async (tx) => {
+    await lockStaffTarget(tx, req, userId, ["users.edit", "finance.view"]);
     const [created] = await tx.insert(staffSalaryPaymentsTable).values({
       userId,
       amount: String(d.amount),
@@ -708,6 +770,7 @@ router.post("/staff-cards/:userId/salary-payments/bulk", crmAction("finance.view
     return { userId, amount: String(amount), currency: currency.toUpperCase(), period, payDate: d, status: "pending" as const, notes: notes || null, createdBy: req.user!.id };
   });
   const created = await db.transaction(async (tx) => {
+    await lockStaffTarget(tx, req, userId, ["users.edit", "finance.view"]);
     const inserted = await tx.insert(staffSalaryPaymentsTable).values(rows).returning();
     await writeStaffCardAudit(tx, req, "staff_card.salary.bulk_create", userId, {
       count: inserted.length,
@@ -736,6 +799,7 @@ router.patch("/staff-cards/:userId/salary-payments/:id", crmAction("finance.view
   if (d.notes !== undefined) updates.notes = d.notes;
   if (Object.keys(updates).length === 0) { res.status(400).json({ error: "No fields" }); return; }
   const row = await db.transaction(async (tx) => {
+    await lockStaffTarget(tx, req, userId, ["users.edit", "finance.view"]);
     const [updated] = await tx.update(staffSalaryPaymentsTable).set(updates)
       .where(and(eq(staffSalaryPaymentsTable.id, id), eq(staffSalaryPaymentsTable.userId, userId)))
       .returning();
@@ -755,6 +819,7 @@ router.delete("/staff-cards/:userId/salary-payments/:id", crmAction("finance.vie
   const id = parsePositiveRouteId(req.params.id);
   if (userId === null || id === null) { res.status(400).json({ error: "Invalid id" }); return; }
   await db.transaction(async (tx) => {
+    await lockStaffTarget(tx, req, userId, ["users.edit", "finance.view"]);
     const [deleted] = await tx.delete(staffSalaryPaymentsTable)
       .where(and(eq(staffSalaryPaymentsTable.id, id), eq(staffSalaryPaymentsTable.userId, userId)))
       .returning({ id: staffSalaryPaymentsTable.id });
@@ -784,7 +849,7 @@ router.post("/staff-cards/:userId/commissions", crmAction("finance.view"), requi
   if (!parsed.success) { res.status(400).json({ error: parsed.error.issues[0]?.message || "Invalid body" }); return; }
   const d = parsed.data;
   const row = await db.transaction(async (tx) => {
-    await lockWriteActor(tx, req, ["finance.view", "finance.commissions_view", "finance.commissions_manage"]);
+    await lockStaffTarget(tx, req, userId, ["finance.view", "finance.commissions_view", "finance.commissions_manage"]);
     const access = await tx.execute(sql`select 1 where ${newLedgerScope(req.user!, { ...d, staffUserId: userId })}`);
     if (!access.rows.length) throw new WriteAuthorityChanged();
     const [created] = await tx.insert(staffCommissionsTable).values({
@@ -828,7 +893,7 @@ router.patch("/staff-cards/:userId/commissions/:id", crmAction("finance.view"), 
   if (d.notes !== undefined) updates.notes = d.notes;
   if (Object.keys(updates).length === 0) { res.status(400).json({ error: "No fields" }); return; }
   const row = await db.transaction(async (tx) => {
-    await lockWriteActor(tx, req, ["finance.view", "finance.commissions_view", "finance.commissions_manage"]);
+    await lockStaffTarget(tx, req, userId, ["finance.view", "finance.commissions_view", "finance.commissions_manage"]);
     const [current] = await tx.select().from(staffCommissionsTable)
       .where(and(eq(staffCommissionsTable.id, id), eq(staffCommissionsTable.userId, userId),
         ledgerScope(req.user!, staffCommissionsTable, true))).for("update");
@@ -854,7 +919,7 @@ router.delete("/staff-cards/:userId/commissions/:id", crmAction("finance.view"),
   const id = parsePositiveRouteId(req.params.id);
   if (userId === null || id === null) { res.status(400).json({ error: "Invalid id" }); return; }
   await db.transaction(async (tx) => {
-    await lockWriteActor(tx, req, ["finance.view", "finance.commissions_view", "finance.commissions_manage"]);
+    await lockStaffTarget(tx, req, userId, ["finance.view", "finance.commissions_view", "finance.commissions_manage"]);
     const [deleted] = await tx.delete(staffCommissionsTable)
       .where(and(ledgerScope(req.user!, staffCommissionsTable, true), eq(staffCommissionsTable.id, id), eq(staffCommissionsTable.userId, userId)))
       .returning({ id: staffCommissionsTable.id });
@@ -902,6 +967,7 @@ function tzWeekday(date: Date, tz: string): number {
 
 router.get("/staff-cards/:userId/activity", crmAction("users.view"), requireAuth, requireStaffCardAdmin, async (req, res): Promise<void> => {
   const userId = parseInt(String(req.params.userId), 10);
+  if (!await checkStaffTarget(req, userId, res)) return;
   if (Number.isNaN(userId)) { res.status(400).json({ error: "Invalid user id" }); return; }
   const range = ((req.query.range as string) || "weekly").toLowerCase();
 

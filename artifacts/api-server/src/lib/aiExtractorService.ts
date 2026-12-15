@@ -172,24 +172,27 @@ export async function recordExtractorRun(input: {
   triggeredBy?: number | null;
 }): Promise<void> {
   if (!input.extractorId || input.extractorId <= 0) return; // skip fallback runs
+  const counter = (n: number | null | undefined) => Number.isSafeInteger(n) && n! >= 0 && n! <= 2147483647 ? n! : null;
+  const label = (s: string | null) => s && /^[\w.:/-]{1,96}$/.test(s) ? s : null;
   try {
     await db.insert(aiExtractorRunsTable).values({
       extractorId: input.extractorId,
-      scope: input.scope,
-      documentCount: input.documentCount,
-      documentTypes: input.documentTypes ?? [],
-      model: input.model,
-      promptTokens: input.promptTokens ?? null,
-      completionTokens: input.completionTokens ?? null,
-      latencyMs: input.latencyMs ?? null,
+      scope: label(input.scope) ?? "unknown",
+      documentCount: counter(input.documentCount) ?? 0,
+      documentTypes: (input.documentTypes ?? []).filter(key => /^[a-z0-9_-]{1,64}$/i.test(key)).slice(0, 64),
+      model: label(input.model),
+      promptTokens: counter(input.promptTokens),
+      completionTokens: counter(input.completionTokens),
+      latencyMs: counter(input.latencyMs),
       status: input.status,
-      errorMessage: input.errorMessage ?? null,
-      extractedPayload: (input.extractedPayload as any) ?? null,
-      triggeredBy: input.triggeredBy ?? null,
+      // Telemetry never stores OCR output, model responses or exception details.
+      errorMessage: input.status === "error" ? "EXTRACTION_FAILED" : null,
+      extractedPayload: null,
+      triggeredBy: counter(input.triggeredBy) || null,
     });
   } catch (e) {
     // run logging must never block extraction
-    console.error("[aiExtractorService] failed to record run", e);
+    console.error("[aiExtractorService] failed to record run");
   }
 }
 

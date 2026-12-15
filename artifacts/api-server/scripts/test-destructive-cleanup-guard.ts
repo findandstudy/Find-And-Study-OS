@@ -67,13 +67,18 @@ test("manual cleanup requires the exact destructive cleanup flag before DB acces
   assert.match(allowed.stderr, /DATABASE_URL not set/);
 });
 
-test("runtime cleanup has an independent exact-match production guard", () => {
-  assert.match(
-    runtimeCleanupSource,
-    /process\.env\[CLEANUP_FLAG\] !== "true"/,
-  );
-  assert.match(runtimeCleanupSource, /process\.env\.NODE_ENV === "production"/);
-  assert.match(runtimeCleanupSource, /throw new Error\(message\)/);
+test("even an exact flag cannot enable runtime cleanup in any environment", async () => {
+  const {runDataCleanupOnce} = await import("../src/lib/dataCleanup.js");
+  const before = process.env.ALLOW_DESTRUCTIVE_DATA_CLEANUP;
+  try {
+    delete process.env.ALLOW_DESTRUCTIVE_DATA_CLEANUP;
+    await runDataCleanupOnce();
+    process.env.ALLOW_DESTRUCTIVE_DATA_CLEANUP = "true";
+    await assert.rejects(runDataCleanupOnce(), /cleanup is disabled/);
+  } finally {
+    if (before === undefined) delete process.env.ALLOW_DESTRUCTIVE_DATA_CLEANUP;
+    else process.env.ALLOW_DESTRUCTIVE_DATA_CLEANUP = before;
+  }
 });
 
 test("API boot and deployment never invoke destructive cleanup automatically", () => {
@@ -84,9 +89,10 @@ test("API boot and deployment never invoke destructive cleanup automatically", (
   assert.doesNotMatch(postMergeScriptSource, /sync-assignment-backfill/);
 });
 
-test("both cleanup implementations retain the shared explicit flag contract", () => {
+test("manual cleanup requires the flag and no runtime cleanup can touch storage", () => {
   assert.match(cleanupScriptSource, /ALLOW_DESTRUCTIVE_DATA_CLEANUP/);
   assert.match(runtimeCleanupSource, /ALLOW_DESTRUCTIVE_DATA_CLEANUP/);
+  assert.doesNotMatch(runtimeCleanupSource, /\b(?:import|require|TRUNCATE|DELETE|DROP|query|execute|connect)\b/i);
   assert.match(embedDuplicateCleanupSource, /ALLOW_DESTRUCTIVE_DATA_CLEANUP/);
   assert.match(publicLeadCleanupSource, /ALLOW_DESTRUCTIVE_DATA_CLEANUP/);
   assert.match(assignmentBackfillSource, /ALLOW_ASSIGNMENT_BACKFILL/);

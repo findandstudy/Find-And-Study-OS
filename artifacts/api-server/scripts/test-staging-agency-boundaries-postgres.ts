@@ -64,6 +64,60 @@ test("staging access boundaries with disposable organisations and sessions", asy
     {...person(),agentId:first.id,branchId:away.id},
     {...person(),branchId:local.id},
   ]).returning();
+  await t.test("staff cards keep other branches, non-staff, account secrets and revoked writes out",async()=>{
+    const lead=await actor("admin"), worker=await actor("staff"), remote=await actor("staff");
+    await db.update(usersTable).set({branchId:away.id}).where(eq(usersTable.id,remote.id));
+    const path="/staff-cards/"+worker.id;
+    const view=await request(lead,path);
+    assert.equal(view.status,200);
+    assert.equal(view.data.user.id,worker.id);
+    for (const key of ["passwordHash","permissionOverrides","totpSecret","passwordResetToken"]) assert.equal(key in view.data.user,false);
+    for (const id of [remote.id,first.owner.id]) {
+      assert.equal((await request(lead,"/staff-cards/"+id)).status,404);
+      assert.equal((await request(lead,"/staff-cards/"+id+"/countries")).status,404);
+      assert.equal((await request(lead,"/staff-cards/"+id+"/profile","PUT",{firstName:"No"})).status,403);
+    }
+    assert.equal((await request(lead,path+"/profile","PUT",{firstName:"Allowed"})).status,200);
+    assert.equal((await request(lead,path+"/assigned-students","POST",{studentId:foreign.id})).status,404);
+    await db.update(usersTable).set({permissionOverrides:{"users.edit":false}}).where(eq(usersTable.id,lead.id));
+    assert.equal((await request(lead,path+"/profile","PUT",{firstName:"No"})).status,403);
+    assert.equal((await db.select().from(usersTable).where(eq(usersTable.id,worker.id)))[0].firstName,"Allowed");
+  });
+  await t.test("person history checks current branch, assignment and agent for notes and follow-ups",async()=>{
+    const own = await actor("staff");
+    const [record] = await db.insert(studentsTable).values({...person(),branchId:local.id,assignedToId:own.id}).returning();
+    const history=(id:number)=>"/persons/feed?context=student&id="+id;
+    assert.equal((await request(own,history(record.id))).status,200);
+    assert.equal((await request(own,history(foreign.id))).status,403);
+    assert.equal((await request(first.owner,history(theirs.id))).status,403);
+    await db.update(studentsTable).set({branchId:away.id}).where(eq(studentsTable.id,record.id));
+    assert.equal((await request(own,history(record.id))).status,403);
+  });
+  await t.test("branch admins cannot invoke global checks and can still read their local reports",async()=>{
+    const viewer=await actor("admin");
+    for (const path of ["/admin/data-quality/duplicates","/admin/data-quality/application-lead-links",
+      "/pipeline-stages/lead/delivery-history","/ai-personas/queue/actions"]) {
+      assert.equal((await request(viewer,path)).status,403,path);
+    }
+    for (const path of ["/quality/staff-summary","/quality/topics","/quality/team-trend","/quality/conversations","/stats/kommo-summary"]) {
+      assert.equal((await request(viewer,path)).status,200,path);
+    }
+  });
+  await t.test("invalid links, forged events and inactive wishlist targets are rejected",async()=>{
+    const {isFeedEvent}=await import("../src/lib/feedBus");
+    const {isDisplayUrl}=await import("../src/lib/displayUrl");
+    const event={personKeys:["student_2"],itemId:1,action:"note_added"};
+    assert.equal(isFeedEvent(event),true);
+    for(const extra of [{itemId:0},{action:"other"},{personKeys:["student_0"]},{personKeys:["student_1","student_2"]},{detail:"test"}]) {
+      assert.equal(isFeedEvent({...event,...extra}),false);
+    }
+    for(const url of ["javascript:void(0)","//example.invalid","/\\example.invalid","https://name@example.invalid"]) assert.equal(isDisplayUrl(url),false);
+    for(const url of ["/assets/icon.png","https://example.invalid/a"]) assert.equal(isDisplayUrl(url),true);
+    const viewer=await actor("admin");
+    assert.equal((await request(viewer,"/wishlists","POST",{programId:2147483647})).status,404);
+    assert.equal((await request(viewer,"/wishlists/12oops","DELETE")).status,400);
+  });
+
   await t.test("board scope precedes role, creator, membership and pagination",async()=>{
     const {canUseWorkBoard, workBoardBranch} = await import("../src/lib/workPipelines");
     const board = {branchId:local.id, createdBy:staff.id, memberIds:[staff.id]} as any;

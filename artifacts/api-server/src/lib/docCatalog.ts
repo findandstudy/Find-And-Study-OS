@@ -120,7 +120,7 @@ export async function loadDocCatalog(): Promise<Record<string, DocCatalogEntry>>
       // Keep the widget and importer alive on transient DB errors. If
       // there's literally no cache yet (first call after boot, DB down),
       // return an empty map; the caller decides how to surface that.
-      console.error("[docCatalog] load failed, serving previous cache:", (err as Error)?.message);
+      console.error("[docCatalog] load failed, serving previous cache");
       if (myGen === generation) {
         cache = cache || Object.create(null);
         cacheUntil = Date.now() + DOC_CATALOG_TTL_MS;

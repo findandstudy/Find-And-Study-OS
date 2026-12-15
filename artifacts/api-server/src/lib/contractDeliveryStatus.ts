@@ -24,6 +24,10 @@ export async function readContractDeliveryStatus(sessionId: number, agentId?: nu
       LEFT JOIN email_queue q ON q.idempotency_key=('signed-contract:'||sc.id::text||':signer:v1')
         AND q.to_email=sc.signer_email
       WHERE ss.id=$1 AND ss.status='signed' AND ss.revoked_at IS NULL
+        AND ss.agent_id IS NOT DISTINCT FROM sc.agent_id
+        AND lower(btrim(ss.signer_email))=lower(btrim(sc.signer_email))
+        AND (ss.expected_email IS NULL OR lower(btrim(ss.expected_email))=lower(btrim(sc.signer_email)))
+        AND (ss.verified_email IS NULL OR lower(btrim(ss.verified_email))=lower(btrim(sc.signer_email)))
         AND ($2::integer IS NULL OR sc.agent_id=$2) LIMIT 1`, [sessionId, agentId ?? null]);
     const row = result.rows[0];
     if (!row) return readLegacyContractDeliveryStatus(sessionId, agentId, readPdf);

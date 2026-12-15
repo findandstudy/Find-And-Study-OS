@@ -1,3 +1,4 @@
+import { conversationInBranch } from "../lib/workforceScope";
 import { crmAction } from "../lib/auth";
 import { Router, type IRouter } from "express";
 import { activityWindow } from "@workspace/i18n";
@@ -266,23 +267,30 @@ router.get("/stats/kommo-summary", crmAction("dashboard.view"), requireAuth, req
   const wonLeadStatus = "won";
   const lostLeadStatus = "lost";
 
-  let leadWhere = isNull(leadsTable.deletedAt);
-  let leadWhereWon = and(isNull(leadsTable.deletedAt), eq(leadsTable.status, wonLeadStatus));
-  let leadWhereLost = and(isNull(leadsTable.deletedAt), eq(leadsTable.status, lostLeadStatus));
-  let leadWhereActive = and(isNull(leadsTable.deletedAt), ne(leadsTable.status, wonLeadStatus), ne(leadsTable.status, lostLeadStatus));
+  const scope = await dashboardRecordScope(user);
+  const branchIds = await getVisibleBranchIds(user.id, user.role, user);
+  const leadWhere = and(isNull(leadsTable.deletedAt), scope.leads,
+    staffFilter !== null ? eq(leadsTable.assignedToId, staffFilter) : undefined);
+  const leadWhereWon = and(leadWhere, eq(leadsTable.status, wonLeadStatus));
+  const leadWhereLost = and(leadWhere, eq(leadsTable.status, lostLeadStatus));
+  const leadWhereActive = and(leadWhere, ne(leadsTable.status, wonLeadStatus), ne(leadsTable.status, lostLeadStatus));
 
-  if (isAgent) {
-    const agentFilter = inArray(leadsTable.agentId, agentIds);
-    leadWhere = and(isNull(leadsTable.deletedAt), agentFilter)!;
-    leadWhereWon = and(isNull(leadsTable.deletedAt), agentFilter, eq(leadsTable.status, wonLeadStatus))!;
-    leadWhereLost = and(isNull(leadsTable.deletedAt), agentFilter, eq(leadsTable.status, lostLeadStatus))!;
-    leadWhereActive = and(isNull(leadsTable.deletedAt), agentFilter, ne(leadsTable.status, wonLeadStatus), ne(leadsTable.status, lostLeadStatus))!;
-  } else if (staffFilter !== null) {
-    leadWhere = and(isNull(leadsTable.deletedAt), eq(leadsTable.assignedToId, staffFilter))!;
-    leadWhereWon = and(isNull(leadsTable.deletedAt), eq(leadsTable.assignedToId, staffFilter), eq(leadsTable.status, wonLeadStatus))!;
-    leadWhereLost = and(isNull(leadsTable.deletedAt), eq(leadsTable.assignedToId, staffFilter), eq(leadsTable.status, lostLeadStatus))!;
-    leadWhereActive = and(isNull(leadsTable.deletedAt), eq(leadsTable.assignedToId, staffFilter), ne(leadsTable.status, wonLeadStatus), ne(leadsTable.status, lostLeadStatus))!;
-  }
+  const branches = branchIds?.length ? sql.join(branchIds.map(id => sql`${id}`), sql`,`) : sql`NULL`;
+  const agencies = agentIds.length ? sql.join(agentIds.map(id => sql`${id}`), sql`,`) : sql`NULL`;
+  const agencyUsers = visibleMessageUserIds.length ? sql.join(visibleMessageUserIds.map(id => sql`${id}`), sql`,`) : sql`NULL`;
+  const conversationFilter = branchIds === null ? sql`` : isAgent
+    ? sql`AND COALESCE(c.assigned_to_id, c.created_by_id) IN (${agencyUsers})
+        AND EXISTS (SELECT 1 FROM external_contacts ec WHERE ec.id=c.external_contact_id
+          AND (ec.agent_id IN (${agencies}) OR ec.lead_id IS NOT NULL OR ec.student_id IS NOT NULL)
+          AND (ec.agent_id IS NULL OR ec.agent_id IN (${agencies}))
+          AND (ec.lead_id IS NULL OR EXISTS (SELECT 1 FROM leads WHERE id=ec.lead_id AND deleted_at IS NULL AND ${scope.leads}))
+          AND (ec.student_id IS NULL OR EXISTS (SELECT 1 FROM students WHERE id=ec.student_id AND deleted_at IS NULL AND ${scope.students})))`
+    : sql`AND EXISTS (SELECT 1 FROM branches report_branch WHERE report_branch.archived_at IS NULL
+        AND report_branch.id IN (${branches}) AND ${sql.raw(conversationInBranch)})`;
+  const authorFilter = branchIds === null ? sql`` : isAgent
+    ? sql`AND (m.direction <> 'outbound' OR m.sender_id IN (${agencyUsers}))`
+    : sql`AND (m.direction <> 'outbound' OR EXISTS (SELECT 1 FROM users author WHERE author.id=m.sender_id
+        AND author.deleted_at IS NULL AND author.branch_id IN (${branches})))`;
 
   const [[{ active }], [{ won }], [{ lost }]] = await Promise.all([
     db.select({ active: sql<number>`count(*)` }).from(leadsTable).where(leadWhereActive),
@@ -323,7 +331,7 @@ router.get("/stats/kommo-summary", crmAction("dashboard.view"), requireAuth, req
     JOIN conversations c ON c.id = m.conversation_id
     WHERE m.created_at >= ${dateFrom}
       AND m.created_at < ${dateTo}
-      ${messageScopeSql}
+      ${messageScopeSql} ${conversationFilter} ${authorFilter}
   `);
   const msgCounts = (((msgCountResult as any).rows ?? msgCountResult) as any[])?.[0] ?? {};
 
@@ -341,7 +349,7 @@ router.get("/stats/kommo-summary", crmAction("dashboard.view"), requireAuth, req
     JOIN conversations c ON c.id = m.conversation_id
     WHERE m.created_at >= ${dateFrom}
       AND m.created_at < ${dateTo}
-      ${messageScopeSql}
+      ${messageScopeSql} ${conversationFilter} ${authorFilter}
     GROUP BY COALESCE(m.channel, 'other')
   `);
   const channelRows = (((channelResult as any).rows ?? channelResult) as any[]) ?? [];
@@ -411,8 +419,9 @@ router.get("/stats/kommo-summary", crmAction("dashboard.view"), requireAuth, req
           ORDER BY m.created_at, m.id
         ) AS previous_reply_id
       FROM messages m
+      JOIN conversations c ON c.id=m.conversation_id
       WHERE m.direction = 'outbound'
-        AND m.sender_id IS NOT NULL
+        AND m.sender_id IS NOT NULL ${conversationFilter} ${authorFilter}
     ),
     pairs AS (
       SELECT
@@ -477,7 +486,7 @@ router.get("/stats/kommo-summary", crmAction("dashboard.view"), requireAuth, req
         ORDER BY mi.created_at ASC, mi.id ASC
         LIMIT 1
       ) first_unanswered ON true
-      WHERE COALESCE(c.status, 'open') = 'open'
+      WHERE COALESCE(c.status, 'open') = 'open' ${conversationFilter}
     ),
     awaiting_stats AS (
       SELECT
@@ -561,6 +570,9 @@ router.get("/stats/kommo-summary", crmAction("dashboard.view"), requireAuth, req
         FROM follow_ups f
         WHERE true
           ${followUpOwnerSql}
+        AND (f.lead_id IS NULL OR EXISTS (SELECT 1 FROM leads WHERE id=f.lead_id AND deleted_at IS NULL AND ${scope.leads ?? sql`true`}))
+        AND (f.student_id IS NULL OR EXISTS (SELECT 1 FROM students WHERE id=f.student_id AND deleted_at IS NULL AND ${scope.students ?? sql`true`}))
+        ${branchIds === null ? sql`` : sql`AND (f.student_id IS NOT NULL OR f.lead_id IS NOT NULL)`}
       )
       SELECT
         COUNT(*) FILTER (WHERE scheduled_at >= ${from} AND scheduled_at < ${to}) AS scheduled,

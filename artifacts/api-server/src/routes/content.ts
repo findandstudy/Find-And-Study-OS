@@ -1,3 +1,4 @@
+import { lockWriteActor } from "../lib/writeAuthority";
 import { crmAction } from "../lib/auth";
 import { Router, type IRouter } from "express";
 import { db, blogPostsTable, announcementsTable } from "@workspace/db";
@@ -100,15 +101,18 @@ router.get("/blog", crmAction("optional.editorial"), async (req, res): Promise<v
 router.post("/blog", crmAction("catalog.edit"), requireAuth, requireRole(...CONTENT_ROLES), validate({ body: createBlogBodySchema }), async (req, res): Promise<void> => {
   const { slug, title, locale, published, content, excerpt, featuredImageUrl, category, metaTitle, metaDescription } =
     getValidated<{ body: typeof createBlogBodySchema }>(req).body;
-  const [post] = await db.insert(blogPostsTable).values({
-    slug, title, locale, published,
-    content: content ?? null,
-    excerpt: excerpt ?? null,
-    featuredImageUrl: featuredImageUrl ?? null,
-    category: category ?? null,
-    metaTitle: metaTitle ?? null,
-    metaDescription: metaDescription ?? null,
-  }).returning();
+  const [post] = await db.transaction(async tx => {
+    await lockWriteActor(tx, req, ["catalog.edit"]);
+    return tx.insert(blogPostsTable).values({
+      slug, title, locale, published,
+      content: content ?? null,
+      excerpt: excerpt ?? null,
+      featuredImageUrl: featuredImageUrl ?? null,
+      category: category ?? null,
+      metaTitle: metaTitle ?? null,
+      metaDescription: metaDescription ?? null,
+    }).returning()
+  });
   res.status(201).json(post);
 });
 
@@ -132,14 +136,20 @@ router.patch("/blog/:slug", crmAction("catalog.edit"), requireAuth, requireRole(
     res.status(400).json({ error: "No valid fields to update" });
     return;
   }
-  const [post] = await db.update(blogPostsTable).set(updates).where(eq(blogPostsTable.slug, slug)).returning();
+  const [post] = await db.transaction(async tx => {
+    await lockWriteActor(tx, req, ["catalog.edit"]);
+    return tx.update(blogPostsTable).set(updates).where(eq(blogPostsTable.slug, slug)).returning()
+  });
   if (!post) { res.status(404).json({ error: "Blog post not found" }); return; }
   res.json(post);
 });
 
 router.delete("/blog/:slug", crmAction("catalog.edit"), requireAuth, requireRole(...CONTENT_ROLES), async (req, res): Promise<void> => {
   const slug = Array.isArray(req.params.slug) ? req.params.slug[0] : req.params.slug;
-  await db.delete(blogPostsTable).where(eq(blogPostsTable.slug, slug));
+  await db.transaction(async tx => {
+    await lockWriteActor(tx, req, ["catalog.edit"]);
+    return tx.delete(blogPostsTable).where(eq(blogPostsTable.slug, slug))
+  });
   res.sendStatus(204);
 });
 
@@ -162,9 +172,12 @@ router.get("/announcements", async (req, res): Promise<void> => {
 
 router.post("/announcements", crmAction("catalog.edit"), requireAuth, requireRole(...MANAGER_ROLES), validate({ body: createAnnouncementBodySchema }), async (req, res): Promise<void> => {
   const { title, content, audience, isActive, expiresAt } = getValidated<{ body: typeof createAnnouncementBodySchema }>(req).body;
-  const [ann] = await db.insert(announcementsTable).values({
-    title, content, audience, isActive, expiresAt: expiresAt || null,
-  }).returning();
+  const [ann] = await db.transaction(async tx => {
+    await lockWriteActor(tx, req, ["catalog.edit"]);
+    return tx.insert(announcementsTable).values({
+      title, content, audience, isActive, expiresAt: expiresAt || null,
+    }).returning()
+  });
   res.status(201).json(ann);
 });
 
@@ -179,14 +192,20 @@ router.patch("/announcements/:id", crmAction("catalog.edit"), requireAuth, requi
     res.status(400).json({ error: "No valid fields to update" });
     return;
   }
-  const [ann] = await db.update(announcementsTable).set(updates).where(eq(announcementsTable.id, id)).returning();
+  const [ann] = await db.transaction(async tx => {
+    await lockWriteActor(tx, req, ["catalog.edit"]);
+    return tx.update(announcementsTable).set(updates).where(eq(announcementsTable.id, id)).returning()
+  });
   if (!ann) { res.status(404).json({ error: "Announcement not found" }); return; }
   res.json(ann);
 });
 
 router.delete("/announcements/:id", crmAction("catalog.edit"), requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
-  await db.delete(announcementsTable).where(eq(announcementsTable.id, id));
+  await db.transaction(async tx => {
+    await lockWriteActor(tx, req, ["catalog.edit"]);
+    return tx.delete(announcementsTable).where(eq(announcementsTable.id, id))
+  });
   res.sendStatus(204);
 });
 

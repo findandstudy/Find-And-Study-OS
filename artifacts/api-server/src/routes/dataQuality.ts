@@ -1,3 +1,5 @@
+import { requireActiveBranch } from "../lib/branchAssignment";
+import { lockWriteActor } from "../lib/writeAuthority";
 import { crmAction } from "../lib/auth";
 import { discardAfterRollback } from "../lib/rollbackConnection";
 import { Router, type IRouter } from "express";
@@ -58,7 +60,7 @@ type ApplicationLeadCandidate = {
  * a safe merge must account for documents, applications, conversations,
  * finance and audit ownership in one reviewed transaction.
  */
-router.get("/admin/data-quality/duplicates", crmAction("reporting.view"), requireAuth, requireRole(...ADMIN_ROLES), async (_req, res): Promise<void> => {
+router.get("/admin/data-quality/duplicates", crmAction("reporting.view"), requireAuth, requireRole("super_admin"), async (_req, res): Promise<void> => {
   const result = await db.execute(sql.raw(`
     WITH ${duplicateCandidatesCte("global")}
     SELECT entity, match_key, normalized_value, record_ids, record_count
@@ -92,7 +94,7 @@ router.get("/admin/data-quality/duplicates", crmAction("reporting.view"), requir
  * lifecycle. This endpoint is deliberately count-only: it is safe to run on
  * production before a deployment and never guesses or repairs relationships.
  */
-router.get("/admin/data-quality/lifecycle-integrity", crmAction("reporting.view"), requireAuth, requireRole(...ADMIN_ROLES), async (_req, res): Promise<void> => {
+router.get("/admin/data-quality/lifecycle-integrity", crmAction("reporting.view"), requireAuth, requireRole("super_admin"), async (_req, res): Promise<void> => {
   const result = await db.execute(sql`
     SELECT
       (SELECT count(*)::int FROM applications a
@@ -148,7 +150,7 @@ router.get("/admin/data-quality/lifecycle-integrity", crmAction("reporting.view"
  * safe_candidate is still not written automatically: an administrator must
  * review it before a future transactional backfill is explicitly approved.
  */
-router.get("/admin/data-quality/application-lead-links", crmAction("reporting.view"), requireAuth, requireRole(...ADMIN_ROLES), async (_req, res): Promise<void> => {
+router.get("/admin/data-quality/application-lead-links", crmAction("reporting.view"), requireAuth, requireRole("super_admin"), async (_req, res): Promise<void> => {
   const result = await db.execute(sql`
     WITH active_apps AS (
       SELECT a.id AS application_id, a.student_id,
@@ -249,39 +251,46 @@ router.get("/admin/data-quality/application-lead-links", crmAction("reporting.vi
  * candidate report. The endpoint never matches by e-mail/phone: the selected
  * lead must already declare this exact student as convertedStudentId.
  */
-router.post("/admin/data-quality/application-lead-links/:applicationId/approve", crmAction("settings.edit"), requireAuth, requireRole(...ADMIN_ROLES), async (req, res): Promise<void> => {
+router.post("/admin/data-quality/application-lead-links/:applicationId/approve", crmAction("settings.edit"), requireAuth, requireRole("super_admin"), async (req, res): Promise<void> => {
   const applicationId = Number(req.params.applicationId);
   const leadId = Number(req.body?.leadId);
-  if (!Number.isInteger(applicationId) || applicationId <= 0 || !Number.isInteger(leadId) || leadId <= 0) {
+  if (applicationId > 2147483647 || leadId > 2147483647 || !Number.isInteger(applicationId) || applicationId <= 0 || !Number.isInteger(leadId) || leadId <= 0) {
     res.status(400).json({ error: "Valid applicationId and leadId are required" });
     return;
   }
 
   const outcome = await db.transaction(async (tx) => {
+    await lockWriteActor(tx, req, ["settings.edit"]);
     await tx.execute(sql`SELECT pg_advisory_xact_lock(78141, ${applicationId})`);
     const [app] = await tx.select({
       id: applicationsTable.id,
       studentId: applicationsTable.studentId,
       leadId: applicationsTable.leadId,
+      branchId: applicationsTable.branchId, agentId: applicationsTable.agentId,
     }).from(applicationsTable).where(and(
       eq(applicationsTable.id, applicationId),
       isNull(applicationsTable.deletedAt),
-    ));
+    )).for("update");
     if (!app) return { status: 404 as const, error: "Active application not found" };
-    if (app.leadId != null) {
-      return app.leadId === leadId
-        ? { status: 200 as const, app, idempotent: true }
-        : { status: 409 as const, error: "Application is already linked to a different lead" };
-    }
+    const branch = await requireActiveBranch(tx, app.branchId);
     const [student] = await tx.select({ id: studentsTable.id }).from(studentsTable).where(and(
       eq(studentsTable.id, app.studentId), isNull(studentsTable.deletedAt),
-    ));
+      eq(studentsTable.branchId, branch),
+      app.agentId === null ? isNull(studentsTable.agentId) : eq(studentsTable.agentId, app.agentId),
+    )).for("share");
     const [lead] = await tx.select({ id: leadsTable.id, convertedStudentId: leadsTable.convertedStudentId }).from(leadsTable).where(and(
       eq(leadsTable.id, leadId), isNull(leadsTable.deletedAt),
-    ));
+      eq(leadsTable.branchId, branch),
+      app.agentId === null ? isNull(leadsTable.agentId) : eq(leadsTable.agentId, app.agentId),
+    )).for("share");
     if (!student || !lead) return { status: 404 as const, error: "Active student or lead not found" };
     if (lead.convertedStudentId !== app.studentId) {
       return { status: 409 as const, error: "Lead does not authoritatively reference this application student" };
+    }
+    if (app.leadId != null) {
+      return app.leadId === leadId
+        ? { status: 200 as const, app: { id: app.id, leadId, studentId: app.studentId }, idempotent: true }
+        : { status: 409 as const, error: "Application is already linked to a different lead" };
     }
     const [updated] = await tx.update(applicationsTable).set({ leadId })
       .where(and(eq(applicationsTable.id, applicationId), isNull(applicationsTable.leadId)))

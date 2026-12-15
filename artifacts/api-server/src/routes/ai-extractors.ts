@@ -1,3 +1,4 @@
+import { lockWriteActor, WriteAuthorityChanged } from "../lib/writeAuthority";
 import { crmAction } from "../lib/auth";
 import { sparsePartial } from "../lib/zodPatch";
 import { Router, type IRouter, json } from "express";
@@ -143,6 +144,7 @@ router.post(
     }
     try {
       const row = await db.transaction(async (tx) => {
+        await lockWriteActor(tx, req, ["settings.edit"]);
         await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('ai-extractor-management'), 0)`);
         if (data.isDefault) await clearOtherDefaultsForScopes(tx, data.scopes, null);
         const [created] = await tx.insert(aiExtractorsTable).values({
@@ -158,6 +160,7 @@ router.post(
       });
       res.status(201).json({ extractor: row });
     } catch (e) {
+      if (e instanceof WriteAuthorityChanged) throw e;
       const msg = (e as Error).message;
       if (/unique|duplicate/i.test(msg)) {
         res.status(409).json({ error: "Slug already exists" });
@@ -195,6 +198,7 @@ router.put(
     if (data.temperature != null) updates.temperature = String(data.temperature);
     let row;
     try {row = await db.transaction(async (tx) => {
+      await lockWriteActor(tx, req, ["settings.edit"]);
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('ai-extractor-management'), 0)`);
       const [current] = await tx.select().from(aiExtractorsTable).where(eq(aiExtractorsTable.id, id)).for("update");
       if (!current) return null;
@@ -233,6 +237,7 @@ router.put("/ai-extractors/:id/document-ai-policy",crmAction("settings.edit"),re
   try {
     await assertDocumentAiActorCurrent(req,true);
     const saved=await db.transaction(async tx=>{
+      await lockWriteActor(tx, req, ["settings.edit"]);
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('ai-extractor-management'), 0)`);
       const [current]=await tx.select().from(aiExtractorsTable).where(eq(aiExtractorsTable.id,id)).for("update");
       if(!current)throw new Error("AI_EXTRACTOR_NOT_FOUND");
@@ -273,6 +278,7 @@ router.delete(
       return;
     }
     const result = await db.transaction(async (tx) => {
+      await lockWriteActor(tx, req, ["settings.edit"]);
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('ai-extractor-management'), 0)`);
       const [current] = await tx.select().from(aiExtractorsTable).where(eq(aiExtractorsTable.id, id)).for("update");
       if (!current) return { status: "missing" as const };
@@ -390,7 +396,13 @@ router.get(
       return;
     }
     const runs = await db
-      .select()
+      .select({
+        id: aiExtractorRunsTable.id, extractorId: aiExtractorRunsTable.extractorId,
+        scope: aiExtractorRunsTable.scope, documentCount: aiExtractorRunsTable.documentCount,
+        status: aiExtractorRunsTable.status, model: aiExtractorRunsTable.model,
+        promptTokens: aiExtractorRunsTable.promptTokens, completionTokens: aiExtractorRunsTable.completionTokens,
+        latencyMs: aiExtractorRunsTable.latencyMs, createdAt: aiExtractorRunsTable.createdAt,
+      })
       .from(aiExtractorRunsTable)
       .where(eq(aiExtractorRunsTable.extractorId, id))
       .orderBy(desc(aiExtractorRunsTable.createdAt))
