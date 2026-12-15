@@ -260,6 +260,54 @@ test("staging access boundaries with disposable organisations and sessions", asy
     }
   });
 
+  await t.test("category and deadline changes require live authority through the final receipt", async () => {
+    const editor = await actor("admin");
+    const base = "/website/blog-categories";
+    const draft = { name: "Review", slug: "test-" + randomUUID() };
+    const globalPath = "/application-deadline-reminders/settings";
+    const school = (await pool.query("INSERT INTO universities (name, country) VALUES ('TEST reminder', 'TEST') RETURNING id")).rows[0].id;
+    const scope = "/universities/" + school + "/deadline-reminder-settings";
+    const policy = await request(editor, scope);
+    assert.equal(policy.status, 200);
+    assert.equal((await request(staff, scope)).status, 403);
+    assert.equal((await request(manager, base, "POST", draft)).status, 403);
+    const change = { version:policy.data.version, mode:"CUSTOM", days:[71], actorId:staff.id };
+    const globalBefore = await request(editor, globalPath);
+    assert.equal(globalBefore.status, 200);
+    const name = "test_revoke_editor_" + editor.id;
+    await pool.query("CREATE FUNCTION " + name + "() RETURNS trigger LANGUAGE plpgsql AS $ BEGIN " +
+      "UPDATE users SET is_active=false WHERE id=NEW.user_id; RETURN NEW; END $");
+    try {
+      await pool.query("CREATE TRIGGER " + name + " BEFORE INSERT ON audit_logs FOR EACH ROW WHEN " +
+        "(NEW.user_id=" + editor.id + " AND NEW.action IN ('cms.blog_category.create','update_deadline_reminder_policy')) EXECUTE FUNCTION " + name + "()");
+      assert.equal((await request(editor, base, "POST", draft)).status, 403);
+      assert.equal((await request(editor, scope, "PUT", change)).status, 403);
+      assert.equal((await pool.query("SELECT 1 FROM website_blog_categories WHERE slug=$1",[draft.slug])).rowCount,0);
+      assert.deepEqual((await request(editor, scope)).data, policy.data);
+      assert.equal((await pool.query("SELECT 1 FROM audit_logs WHERE user_id=$1 AND action IN ('cms.blog_category.create','update_deadline_reminder_policy')",[editor.id])).rowCount,0);
+    } finally {
+      await pool.query("DROP TRIGGER IF EXISTS " + name + " ON audit_logs");
+      await pool.query("DROP FUNCTION " + name + "()");
+    }
+    const saved = await request(editor, base, "POST", draft);
+    assert.equal(saved.status,201);
+    const url=base+"/"+saved.data.id;
+    assert.equal((await request(editor, url, "POST", draft)).status,405);
+    assert.equal((await request(editor, base, "PUT", draft)).status,405);
+    assert.equal((await request(editor, url, "PUT", {...draft, name:"Updated"})).status,200);
+    assert.equal((await request(editor, url, "DELETE")).status,200);
+    assert.equal((await pool.query("SELECT 1 FROM audit_logs WHERE user_id=$1 AND resource='website_blog_categories' AND resource_id=$2",[editor.id,saved.data.id])).rowCount,3);
+    assert.equal((await request(editor, scope, "PUT", change)).status,200);
+    assert.equal((await request(editor, scope, "PUT", change)).status,409);
+    assert.equal((await pool.query("SELECT updated_by_id FROM application_deadline_reminder_policies WHERE university_id=$1",[school])).rows[0].updated_by_id,editor.id);
+    await db.update(usersTable).set({ permissionOverrides: { "catalog.edit": false, "settings.edit": false } }).where(eq(usersTable.id, editor.id));
+    const view = await request(editor, scope);
+    assert.equal(view.status,200);
+    assert.equal((await request(editor, scope, "PUT", { ...change, version:view.data.version, days:[15] })).status,403);
+    assert.equal((await request(editor, globalPath, "PUT", { ...change, mode:"SYSTEM", version:globalBefore.data.version })).status,403);
+    assert.deepEqual((await request(editor, globalPath)).data,globalBefore.data);
+  });
+
   await t.test("translation job reads and writes require a current human website administrator", async () => {
     const websiteAdmin = await actor("admin");
     const root = await actor("super_admin");

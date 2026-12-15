@@ -1,11 +1,40 @@
-import { Router } from "express";
-import { requireAuth, requireRole } from "../lib/auth";
+import { Router, type Response } from "express";
+import { requireAuth, requireRole, requirePermission } from "../lib/auth";
 import { MANAGER_ROLES } from "../lib/roles";
-import { readDeadlinePolicy,saveDeadlinePolicy,DeadlinePolicyError } from "../lib/deadlineReminderPolicyStore";
-const router=Router();
-for(const path of ['/application-deadline-reminders/settings','/universities/:id/deadline-reminder-settings']) {
-  const scope=(req:any)=>{if(req.params.id===undefined)return undefined;const id=Number(req.params.id);if(!Number.isSafeInteger(id)||id<1)throw new DeadlinePolicyError(400,'INVALID_UNIVERSITY_ID');return id;};
-  router.get(path,requireAuth,requireRole(...MANAGER_ROLES),async(req,res)=>{try{res.json(await readDeadlinePolicy(scope(req)));}catch(e){const error=e as Error;res.status(e instanceof DeadlinePolicyError?e.status:500).json({code:e instanceof DeadlinePolicyError||error.message==='INVALID_REMINDER_DAYS'?error.message:'REMINDER_SETTINGS_UNAVAILABLE'});}});
-  router.put(path,requireAuth,requireRole(...MANAGER_ROLES),async(req,res)=>{try{res.json(await saveDeadlinePolicy({...req.body,universityId:scope(req),actorId:req.user!.id}));}catch(e){const error=e as Error;res.status(e instanceof DeadlinePolicyError?e.status:error.message==='INVALID_REMINDER_DAYS'?400:500).json({code:error.message});}});
+import { WriteAuthorityChanged } from "../lib/writeAuthority";
+import { readDeadlinePolicy, saveDeadlinePolicy, DeadlinePolicyError } from "../lib/deadlineReminderPolicyStore";
+
+function failure(res: Response, error: unknown) {
+  if (error instanceof WriteAuthorityChanged) return res.status(403).json({ code: "WRITE_AUTHORITY_CHANGED" });
+  if (error instanceof DeadlinePolicyError) return res.status(error.status).json({ code: error.message });
+  if (error instanceof Error && error.message === "INVALID_REMINDER_DAYS")
+    return res.status(400).json({ code: "INVALID_REMINDER_DAYS" });
+  return res.status(500).json({ code: "REMINDER_SETTINGS_UNAVAILABLE" });
+}
+
+const router = Router();
+for (const path of ["/application-deadline-reminders/settings", "/universities/:id/deadline-reminder-settings"]) {
+  const global = !path.includes(":id");
+  function scope(value: unknown) {
+    if (global) return undefined;
+    if (typeof value !== "string" || !/^[1-9]\d*$/.test(value) || Number(value) > 2147483647)
+      throw new DeadlinePolicyError(400, "INVALID_UNIVERSITY_ID");
+    return Number(value);
+  }
+  router.get(path, requireAuth, requireRole(...MANAGER_ROLES),
+    requirePermission(global ? "settings.view" : "catalog.view"), async (req, res) => {
+      res.setHeader("Cache-Control", "private, no-store");
+      try {
+        res.json(await readDeadlinePolicy(scope(req.params.id)));
+      } catch (error) { failure(res, error); }
+    });
+  router.put(path, requireAuth, requireRole(...MANAGER_ROLES),
+    requirePermission(...(global ? ["settings.view", "settings.edit"] : ["catalog.view", "catalog.edit"])), async (req, res) => {
+      res.setHeader("Cache-Control", "private, no-store");
+      try {
+        const { mode, days, version } = req.body ?? {};
+        res.json(await saveDeadlinePolicy({ universityId: scope(req.params.id), mode, days, version }, req));
+      } catch (error) { failure(res, error); }
+    });
 }
 export default router;
