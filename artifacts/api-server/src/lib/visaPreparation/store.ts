@@ -9,11 +9,12 @@ import {
 import { z } from "zod/v4";
 import type { VisaCatalog } from "@workspace/api-zod";
 import { workPipelineEnvironmentAllowed, workNamespaceMatches } from "../workPipelineEnvironment";
+import { validStagingMailMode } from "../stagingRuntime";
 import { emptyVisaCatalog, VisaPreparationError } from "./catalog";
 
 export function visaPreparationScope(env: NodeJS.ProcessEnv): string | null {
   if (
-    env.EMAIL_DELIVERY_DISABLED !== "true" ||
+    !validStagingMailMode(env) ||
     !(
       workPipelineEnvironmentAllowed(env) ||
       visaDisposableWorkflowEnvironment(env)

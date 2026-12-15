@@ -1,4 +1,5 @@
 import { z } from "zod/v4";
+import { validStagingMailMode } from "./stagingRuntime";
 
 export const setupPreviewEntryKey = "_catalogueSetupPreview";
 export const setupPreviewVersion = "staging-catalogue-setup-v1";
@@ -15,7 +16,7 @@ export function isSetupPreviewMetadataKey(key: string) {
 
 export function setupPreviewEnabled(env: NodeJS.ProcessEnv = process.env) {
   if (env.WORK_PIPELINES_ENV !== "staging" || env.BASE_URL !== "https://staging.findandstudy.com" ||
-      env.ALLOW_LIVE_INTEGRATIONS !== "false" || env.EMAIL_DELIVERY_DISABLED !== "true" ||
+      env.ALLOW_LIVE_INTEGRATIONS !== "false" || !validStagingMailMode(env) ||
       env.BACKGROUND_JOBS_ENABLED !== "false" || !env.DATABASE_URL) return false;
   try {
     return new URL(env.DATABASE_URL).pathname === "/fasos_staging";

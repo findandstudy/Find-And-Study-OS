@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
+import { validStagingMailMode } from "./stagingRuntime";
 import { normalizeCatalogCurrency } from "@workspace/api-zod/currencies";
 import type { UniversityOnboardingEntry } from "@workspace/db";
 import { z } from "zod/v4";
@@ -21,7 +22,7 @@ export const onboardingFieldKey = z.string().regex(new RegExp(`^(${FIELDS.join("
 export function isStagingOnboardingDocumentAiEnabled(env: NodeJS.ProcessEnv): boolean {
   return env.UNIVERSITY_ONBOARDING_AI_ENABLED === "true" &&
     env.WORK_PIPELINES_ENV === "staging" && env.BASE_URL === "https://staging.findandstudy.com" &&
-    env.ALLOW_LIVE_INTEGRATIONS === "false" && env.EMAIL_DELIVERY_DISABLED === "true" &&
+    env.ALLOW_LIVE_INTEGRATIONS === "false" && validStagingMailMode(env) &&
     env.BACKGROUND_JOBS_ENABLED === "false";
 }
 

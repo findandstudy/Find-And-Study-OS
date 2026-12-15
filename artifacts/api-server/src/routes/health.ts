@@ -6,6 +6,7 @@ import { resolve } from "path";
 import { requireAuth, requireRole } from "../lib/auth";
 import { ADMIN_ROLES } from "../lib/roles";
 import { backgroundJobsEnabled } from "../lib/backgroundJobs";
+import { stagingSmtpEnabled } from "../lib/stagingRuntime";
 import { collectSystemHealth, createSystemHealthReader } from "../lib/systemHealth";
 import { readHealthAggregate, readSystemHealthBackups, readSystemHealthStorage, coalesceHealthFileRead } from "../lib/systemHealthReadStore";
 import { getSystemHealthPerformanceSnapshot } from "../lib/systemHealthPerformance";
@@ -86,7 +87,7 @@ const readOperationalQueues = coalesceHealthFileRead(async () => {
   const counts = await readHealthAggregate(pool, operationalQueueSummarySql);
   const jobs = backgroundJobsEnabled();
   const enabled = {
-    pipelineEmail: jobs && stageEmailRuntime().enabled && process.env.EMAIL_DELIVERY_DISABLED !== "true",
+    pipelineEmail: (jobs || stagingSmtpEnabled()) && stageEmailRuntime().enabled && process.env.EMAIL_DELIVERY_DISABLED !== "true",
     pipelineWhatsApp: jobs && stageWhatsAppRuntime().enabled && process.env.ALLOW_LIVE_INTEGRATIONS === "true",
     websiteTranslations: jobs || process.env.WEBSITE_TRANSLATION_QUEUE_ENABLED === "true",
     signedPdfs: signedPdfWorkerMode(jobs) !== "off",

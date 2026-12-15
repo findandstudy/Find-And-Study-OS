@@ -14,6 +14,7 @@ import { serializeAccountConfig } from "../lib/inbox/channelAccountConfig";
 import { emailDeliveryAllowed } from "../lib/emailDeliveryPolicy";
 import { stageEmailRuntime } from "../lib/notifications/stageEmailPolicy";
 import { backgroundJobsEnabled } from "../lib/backgroundJobs";
+import { stagingSmtpEnabled } from "../lib/stagingRuntime";
 import { legacySmtpSnapshot } from "../lib/notifications/legacySmtpSender";
 import { senderInputForAccount, projectEmailSender } from "../lib/notifications/emailSenderAccounts";
 import { stageEmailReadiness } from "../lib/notifications/stageEmailReadiness";
@@ -71,8 +72,9 @@ function identity(input: unknown) {
 }
 
 router.get("/notification-email/capabilities", crmAction("settings.view"), handle(async (_req, res) => {
-  res.json({ enabled: stageEmailRuntime().enabled && emailDeliveryAllowed() && backgroundJobsEnabled(), runtimeConfigured: stageEmailRuntime().enabled,
-    deliveryAllowed: emailDeliveryAllowed(), backgroundJobsConfigured: backgroundJobsEnabled(), verificationAllowed: emailDeliveryAllowed(), connectionTestAllowed: smtpConnectionTestAllowed(), canManage: true,
+  const emailWorker = backgroundJobsEnabled() || stagingSmtpEnabled();
+  res.json({ enabled: stageEmailRuntime().enabled && emailDeliveryAllowed() && emailWorker, runtimeConfigured: stageEmailRuntime().enabled,
+    deliveryAllowed: emailDeliveryAllowed(), backgroundJobsConfigured: emailWorker, verificationAllowed: emailDeliveryAllowed(), connectionTestAllowed: smtpConnectionTestAllowed(), canManage: true,
     variables: EMAIL_TEMPLATE_VARIABLES, stageVariables: STAGE_EMAIL_TEMPLATE_VARIABLES, variablesByKind:NOTICE_VARIABLES, languages: EMAIL_TEMPLATE_LANGUAGES, categories: EMAIL_TEMPLATE_CATEGORIES });
 }));
 

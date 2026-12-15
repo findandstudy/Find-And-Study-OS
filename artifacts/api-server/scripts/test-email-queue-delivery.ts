@@ -132,6 +132,36 @@ beforeEach(() => {
 });
 after(async () => { email.invalidateSmtpCache(); await pool.end(); mock.restoreAll(); syncBuiltinESMExports(); });
 
+test("staging verification uses the durable SMTP path, excluding test recipients and honoring the stop switch", async () => {
+  const env = { ...process.env };
+  try {
+    Object.assign(process.env, {
+      BASE_URL: "https://staging.findandstudy.com", APP_BASE_URL: "https://staging.findandstudy.com",
+      WORK_PIPELINES_ENV: "staging", RELEASE_ID: "staging-20261215T141827Z-d879a2ff59ec-guard",
+      DATABASE_URL: "postgresql://fas_app@db/fasos_staging", ALLOW_LIVE_INTEGRATIONS: "false",
+      BACKGROUND_JOBS_ENABLED: "false", EMAIL_DELIVERY_DISABLED: "false",
+    });
+    const address = "new-applicant@staging.findandstudy.com";
+    const url = email.getAppBaseUrl() + "/api/auth/verify-email-token/fixture";
+    const content = await email.buildVerificationEmail({ firstName: "<Student>", verifyEmailUrl: url });
+    assert.ok(content.html.includes(url) && content.text.includes(url));
+    assert.ok(!content.html.includes("<Student>"));
+    assert.equal(await email.sendEmail("old@example.invalid", content), false);
+    assert.equal(rows.length, 0);
+    smtpReceipt = { accepted: [address], rejected: [], messageId: "<fas-email-1@example.test>", response: "250 TEST" };
+    assert.equal(await email.sendEmail(address, content), true);
+    assert.equal(sends.length, 1);
+    assert.equal(sends[0].to, address);
+    assert.equal(rows[0].status, "sent");
+    process.env.EMAIL_DELIVERY_DISABLED = "true";
+    assert.equal(await email.sendEmail(address, content), false);
+    assert.equal(sends.length, 1);
+  } finally {
+    for (const key of Object.keys(process.env)) if (!(key in env)) delete process.env[key];
+    Object.assign(process.env, env);
+  }
+});
+
 function contractCanary() {
   Object.assign(process.env,{SIGNED_CONTRACT_DELIVERY_MODE:"send",SIGNED_CONTRACT_SMTP_ENABLED:"true",SIGNED_CONTRACT_SMTP_SCOPE:"canary",SIGNED_CONTRACT_SMTP_CANARY_CONTRACT_ID:"41",SIGNED_CONTRACT_SMTP_CANARY_RECIPIENT:recipient});
 }

@@ -1,16 +1,23 @@
 # Isolated VPS staging
 
-This topology is only for the fresh, synthetic-data staging environment. It
-does not copy production data, enable external delivery or run the portal
-automation worker.
+This topology is only for staging. It does not copy production data or run
+the portal automation worker. External delivery is off by default.
 
 Hard boundaries:
 
 - Use the dedicated `findandstudy-staging` Unix account and a clean exact Git
   commit.
 - Keep PostgreSQL published only on the configured `127.0.0.1` port.
-- Keep `ALLOW_LIVE_INTEGRATIONS=false`, `EMAIL_DELIVERY_DISABLED=true`,
-  `BACKGROUND_JOBS_ENABLED=false` and `STUDENT_JOURNEY_V1_MODE=off`.
+- Keep `ALLOW_LIVE_INTEGRATIONS=false`, `BACKGROUND_JOBS_ENABLED=false`
+  and `STUDENT_JOURNEY_V1_MODE=off`. The default and all synthetic UAT runs
+  require `EMAIL_DELIVERY_DISABLED=true`.
+- With explicit operator approval for staging platform mail, check the old
+  queue before setting the existing `EMAIL_DELIVERY_DISABLED=false` on
+  the staging app only. This requires the exact staging origins, release,
+  database, role and work environment. The platform SMTP queue runs alone,
+  while individual automation rules and sender approvals still apply.
+  Set it back to true and recreate the staging app to stop delivery.
+  Run synthetic UAT only in an isolated environment with delivery disabled.
 - Join only the app container to the existing external `root_default` Traefik
   network. The database remains on the internal backend network.
 - Never prune Docker images, containers, volumes or application data as part of

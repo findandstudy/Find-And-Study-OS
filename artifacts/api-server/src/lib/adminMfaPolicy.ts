@@ -1,8 +1,9 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { isIsolatedStagingTarget, STAGING_ORIGIN, validStagingMailMode } from "./stagingRuntime";
 
 export const ADMIN_MFA_PILOT_EMAIL = "mfa-pilot@example.invalid";
 export const ADMIN_MFA_PILOT_IDENTITY = "staging-admin-mfa-pilot-v1";
-export const ADMIN_MFA_ORIGIN = "https://staging.findandstudy.com";
+export const ADMIN_MFA_ORIGIN = STAGING_ORIGIN;
 export const ADMIN_MFA_CHALLENGE_COOKIE = "__Host-fas-admin-mfa";
 export const ADMIN_MFA_CHALLENGE_MS = 5 * 60_000;
 
@@ -22,19 +23,7 @@ export function adminMfaRequired(user: PilotIdentity & { role: string }, env: No
 }
 
 export function adminMfaStagingAvailable(env: NodeJS.ProcessEnv = process.env): boolean {
-  if (env.NODE_ENV !== "production"
-    || env.APP_BASE_URL !== ADMIN_MFA_ORIGIN || env.BASE_URL !== ADMIN_MFA_ORIGIN
-    || !/^staging-\d{8}T\d{6}Z-[a-f0-9]{12}(?:-guard)?$/.test(env.RELEASE_ID ?? "")
-    || env.ALLOW_LIVE_INTEGRATIONS !== "false" || env.EMAIL_DELIVERY_DISABLED !== "true"
-    || env.BACKGROUND_JOBS_ENABLED !== "false") return false;
-  try {
-    const url = new URL(env.DATABASE_URL ?? "");
-    return ["postgres:", "postgresql:"].includes(url.protocol) && url.hostname === "db"
-      && (url.port || "5432") === "5432" && url.pathname === "/fasos_staging"
-      && url.username === "fas_app" && !url.search && !url.hash;
-  } catch {
-    return false;
-  }
+  return isIsolatedStagingTarget(env) && validStagingMailMode(env);
 }
 
 export function adminMfaPilotAvailable(env: NodeJS.ProcessEnv = process.env): boolean {

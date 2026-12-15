@@ -3345,11 +3345,14 @@ async function seedClaudeIntegration() {
   }
 
   const { BackgroundJobCoordinator, backgroundJobsEnabled, cityWeatherWorkerEnabled } = await import("./lib/backgroundJobs");
-  const backgroundJobs = new BackgroundJobCoordinator(pool, [
-    { name: "emailWorker", offsetMs: 1_000, start: async () => {
-      const { startEmailWorker } = await import("./lib/email");
-      return startEmailWorker();
-    } },
+  const { stagingSmtpEnabled } = await import("./lib/stagingRuntime");
+  const mailOnly = stagingSmtpEnabled();
+  const emailJob = { name: "emailWorker", offsetMs: 1_000, start: async () => {
+    const { startEmailWorker } = await import("./lib/email");
+    return startEmailWorker();
+  } };
+  const backgroundJobs = new BackgroundJobCoordinator(pool, mailOnly ? [emailJob] : [
+    emailJob,
     { name: "contractChecker", offsetMs: 4_000, start: async () => {
       const { startContractChecker } = await import("./lib/contractChecker");
       return startContractChecker();
@@ -3430,7 +3433,7 @@ async function seedClaudeIntegration() {
     } },
   ]);
   const backgroundJobsRequested = backgroundJobsEnabled();
-  await backgroundJobs.start(backgroundJobsRequested);
+  await backgroundJobs.start(backgroundJobsRequested || mailOnly);
   // Weather has a separate lock and lifecycle; enabling it never starts the
   // unrelated email, portal, translation or messaging scheduler groups.
   const weatherBackgroundJobs = new BackgroundJobCoordinator(pool, [

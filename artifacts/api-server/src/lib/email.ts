@@ -9,7 +9,8 @@ import { eq } from "drizzle-orm";
 import { isLiveIntegrationsEnabled } from "./inbox/liveMode";
 import { isBlockedOutboundIp } from "./safeOutboundRequest";
 import { decryptConfig, isEncrypted } from "./encryption";
-import { classifyEmailTransportError, classifyEmailTransportReceipt, emailDeliveryAllowed, executeClaimedEmail, isEmailMailbox, serializeEmailAttachments, stageEmailDeliveryErrorCode, type ClaimedEmail, type EmailAttemptResult } from "./emailDeliveryPolicy";
+import { stagingSmtpEnabled } from "./stagingRuntime";
+import { classifyEmailTransportError, classifyEmailTransportReceipt, emailDeliveryAllowed, executeClaimedEmail, isEmailMailbox, serializeEmailAttachments, stageEmailDeliveryErrorCode, stagingFixtureRecipient, type ClaimedEmail, type EmailAttemptResult } from "./emailDeliveryPolicy";
 
 let cachedTransporter: Transporter | null = null;
 let transporterConfigHash = "";
@@ -192,6 +193,7 @@ export interface EmailAttachment {
 
 async function sendViaSmtp(item: ClaimedEmail, attachments?: EmailAttachment[]): Promise<EmailAttemptResult> {
   if (!emailDeliveryAllowed()) return { status: "pending", code: "EMAIL_DELIVERY_DISABLED" };
+  if (stagingFixtureRecipient(item.to_email)) return { status: "blocked", code: "EMAIL_FIXTURE_RECIPIENT" };
   const { contractQueueRolloutAllowed, contractQueuePayloadAllowed } = await import("./contractQueueRollout");
   if (!await contractQueueRolloutAllowed(item.idempotency_key, item.to_email)) return { status: "pending", code: "SIGNED_CONTRACT_ROLLOUT_BLOCKED" };
   let smtp: Awaited<ReturnType<typeof getTransporter>>;
@@ -786,7 +788,7 @@ export async function buildVerificationEmail(params: {
   const body = `
       <h2 style="margin:0 0 16px;color:#111827;font-size:20px;">Verify Your Email</h2>
       <p style="margin:0 0 24px;color:#374151;font-size:15px;line-height:1.6;">
-        Hi ${firstName}, please click the button below to verify your email address.
+        Hi ${escapeNotifText(firstName)}, please click the button below to verify your email address.
       </p>
       ${emailButton("Verify Email Address", verifyEmailUrl, "#10b981")}
       <p style="margin:0;color:#6b7280;font-size:12px;word-break:break-all;">Or copy: <a href="${verifyEmailUrl}" style="color:${brand.buttonColor};">${verifyEmailUrl}</a></p>`;
@@ -812,7 +814,7 @@ export async function buildPasswordResetEmail(params: {
   const body = `
       <h2 style="margin:0 0 16px;color:#111827;font-size:20px;">Reset Your Password</h2>
       <p style="margin:0 0 16px;color:#374151;font-size:15px;line-height:1.6;">
-        Hi ${firstName}, we received a request to reset your password. Click the button below to set a new password.
+        Hi ${escapeNotifText(firstName)}, we received a request to reset your password. Click the button below to set a new password.
       </p>
       ${emailButton("Reset Password", resetUrl, brand.buttonColor)}
       <p style="margin:0 0 8px;color:#6b7280;font-size:13px;">Or copy this link into your browser:</p>
@@ -1155,7 +1157,7 @@ export async function sendEmail(
 ): Promise<boolean> {
   // Do not enqueue or send in test/simulation mode, including copied local queues.
   if (!emailDeliveryAllowed()) return false;
-  if (!isEmailMailbox(to) || !email || typeof email.subject !== "string" || /[\r\n\x00]/.test(email.subject)
+  if (!isEmailMailbox(to) || stagingFixtureRecipient(to) || !email || typeof email.subject !== "string" || /[\r\n\x00]/.test(email.subject)
     || email.subject.length > 998 || typeof email.html !== "string" || typeof email.text !== "string"
     || Buffer.byteLength(email.html) + Buffer.byteLength(email.text) > 2 * 1024 * 1024) return false;
   const senderId = opts?.senderAccountId ?? null;
@@ -1236,7 +1238,7 @@ function runEmailWorkerSweep(label: "Initial queue" | "Queue processed"): void {
       const { processStageEmailOutbox } = await import("./notifications/stageEmailAutomation");
       if(emailDeliveryAllowed())await processStageEmailOutbox();
       const {processPipelineNotices}=await import("./notifications/pipelineNotices");
-      await processPipelineNotices();
+      await processPipelineNotices(undefined, stagingSmtpEnabled() ? "email" : undefined);
     } catch { console.warn("[EMAIL] Stage outbox processing deferred"); }
     if (!emailDeliveryAllowed()) return 0;
     return processEmailQueue();

@@ -19,7 +19,7 @@
       "risk": "medium",
       "owner": "Platform Engineering",
       "externalPilot": "quarantine",
-      "reviewSha256": "fefb113e9e4cfd54b3ba5df55c236f8d849cd05f5eb43773decb64336a9e988c",
+      "reviewSha256": "788cbe2039fe40fb7f66eef1b67f44298eeee816778b73131c94b776f34821b4",
       "note": "Boot DDL and seed calls are unreachable behind the migration-authority guard. Active general and weather schedulers own separate connection locks and drain pending starts on loss. Staging only."
     },
     {
@@ -240,7 +240,7 @@
       "owner": "Student Documents",
       "externalPilot": "quarantine",
       "note": "Provider planning and execution recheck the current actor, disclosure and document context. Provider credentials remain internal. See document AI runtime and policy tests. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
-      "reviewSha256": "0ec18e1cf6fe1e917d93a031d76903a592a6e8b216b1c43980664f99268cb8a3"
+      "reviewSha256": "e67842b453433530127f6a3f635648c1c2317702918ddf9d1aa55142a9c41614"
     },
     {
       "path": "artifacts/api-server/src/lib/documentAiTransport.ts",
@@ -280,7 +280,7 @@
       "owner": "AI Platform",
       "externalPilot": "quarantine",
       "note": "Delivery policy and tenant SMTP destination validation precede transport. Test domains and disabled delivery apply independently of CRM login. See email delivery policy. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
-      "reviewSha256": "96be1088854fb816f5dda9c0fdbbe0546ff4f664c3ddc800fd61d34ea687227c"
+      "reviewSha256": "09a43f686a5c1ea7115368e292deaa4a9de3e03e7f23ea0ce7be625ca6a548ac"
     },
     {
       "path": "artifacts/api-server/src/lib/emailVerificationToken.ts",
@@ -1530,7 +1530,7 @@
       "owner": "Visa Preparation",
       "externalPilot": "quarantine",
       "note": "Environment, database identity, role, tenant-bound transaction and row policies protect the catalogue. test-visa-store-boundaries-postgres.ts rejects unbound connections and mismatched tenants, verifies cross-tenant invisibility and rolls back catalogue writes on receipt failure.",
-      "reviewSha256": "81f2354f323f5aed8e3c54c17ee6578f0bc1ae44e087279f4fce1066649ef4bc"
+      "reviewSha256": "f6443d82a8cee86b7c712c7224097f05badc7b47af54879fbcc038db0a84cb84"
     },
     {
       "path": "artifacts/api-server/src/lib/visaPreparation/workflow.ts",
@@ -1920,7 +1920,7 @@
       "owner": "Admissions Platform",
       "externalPilot": "quarantine",
       "note": "Settings reads and edits have different rights. Delivery remains behind the independent automation policy. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
-      "reviewSha256": "04227a33bcde006104ffdb1573e35ff783232100e400f423f9342cadbff3f48a"
+      "reviewSha256": "358a55c5df20288324aa99ccb210fed82d86be1c04e8ab80bafd70290c48f487"
     },
     {
       "path": "artifacts/api-server/src/routes/embed.ts",
@@ -1959,7 +1959,7 @@
       "risk": "medium",
       "owner": "Platform Engineering",
       "externalPilot": "quarantine",
-      "reviewSha256": "d6e73c5ba5436f4398ca193b7f68c70fd27a42b071989fe7fc321fb67a4bcdcf",
+      "reviewSha256": "0d67bd32720469ce5ef0d324d8e04ba0998e8e34b738e5fe630b5d7d48660269",
       "note": "Public liveness uses SELECT 1. Operational metrics require settings access, use no-store and omit raw failures. Staging only."
     },
     {
@@ -2686,7 +2686,7 @@
       "risk": "critical",
       "owner": "Communications",
       "externalPilot": "quarantine",
-      "reviewSha256": "ad5b651844483e19b00667e4fffce544e52d5e6eff153e39149678dbb97c11f5",
+      "reviewSha256": "99e0e5bc4f6a415da70665e4964d037cb2a54ec36dadb2ef70e2c9ab030961ad",
       "note": "Staging-only network sinks recheck the restricted environment, exact phone, one active session and account, thread and reply window. See test-zernio-whatsapp-sandbox with mocked transport."
     },
     {

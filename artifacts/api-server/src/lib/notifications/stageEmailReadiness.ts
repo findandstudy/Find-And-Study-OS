@@ -2,6 +2,7 @@ import { pool } from "@workspace/db";
 import { stageEmailRuntime } from "./stageEmailPolicy";
 import { emailDeliveryAllowed } from "../emailDeliveryPolicy";
 import { backgroundJobsEnabled } from "../backgroundJobs";
+import { stagingSmtpEnabled } from "../stagingRuntime";
 import { EMAIL_TEMPLATE_VARIABLES as STAGE_EMAIL_TEMPLATE_VARIABLES } from "./emailTemplateLibrary";
 import { resolveEmailSenderAccount } from "./emailSenderAccounts";
 
@@ -39,7 +40,7 @@ export async function stageEmailReadiness() {
   const counts = rows[0];
   const runtime = stageEmailRuntime().enabled;
   const delivery = emailDeliveryAllowed();
-  const worker = backgroundJobsEnabled();
+  const worker = backgroundJobsEnabled() || stagingSmtpEnabled();
   return { runtime, delivery, worker, counts,
     ready: runtime && delivery && worker && counts.ready_stages > 0 };
 }

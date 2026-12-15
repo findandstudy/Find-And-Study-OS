@@ -8,6 +8,7 @@ import { resolveWebsiteAiIntegration } from "./websiteAiIntegration";
 import { documentAiPlan, documentAiTargetSchema, connectionMatchesProvider, DocumentAiFailure, type DocumentAiTarget } from "./documentAiPolicy";
 import { runApprovedDocumentAi } from "./documentAiTransport";
 import { isLiveIntegrationsEnabled } from "./inbox/liveMode";
+import { validStagingMailMode } from "./stagingRuntime";
 import { agencyMemberSwitches } from "./permissions";
 import { getSession, SESSION_COOKIE } from "./replitAuth";
 import { isStagingOnboardingDocumentAiEnabled } from "./universityOnboarding";
@@ -18,7 +19,7 @@ const baseKey=(provider:string)=>provider==="anthropic"?"claude":provider;
 export function isStagingApplicationDocumentAiEnabled(input: ResolveInput, env = process.env): boolean {
   if (input.applicationReview !== true || env.WORK_PIPELINES_ENV !== "staging" ||
     env.BASE_URL !== "https://staging.findandstudy.com" || env.ALLOW_LIVE_INTEGRATIONS !== "false" ||
-    env.EMAIL_DELIVERY_DISABLED !== "true" || env.BACKGROUND_JOBS_ENABLED !== "false") return false;
+    !validStagingMailMode(env) || env.BACKGROUND_JOBS_ENABLED !== "false") return false;
   if (input.scope === "embed") return !!input.verifiedEmbedSlug &&
     (env.STAGING_APPLICATION_DOCUMENT_AI_ENABLED === "true" || env.STAGING_EMBED_DOCUMENT_AI_SLUG === input.verifiedEmbedSlug);
   return env.STAGING_APPLICATION_DOCUMENT_AI_ENABLED === "true";

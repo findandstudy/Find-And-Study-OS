@@ -1,10 +1,19 @@
 import { createHash } from "node:crypto";
+import { STAGING_ORIGIN, stagingSmtpEnabled } from "./stagingRuntime";
 
 export function emailDeliveryAllowed(env: NodeJS.ProcessEnv = process.env): boolean {
   if (env.NODE_ENV === "test" || env.EMAIL_DELIVERY_DISABLED === "true") return false;
   if (env.EMAIL_DELIVERY_DISABLED !== undefined && !["true", "false"].includes(env.EMAIL_DELIVERY_DISABLED)) return false;
+  if (env.WORK_PIPELINES_ENV === "staging" || env.RELEASE_ID?.startsWith("staging-")
+    || env.APP_BASE_URL === STAGING_ORIGIN || env.BASE_URL === STAGING_ORIGIN) return stagingSmtpEnabled(env);
   if (env.ALLOW_LIVE_INTEGRATIONS !== undefined && env.ALLOW_LIVE_INTEGRATIONS !== "true") return false;
   return env.NODE_ENV === "production" || env.ALLOW_LIVE_INTEGRATIONS === "true";
+}
+
+// Never attempt delivery to reserved test addresses from a staging queue.
+const reservedDomain = /(@|[.])(invalid|example|test|localhost|example[.](com|net|org))[.]?$/i;
+export function stagingFixtureRecipient(to: string, env: NodeJS.ProcessEnv = process.env): boolean {
+  return stagingSmtpEnabled(env) && reservedDomain.test(to.trim());
 }
 
 export const EMAIL_ATTACHMENT_LIMITS = Object.freeze({ count: 5, totalBytes: 10 * 1024 * 1024 });

@@ -575,7 +575,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/emailAutomation.ts",
-      "sha256": "04227a33bcde006104ffdb1573e35ff783232100e400f423f9342cadbff3f48a",
+      "sha256": "358a55c5df20288324aa99ccb210fed82d86be1c04e8ab80bafd70290c48f487",
       "routeRegistrations": 20,
       "requireAuth": 0,
       "requireRole": 0,
@@ -650,7 +650,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/health.ts",
-      "sha256": "d6e73c5ba5436f4398ca193b7f68c70fd27a42b071989fe7fc321fb67a4bcdcf",
+      "sha256": "0d67bd32720469ce5ef0d324d8e04ba0998e8e34b738e5fe630b5d7d48660269",
       "routeRegistrations": 4,
       "requireAuth": 2,
       "requireRole": 1,

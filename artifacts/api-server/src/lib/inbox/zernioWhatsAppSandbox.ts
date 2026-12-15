@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { validStagingMailMode } from "../stagingRuntime";
 import { decryptString, isEncrypted } from "../encryption";
 import { detectUploadedFileType } from "../fileUploadValidation";
 import { ensureAttachmentFilenameExtension, normalizeJpegDownloadFilename } from "../inboxAttachmentMetadata";
@@ -12,7 +13,7 @@ export function zernioSandboxAllowed(env: NodeJS.ProcessEnv = process.env): bool
   if (env.NODE_ENV !== "production" || env.APP_BASE_URL !== ZERNIO_SANDBOX_STAGING_ORIGIN
     || env.BASE_URL !== ZERNIO_SANDBOX_STAGING_ORIGIN
     || !/^staging-\d{8}T\d{6}Z-[a-f0-9]{12}(?:-[a-z0-9]{1,24}){0,3}$/.test(env.RELEASE_ID ?? "")
-    || env.ALLOW_LIVE_INTEGRATIONS !== "false" || env.EMAIL_DELIVERY_DISABLED !== "true"
+    || env.ALLOW_LIVE_INTEGRATIONS !== "false" || !validStagingMailMode(env)
     || env.BACKGROUND_JOBS_ENABLED !== "false" || env.AI_EXTERNAL_AUTO_REPLY_KILL_SWITCH !== "true") return false;
   try {
     const url = new URL(env.DATABASE_URL ?? "");
