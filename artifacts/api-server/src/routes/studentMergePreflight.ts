@@ -1,3 +1,4 @@
+import { crmAction } from "../lib/auth";
 import { Router, type IRouter, type Request } from "express";
 import { z } from "zod";
 import rateLimit from "express-rate-limit";
@@ -17,7 +18,7 @@ const input=z.object({sourceId:id,targetId:id,expectedActorId:id}).strict().refi
 const windowMs=60000;
 const limit=rateLimit({windowMs,max:10,store:new PgRateLimitStore(windowMs,"student-merge-preflight"),keyGenerator:req=>`user:${req.user!.id}`,standardHeaders:true,legacyHeaders:false,handler:(_req,res)=>{res.status(429).json({code:"MERGE_PREVIEW_RATE_LIMIT"});}});
 let pending=0;
-router.post("/admin/data-quality/student-merge/preview",requireAuth,requireRole("super_admin"),limit,async(req,res,next):Promise<void>=>{
+router.post("/admin/data-quality/student-merge/preview",crmAction("students.edit"),requireAuth,requireRole("super_admin"),limit,async(req,res,next):Promise<void>=>{
   res.set("Cache-Control","private, no-store");
   const parsed=input.safeParse(req.body);
   if(!parsed.success){res.status(400).json({code:"MERGE_PREVIEW_INVALID"});return;}
@@ -63,7 +64,7 @@ function reviewError(error: unknown) {
   return null;
 }
 
-router.get(root, requireAuth, reviewer, async (req, res, next) => {
+router.get(root, crmAction("students.view"), requireAuth, reviewer, async (req, res, next) => {
   res.set("Cache-Control", "private, no-store");
   if (!studentMergeReviewEnabled()) { res.json({ enabled: false, reviews: [] }); return; }
   try {
@@ -76,7 +77,7 @@ router.get(root, requireAuth, reviewer, async (req, res, next) => {
   }
 });
 
-router.post(root, requireAuth, reviewer, limit, async (req, res, next) => {
+router.post(root, crmAction("students.edit"), requireAuth, reviewer, limit, async (req, res, next) => {
   res.set("Cache-Control", "private, no-store");
   if (!studentMergeReviewEnabled()) { res.sendStatus(404); return; }
   const parsed = requestSchema.safeParse(req.body);
@@ -91,7 +92,7 @@ router.post(root, requireAuth, reviewer, limit, async (req, res, next) => {
   }
 });
 
-router.post(root + "/:id/:action", requireAuth, reviewer, limit, async (req, res, next) => {
+router.post(root + "/:id/:action", crmAction("students.edit"), requireAuth, reviewer, limit, async (req, res, next) => {
   res.set("Cache-Control", "private, no-store");
   if (!studentMergeReviewEnabled()) { res.sendStatus(404); return; }
   const action = req.params.action;

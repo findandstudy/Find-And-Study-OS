@@ -1,3 +1,4 @@
+import { crmAction } from "../lib/auth";
 import { intakeBranchId } from "../lib/branchAssignment";
 import { writeAuditInTransaction } from "../lib/transactionAudit";
 import { Router, type IRouter } from "express";
@@ -106,7 +107,7 @@ async function resolveBranchLogoUpload(
 }
 
 // List branches. Staff can read; super_admin sees all incl. archived (?archived=1).
-router.get("/branches", requireAuth, requireRole(...STAFF_ROLES), async (req, res): Promise<void> => {
+router.get("/branches", crmAction("dashboard.view"), requireAuth, requireRole(...STAFF_ROLES), async (req, res): Promise<void> => {
   const includeArchived = req.query.archived === "1" || req.query.archived === "true";
   const conditions = [];
   if (!includeArchived) conditions.push(isNull(branchesTable.archivedAt));
@@ -136,7 +137,7 @@ router.get("/branches", requireAuth, requireRole(...STAFF_ROLES), async (req, re
   res.json({ data: rows });
 });
 
-router.post("/branches", requireAuth, requireRole("super_admin"), validate({ body: createBranchBodySchema }), async (req, res): Promise<void> => {
+router.post("/branches", crmAction("settings.edit"), requireAuth, requireRole("super_admin"), validate({ body: createBranchBodySchema }), async (req, res): Promise<void> => {
   const { name, country, city, contactName, contactEmail, contactPhone, contactUserId, logoUrl, notes } =
     getValidated<{ body: typeof createBranchBodySchema }>(req).body;
   try {
@@ -192,7 +193,7 @@ router.post("/branches", requireAuth, requireRole("super_admin"), validate({ bod
   }
 });
 
-router.patch("/branches/:id", requireAuth, requireRole("super_admin"), validate({ body: patchBranchBodySchema }), async (req, res): Promise<void> => {
+router.patch("/branches/:id", crmAction("settings.edit"), requireAuth, requireRole("super_admin"), validate({ body: patchBranchBodySchema }), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
   const rawBody = getValidated<{ body: typeof patchBranchBodySchema }>(req).body;
@@ -253,7 +254,7 @@ router.patch("/branches/:id", requireAuth, requireRole("super_admin"), validate(
   }
 });
 
-router.post("/branches/:id/archive", requireAuth, requireRole("super_admin"), async (req, res): Promise<void> => {
+router.post("/branches/:id/archive", crmAction("settings.edit"), requireAuth, requireRole("super_admin"), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
   const branch = await db.transaction(async tx => {
@@ -281,7 +282,7 @@ router.post("/branches/:id/archive", requireAuth, requireRole("super_admin"), as
   res.json(branch);
 });
 
-router.post("/branches/:id/unarchive", requireAuth, requireRole("super_admin"), async (req, res): Promise<void> => {
+router.post("/branches/:id/unarchive", crmAction("settings.edit"), requireAuth, requireRole("super_admin"), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
   const branch = await db.transaction(async tx => {
@@ -294,7 +295,7 @@ router.post("/branches/:id/unarchive", requireAuth, requireRole("super_admin"), 
 });
 
 // Stats: how many agents/users are linked to each branch (super_admin only).
-router.get("/branches/stats", requireAuth, requireRole("super_admin"), async (_req, res): Promise<void> => {
+router.get("/branches/stats", crmAction("dashboard.view"), requireAuth, requireRole("super_admin"), async (_req, res): Promise<void> => {
   const rows = await db.execute<{ branch_id: number; agents: string; }>(sql`
     SELECT b.id AS branch_id,
            (SELECT COUNT(*)::text FROM agent_branches ab WHERE ab.branch_id = b.id) AS agents

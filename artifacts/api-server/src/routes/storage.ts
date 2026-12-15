@@ -1,3 +1,4 @@
+import { crmAction } from "../lib/auth";
 import { Router, type IRouter, type Request, type Response } from "express";
 import { z } from "zod";
 import * as nodePath from "node:path";
@@ -102,7 +103,7 @@ function uploadDenied(error: unknown, res: Response) {
   return true;
 }
 
-router.post("/storage/uploads/request-url", requireAuth, async (req: Request, res: Response) => {
+router.post("/storage/uploads/request-url", crmAction("documents.upload", "catalog.edit", "settings.edit", "social.manage", "contract_templates.manage"), requireAuth, async (req: Request, res: Response) => {
   const userId = req.user!.id;
   const allowed = await checkAndIncrementRateLimit(`upload:${userId}`, UPLOAD_LIMIT, UPLOAD_WINDOW_MS);
   if (!allowed) {
@@ -267,7 +268,7 @@ router.post("/storage/uploads/request-url", requireAuth, async (req: Request, re
 // The client explicitly finalizes the object; the server reads authoritative
 // provider metadata and exact bytes, then seals their digest in the durable
 // grant. Local PUTs finalize inside their authenticated handler below.
-router.post("/storage/uploads/finalize", requireAuth, async (req: Request, res: Response) => {
+router.post("/storage/uploads/finalize", crmAction("documents.upload", "catalog.edit", "settings.edit", "social.manage", "contract_templates.manage"), requireAuth, async (req: Request, res: Response) => {
   const parsed = FinalizeUploadBody.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: "Invalid upload finalization request" });
@@ -323,7 +324,7 @@ router.post("/storage/uploads/finalize", requireAuth, async (req: Request, res: 
 // to this endpoint (same contract as a GCS signed-URL PUT). The :encoded
 // segment is the base64url of the relative path inside STORAGE_LOCAL_DIR.
 
-router.put("/storage/local-upload/:encoded", requireAuth, async (req: Request, res: Response) => {
+router.put("/storage/local-upload/:encoded", crmAction("documents.upload", "catalog.edit", "settings.edit", "social.manage", "contract_templates.manage"), requireAuth, async (req: Request, res: Response) => {
   if ((process.env.STORAGE_DRIVER ?? "replit") !== "local") {
     res.status(404).json({ error: "Not found" });
     return;
@@ -503,7 +504,7 @@ router.put("/storage/local-upload/:encoded", requireAuth, async (req: Request, r
 // the underlying objects were never public. Keep the route as a compatibility
 // alias, but enforce the exact same session and object-level authorization as
 // /storage/objects/*. Truly public branding has its own narrow route below.
-router.get("/storage/public-objects/*filePath", requireAuth, async (req: Request, res: Response) => {
+router.get("/storage/public-objects/*filePath", crmAction("session.self"), requireAuth, async (req: Request, res: Response) => {
   try {
     const raw = req.params.filePath;
     const filePath = Array.isArray(raw) ? raw.join("/") : raw;
@@ -614,7 +615,7 @@ router.get("/storage/public-website-assets/*filePath", async (req: Request, res:
   }
 });
 
-router.get("/storage/objects/*path", requireAuth, async (req: Request, res: Response) => {
+router.get("/storage/objects/*path", crmAction("session.self"), requireAuth, async (req: Request, res: Response) => {
   try {
     const raw = req.params.path;
     const wildcardPath = Array.isArray(raw) ? raw.join("/") : raw;

@@ -1,3 +1,4 @@
+import { crmAction } from "../lib/auth";
 import { lockWriteActor, WriteAuthorityChanged } from "../lib/writeAuthority";
 import type { Request, Response } from "express";
 import { signedPdfPath } from "../lib/signedPdfPath";
@@ -14,7 +15,7 @@ import { recordContractInvitationAcceptance } from "../lib/contractInvitationRec
 import { signedContractFilename } from "../lib/contractRenderer";
 import { isAgentInScope } from "../lib/branchScope";
 import { contractScope, contractStaff } from "../lib/sensitiveRecordAccess";
-import { hasContractCompanySignature } from "../lib/contractBranding";
+import { hasContractCompanySignature, contractRequiresEmailVerification } from "../lib/contractBranding";
 import { resolveContractTemplateBranding } from "../lib/contractTemplateBranding";
 import { backgroundJobsEnabled } from "../lib/backgroundJobs";
 import { decideMissingPdfRecovery, MISSING_PDF_LEASE_RESET, PDF_LEASE_MS } from "../lib/signedContractPdfRecovery";
@@ -163,7 +164,7 @@ const sessionSummary = {
 type SessionStatus = "intake_pending" | "review_pending" | "signed" | "revoked" | "expired";
 const ALLOWED_STATUSES: readonly SessionStatus[] = ["intake_pending", "review_pending", "signed", "revoked", "expired"] as const;
 
-router.get("/contracts/sessions", requireAuth, contractStaff, gateSessionList, async (req, res): Promise<void> => {
+router.get("/contracts/sessions", crmAction("contracts.view","self_fill_links.view"), requireAuth, contractStaff, gateSessionList, async (req, res): Promise<void> => {
   try {
     const mode = req.query.mode === "self_fill" ? "self_fill" : "admin_driven";
     const filters: SQL[] = [eq(signingSessionsTable.mode, mode), (await contractScope(req.user!)).sessions];
@@ -492,6 +493,9 @@ router.post("/contracts/admin-send", requireAuth, contractStaff, requirePermissi
     const expiresAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
 
     const brandingSnapshot = await resolveContractTemplateBranding(tpl, { captureLogo: true });
+    if (subject.subjectId && !contractRequiresEmailVerification(brandingSnapshot)) {
+      res.status(409).json({error:"Choose a template with email verification for linked records"}); return;
+    }
     if (!hasContractCompanySignature(brandingSnapshot)) {
       res.status(409).json({
         error: "The selected template has no official company signature. Assign a brand profile with a signature and publish a new template version before issuing a signing link.",
@@ -604,6 +608,9 @@ router.post("/contracts/self-fill-link", requireAuth, contractStaff, requirePerm
       res.status(403).json({ error: "Subject unavailable" }); return;
     }
     const hasEmail = typeof signerEmail === "string" && signerEmail.trim().length > 0;
+    if (subject.subjectId && !hasEmail) {
+      res.status(400).json({ error: "A linked contract requires an invited signer email", code:"SIGNER_EMAIL_REQUIRED" }); return;
+    }
     if ((signerEmail != null && typeof signerEmail !== "string") ||
         (hasEmail && (signerEmail.trim().length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(signerEmail.trim())))) {
       res.status(400).json({ error: "Invalid signerEmail" }); return;
@@ -631,6 +638,9 @@ router.post("/contracts/self-fill-link", requireAuth, contractStaff, requirePerm
 
     const normalizedEmail = hasEmail ? String(signerEmail).toLowerCase().trim() : "";
     const brandingSnapshot = await resolveContractTemplateBranding(tpl, { captureLogo: true });
+    if (subject.subjectId && !contractRequiresEmailVerification(brandingSnapshot)) {
+      res.status(409).json({error:"Choose a template with email verification for linked records"}); return;
+    }
     if (!hasContractCompanySignature(brandingSnapshot)) {
       res.status(409).json({
         error: "The selected template has no official company signature. Assign a brand profile with a signature and publish a new template version before issuing a signing link.",
@@ -759,7 +769,7 @@ async function currentSessionCondition(tx: ContractTx, req: Request, res: Respon
 }
 
 // Update signer details on a non-signed session (self_fill only; admin_driven identity is fixed after dispatch).
-router.patch("/contracts/sessions/:id", requireAuth, contractStaff, gateSessionMutate, async (req, res): Promise<void> => {
+router.patch("/contracts/sessions/:id", crmAction("contracts.manage","self_fill_links.manage"), requireAuth, contractStaff, gateSessionMutate, async (req, res): Promise<void> => {
   try {
     const id = Number(req.params.id);
     const [existing] = await db.select({
@@ -806,6 +816,9 @@ router.patch("/contracts/sessions/:id", requireAuth, contractStaff, gateSessionM
         if (!await (await contractScope(req.user!)).accepts(subject)) {
           res.status(403).json({ error: "Subject unavailable" }); return;
         }
+        if (subject.subjectId && !String(updates.signerEmail ?? existing.email ?? "").trim()) {
+          res.status(400).json({error:"A linked contract requires an invited signer email",code:"SIGNER_EMAIL_REQUIRED"}); return;
+        }
         if (existing.agentId && (subject.subjectType !== "agent" || subject.subjectId !== existing.agentId)) {
           res.status(409).json({ error: "Create a new invitation for a different agent." }); return;
         }
@@ -849,7 +862,7 @@ router.patch("/contracts/sessions/:id", requireAuth, contractStaff, gateSessionM
   }
 });
 
-router.post("/contracts/sessions/:id/revoke", requireAuth, contractStaff, gateSessionMutate, async (req, res): Promise<void> => {
+router.post("/contracts/sessions/:id/revoke", crmAction("contracts.manage","self_fill_links.manage"), requireAuth, contractStaff, gateSessionMutate, async (req, res): Promise<void> => {
   try {
     const id = Number(req.params.id);
     // Lifecycle guard: a signed session is final and must not be revoked —
@@ -885,7 +898,7 @@ router.post("/contracts/sessions/:id/revoke", requireAuth, contractStaff, gateSe
 
 // Hard-delete a non-signed session. Signed sessions are protected because the
 // signed_contracts row holds them as the audit anchor.
-router.delete("/contracts/sessions/:id", requireAuth, contractStaff, gateSessionMutate, async (req, res): Promise<void> => {
+router.delete("/contracts/sessions/:id", crmAction("contracts.manage","self_fill_links.manage"), requireAuth, contractStaff, gateSessionMutate, async (req, res): Promise<void> => {
   try {
     const id = Number(req.params.id);
     const [existing] = await db.select({ status: signingSessionsTable.status }).from(signingSessionsTable).where(eq(signingSessionsTable.id, id));
@@ -909,7 +922,7 @@ router.delete("/contracts/sessions/:id", requireAuth, contractStaff, gateSession
   }
 });
 
-router.post("/contracts/sessions/:id/resend", requireAuth, contractStaff, gateSessionMutate, async (req, res): Promise<void> => {
+router.post("/contracts/sessions/:id/resend", crmAction("contracts.manage","self_fill_links.manage"), requireAuth, contractStaff, gateSessionMutate, async (req, res): Promise<void> => {
   try {
     const id = Number(req.params.id);
     if (!id) { res.status(400).json({ error: "Invalid id" }); return; }
@@ -986,7 +999,7 @@ router.post("/contracts/sessions/:id/resend", requireAuth, contractStaff, gateSe
   }
 });
 
-router.post("/contracts/sessions/:id/remind", requireAuth, contractStaff, gateSessionMutate, async (req, res): Promise<void> => {
+router.post("/contracts/sessions/:id/remind", crmAction("contracts.manage","self_fill_links.manage"), requireAuth, contractStaff, gateSessionMutate, async (req, res): Promise<void> => {
   try {
     const id = Number(req.params.id);
     if (!id) { res.status(400).json({ error: "Invalid id" }); return; }

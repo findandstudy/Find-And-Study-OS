@@ -1,3 +1,4 @@
+import { crmAction } from "../lib/auth";
 import { lockWriteActor, handleWriteAuthorityError } from "../lib/writeAuthority";
 import { writeAuditInTransaction } from "../lib/transactionAudit";
 import { Router, type IRouter, type ErrorRequestHandler } from "express";
@@ -65,7 +66,7 @@ router.get("/roles/:id", requireAuth, requirePermission("users.view"), async (re
   res.json(role);
 });
 
-router.post("/roles", requireAuth, requireRole("super_admin"), validate({ body: createRoleBodySchema }), async (req, res): Promise<void> => {
+router.post("/roles", crmAction("users.manage_roles"), requireAuth, requireRole("super_admin"), validate({ body: createRoleBodySchema }), async (req, res): Promise<void> => {
   const { name, displayName, description, color, permissions } = getValidated<{ body: typeof createRoleBodySchema }>(req).body;
 
   const slug = slugify(name);
@@ -94,7 +95,7 @@ router.post("/roles", requireAuth, requireRole("super_admin"), validate({ body: 
   res.status(201).json(role);
 });
 
-router.patch("/roles/:id", requireAuth, requireRole("super_admin"), validate({ body: patchRoleBodySchema }), async (req, res): Promise<void> => {
+router.patch("/roles/:id", crmAction("users.manage_roles"), requireAuth, requireRole("super_admin"), validate({ body: patchRoleBodySchema }), async (req, res): Promise<void> => {
   const id = Number(req.params.id);
   if (!/^[1-9]\d*$/.test(String(req.params.id)) || !Number.isSafeInteger(id) || id > 2147483647) {
     res.status(400).json({ error: "Invalid role id" }); return;
@@ -144,7 +145,7 @@ router.patch("/roles/:id", requireAuth, requireRole("super_admin"), validate({ b
   res.json(role);
 });
 
-router.delete("/roles/:id", requireAuth, requireRole("super_admin"), async (req, res): Promise<void> => {
+router.delete("/roles/:id", crmAction("users.manage_roles"), requireAuth, requireRole("super_admin"), async (req, res): Promise<void> => {
   const id = Number(req.params.id);
   if (!/^[1-9]\d*$/.test(String(req.params.id)) || !Number.isSafeInteger(id) || id > 2147483647) {
     res.status(400).json({ error: "Invalid role id" }); return;

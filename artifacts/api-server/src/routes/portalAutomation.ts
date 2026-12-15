@@ -1,3 +1,4 @@
+import { crmAction } from "../lib/auth";
 import { recordScope } from "../lib/sensitiveRecordAccess";
 import { portalFanoutAuthority, lockFanoutDestination } from "../lib/portalFanoutScope";
 import { queuePortalCommand, portalSettingsTransaction } from "../lib/portalManagementCommands";
@@ -230,6 +231,7 @@ type EnqueueSchemas = { params: typeof enqueueParamsSchema; body: typeof enqueue
 
 router.post(
   "/applications/:appId/portal-submissions",
+  crmAction("applications.edit"),
   requireAuth, ...portalWrite,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   validate({ params: enqueueParamsSchema, body: enqueueBodySchema }),
@@ -487,6 +489,7 @@ type ManualSubmitSchemas = { body: typeof manualSubmitBodySchema };
 
 router.post(
   "/portal-automation/submit",
+  crmAction("applications.edit"),
   requireAuth, ...portalWrite,
   requireRole(...ADMIN_ROLES),
   validate({ body: manualSubmitBodySchema }),
@@ -594,6 +597,7 @@ type EligibleSchemas = { query: typeof eligibleQuerySchema };
 
 router.get(
   "/portal-automation/eligible-applications",
+  crmAction("applications.view"),
   requireAuth, ...portalRead,
   requireRole(...ADMIN_ROLES),
   validate({ query: eligibleQuerySchema }),
@@ -602,7 +606,7 @@ router.get(
     const pageParams = parsePaginationParams(req, { defaultLimit: 20, maxLimit: "small" });
 
     // An application is submittable when an active portal_universities row
-    // matches its university by crmUniversityId (exact) OR name (case-insensitive)
+    // matches its university by approved crmUniversityId
     // OR when its catalog university is an enabled member of an aggregator
     // account (portal_account_universities → aggregator portal row).
     const membershipMatch = sql`${portalUniversitiesTable.universityKey} IN (
@@ -616,7 +620,6 @@ router.get(
       eq(portalUniversitiesTable.isActive, true),
       or(
         eq(portalUniversitiesTable.crmUniversityId, applicationsTable.universityId),
-        sql`LOWER(${portalUniversitiesTable.universityName}) = LOWER(${applicationsTable.universityName})`,
         membershipMatch,
       ),
     );
@@ -693,6 +696,7 @@ type ListSchemas = { query: typeof listQuerySchema };
 
 router.get(
   "/portal-submissions",
+  crmAction("applications.view"),
   requireAuth, ...portalRead,
   validate({ query: listQuerySchema }),
   async (req, res): Promise<void> => {
@@ -822,6 +826,7 @@ router.get(
 // ---------------------------------------------------------------------------
 router.get(
   "/portal-submissions/universities",
+  crmAction("applications.view"),
   requireAuth, ...portalRead,
   async (req, res): Promise<void> => {
     // Job G: source filter options from the canonical portal_universities
@@ -857,6 +862,7 @@ router.get(
 // ---------------------------------------------------------------------------
 router.get(
   "/portal-submissions/:id",
+  crmAction("applications.view"),
   requireAuth, ...portalRead,
   validate({ params: idParamsSchema }),
   async (req, res): Promise<void> => {
@@ -884,6 +890,7 @@ router.get(
 // ---------------------------------------------------------------------------
 router.post(
   "/portal-submissions/:id/ai-diagnose",
+  crmAction("applications.edit"),
   requireAuth, ...portalWrite,
   requireRole(...ADMIN_ROLES),
   validate({ params: idParamsSchema }),
@@ -965,6 +972,7 @@ router.post(
 // ---------------------------------------------------------------------------
 router.post(
   "/portal-submissions/:id/retry",
+  crmAction("applications.edit"),
   requireAuth, ...portalWrite,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   validate({ params: idParamsSchema }),
@@ -1054,6 +1062,7 @@ router.post(
 // ---------------------------------------------------------------------------
 router.post(
   "/portal-submissions/:id/cancel",
+  crmAction("applications.edit"),
   requireAuth, ...portalWrite,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   validate({ params: idParamsSchema }),
@@ -1103,6 +1112,7 @@ router.post(
 // ---------------------------------------------------------------------------
 router.post(
   "/portal-submissions/process-queued",
+  crmAction("settings.edit"),
   requireAuth, ...portalWrite,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   async (req, res): Promise<void> => {
@@ -1151,6 +1161,7 @@ router.post(
 // ---------------------------------------------------------------------------
 router.post(
   "/portal-automation/run-now",
+  crmAction("settings.edit"),
   requireAuth, ...portalGlobalRun,
   async (req, res): Promise<void> => {
     const user = req.user!;
@@ -1216,6 +1227,7 @@ router.post(
 // ---------------------------------------------------------------------------
 router.post(
   "/portal-submissions/:id/process",
+  crmAction("applications.edit"),
   requireAuth, ...portalWrite,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   validate({ params: idParamsSchema }),
@@ -1282,6 +1294,7 @@ type ResetStuckSchemas = { body: typeof resetStuckBodySchema };
 
 router.post(
   "/portal-submissions/reset-stuck",
+  crmAction("settings.edit"),
   requireAuth, ...portalWrite,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   validate({ body: resetStuckBodySchema }),
@@ -1307,6 +1320,7 @@ type BulkIdsSchemas = { body: typeof bulkIdsBodySchema };
 
 router.post(
   "/portal-submissions/bulk-retry",
+  crmAction("applications.edit"),
   requireAuth, ...portalWrite,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   validate({ body: bulkIdsBodySchema }),
@@ -1396,6 +1410,7 @@ router.post(
 // ---------------------------------------------------------------------------
 router.post(
   "/portal-submissions/bulk-cancel",
+  crmAction("applications.edit"),
   requireAuth, ...portalWrite,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   validate({ body: bulkIdsBodySchema }),
@@ -1427,6 +1442,7 @@ router.post(
 // ---------------------------------------------------------------------------
 router.post(
   "/portal-submissions/bulk-process",
+  crmAction("applications.edit"),
   requireAuth, ...portalWrite,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   validate({ body: bulkIdsBodySchema }),
@@ -1571,12 +1587,13 @@ async function loadCredentialReadyPortalUniversities(
     .select({
       id: portalUniversitiesTable.id,
       universityKey: portalUniversitiesTable.universityKey,
-      universityName: portalUniversitiesTable.universityName,
+      universityName: universitiesTable.name,
       adapterKey: portalUniversitiesTable.adapterKey,
       crmUniversityId: portalUniversitiesTable.crmUniversityId,
       verificationGeneration: portalUniversitiesTable.verificationGeneration,
     })
     .from(portalUniversitiesTable)
+    .innerJoin(universitiesTable, and(eq(universitiesTable.id, portalUniversitiesTable.crmUniversityId), eq(universitiesTable.isActive, true)))
     .where(
       and(
         eq(portalUniversitiesTable.isActive, true),
@@ -2371,6 +2388,7 @@ type FanoutSchemas = { params: typeof fanoutParamsSchema };
 
 router.post(
   "/portal-automation/applications/:id/fanout",
+  crmAction("applications.edit"),
   requireAuth, ...portalFanout,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   validate({ params: fanoutParamsSchema }),
@@ -2428,6 +2446,7 @@ router.post(
 
 router.post(
   "/portal-automation/apply-to-all",
+  crmAction("applications.edit"),
   requireAuth, ...portalFanout,
   requireRole(...ADMIN_ROLES),
   validate({ body: applyToAllBodySchema }),
@@ -2486,6 +2505,7 @@ router.post(
 // ---------------------------------------------------------------------------
 router.get(
   "/portal-automation/apply-to-all-bulk/count",
+  crmAction("applications.view"),
   requireAuth, ...portalOperationsRead,
   requireRole(...ADMIN_ROLES),
   async (req, res): Promise<void> => {
@@ -2541,6 +2561,7 @@ type ApplyToAllBulkSchemas = { body: typeof applyToAllBulkBodySchema };
 
 router.post(
   "/portal-automation/apply-to-all-bulk",
+  crmAction("applications.edit"),
   requireAuth, ...portalOperationsWrite, ...portalFanout,
   requireRole(...ADMIN_ROLES),
   validate({ body: applyToAllBulkBodySchema }),
@@ -2629,7 +2650,7 @@ router.post(
 // Used by app-detail Submit dropdown; environment-only credentials and orphan
 // registry adapters cannot unlock a newly onboarded partner.
 // ---------------------------------------------------------------------------
-router.get("/university-portals", requireAuth, ...portalRead, async (_req, res): Promise<void> => {
+router.get("/university-portals", crmAction("applications.view"), requireAuth, ...portalRead, async (_req, res): Promise<void> => {
   const unis = await db
     .select({
       id: portalUniversitiesTable.id,
@@ -2681,6 +2702,7 @@ type RelinkUniversitiesSchemas = { body: typeof relinkUniversitiesBodySchema };
 
 router.post(
   "/portal-automation/relink-universities",
+  crmAction("settings.edit"),
   requireAuth, ...portalSettingsWrite,
   requireRole(...ADMIN_ROLES),
   validate({ body: relinkUniversitiesBodySchema }),
@@ -3171,6 +3193,7 @@ type LifecycleProposalReviewSchemas = {
 
 router.get(
   "/portal-lifecycle-proposals",
+  crmAction("applications.view"),
   requireAuth, ...portalOperationsRead,
   requireRole(...ADMIN_ROLES),
   validate({ query: lifecycleProposalListQuerySchema }),
@@ -3205,6 +3228,7 @@ router.get(
 
 router.post(
   "/portal-lifecycle-proposals/:id/review",
+  crmAction("applications.edit"),
   requireAuth, ...portalOperationsWrite,
   requireRole(...ADMIN_ROLES),
   validate({ params: idParamsSchema, body: lifecycleProposalReviewBodySchema }),
@@ -3328,6 +3352,7 @@ router.post(
 
 router.get(
   "/portal-automation/operations",
+  crmAction("applications.view"),
   requireAuth, ...portalOperationsRead,
   requireRole(...ADMIN_ROLES),
   async (req, res): Promise<void> => {
@@ -3487,6 +3512,7 @@ router.get(
 
 router.post(
   "/portal-automation/status-sync/run",
+  crmAction("settings.edit"),
   requireAuth, ...portalGlobalRun,
   async (req, res): Promise<void> => {
     const requestKey = `manual:${randomUUID()}`;
@@ -3515,6 +3541,7 @@ router.post(
 
 router.post(
   "/portal-submissions/:id/status-check/resume",
+  crmAction("applications.edit"),
   requireAuth, ...portalWrite,
   requireRole(...ADMIN_ROLES),
   validate({ params: idParamsSchema }),
@@ -3616,6 +3643,7 @@ type ProgramOptionsSchemas = {
 
 router.get(
   "/portal-automation/universities/:key/program-options",
+  crmAction("settings.view"),
   requireAuth, ...portalSettingsRead,
   requireRole(...ADMIN_ROLES),
   validate({ params: uniKeyParamsSchema, query: programOptionsQuerySchema }),
@@ -3653,6 +3681,7 @@ router.get(
 
 router.post(
   "/portal-automation/universities/:key/program-options",
+  crmAction("settings.edit"),
   requireAuth, ...portalSettingsWrite,
   requireRole(...ADMIN_ROLES),
   validate({ params: uniKeyParamsSchema, query: programOptionsQuerySchema }),
@@ -3694,6 +3723,7 @@ router.post(
 // ---------------------------------------------------------------------------
 router.get(
   "/portal-automation/universities/:key/mapping",
+  crmAction("settings.view"),
   requireAuth, ...portalSettingsRead,
   requireRole(...ADMIN_ROLES),
   validate({ params: uniKeyParamsSchema }),
@@ -3737,6 +3767,7 @@ type PutMappingSchemas = {
 
 router.put(
   "/portal-automation/universities/:key/mapping",
+  crmAction("settings.edit"),
   requireAuth, ...portalSettingsWrite,
   requireRole(...ADMIN_ROLES),
   validate({ params: uniKeyParamsSchema, body: putMappingBodySchema }),
@@ -3816,15 +3847,15 @@ function foldProgramValue(s: string): string {
     .replace(/[^a-z0-9]/g, "");
 }
 
-/** Resolves the CRM university id for a portal university (id, then name). */
+/** Resolves the CRM university id for a portal university from the approved, active catalog binding. */
 async function resolveCrmUniversityId(
   uni: typeof portalUniversitiesTable.$inferSelect,
 ): Promise<number | null> {
-  if (uni.crmUniversityId != null) return uni.crmUniversityId;
+  if (uni.crmUniversityId == null) return null;
   const [u] = await db
     .select({ id: universitiesTable.id })
     .from(universitiesTable)
-    .where(sql`LOWER(${universitiesTable.name}) = LOWER(${uni.universityName})`)
+    .where(and(eq(universitiesTable.id, uni.crmUniversityId), eq(universitiesTable.isActive, true)))
     .limit(1);
   return u?.id ?? null;
 }
@@ -3881,6 +3912,7 @@ function suggestPortalHint(
 // ---------------------------------------------------------------------------
 router.get(
   "/portal-automation/universities/:key/program-template.xlsx",
+  crmAction("applications.view"),
   requireAuth, ...portalSettingsRead,
   requireRole(...ADMIN_ROLES),
   validate({ params: uniKeyParamsSchema }),
@@ -3963,6 +3995,7 @@ router.get(
 // ---------------------------------------------------------------------------
 router.post(
   "/portal-automation/universities/:key/program-import",
+  crmAction("settings.edit"),
   requireAuth, ...portalSettingsWrite,
   requireRole(...ADMIN_ROLES),
   raw({ type: XLSX_CONTENT_TYPE, limit: "2mb" }),
@@ -4113,6 +4146,7 @@ router.post(
 // ---------------------------------------------------------------------------
 router.get(
   "/portal-automation/multi-portals",
+  crmAction("applications.view"),
   requireAuth, ...portalSettingsRead,
   requireRole(...ADMIN_ROLES),
   async (_req, res): Promise<void> => {
@@ -4184,6 +4218,7 @@ type PutMembersSchemas = {
 
 router.put(
   "/portal-automation/multi-portals/:key/members",
+  crmAction("settings.edit"),
   requireAuth, ...portalSettingsWrite,
   requireRole(...ADMIN_ROLES),
   validate({ params: uniKeyParamsSchema, body: putMembersBodySchema }),
@@ -4351,6 +4386,7 @@ type CatalogUniversitiesSchemas = { query: typeof catalogUniversitiesQuerySchema
 
 router.get(
   "/portal-automation/catalog-universities",
+  crmAction("applications.view"),
   requireAuth, ...portalSettingsRead,
   requireRole(...ADMIN_ROLES),
   validate({ query: catalogUniversitiesQuerySchema }),
@@ -4418,6 +4454,7 @@ router.get(
 // ---------------------------------------------------------------------------
 router.get(
   "/portal-automation/catalog-university-filters",
+  crmAction("applications.view"),
   requireAuth, ...portalSettingsRead,
   requireRole(...ADMIN_ROLES),
   async (_req, res): Promise<void> => {
@@ -4455,6 +4492,7 @@ router.get(
 // ---------------------------------------------------------------------------
 router.get(
   "/portal-automation/accounts/:key/members",
+  crmAction("settings.view"),
   requireAuth, ...portalSettingsRead,
   requireRole(...ADMIN_ROLES),
   validate({ params: uniKeyParamsSchema }),
@@ -4510,6 +4548,7 @@ type PutAccountMembersSchemas = {
 
 router.put(
   "/portal-automation/accounts/:key/members",
+  crmAction("settings.edit"),
   requireAuth, ...portalSettingsWrite,
   requireRole(...ADMIN_ROLES),
   validate({ params: uniKeyParamsSchema, body: putAccountMembersBodySchema }),
@@ -4679,6 +4718,7 @@ type ResolveSchemas = { query: typeof resolveQuerySchema };
 
 router.get(
   "/portal-automation/resolve",
+  crmAction("applications.view"),
   requireAuth, ...portalOperationsRead,
   requireRole(...ADMIN_ROLES),
   validate({ query: resolveQuerySchema }),
@@ -4907,6 +4947,7 @@ async function resetAdapterExecutionStateTx(
 // GET /portal-automation/adapter-specs — one entry per key (enabled + latest).
 router.get(
   "/portal-automation/adapter-specs",
+  crmAction("settings.view"),
   requireAuth, ...portalSettingsRead,
   requireRole(...ADMIN_ROLES),
   async (_req, res) => {
@@ -4978,6 +5019,7 @@ router.get(
 // GET /portal-automation/adapter-specs/:key/versions — full version history.
 router.get(
   "/portal-automation/adapter-specs/:key/versions",
+  crmAction("settings.view"),
   requireAuth, ...portalSettingsRead,
   requireRole(...ADMIN_ROLES),
   validate({ params: specKeyParamsSchema }),
@@ -5012,6 +5054,7 @@ router.get(
 // POST /portal-automation/adapter-specs/validate — validate without persisting.
 router.post(
   "/portal-automation/adapter-specs/validate",
+  crmAction("settings.edit"),
   requireAuth, ...portalSettingsWrite,
   requireRole(...ADMIN_ROLES),
   validate({ body: validateSpecBodySchema }),
@@ -5052,6 +5095,7 @@ router.post(
 // POST /portal-automation/adapter-specs — create a new, inert version.
 router.post(
   "/portal-automation/adapter-specs",
+  crmAction("settings.edit"),
   requireAuth, ...portalSettingsWrite,
   requireRole(...ADMIN_ROLES),
   validate({ body: upsertSpecBodySchema }),
@@ -5157,6 +5201,7 @@ router.post(
 // PATCH /portal-automation/adapter-specs/:key — enable/disable/rollback/approve.
 router.patch(
   "/portal-automation/adapter-specs/:key",
+  crmAction("settings.edit"),
   requireAuth, ...portalSettingsWrite,
   requireRole(...ADMIN_ROLES),
   validate({ params: specKeyParamsSchema, body: patchSpecBodySchema }),

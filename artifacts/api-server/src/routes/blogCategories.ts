@@ -1,3 +1,4 @@
+import { crmAction } from "../lib/auth";
 import { Router, type IRouter } from "express";
 import { db, websiteBlogCategoriesTable as categories, websiteBlogPostsTable as posts } from "@workspace/db";
 import { asc, eq, sql } from "drizzle-orm";
@@ -27,11 +28,11 @@ router.use(base, requireAuth, requireRole("super_admin", "admin"), async (req, r
     res.status(error instanceof WriteAuthorityChanged ? 403 : 503).json({ error: "Categories unavailable" });
   }
 });
-router.get(base, async (_req, res) => {
+router.get(base, crmAction("catalog.view"), async (_req, res) => {
   try { res.json(await db.select().from(categories).orderBy(asc(categories.sortOrder), asc(categories.name))); }
   catch { res.status(503).json({ error: "Categories unavailable" }); }
 });
-router.get(base + "/:id", async (req, res) => {
+router.get(base + "/:id", crmAction("catalog.view"), async (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isSafeInteger(id) || id < 1) { res.sendStatus(400); return; }
   try {
@@ -40,7 +41,7 @@ router.get(base + "/:id", async (req, res) => {
     res.json(category);
   } catch { res.status(503).json({ error: "Categories unavailable" }); }
 });
-router.all([base, base + "/:id"], async (req, res, next) => {
+router.all([base, base + "/:id"], crmAction("catalog.edit"), async (req, res, next) => {
   if (!["POST", "PUT", "DELETE"].includes(req.method)) { next(); return; }
   const hasId = req.params.id !== undefined;
   if (hasId === (req.method === "POST")) { res.sendStatus(405); return; }

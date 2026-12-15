@@ -163,6 +163,13 @@ async function resolveByToken(rawToken: string): Promise<ResolvedSession | { err
     intakeSchema: session.templateIntakeSchemaSnapshot ?? template.intakeSchema,
     signingPageConfig: session.templateSigningPageConfigSnapshot ?? template.signingPageConfig,
   };
+  // A CRM-bound invitation may not bootstrap its own recipient from
+  // user input. Do not invalidate access to already signed copies.
+  if (session.subjectId && session.status !== "signed" && (
+      !contractRequiresEmailVerification(resolvedTemplate.signingPageConfig) ||
+      !(session.mode === "self_fill" ? session.expectedEmail : session.signerEmail)?.trim())) {
+    return { error:"This invitation needs to be reissued", status:409, code:"signer_binding_required" };
+  }
   let agent: typeof agentsTable.$inferSelect | null = null;
   if (session.agentId) {
     const [a] = await db.select().from(agentsTable).where(eq(agentsTable.id, session.agentId));

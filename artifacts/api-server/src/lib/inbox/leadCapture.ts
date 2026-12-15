@@ -10,8 +10,7 @@ import { intakeBranch, requireActiveBranch } from "../branchAssignment";
 //   2. Create a new lead or fill an already-linked record. Possible matches
 //      are held for staff. Advance the pipeline stage forward only.
 //   3. Compute which level-appropriate documents are still missing so the bot
-//      can prompt for them. Real inbound files are persisted by
-//      inboundDocumentPersistence.ts after byte-level validation.
+//      can prompt for them. Inbound files stay in chat until staff file them.
 //
 // Extraction can return empty fields. A failed ownership check stops the turn.
 import {

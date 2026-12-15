@@ -12,7 +12,7 @@ import { applicationSubmissionAdmissionGate } from "@workspace/portal-runner/adm
  *
  *   1. triggerStages — the stage must be in the configured list
  *   2. University lookup — the application's university must have an active
- *      portal_universities row (matched by crmUniversityId then by name)
+ *      portal_universities row (matched by approved CRM identity)
  *   3. Scope filter:
  *        only_applied → university row exists + isActive (default)
  *        selected     → additionally, universityKey ∈ selectedUniversityKeys
@@ -204,7 +204,7 @@ function maybeTriggerImmediateDrain(settings: PortalSettings, label: string): vo
 
 /**
  * Resolves the active portal_universities row for an application's university,
- * matching by crmUniversityId (exact) then universityName (case-insensitive).
+ * matching only a unique, active CRM association.
  *
  * Single source of truth shared by the auto-trigger and the manual-submit
  * endpoint so both pick the same adapter from the application's OWN record
@@ -214,33 +214,14 @@ export async function findActivePortalUniversity(args: {
   universityId: number | null;
   universityName: string | null;
 }): Promise<typeof portalUniversitiesTable.$inferSelect | null> {
-  const { universityId, universityName } = args;
-  if (universityId == null && !universityName) return null;
-
-  const baseConditions = [
-    isNull(portalUniversitiesTable.deletedAt),
-    eq(portalUniversitiesTable.isActive, true),
-  ];
-
-  let matchCondition;
-  if (universityId != null && universityName) {
-    matchCondition = or(
-      eq(portalUniversitiesTable.crmUniversityId, universityId),
-      sql`LOWER(${portalUniversitiesTable.universityName}) = LOWER(${universityName})`,
-    );
-  } else if (universityId != null) {
-    matchCondition = eq(portalUniversitiesTable.crmUniversityId, universityId);
-  } else {
-    matchCondition = sql`LOWER(${portalUniversitiesTable.universityName}) = LOWER(${universityName!})`;
-  }
-
-  const [row] = await db
-    .select()
-    .from(portalUniversitiesTable)
-    .where(and(...baseConditions, matchCondition!))
-    .limit(1);
-
-  return row ?? null;
+  if (args.universityId == null) return null;
+  const rows = await db.select().from(portalUniversitiesTable).where(and(
+    isNull(portalUniversitiesTable.deletedAt), eq(portalUniversitiesTable.isActive, true),
+    eq(portalUniversitiesTable.isMultiPortal, false),
+    eq(portalUniversitiesTable.crmUniversityId, args.universityId),
+    sql`EXISTS (SELECT 1 FROM ${universitiesTable} WHERE ${universitiesTable.id} = ${args.universityId} AND ${universitiesTable.isActive})`,
+  )).limit(2);
+  return rows.length === 1 ? rows[0] : null;
 }
 
 // ---------------------------------------------------------------------------
@@ -297,12 +278,12 @@ export async function resolvePortalRouting(args: {
   // without a universityId FK on the application row.
   let resolvedUniversityId = universityId;
   if (resolvedUniversityId == null && universityName) {
-    const [cat] = await db
+    const candidates = await db
       .select({ id: universitiesTable.id })
       .from(universitiesTable)
-      .where(sql`LOWER(${universitiesTable.name}) = LOWER(${universityName})`)
-      .limit(1);
-    resolvedUniversityId = cat?.id ?? null;
+      .where(and(eq(universitiesTable.isActive, true), sql`LOWER(${universitiesTable.name}) = LOWER(${universityName})`))
+      .limit(2);
+    resolvedUniversityId = candidates.length === 1 ? candidates[0].id : null;
   }
 
   // ----- Rule 1: aggregator membership (wins over a standalone row) ---------
@@ -365,7 +346,7 @@ export async function resolvePortalRouting(args: {
   }
 
   // ----- Rule 2: standalone portal row (legacy path, unchanged) ------------
-  const standalone = await findActivePortalUniversity({ universityId, universityName });
+  const standalone = await findActivePortalUniversity({ universityId: resolvedUniversityId, universityName });
   return standalone ? { portalUni: standalone, target: null } : null;
 }
 

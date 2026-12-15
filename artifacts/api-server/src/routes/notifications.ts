@@ -1,3 +1,4 @@
+import { crmAction } from "../lib/auth";
 import { Router, type IRouter } from "express";
 import {
   db,
@@ -59,7 +60,7 @@ import {
 
 const router: IRouter = Router();
 const preferenceKeys = [...NOTIFICATION_PREFERENCE_KEYS];
-router.get("/notification-preferences", requireAuth, async (req, res) => {
+router.get("/notification-preferences", crmAction("session.self"), requireAuth, async (req, res) => {
   const [row] = await db
     .select({ preferences: usersTable.notificationPreferences })
     .from(usersTable)
@@ -71,7 +72,7 @@ router.get("/notification-preferences", requireAuth, async (req, res) => {
     ),
   });
 });
-router.patch("/notification-preferences", requireAuth, async (req, res) => {
+router.patch("/notification-preferences", crmAction("session.self"), requireAuth, async (req, res) => {
   const v = req.body?.preferences;
   if (
     !v ||
@@ -290,7 +291,7 @@ async function enrichOfferExpiryNotifications(
  * dispatchNotification() inserts a row. Heartbeat every 25 s keeps idle
  * proxies from closing the connection.
  */
-router.get("/notifications/events", requireAuth, (req, res): void => {
+router.get("/notifications/events", crmAction("session.self"), requireAuth, (req, res): void => {
   if (req.apiTokenAuth || !getSessionId(req)) {
     res.status(403).json({ error: "Browser session required" });
     return;
@@ -389,7 +390,7 @@ router.get("/notifications/events", requireAuth, (req, res): void => {
   req.on("error", cleanup);
 });
 
-router.get("/notifications", requireAuth, async (req, res): Promise<void> => {
+router.get("/notifications", crmAction("session.self"), requireAuth, async (req, res): Promise<void> => {
   const userId = req.user!.id;
   const {
     limit = "20",
@@ -480,6 +481,7 @@ router.get("/notifications", requireAuth, async (req, res): Promise<void> => {
 
 router.get(
   "/notifications/delivery-history",
+  crmAction("session.self"),
   requireAuth,
   async (req, res): Promise<void> => {
     const rows = await db
@@ -564,6 +566,7 @@ router.get(
 
 router.get(
   "/notifications/unread-count",
+  crmAction("session.self"),
   requireAuth,
   async (req, res): Promise<void> => {
     const userId = req.user!.id;
@@ -597,6 +600,7 @@ router.get(
 
 router.get(
   "/notifications/section-counts",
+  crmAction("session.self"),
   requireAuth,
   async (req, res): Promise<void> => {
     const userId = req.user!.id;
@@ -655,6 +659,7 @@ router.get(
  */
 router.post(
   "/notifications/section/:section/read",
+  crmAction("session.self"),
   requireAuth,
   async (req, res): Promise<void> => {
     const userId = req.user!.id;
@@ -712,6 +717,7 @@ router.post(
 
 router.patch(
   "/notifications/:id/read",
+  crmAction("session.self"),
   requireAuth,
   async (req, res): Promise<void> => {
     const id = parseInt(String(req.params.id), 10);
@@ -757,6 +763,7 @@ router.patch(
 
 router.post(
   "/notifications/mark-all-read",
+  crmAction("session.self"),
   requireAuth,
   async (req, res): Promise<void> => {
     const userId = req.user!.id;
@@ -778,6 +785,7 @@ router.post(
 
 router.get(
   "/notification-rules",
+  crmAction("settings.view"),
   requireAuth,
   requireRole(...ADMIN_ROLES),
   async (_req, res): Promise<void> => {
@@ -792,6 +800,7 @@ router.get(
 
 router.get(
   "/notification-rules/schema",
+  crmAction("settings.view"),
   requireAuth,
   requireRole(...ADMIN_ROLES),
   async (_req, res): Promise<void> => {
@@ -804,6 +813,7 @@ router.get(
 
 router.patch(
   "/notification-rules/:id",
+  crmAction("settings.edit"),
   requireAuth,
   requireRole(...ADMIN_ROLES),
   requireEmailAutomationHuman,
@@ -926,6 +936,7 @@ router.patch(
 
 router.post(
   "/notification-rules",
+  crmAction("settings.edit"),
   requireAuth,
   requireRole(...ADMIN_ROLES),
   requireEmailAutomationHuman,

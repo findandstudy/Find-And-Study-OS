@@ -1,3 +1,4 @@
+import { crmAction } from "../lib/auth";
 import { createHash } from "node:crypto";
 import { visibleWorkCampaignIds } from "../lib/workMessageCampaigns";
 import { Router, type IRouter, type Request, type Response } from "express";
@@ -103,7 +104,7 @@ function campaignRequestError(error: unknown, res: Response) {
   else throw error;
 }
 
-router.get("/message-campaigns/channels/:entityType", requireAuth, requireRole(...STAFF_ROLES), async (req, res) => {
+router.get("/message-campaigns/channels/:entityType", crmAction("leads.view", "students.view", "applications.view"), requireAuth, requireRole(...STAFF_ROLES), async (req, res) => {
   res.setHeader("Cache-Control", "private, no-store");
   try {
     await requireCampaignSession(req);
@@ -115,7 +116,7 @@ router.get("/message-campaigns/channels/:entityType", requireAuth, requireRole(.
   }
 });
 
-router.get("/message-campaigns/email/options/:entityType", requireAuth, requireRole(...STAFF_ROLES), async (req, res) => {
+router.get("/message-campaigns/email/options/:entityType", crmAction("leads.view", "students.view", "applications.view"), requireAuth, requireRole(...STAFF_ROLES), async (req, res) => {
   res.setHeader("Cache-Control", "private, no-store");
   try {
     await requireCampaignSession(req);
@@ -127,7 +128,7 @@ router.get("/message-campaigns/email/options/:entityType", requireAuth, requireR
   }
 });
 
-router.post("/message-campaigns/email", requireAuth, requireRole(...STAFF_ROLES), async (req, res) => {
+router.post("/message-campaigns/email", crmAction("leads.view", "students.view", "applications.view"), requireAuth, requireRole(...STAFF_ROLES), async (req, res) => {
   res.setHeader("Cache-Control", "private, no-store");
   try {
     await requireCampaignSession(req);
@@ -139,6 +140,7 @@ router.post("/message-campaigns/email", requireAuth, requireRole(...STAFF_ROLES)
 
 router.post(
   "/message-campaigns",
+  crmAction("leads.view", "students.view", "applications.view"),
   requireAuth,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   async (req, res): Promise<void> => {
@@ -315,6 +317,7 @@ router.post(
 
 router.get(
   "/message-campaigns",
+  crmAction("leads.view", "students.view", "applications.view"),
   requireAuth,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   async (req, res): Promise<void> => {
@@ -341,6 +344,7 @@ router.get(
 
 router.get(
   "/message-campaigns/:id",
+  crmAction("leads.view", "students.view", "applications.view"),
   requireAuth,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   async (req, res): Promise<void> => {
@@ -382,6 +386,7 @@ router.get(
 
 router.post(
   "/message-campaigns/:id/retry-failed",
+  crmAction("leads.view", "students.view", "applications.view"),
   requireAuth,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   async (req, res): Promise<void> => {

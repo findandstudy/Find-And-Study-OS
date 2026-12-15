@@ -9,7 +9,7 @@ import { canonicalJson } from "../src/lib/jsonCanonical";
 import { adminMfaStagingAvailable } from "../src/lib/adminMfaPolicy";
 import {
   tenant,organization,crmKeys,packageKey,packageBytes,packageCapabilities,packageDigest,
-  bindCrmCeiling,revalidateCrmCeiling,crmRequired,crmLoginAccess,pendingStudentProfile,pendingSelfRoute,
+  bindCrmCeiling,revalidateCrmCeiling,crmActionAllowed,crmRequired,crmLoginAccess,pendingStudentProfile,pendingSelfRoute,
   signedPackage,readCrmCeiling,currentCrmScope,type CrmCeiling,
 } from "../src/lib/crmCeiling";
 
@@ -179,12 +179,19 @@ async function main() {
       assert.equal(!!actual.membership,internal);
       if (action==="--verify") {
         phase="request-"+scope.kind;
-        const actor = {};
+        const actor = {id:user.id,role:user.role,branchId:user.branchId,managingAgentId:user.managingAgentId};
         const live = new Set([...permissions.grants,"unapproved"]);
         const enabled = new Set([...permissions.switches,"unapproved"]);
         assert.equal(await bindCrmCeiling(actor,user,live,enabled),true);
         assert.deepEqual([...live],permissions.grants);
         assert.deepEqual([...enabled],permissions.switches);
+        assert.equal(crmActionAllowed(actor,["session.self"]), true);
+        assert.equal(crmActionAllowed(actor,["unapproved"]), false);
+        assert.equal(crmActionAllowed({...actor},["session.self"]), false);
+        assert.equal(crmActionAllowed(actor,["settings.edit"]),permissions.grants.includes("settings.edit"));
+        actor.branchId = -1;
+        assert.equal(crmActionAllowed(actor,["session.self"]),false);
+        actor.branchId = user.branchId;
         assert.ok(await revalidateCrmCeiling(tx,actor,user));
         assert.equal(await revalidateCrmCeiling(tx,{},user),false);
         assert.equal(await revalidateCrmCeiling(tx,actor,{...user,branchId:-1}),false);

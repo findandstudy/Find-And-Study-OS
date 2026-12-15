@@ -11,7 +11,7 @@ import {
 } from "@workspace/db";
 import { eq, and, isNull, ne, or, sql } from "drizzle-orm";
 import { findMissingMandatoryTypes } from "@workspace/doc-equivalence";
-import { adoptLeadDocsForStudent } from "./leadDocAdoption";
+import { studentIntakeTypes } from "./leadDocAdoption";
 import {
   getEffectiveDocRequirements,
   mandatoryDocTypes,
@@ -81,35 +81,7 @@ export async function checkMandatoryDocsForStudent(
   studentId: number,
   level?: string | null,
 ): Promise<MandatoryDocCheckResult> {
-  const fetchTypes = async () => {
-    const rows = await db
-      .select({ type: documentsTable.type })
-      .from(documentsTable)
-      .where(
-        and(
-          eq(documentsTable.studentId, studentId),
-          isNull(documentsTable.deletedAt),
-          // Rejected documents do not satisfy mandatory requirements — the student
-          // must upload a replacement before the application can advance.
-          or(
-            isNull(documentsTable.status),
-            ne(documentsTable.status, "rejected"),
-          ),
-        ),
-      );
-    return rows.map((r) => String(r.type || "")).filter(Boolean);
-  };
-
-  let result = await checkMandatoryDocs(programId, await fetchTypes(), level);
-  if (result.missing.length > 0) {
-    // Docs may still be staged on a linked lead (inbox flows). Adopt them
-    // onto the student, then re-check before reporting them missing.
-    const adopted = await adoptLeadDocsForStudent(studentId);
-    if (adopted > 0) {
-      result = await checkMandatoryDocs(programId, await fetchTypes(), level);
-    }
-  }
-  return result;
+  return checkMandatoryDocs(programId, await studentIntakeTypes(studentId), level);
 }
 
 /**

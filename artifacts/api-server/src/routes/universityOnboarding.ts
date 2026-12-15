@@ -1,3 +1,4 @@
+import { crmAction } from "../lib/auth";
 import { createHash, randomUUID } from "node:crypto";
 import { Router, raw, type Request, type Response, type NextFunction } from "express";
 import rateLimit from "express-rate-limit";
@@ -339,7 +340,7 @@ async function audit(tx: AuditTransaction, actorId: number | null, schoolId: num
   await writeAuditInTransaction(tx, actorId, action, "university_onboarding", schoolId, { count });
 }
 
-router.get(periodsPath, endpoint(async (req, res) => {
+router.get(periodsPath, crmAction("catalog.view"), endpoint(async (req, res) => {
   const universityId = Number(req.params.id);
   check(Number.isSafeInteger(universityId) && universityId > 0, 400, "INVALID_ONBOARDING_INPUT");
   const periods = await staffTransaction(req, "read", async tx => {
@@ -357,7 +358,7 @@ router.get(periodsPath, endpoint(async (req, res) => {
   res.json(periods);
 }));
 
-router.get(protectedPath, endpoint(async (req, res) => {
+router.get(protectedPath, crmAction("catalog.view"), endpoint(async (req, res) => {
   const result = await staffTransaction(req, "read", async tx => {
     const ctx = await staffContext(tx, req, false, false);
     const fields = await loadFields(tx, ctx.universityId, ctx.academicYear);
@@ -410,7 +411,7 @@ router.get(protectedPath, endpoint(async (req, res) => {
   res.json(result);
 }));
 
-router.post(`${protectedPath}/request`, endpoint(async (req, res) => {
+router.post(`${protectedPath}/request`, crmAction("catalog.edit"), endpoint(async (req, res) => {
   const input = z.object({ revision: version, fields: z.array(validKey).min(1).max(ONBOARDING_MAX_REQUEST_FIELDS) }).strict().parse(req.body);
   const result = await staffTransaction(req, "write", async tx => {
     const ctx = await staffContext(tx, req, true, true);
@@ -457,7 +458,7 @@ async function partnerIntakeContext(tx: AuditTransaction, req: Request, write: b
   return ctx;
 }
 
-router.post(protectedPath + "/partner-intake/request", endpoint(async (req, res) => {
+router.post(protectedPath + "/partner-intake/request", crmAction("catalog.edit"), endpoint(async (req, res) => {
   check(partnerIntakeEnabled(), 404, "ONBOARDING_NOT_FOUND");
   const input = z.strictObject({ revision: version }).parse(req.body);
   const invite = await staffTransaction(req, "write", async tx => {
@@ -606,7 +607,7 @@ router.put(intakePath + "/documents", intakeUploads, authorizeIntakeUpload,
     }
   }));
 
-router.get(protectedPath + "/partner-intake/documents/:documentId", endpoint(async (req, res) => {
+router.get(protectedPath + "/partner-intake/documents/:documentId", crmAction("catalog.view"), endpoint(async (req, res) => {
   check(partnerIntakeEnabled(), 404, "ONBOARDING_NOT_FOUND");
   const id = z.uuid().parse(req.params.documentId);
   const document = await staffTransaction(req, "read", async tx => {
@@ -683,7 +684,7 @@ router.delete(intakePath + "/documents/:documentId", endpoint(async (req, res) =
   res.json({ revision: result.revision });
 }));
 
-router.post(protectedPath + "/partner-intake/programme-revision", endpoint(async (req, res) => {
+router.post(protectedPath + "/partner-intake/programme-revision", crmAction("catalog.edit"), endpoint(async (req, res) => {
   check(isTrustedOrigin(req), 403, "ONBOARDING_FORBIDDEN");
   check(partnerIntakeEnabled(), 404, "ONBOARDING_NOT_FOUND");
   const input = z.strictObject({ revision: version }).parse(req.body);
@@ -777,7 +778,7 @@ function programmeFeePlanHash(plan: Awaited<ReturnType<typeof programmeFeeChange
     [record.id, record.currency, changes]))).digest("hex");
 }
 
-router.post(protectedPath + "/partner-intake/approve", endpoint(async (req, res) => {
+router.post(protectedPath + "/partner-intake/approve", crmAction("catalog.edit"), endpoint(async (req, res) => {
   const input = z.strictObject({ revision: version, proposalIds: programmeCatalogueProposalIds.optional(),
     scope: z.literal(existingProgrammeRevisionScope).optional() }).parse(req.body);
   await staffTransaction(req, "write", async tx => {
@@ -849,7 +850,7 @@ function staffPartnerReviewEntry(view: PartnerIntakeView, details: PartnerIntake
     source: "partner-intake-admin-review", actor: "staff", actorId, draft: true };
 }
 
-router.post(protectedPath + "/partner-intake/catalog-match", endpoint(async (req, res) => {
+router.post(protectedPath + "/partner-intake/catalog-match", crmAction("catalog.edit"), endpoint(async (req, res) => {
   check(isTrustedOrigin(req), 403, "ONBOARDING_FORBIDDEN");
   check(partnerIntakeEnabled(), 404, "ONBOARDING_NOT_FOUND");
   const input = z.strictObject({ revision: version, key: z.string().max(42), optionId: z.number().int().positive() }).parse(req.body);
@@ -871,7 +872,7 @@ router.post(protectedPath + "/partner-intake/catalog-match", endpoint(async (req
   res.status(204).end();
 }));
 
-router.post(protectedPath + "/partner-intake/catalog-review", endpoint(async (req, res) => {
+router.post(protectedPath + "/partner-intake/catalog-review", crmAction("catalog.edit"), endpoint(async (req, res) => {
   check(isTrustedOrigin(req), 403, "ONBOARDING_FORBIDDEN");
   check(partnerIntakeEnabled(), 404, "ONBOARDING_NOT_FOUND");
   const input = partnerCatalogueReviewInput.parse(req.body);
@@ -995,7 +996,7 @@ router.post(protectedPath + "/partner-intake/catalog-review", endpoint(async (re
   else res.status(204).end();
 }));
 
-router.get(protectedPath + "/partner-intake/catalog-preview", endpoint(async (req, res) => {
+router.get(protectedPath + "/partner-intake/catalog-preview", crmAction("catalog.view"), endpoint(async (req, res) => {
   check(partnerIntakeEnabled(), 404, "ONBOARDING_NOT_FOUND");
   const preview = await staffTransaction(req, "snapshot", async tx => {
     const ctx = await staffContext(tx, req, true, "snapshot");
@@ -1056,7 +1057,7 @@ router.get(protectedPath + "/partner-intake/catalog-preview", endpoint(async (re
   res.json(preview);
 }));
 
-router.post(protectedPath + "/partner-intake/publish", endpoint(async (req, res) => {
+router.post(protectedPath + "/partner-intake/publish", crmAction("catalog.edit"), endpoint(async (req, res) => {
   const input = z.strictObject({ revision: version, locale: partnerAudienceLocale.optional(), scope: z.literal(existingProgrammeRevisionScope).optional() }).parse(req.body);
   await staffTransaction(req, "write", async tx => {
     // The workbook importer takes this lock before locking universities or programmes.
@@ -1165,7 +1166,7 @@ router.post(protectedPath + "/partner-intake/publish", endpoint(async (req, res)
   res.status(204).end();
 }));
 
-router.get(protectedPath + "/partner-intake/excel", endpoint(async (req, res) => {
+router.get(protectedPath + "/partner-intake/excel", crmAction("catalog.view"), endpoint(async (req, res) => {
   const result = await staffTransaction(req, "read", async tx => {
     const ctx = await staffContext(tx, req, true, false);
     check(["admin", "super_admin"].includes(ctx.actor.role), 403, "ONBOARDING_FORBIDDEN");
@@ -1251,7 +1252,7 @@ router.get(protectedPath + "/partner-intake/excel", endpoint(async (req, res) =>
   sendWorkbook(res, book, universityId);
 }));
 
-router.post(`${protectedPath}/revoke`, endpoint(async (req, res) => {
+router.post(`${protectedPath}/revoke`, crmAction("catalog.edit"), endpoint(async (req, res) => {
   const { revision } = z.object({ revision: version }).strict().parse(req.body);
   await staffTransaction(req, "write", async tx => {
     const ctx = await staffContext(tx, req, true, true);
@@ -1263,7 +1264,7 @@ router.post(`${protectedPath}/revoke`, endpoint(async (req, res) => {
   res.status(204).end();
 }));
 
-router.post(`${protectedPath}/setup-preview/request`, endpoint(async (req, res) => {
+router.post(`${protectedPath}/setup-preview/request`, crmAction("catalog.edit"), endpoint(async (req, res) => {
   check(setupPreviewEnabled(), 404, "ONBOARDING_NOT_FOUND");
   const invite = await staffTransaction(req, "write", async tx => {
     const ctx = await staffContext(tx, req, true, true);
@@ -1376,7 +1377,7 @@ router.patch(`${publicPath}/setup-preview`, endpoint(async (req, res) => {
   res.json(output);
 }));
 
-router.post(`${protectedPath}/entry`, endpoint(async (req, res) => {
+router.post(`${protectedPath}/entry`, crmAction("catalog.edit"), endpoint(async (req, res) => {
   const { revision, answer } = z.object({ revision: version, answer: proposal }).strict().parse(req.body);
   await staffTransaction(req, "write", async tx => {
     const ctx = await staffContext(tx, req, false, true);
@@ -1401,7 +1402,7 @@ const workbookLimit = rateLimit({ windowMs, limit: 15, standardHeaders: true, le
   store: new PgRateLimitStore(windowMs, "university-onboarding-workbook"), keyGenerator: getRateLimitIp });
 const binaryWorkbook = raw({ type: "application/octet-stream", limit: ONBOARDING_FILE_LIMIT, inflate: false });
 
-router.post(`${protectedPath}/excel-import-preview`, workbookLimit, async (req, res, next) => {
+router.post(`${protectedPath}/excel-import-preview`, crmAction("catalog.edit"), workbookLimit, async (req, res, next) => {
   try { await staffTransaction(req, "read", tx => staffContext(tx, req, true, false)); next(); } catch (error) {
     if (error instanceof OnboardingError) res.status(error.status).json({ code: error.code }); else next(error);
   }
@@ -1439,7 +1440,7 @@ async function proposedWorkbookChanges(tx: AuditTransaction, ctx: Awaited<Return
   return changes;
 }
 
-router.post(`${protectedPath}/excel-import`, workbookLimit, endpoint(async (req, res) => {
+router.post(`${protectedPath}/excel-import`, crmAction("catalog.edit"), workbookLimit, endpoint(async (req, res) => {
   const { revision, answers } = z.object({ revision: version, answers: z.array(proposal).min(1).max(ONBOARDING_MAX_WORKBOOK_FIELDS) }).strict().parse(req.body);
   await staffTransaction(req, "write", async tx => {
     const ctx = await staffContext(tx, req, true, true);
@@ -1472,7 +1473,7 @@ async function aiDocument(req: Request, key: string, revision: number) {
 
 const onboardingAiConfiguration = { scope: "staff", useConfiguredBuiltinProvider: true } as const;
 
-router.post(protectedPath + "/partner-intake/audience-draft", aiLimit, endpoint(async (req, res) => {
+router.post(protectedPath + "/partner-intake/audience-draft", crmAction("catalog.edit"), aiLimit, endpoint(async (req, res) => {
   check(isTrustedOrigin(req), 403, "ONBOARDING_FORBIDDEN");
   check(isStagingOnboardingDocumentAiEnabled(process.env), 503, "ONBOARDING_AI_DISABLED");
   const { revision, locale } = z.strictObject({ revision: version, locale: partnerAudienceLocale }).parse(req.body);
@@ -1532,7 +1533,7 @@ function onboardingAiDisclosureHash(req: Request, context: Awaited<ReturnType<ty
   ])).digest("hex");
 }
 
-router.get(`${protectedPath}/document-ai/:field`, aiLimit, endpoint(async (req, res) => {
+router.get(`${protectedPath}/document-ai/:field`, crmAction("catalog.view"), aiLimit, endpoint(async (req, res) => {
   const key = validKey.parse(req.params.field);
   const revision = version.parse(Number(req.query.revision));
   const context = await aiDocument(req, key, revision);
@@ -1551,7 +1552,7 @@ router.get(`${protectedPath}/document-ai/:field`, aiLimit, endpoint(async (req, 
   }
 }));
 
-router.post(`${protectedPath}/document-ai/:field`, aiLimit, endpoint(async (req, res) => {
+router.post(`${protectedPath}/document-ai/:field`, crmAction("catalog.edit"), aiLimit, endpoint(async (req, res) => {
   const key = validKey.parse(req.params.field);
   const { revision, policyHash } = z.object({ revision: version, policyHash: z.string().regex(/^[0-9a-f]{64}$/) }).strict().parse(req.body);
   const context = await aiDocument(req, key, revision);
@@ -1843,7 +1844,7 @@ router.post(intakePath + "/documents/:documentId/read", intakeReads, endpoint(as
   }
 }));
 
-router.get(`${protectedPath}/setup-preview/documents/:documentId`, endpoint(async (req, res) => {
+router.get(`${protectedPath}/setup-preview/documents/:documentId`, crmAction("catalog.view"), endpoint(async (req, res) => {
   const id = setupDocumentId.parse(req.params.documentId);
   const { document } = await staffTransaction(req, "read", tx => setupDocumentFor(tx, req, id, false, false));
   const loaded = await loadDocumentBytes({ fileKey: document.key, mimeType: document.type },
@@ -1854,7 +1855,7 @@ router.get(`${protectedPath}/setup-preview/documents/:documentId`, endpoint(asyn
 
 const setupDocumentAiPath = `${protectedPath}/setup-preview/documents/:documentId/ai`;
 
-router.post(`${setupDocumentAiPath}/disclosure`, aiLimit, endpoint(async (req, res) => {
+router.post(`${setupDocumentAiPath}/disclosure`, crmAction("catalog.edit"), aiLimit, endpoint(async (req, res) => {
   check(isStagingOnboardingDocumentAiEnabled(process.env), 503, "ONBOARDING_AI_DISABLED");
   const id = setupDocumentId.parse(req.params.documentId);
   const input = setupAiInput.parse(req.body);
@@ -1870,7 +1871,7 @@ router.post(`${setupDocumentAiPath}/disclosure`, aiLimit, endpoint(async (req, r
   }
 }));
 
-router.post(setupDocumentAiPath, aiLimit, endpoint(async (req, res) => {
+router.post(setupDocumentAiPath, crmAction("catalog.edit"), aiLimit, endpoint(async (req, res) => {
   check(isStagingOnboardingDocumentAiEnabled(process.env), 503, "ONBOARDING_AI_DISABLED");
   const id = setupDocumentId.parse(req.params.documentId);
   const { policyHash, ...input } = setupAiInput.extend({ policyHash: z.string().regex(/^[0-9a-f]{64}$/) }).parse(req.body);
@@ -1918,7 +1919,7 @@ router.post(setupDocumentAiPath, aiLimit, endpoint(async (req, res) => {
   }
 }));
 
-router.post(`${protectedPath}/decision`, endpoint(async (req, res) => {
+router.post(`${protectedPath}/decision`, crmAction("catalog.edit"), endpoint(async (req, res) => {
   const input = z.object({ revision: version, fields: z.array(validKey).min(1).max(ONBOARDING_MAX_ENTRIES), decision: z.enum(["approve", "keep"]) }).strict().parse(req.body);
   await staffTransaction(req, "write", async tx => {
     const ctx = await staffContext(tx, req, true, true);
@@ -2051,7 +2052,7 @@ router.put(`${publicPath}/documents/:field`, uploadLimit, authorizeUpload, raw({
   }
 }));
 
-router.get(`${protectedPath}/documents/:field`, endpoint(async (req, res) => {
+router.get(`${protectedPath}/documents/:field`, crmAction("catalog.view"), endpoint(async (req, res) => {
   const key = validKey.parse(req.params.field);
   const document = await staffTransaction(req, "read", async tx => {
     const ctx = await staffContext(tx, req, false, false);
@@ -2087,7 +2088,7 @@ function publication(row: Row | undefined, fields: Field[], required = row ? pub
   return changes;
 }
 
-router.post(`${protectedPath}/publish`, endpoint(async (req, res) => {
+router.post(`${protectedPath}/publish`, crmAction("catalog.edit"), endpoint(async (req, res) => {
   const { revision } = z.object({ revision: version }).strict().parse(req.body);
   await staffTransaction(req, "write", async tx => {
     const ctx = await staffContext(tx, req, true, true);
@@ -2161,7 +2162,7 @@ function sendWorkbook(res: Response, book: XLSX.WorkBook, universityId: number) 
     .send(Buffer.from(XLSX.write(book, { type: "buffer", bookType: "xlsx" })));
 }
 
-router.get(`${protectedPath}/excel-workbook`, workbookLimit, endpoint(async (req, res) => {
+router.get(`${protectedPath}/excel-workbook`, crmAction("catalog.view"), workbookLimit, endpoint(async (req, res) => {
   const raw = typeof req.query.fields === "string" ? req.query.fields.split(",") : [];
   const keys = z.array(validKey).min(1).max(ONBOARDING_MAX_WORKBOOK_FIELDS).parse(raw);
   const book = await staffTransaction(req, "read", async tx => {
@@ -2176,7 +2177,7 @@ router.get(`${protectedPath}/excel-workbook`, workbookLimit, endpoint(async (req
   sendWorkbook(res, book, recordIds(req).universityId);
 }));
 
-router.get(`${protectedPath}/excel`, endpoint(async (req, res) => {
+router.get(`${protectedPath}/excel`, crmAction("catalog.view"), endpoint(async (req, res) => {
   const report = await staffTransaction(req, "read", async tx => {
     const ctx = await staffContext(tx, req, true, false);
     const fields = await loadFields(tx, ctx.universityId, ctx.academicYear);

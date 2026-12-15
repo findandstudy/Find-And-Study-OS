@@ -66,7 +66,9 @@ export async function managerApplicationInScope(client: PoolClient, req: Request
 export function visaCaseInScope(client: PoolClient, req: Request, item: VisaCase) {
   if (!req.user || !isManagerRole(req.user.role)) return false;
   const binding = item.application.recordBinding;
-  return !binding || managerApplicationInScope(client, req, binding.applicationId, binding.studentId);
+  return binding
+    ? managerApplicationInScope(client, req, binding.applicationId, binding.studentId)
+    : req.user.role === "super_admin" && !req.impersonatedSession;
 }
 
 export async function requireVisaCaseScope(client: PoolClient, req: Request, item: VisaCase | undefined) {
@@ -76,7 +78,8 @@ export async function requireVisaCaseScope(client: PoolClient, req: Request, ite
 export async function requestVisaActor(client: PoolClient, req: Request, item: VisaCase, actor: VisaWorkflowActor) {
   if (!req.user || req.user.id !== actor.id || req.user.role !== actor.role)
     throw new VisaPreparationError(403, "forbidden");
-  if (isManagerRole(actor.role)) await requireVisaCaseScope(client, req, item);
+  // Synthetic actor numbers are not grants to a live user with the same id.
+  if (!item.application.recordBinding || isManagerRole(actor.role)) await requireVisaCaseScope(client, req, item);
   const current = await resolveVisaPortalActor(client, item, actor);
   if (current.role !== "agent_staff") return current;
   if (!req.user || !current.recordAccess || !item.application.recordBinding)

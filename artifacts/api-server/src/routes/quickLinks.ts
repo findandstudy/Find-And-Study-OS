@@ -1,3 +1,4 @@
+import { crmAction } from "../lib/auth";
 import { Router, type IRouter } from "express";
 import { db, quickLinksTable } from "@workspace/db";
 import { eq, and, asc, sql } from "drizzle-orm";
@@ -58,7 +59,7 @@ const patchQuickLinkBodySchema = z.object({
 
 const router: IRouter = Router();
 
-router.get("/quick-links", requireAuth, async (req, res): Promise<void> => {
+router.get("/quick-links", crmAction("session.self"), requireAuth, async (req, res): Promise<void> => {
   const userRole = req.user!.role;
   let target: string;
 
@@ -79,7 +80,7 @@ router.get("/quick-links", requireAuth, async (req, res): Promise<void> => {
   res.json({ data: links });
 });
 
-router.get("/quick-links/admin", requireAuth, requireRole(...MANAGER_ROLES), async (_req, res): Promise<void> => {
+router.get("/quick-links/admin", crmAction("settings.view"), requireAuth, requireRole(...MANAGER_ROLES), async (_req, res): Promise<void> => {
   const links = await db
     .select()
     .from(quickLinksTable)
@@ -88,7 +89,7 @@ router.get("/quick-links/admin", requireAuth, requireRole(...MANAGER_ROLES), asy
   res.json({ data: links });
 });
 
-router.post("/quick-links", requireAuth, requireRole(...MANAGER_ROLES), validate({ body: createQuickLinkBodySchema }), async (req, res): Promise<void> => {
+router.post("/quick-links", crmAction("settings.edit"), requireAuth, requireRole(...MANAGER_ROLES), validate({ body: createQuickLinkBodySchema }), async (req, res): Promise<void> => {
   const { title, url, icon, logoUrl, color, target, sortOrder } = getValidated<{ body: typeof createQuickLinkBodySchema }>(req).body;
   const [link] = await db.insert(quickLinksTable).values({
     title,
@@ -102,7 +103,7 @@ router.post("/quick-links", requireAuth, requireRole(...MANAGER_ROLES), validate
   res.status(201).json(link);
 });
 
-router.patch("/quick-links/:id", requireAuth, requireRole(...MANAGER_ROLES), validate({ body: patchQuickLinkBodySchema }), async (req, res): Promise<void> => {
+router.patch("/quick-links/:id", crmAction("settings.edit"), requireAuth, requireRole(...MANAGER_ROLES), validate({ body: patchQuickLinkBodySchema }), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
   const body = getValidated<{ body: typeof patchQuickLinkBodySchema }>(req).body;
@@ -116,7 +117,7 @@ router.patch("/quick-links/:id", requireAuth, requireRole(...MANAGER_ROLES), val
   res.json(updated);
 });
 
-router.delete("/quick-links/:id", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
+router.delete("/quick-links/:id", crmAction("settings.edit"), requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
   const [deleted] = await db.delete(quickLinksTable).where(eq(quickLinksTable.id, id)).returning();

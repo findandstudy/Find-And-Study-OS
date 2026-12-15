@@ -27,13 +27,11 @@ import { resolveOutboundConfig } from "./channelAccountConfig";
 import { messageTemplatesTable } from "@workspace/db";
 import {
   captureLeadFromConversation,
-  detectDocType,
   parseInboundMedia,
   computeMissingDocGroups,
   buildMissingDocsInstruction,
   getAccommodationSlotInstruction,
 } from "./leadCapture";
-import { persistInboundAttachmentAsDocument } from "./inboundDocumentPersistence";
 import {
   executeApplicationIntakePendingActions,
   isApplicationIntakeAutoCommitEnabled,
@@ -77,7 +75,6 @@ import { normalizeEmbedChatLocale } from "../embedChatI18n";
 import { buildKnownEmbedContactInstruction } from "./embedChatIdentityPrompt";
 import {
   buildApplicationIntakeInstruction,
-  expectedApplicationDocumentType,
   syncApplicationIntakeState,
   type ApplicationIntakeState,
 } from "./applicationIntakeOrchestrator";
@@ -1227,40 +1224,8 @@ export async function maybeAutoReply(opts: {
       captureStudentId = capture.studentId;
       captureLevel = capture.level;
       if (!isDormBookingAgent) {
-        const expectedType = expectedApplicationDocumentType(conversationMetadata);
-        const ownerType = capture.studentId ? "student" : capture.leadId ? "lead" : null;
-        const ownerId = capture.studentId ?? capture.leadId;
-        if (ownerType && ownerId) {
-          const attachments = inboundAttachments;
-          for (const [attachmentIndex, attachment] of attachments.entries()) {
-            // A single-file message often says "here is my passport" while
-            // WhatsApp supplies only a generic image filename. Use that text
-            // as classification context only when it cannot be confused with
-            // another attachment in the same message.
-            const contextualCaption = attachment.caption
-              ?? (attachments.length === 1 ? msg.content : null);
-            const detectedType = detectDocType(attachment.filename, contextualCaption);
-            const documentType = detectedType === "other_certificates_documents"
-              ? attachmentIndex === 0 ? expectedType : null
-              : detectedType;
-            // A generic attachment without a currently requested slot is
-            // ambiguous. Leave it staged in the message for staff rather than
-            // silently filing it under the wrong document type.
-            if (!documentType) continue;
-            try {
-              await persistInboundAttachmentAsDocument({
-                conversationId,
-                messageId: inboundMessageId,
-                attachmentIndex,
-                ownerType,
-                ownerId,
-                documentType,
-              });
-            } catch (error) {
-              logOperationalError("inbox.document_failed", error);
-            }
-          }
-        }
+        // An attachment belongs to a conversation, not necessarily to its
+        // linked student. Only the explicit staff selection can file it.
         applicationIntakeState = await syncApplicationIntakeState({
           conversationId,
           inboundMessageId,

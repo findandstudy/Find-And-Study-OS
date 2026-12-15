@@ -1,3 +1,4 @@
+import { crmAction } from "../lib/auth";
 import { rejectInvalidExamScores } from "../lib/examCatalog";
 import { Router } from "express";
 import { eq, and } from "drizzle-orm";
@@ -31,6 +32,7 @@ async function assertCanAccessStudent(
 // GET /students/:id/education-records
 router.get(
   "/students/:id/education-records",
+  crmAction("students.view"),
   requireAuth,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES, ...AGENT_ROLES),
   async (req, res): Promise<void> => {
@@ -56,6 +58,7 @@ router.get(
 // PUT /students/:id/education-records/:level — upsert one level
 router.put(
   "/students/:id/education-records/:level",
+  crmAction("students.edit"),
   requireAuth,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   async (req, res): Promise<void> => {

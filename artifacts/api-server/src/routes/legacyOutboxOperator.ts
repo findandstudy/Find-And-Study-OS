@@ -1,3 +1,4 @@
+import { crmAction } from "../lib/auth";
 import { Router, type IRouter } from "express";
 import { z } from "zod";
 import rateLimit from "express-rate-limit";
@@ -28,7 +29,7 @@ function view(job: OperatorJob, retried: boolean) {
     completedAt: job.completed_at, errorCode: job.last_error_code, externalClaims: job.claims, ambiguousClaims: job.ambiguous,
     expectedHash: outboxFingerprint(job), actions: outboxActions(job).filter(action => action !== "retry" || !retried) };
 }
-router.get("/admin/notification-outbox", requireAuth, limit, async (req, res, next): Promise<void> => {
+router.get("/admin/notification-outbox", crmAction("settings.view"), requireAuth, limit, async (req, res, next): Promise<void> => {
   res.set("Cache-Control", "private, no-store");
   const query = z.object({ status: statuses.default("dead"), cursor: uuid.optional() }).strict().safeParse(req.query);
   if (!query.success) { res.status(400).json({ error: "OUTBOX_INVALID_INPUT" }); return; }
@@ -47,7 +48,7 @@ router.get("/admin/notification-outbox", requireAuth, limit, async (req, res, ne
     res.json(result);
   } catch (error) { if (error instanceof OutboxOperatorError) res.status(error.status).json({ error: error.code }); else next(error); }
 });
-router.post("/admin/notification-outbox/:id/command", requireAuth, limit, async (req, res, next): Promise<void> => {
+router.post("/admin/notification-outbox/:id/command", crmAction("settings.edit"), requireAuth, limit, async (req, res, next): Promise<void> => {
   res.set("Cache-Control", "private, no-store");
   const id = uuid.safeParse(req.params.id), input = command.safeParse(req.body);
   if (!id.success || !input.success || (input.data.action === "retry") !== (input.data.reasonCode === "TRANSIENT_FAILURE_REVIEWED")) {

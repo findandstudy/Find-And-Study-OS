@@ -1,3 +1,4 @@
+import { crmAction } from "../lib/auth";
 import { discardAfterRollback } from "../lib/rollbackConnection";
 import { Router, type IRouter } from "express";
 import { applicationsTable, auditLogsTable, db, leadsTable, studentsTable } from "@workspace/db";
@@ -13,7 +14,7 @@ import {
 
 const router: IRouter = Router();
 
-router.get("/admin/data-quality/catalog-confidence", requireAuth, requireRole(...ADMIN_ROLES), async (_req, res): Promise<void> => {
+router.get("/admin/data-quality/catalog-confidence", crmAction("reporting.view"), requireAuth, requireRole(...ADMIN_ROLES), async (_req, res): Promise<void> => {
   res.setHeader("Cache-Control", "private, no-store");
   let discardConnection = false;
   let client = null;
@@ -57,7 +58,7 @@ type ApplicationLeadCandidate = {
  * a safe merge must account for documents, applications, conversations,
  * finance and audit ownership in one reviewed transaction.
  */
-router.get("/admin/data-quality/duplicates", requireAuth, requireRole(...ADMIN_ROLES), async (_req, res): Promise<void> => {
+router.get("/admin/data-quality/duplicates", crmAction("reporting.view"), requireAuth, requireRole(...ADMIN_ROLES), async (_req, res): Promise<void> => {
   const result = await db.execute(sql.raw(`
     WITH ${duplicateCandidatesCte("global")}
     SELECT entity, match_key, normalized_value, record_ids, record_count
@@ -91,7 +92,7 @@ router.get("/admin/data-quality/duplicates", requireAuth, requireRole(...ADMIN_R
  * lifecycle. This endpoint is deliberately count-only: it is safe to run on
  * production before a deployment and never guesses or repairs relationships.
  */
-router.get("/admin/data-quality/lifecycle-integrity", requireAuth, requireRole(...ADMIN_ROLES), async (_req, res): Promise<void> => {
+router.get("/admin/data-quality/lifecycle-integrity", crmAction("reporting.view"), requireAuth, requireRole(...ADMIN_ROLES), async (_req, res): Promise<void> => {
   const result = await db.execute(sql`
     SELECT
       (SELECT count(*)::int FROM applications a
@@ -147,7 +148,7 @@ router.get("/admin/data-quality/lifecycle-integrity", requireAuth, requireRole(.
  * safe_candidate is still not written automatically: an administrator must
  * review it before a future transactional backfill is explicitly approved.
  */
-router.get("/admin/data-quality/application-lead-links", requireAuth, requireRole(...ADMIN_ROLES), async (_req, res): Promise<void> => {
+router.get("/admin/data-quality/application-lead-links", crmAction("reporting.view"), requireAuth, requireRole(...ADMIN_ROLES), async (_req, res): Promise<void> => {
   const result = await db.execute(sql`
     WITH active_apps AS (
       SELECT a.id AS application_id, a.student_id,
@@ -248,7 +249,7 @@ router.get("/admin/data-quality/application-lead-links", requireAuth, requireRol
  * candidate report. The endpoint never matches by e-mail/phone: the selected
  * lead must already declare this exact student as convertedStudentId.
  */
-router.post("/admin/data-quality/application-lead-links/:applicationId/approve", requireAuth, requireRole(...ADMIN_ROLES), async (req, res): Promise<void> => {
+router.post("/admin/data-quality/application-lead-links/:applicationId/approve", crmAction("settings.edit"), requireAuth, requireRole(...ADMIN_ROLES), async (req, res): Promise<void> => {
   const applicationId = Number(req.params.applicationId);
   const leadId = Number(req.body?.leadId);
   if (!Number.isInteger(applicationId) || applicationId <= 0 || !Number.isInteger(leadId) || leadId <= 0) {

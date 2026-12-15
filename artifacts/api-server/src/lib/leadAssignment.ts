@@ -148,7 +148,7 @@ async function eligibleAssignmentStaff(tx: Tx, ids: number[], branchId: number |
     inArray(usersTable.id, ids), eq(usersTable.isActive, true),
     isNull(usersTable.deletedAt), inArray(usersTable.role, STAFF_ROLES),
   )).orderBy(asc(usersTable.id)).for("share");
-  return new Set(users.filter(user => branchId === null || user.role === "super_admin" || user.branchId === branchId).map(user => user.id));
+  return new Set(users.filter(user => branchId !== null && (user.role === "super_admin" || user.branchId === branchId)).map(user => user.id));
 }
 
 /** Locks lead before rule: one committed assignment consumes one round-robin slot.
@@ -159,7 +159,7 @@ export async function applyLeadAssignmentRules(lead: LeadLike & { assignedToId?:
     return await db.transaction(async tx => {
       const [current] = await tx.select().from(leadsTable)
         .where(and(eq(leadsTable.id, lead.id), isNull(leadsTable.deletedAt))).for("update");
-      if (!current || current.assignedToId !== null) return null;
+      if (!current?.branchId || current.assignedToId !== null) return null;
       const context = { ...lead, ...current };
       async function assign(staffId: number, action: string, changes: Record<string, unknown>): Promise<number> {
         await tx.update(leadsTable).set({ assignedToId: staffId }).where(eq(leadsTable.id, current.id));
@@ -401,12 +401,12 @@ export async function backfillNullAssignments(actorUserId: number | null = null,
   try {
     // --- Pass 1: student.assignedToId → fill their null leads and applications ---
     const assignedStudents = await db
-      .select({ id: studentsTable.id, assignedToId: studentsTable.assignedToId })
+      .select({ id: studentsTable.id, assignedToId: studentsTable.assignedToId, branchId: studentsTable.branchId })
       .from(studentsTable)
       .where(and(isNull(studentsTable.deletedAt), isNotNull(studentsTable.assignedToId)));
 
     for (const student of assignedStudents) {
-      if (!student.assignedToId) continue;
+      if (!student.assignedToId || !student.branchId) continue;
 
       // Fill null leads for this student
       const leads = await db
@@ -415,7 +415,16 @@ export async function backfillNullAssignments(actorUserId: number | null = null,
         .where(and(eq(leadsTable.convertedStudentId, student.id), isNull(leadsTable.assignedToId), isNull(leadsTable.deletedAt)));
 
       for (const lead of leads) {
-        await db.update(leadsTable).set({ assignedToId: student.assignedToId }).where(eq(leadsTable.id, lead.id));
+        const changed = await db.update(leadsTable).set({ assignedToId: student.assignedToId }).where(and(
+          eq(leadsTable.id, lead.id), eq(leadsTable.branchId, student.branchId), isNull(leadsTable.deletedAt),
+          isNull(leadsTable.assignedToId), eq(leadsTable.convertedStudentId, student.id),
+          sql`exists (select 1 from users u join branches b on b.id=${student.branchId} and b.archived_at is null
+            where u.id=${student.assignedToId} and u.is_active and u.deleted_at is null and u.role in ('super_admin','admin','manager','staff','consultant')
+            and (u.role='super_admin' or u.branch_id=b.id) for share)`,
+          sql`exists (select 1 from students src where src.id=${student.id}
+            and src.branch_id=${student.branchId} and src.assigned_to_id=${student.assignedToId} and src.deleted_at is null for share)`
+        )).returning({id:leadsTable.id});
+        if (!changed.length) continue;
         logAudit(actorUserId, "assignment.null_fill_backfill", "lead", lead.id, { from: null, to: student.assignedToId, source: "student", sourceId: student.id }, ipAddress);
         leadsFixed++;
       }
@@ -427,7 +436,16 @@ export async function backfillNullAssignments(actorUserId: number | null = null,
         .where(and(eq(applicationsTable.studentId, student.id), isNull(applicationsTable.assignedToId), isNull(applicationsTable.deletedAt)));
 
       for (const app of apps) {
-        await db.update(applicationsTable).set({ assignedToId: student.assignedToId }).where(eq(applicationsTable.id, app.id));
+        const changed = await db.update(applicationsTable).set({ assignedToId: student.assignedToId }).where(and(
+          eq(applicationsTable.id, app.id), eq(applicationsTable.branchId, student.branchId), isNull(applicationsTable.deletedAt),
+          isNull(applicationsTable.assignedToId), eq(applicationsTable.studentId, student.id),
+          sql`exists (select 1 from users u join branches b on b.id=${student.branchId} and b.archived_at is null
+            where u.id=${student.assignedToId} and u.is_active and u.deleted_at is null and u.role in ('super_admin','admin','manager','staff','consultant')
+            and (u.role='super_admin' or u.branch_id=b.id) for share)`,
+          sql`exists (select 1 from students src where src.id=${student.id}
+            and src.branch_id=${student.branchId} and src.assigned_to_id=${student.assignedToId} and src.deleted_at is null for share)`
+        )).returning({id:applicationsTable.id});
+        if (!changed.length) continue;
         logAudit(actorUserId, "assignment.null_fill_backfill", "application", app.id, { from: null, to: student.assignedToId, source: "student", sourceId: student.id }, ipAddress);
         appsFixed++;
       }
@@ -435,21 +453,31 @@ export async function backfillNullAssignments(actorUserId: number | null = null,
 
     // --- Pass 2: if student is unassigned but their lead has an assignment, promote it ---
     const unassignedStudents = await db
-      .select({ id: studentsTable.id })
+      .select({ id: studentsTable.id, branchId: studentsTable.branchId })
       .from(studentsTable)
       .where(and(isNull(studentsTable.deletedAt), isNull(studentsTable.assignedToId)));
 
     for (const student of unassignedStudents) {
+      if (!student.branchId) continue;
       const [assignedLead] = await db
         .select({ id: leadsTable.id, assignedToId: leadsTable.assignedToId })
         .from(leadsTable)
-        .where(and(eq(leadsTable.convertedStudentId, student.id), isNotNull(leadsTable.assignedToId), isNull(leadsTable.deletedAt)))
+        .where(and(eq(leadsTable.convertedStudentId, student.id), eq(leadsTable.branchId,student.branchId), isNotNull(leadsTable.assignedToId), isNull(leadsTable.deletedAt)))
         .limit(1);
 
       if (!assignedLead?.assignedToId) continue;
 
       // Set student from lead
-      await db.update(studentsTable).set({ assignedToId: assignedLead.assignedToId }).where(eq(studentsTable.id, student.id));
+      const changed = await db.update(studentsTable).set({ assignedToId: assignedLead.assignedToId }).where(and(
+          eq(studentsTable.id, student.id), eq(studentsTable.branchId, student.branchId), isNull(studentsTable.deletedAt),
+          isNull(studentsTable.assignedToId), 
+          sql`exists (select 1 from users u join branches b on b.id=${student.branchId} and b.archived_at is null
+            where u.id=${assignedLead.assignedToId} and u.is_active and u.deleted_at is null and u.role in ('super_admin','admin','manager','staff','consultant')
+            and (u.role='super_admin' or u.branch_id=b.id) for share)`,
+          sql`exists (select 1 from leads src where src.id=${assignedLead.id}
+            and src.branch_id=${student.branchId} and src.assigned_to_id=${assignedLead.assignedToId} and src.deleted_at is null and src.converted_student_id=${student.id} for share)`
+        )).returning({id:studentsTable.id});
+        if (!changed.length) continue;
       logAudit(actorUserId, "assignment.null_fill_backfill", "student", student.id, { from: null, to: assignedLead.assignedToId, source: "lead", sourceId: assignedLead.id }, ipAddress);
       studentsFixed++;
 
@@ -460,7 +488,16 @@ export async function backfillNullAssignments(actorUserId: number | null = null,
         .where(and(eq(applicationsTable.studentId, student.id), isNull(applicationsTable.assignedToId), isNull(applicationsTable.deletedAt)));
 
       for (const app of apps) {
-        await db.update(applicationsTable).set({ assignedToId: assignedLead.assignedToId }).where(eq(applicationsTable.id, app.id));
+        const changed = await db.update(applicationsTable).set({ assignedToId: assignedLead.assignedToId }).where(and(
+          eq(applicationsTable.id, app.id), eq(applicationsTable.branchId, student.branchId), isNull(applicationsTable.deletedAt),
+          isNull(applicationsTable.assignedToId), eq(applicationsTable.studentId, student.id),
+          sql`exists (select 1 from users u join branches b on b.id=${student.branchId} and b.archived_at is null
+            where u.id=${assignedLead.assignedToId} and u.is_active and u.deleted_at is null and u.role in ('super_admin','admin','manager','staff','consultant')
+            and (u.role='super_admin' or u.branch_id=b.id) for share)`,
+          sql`exists (select 1 from students src where src.id=${student.id}
+            and src.branch_id=${student.branchId} and src.assigned_to_id=${assignedLead.assignedToId} and src.deleted_at is null for share)`
+        )).returning({id:applicationsTable.id});
+        if (!changed.length) continue;
         logAudit(actorUserId, "assignment.null_fill_backfill", "application", app.id, { from: null, to: assignedLead.assignedToId, source: "lead", sourceId: assignedLead.id }, ipAddress);
         appsFixed++;
       }

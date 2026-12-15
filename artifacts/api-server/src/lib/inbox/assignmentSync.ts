@@ -1,7 +1,9 @@
 import { db, conversationsTable, externalContactsTable, leadsTable, studentsTable } from "@workspace/db";
 import { and, eq, isNull } from "drizzle-orm";
 import { cascadeLeadAssignment, cascadeStudentAssignment } from "../leadAssignment";
-import { logAudit } from "../auth";
+import { STAFF_ROLES } from "../roles";
+import { usersTable, branchesTable, auditLogsTable } from "@workspace/db";
+import { inArray } from "drizzle-orm";
 
 /**
  * Single-owner rule helpers for inbox conversations.
@@ -55,69 +57,54 @@ export async function syncConversationOwner(
   ipAddress?: string,
 ): Promise<number | null> {
   try {
-    const [conv] = await db
-      .select({ id: conversationsTable.id, assignedToId: conversationsTable.assignedToId })
-      .from(conversationsTable)
-      .where(eq(conversationsTable.id, conversationId));
-    if (!conv) return null;
-    const link = await loadLink(conversationId);
-    if (!link || (link.leadId == null && link.studentId == null)) return conv.assignedToId ?? null;
-
-    const chainOwner = await getChainOwner(link);
-    if (chainOwner != null) {
-      // Chain wins: conversation follows the chain owner.
-      if (conv.assignedToId !== chainOwner) {
-        await db
-          .update(conversationsTable)
-          .set({ assignedToId: chainOwner })
-          .where(eq(conversationsTable.id, conversationId));
-        logAudit(actorUserId, "assignment.chain_sync", "conversation", conversationId, {
-          from: conv.assignedToId ?? null,
-          to: chainOwner,
-        }, ipAddress);
+    return await db.transaction(async tx => {
+      // Lock the contact and both ends of the link, not a pre-flight snapshot.
+      const [conv] = await tx.select().from(conversationsTable)
+        .where(eq(conversationsTable.id,conversationId)).for("update");
+      if (!conv?.externalContactId) return conv?.assignedToId ?? null;
+      const [link] = await tx.select().from(externalContactsTable)
+        .where(eq(externalContactsTable.id,conv.externalContactId)).for("share");
+      if (!link || link.isBlocked || link.agentId) return null;
+      const [lead] = link.leadId ? await tx.select().from(leadsTable)
+        .where(and(eq(leadsTable.id,link.leadId), isNull(leadsTable.deletedAt))).for("update") : [];
+      const [student] = link.studentId ? await tx.select().from(studentsTable)
+        .where(and(eq(studentsTable.id,link.studentId), isNull(studentsTable.deletedAt))).for("update") : [];
+      if ((link.leadId && !lead) || (link.studentId && !student) ||
+          (lead && student && (lead.convertedStudentId !== student.id ||
+            lead.agentId !== student.agentId || lead.branchId !== student.branchId))) return null;
+      if (!lead && !student) return conv.assignedToId;
+      const branch = (student ?? lead)!.branchId;
+      const owner = student?.assignedToId ?? lead?.assignedToId ?? conv.assignedToId;
+      if (!branch || !owner) return null;
+      const [eligible] = await tx.select({id:usersTable.id}).from(usersTable)
+        .innerJoin(branchesTable,eq(branchesTable.id,branch))
+        .where(and(eq(usersTable.id,owner), inArray(usersTable.role, STAFF_ROLES),
+          eq(usersTable.branchId,branch),isNull(branchesTable.archivedAt),
+          eq(usersTable.isActive,true),isNull(usersTable.deletedAt))).for("share");
+      if (!eligible) return null;
+      if (student?.assignedToId || lead?.assignedToId) {
+        if (conv.assignedToId !== owner) {
+          await tx.update(conversationsTable).set({ assignedToId: owner })
+            .where(eq(conversationsTable.id, conv.id));
+          await tx.insert(auditLogsTable).values({userId:actorUserId,action:"assignment.chain_sync",
+            resource:"conversation",resourceId:conversationId,
+            changes:JSON.stringify({from:conv.assignedToId,to:owner,branchId:branch})});
+        }
+        return owner;
       }
-      return chainOwner;
-    }
-    // Chain unowned: if the conversation has an owner, null-fill it down.
-    if (conv.assignedToId != null) {
-      if (link.leadId != null) {
-        await db.transaction(async (tx) => {
-          const [lead] = await tx
-            .select({ id: leadsTable.id, convertedStudentId: leadsTable.convertedStudentId })
-            .from(leadsTable)
-            .where(and(eq(leadsTable.id, link.leadId!), isNull(leadsTable.deletedAt)));
-          if (!lead) return;
-          await tx.update(leadsTable).set({ assignedToId: conv.assignedToId })
-            .where(and(eq(leadsTable.id, lead.id), isNull(leadsTable.assignedToId)));
-          await cascadeLeadAssignment({
-            leadId: lead.id,
-            convertedStudentId: lead.convertedStudentId ?? null,
-            newAssignedToId: conv.assignedToId,
-            actorUserId,
-            ipAddress,
-            nullFillOnly: true,
-            throwOnError: true,
-            executor: tx,
-          });
-        });
-      } else if (link.studentId != null) {
-        await db.transaction(async (tx) => {
-          await tx.update(studentsTable).set({ assignedToId: conv.assignedToId })
-            .where(and(eq(studentsTable.id, link.studentId!), isNull(studentsTable.assignedToId)));
-          await cascadeStudentAssignment({
-            studentId: link.studentId!,
-            newAssignedToId: conv.assignedToId,
-            actorUserId,
-            ipAddress,
-            nullFillOnly: true,
-            throwOnError: true,
-            executor: tx,
-          });
-        });
+      const scope = {newAssignedToId:owner, actorUserId, ipAddress, nullFillOnly:true,
+        throwOnError:true, executor:tx, visibleBranchIds:[branch]};
+      if (lead) {
+        await tx.update(leadsTable).set({assignedToId:owner})
+          .where(and(eq(leadsTable.id,lead.id),isNull(leadsTable.assignedToId)));
+        await cascadeLeadAssignment({...scope,leadId:lead.id,convertedStudentId:lead.convertedStudentId});
+      } else if (student) {
+        await tx.update(studentsTable).set({assignedToId:owner})
+          .where(and(eq(studentsTable.id,student.id),isNull(studentsTable.assignedToId)));
+        await cascadeStudentAssignment({...scope,studentId:student.id});
       }
-      return conv.assignedToId;
-    }
-    return null;
+      return owner;
+    });
   } catch (err: any) {
     console.error(`[assignmentSync] syncConversationOwner(${conversationId}) failed:`, err?.message || err);
     return null;
@@ -136,7 +123,10 @@ export async function reconcileConversationOwners(pool: { query: (sql: string) =
       SET assigned_to_id = s.assigned_to_id
       FROM external_contacts ec
       JOIN students s ON s.id = ec.student_id AND s.deleted_at IS NULL
-      WHERE ec.id = c.external_contact_id
+      JOIN branches b ON b.id=s.branch_id AND b.archived_at IS NULL
+      JOIN users u ON u.id=s.assigned_to_id AND u.branch_id=b.id AND u.deleted_at IS NULL AND u.is_active
+        AND u.role IN ('admin','manager','staff','consultant','super_admin')
+      WHERE ec.id = c.external_contact_id AND ec.agent_id IS NULL AND ec.is_blocked IS NOT TRUE
         AND s.assigned_to_id IS NOT NULL
         AND c.assigned_to_id IS DISTINCT FROM s.assigned_to_id
     `);
@@ -146,7 +136,10 @@ export async function reconcileConversationOwners(pool: { query: (sql: string) =
       SET assigned_to_id = l.assigned_to_id
       FROM external_contacts ec
       JOIN leads l ON l.id = ec.lead_id AND l.deleted_at IS NULL
-      WHERE ec.id = c.external_contact_id
+      JOIN branches b ON b.id=l.branch_id AND b.archived_at IS NULL
+      JOIN users u ON u.id=l.assigned_to_id AND u.branch_id=b.id AND u.deleted_at IS NULL AND u.is_active
+        AND u.role IN ('admin','manager','staff','consultant','super_admin')
+      WHERE ec.id = c.external_contact_id AND ec.agent_id IS NULL AND ec.is_blocked IS NOT TRUE
         AND ec.student_id IS NULL
         AND l.assigned_to_id IS NOT NULL
         AND c.assigned_to_id IS DISTINCT FROM l.assigned_to_id

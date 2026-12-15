@@ -1,3 +1,4 @@
+import { crmAction } from "../lib/auth";
 import { rejectInvalidExamScores, loadExams, loadGradingSystems } from "../lib/examCatalog";
 import { applicationDocumentInstructions, normalizeApplicationDocumentDraft, parseApplicationDocumentDraft } from "../lib/applicationDocumentReview";
 import { Router, type IRouter } from "express";
@@ -38,7 +39,7 @@ const documentMetadata = { id:documentsTable.id, studentId:documentsTable.studen
   status:documentsTable.status, reviewedBy:documentsTable.reviewedBy, sourceStageDocumentId:documentsTable.sourceStageDocumentId };
 const ownDocuments = (studentId: number, ids: number[]) => db.select(documentMetadata).from(documentsTable).where(and(eq(documentsTable.studentId, studentId), inArray(documentsTable.id, ids), isNull(documentsTable.deletedAt)));
 
-router.get("/students/me/document-intake/requests", requireAuth, requireRole("student"), async (req, res): Promise<void> => {
+router.get("/students/me/document-intake/requests", crmAction("documents.view"), requireAuth, requireRole("student"), async (req, res): Promise<void> => {
   res.set("Cache-Control", "private, no-store");
   const student = await ownStudent(req.user!.id);
   if (!student) { res.status(404).json({ error: "INTAKE_PROFILE_REQUIRED" }); return; }
@@ -50,7 +51,7 @@ router.get("/students/me/document-intake/requests", requireAuth, requireRole("st
   res.json({ data: rows });
 });
 
-router.get("/students/me/document-intake/provider-policy",requireAuth,requireRole("student"),requireDirectStudentConsent,async(req,res):Promise<void>=>{
+router.get("/students/me/document-intake/provider-policy",crmAction("documents.view"),requireAuth,requireRole("student"),requireDirectStudentConsent,async(req,res):Promise<void>=>{
   res.set("Cache-Control","private, no-store");
   try {
     if(!isLiveIntegrationsEnabled()&&!isStagingApplicationDocumentAiEnabled(planInput)){
@@ -64,7 +65,7 @@ router.get("/students/me/document-intake/provider-policy",requireAuth,requireRol
   }catch{res.status(503).json({error:"INTAKE_AI_UNAVAILABLE"});}
 });
 
-router.post("/students/me/document-intake/preview", requireAuth, requireRole("student"), async (req,res,next): Promise<void> => {
+router.post("/students/me/document-intake/preview", crmAction("documents.upload"), requireAuth, requireRole("student"), async (req,res,next): Promise<void> => {
   if(req.body?.mode === "ai"){await requireDirectStudentConsent(req,res,next);return;}
   next();
 }, limiter, async (req, res): Promise<void> => {
@@ -148,7 +149,7 @@ router.post("/students/me/document-intake/preview", requireAuth, requireRole("st
   } catch { res.status(503).json({ error: "INTAKE_UNAVAILABLE" }); }
 });
 
-router.post("/students/me/document-intake/approve", requireAuth, requireRole("student"), requireDirectStudentConsent, limiter, async (req, res): Promise<void> => {
+router.post("/students/me/document-intake/approve", crmAction("documents.upload"), requireAuth, requireRole("student"), requireDirectStudentConsent, limiter, async (req, res): Promise<void> => {
   res.set("Cache-Control", "private, no-store");
   const input = approveInput.safeParse(req.body);
   if (!input.success) { res.status(400).json({ error: "INTAKE_INVALID_APPROVAL" }); return; }

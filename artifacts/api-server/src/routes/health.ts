@@ -1,3 +1,4 @@
+import { crmAction } from "../lib/auth";
 import { Router, type IRouter } from "express";
 import { pool } from "@workspace/db";
 import { readFileSync } from "fs";
@@ -103,6 +104,7 @@ const readOperationalQueues = coalesceHealthFileRead(async () => {
 // resource identifiers or student/message content are returned. No repair runs here.
 router.get(
   "/admin/system-health",
+  crmAction("settings.view"),
   requireAuth,
   requireRole(...ADMIN_ROLES),
   async (_req, res): Promise<void> => {

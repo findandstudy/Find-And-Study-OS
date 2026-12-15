@@ -47,7 +47,7 @@ export function VisaWorkflowPanel({
       customFetch<Array<{ key: string; label: string }>>(
         "/api/pipeline-stages/application",
       ),
-    enabled: !portal,
+    enabled: !portal && user?.role === "super_admin",
     retry: false,
   });
   const [stage, setStage] = useState("final_acceptance"),
@@ -281,7 +281,7 @@ export function VisaWorkflowPanel({
           {error}
         </p>
       )}
-      {!portal && !applicationCaseCode && (
+      {!portal && !applicationCaseCode && user?.role === "super_admin" && (
         <Card>
           <CardHeader>
             <CardTitle>{t("visaWorkflow.stageRule")}</CardTitle>

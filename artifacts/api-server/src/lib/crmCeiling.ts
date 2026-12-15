@@ -320,7 +320,46 @@ export async function checkSessionPackage(tx:Tx,user:typeof usersTable.$inferSel
   return projection;
 }
 
-const proofs = new WeakMap<object,string>();
+type Identity = {id:number;role:string;branchId?:number|null;managingAgentId?:number|null};
+type Proof = {
+  digest: string;
+  principal: number;
+  role: string;
+  branch: number | null;
+  agency: number | null;
+  grants: ReadonlySet<string>;
+  switches: ReadonlySet<string>;
+};
+const proofs = new WeakMap<object,Proof>();
+function currentProof(actor: Identity) {
+  const proof = proofs.get(actor);
+  return proof && proof.principal === actor.id && proof.role === actor.role &&
+    proof.branch === (actor.branchId ?? null) && proof.agency === (actor.managingAgentId ?? null)
+    ? proof : undefined;
+}
+
+// Only bindCrmCeiling, after signature, membership, receipt and live scope
+// verification, may issue this proof. No session or JSON claims are consulted.
+export function crmActionAllowed(actor: Identity, alternatives: readonly string[]) {
+  const proof = currentProof(actor);
+  if (!proof || !alternatives.length) return false;
+  return alternatives.some(key => {
+    if (key === "session.self") return true;
+    if (key === "agency.commissions")
+      return proof.role === "agent_staff" ? proof.switches.has("commissions") :
+        isAgentRole(proof.role) && proof.grants.has("finance.commissions_view");
+    if (key === "inbox.member")
+      return proof.role === "agent_staff" ? proof.switches.has("messages") : proof.grants.has("dashboard.view");
+    if (key === "optional.catalog")
+      return proof.grants.has("course_finder.access") &&
+        (proof.role !== "agent_staff" || proof.switches.has("course_finder"));
+    if (!catalog.has(key) || !proof.grants.has(key)) return false;
+    if (proof.role !== "agent_staff") return true;
+    const area = key.split(".")[0];
+    return !["leads","applications","students","documents","course_finder","academy"].includes(area) ||
+      proof.switches.has(area);
+  });
+}
 export async function bindCrmCeiling(actor:object, user:User, grants:Set<string>, switches:Set<string>) {
   if (!crmRequired()) return true;
   if (!adminMfaStagingAvailable()) return false;
@@ -332,7 +371,11 @@ export async function bindCrmCeiling(actor:object, user:User, grants:Set<string>
   if (!body) return false;
   for (const grant of grants) if (!body.grants.includes(grant)) grants.delete(grant);
   for (const key of switches) if (!body.switches.includes(key)) switches.delete(key);
-  proofs.set(actor,packageDigest(body));
+  if (proofs.has(actor)) return false;
+  proofs.set(actor, {
+    digest:packageDigest(body),principal:body.user,role:body.role,branch:body.branch,
+    agency:body.managingAgent,grants:new Set(grants),switches:new Set(switches),
+  });
   return true;
 }
 
@@ -340,5 +383,5 @@ export async function revalidateCrmCeiling(tx:Tx,actor:object,user:User) {
   if (!crmRequired()) return true;
   if (!adminMfaStagingAvailable() || user.role==="institution_user" || !proofs.has(actor)) return false;
   const body=await readCrmCeiling(tx,user);
-  return !!body && proofs.get(actor)===packageDigest(body);
+  return !!body && currentProof(actor as Identity)?.digest===packageDigest(body);
 }

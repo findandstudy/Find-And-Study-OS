@@ -335,7 +335,7 @@ export default function SelfFillLinksPage() {
           <div className="space-y-4 min-w-0">
             <div>
               <Label>{t("selfFill.fields.email")}</Label>
-              <Input type="email" value={form.signerEmail} onChange={e => setForm(f => ({ ...f, signerEmail: e.target.value }))} />
+              <Input type="email" required={!!form.subjectId} value={form.signerEmail} onChange={e => setForm(f => ({ ...f, signerEmail: e.target.value }))} />
             </div>
             <div>
               <Label>{t("selfFill.fields.name")}</Label>
@@ -418,7 +418,7 @@ export default function SelfFillLinksPage() {
             </div>
             <div>
               <Label>{t("selfFill.fields.email")}</Label>
-              <Input type="email" value={editForm.signerEmail} onChange={e => setEditForm(f => ({ ...f, signerEmail: e.target.value }))} />
+              <Input type="email" required={!!editForm.subjectId} value={editForm.signerEmail} onChange={e => setEditForm(f => ({ ...f, signerEmail: e.target.value }))} />
             </div>
             <div>
               <Label>{translateUi(uiLanguage, "Associate with")}</Label>

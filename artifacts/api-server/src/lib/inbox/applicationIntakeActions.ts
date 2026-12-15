@@ -1,3 +1,4 @@
+import { adoptConvertedLeadDocuments } from "../leadDocAdoption";
 import { requireActiveBranch } from "../branchAssignment";
 import { isDeepStrictEqual } from "node:util";
 import type { Request } from "express";
@@ -234,9 +235,7 @@ async function createStudentFromReadyLead(opts: IntakeExecution, state: Applicat
     const [student] = await tx.insert(studentsTable).values(values).returning();
     if (!student) throw new Error("Student could not be created");
 
-    await tx.update(documentsTable).set({ studentId: student.id })
-      .where(and(eq(documentsTable.leadId, lead.id), isNull(documentsTable.studentId),
-        isNull(documentsTable.applicationId), isNull(documentsTable.deletedAt)));
+    await adoptConvertedLeadDocuments(tx, lead.id, student.id);
     await tx.update(leadsTable).set({
       status: "converted",
       convertedStudentId: student.id,

@@ -1,3 +1,4 @@
+import { crmAction } from "../lib/auth";
 import { Router, type IRouter } from "express";
 import { db, blogPostsTable, announcementsTable } from "@workspace/db";
 import { eq, sql, and, desc, inArray } from "drizzle-orm";
@@ -96,7 +97,7 @@ router.get("/blog", async (req, res): Promise<void> => {
   });
 });
 
-router.post("/blog", requireAuth, requireRole(...CONTENT_ROLES), validate({ body: createBlogBodySchema }), async (req, res): Promise<void> => {
+router.post("/blog", crmAction("catalog.edit"), requireAuth, requireRole(...CONTENT_ROLES), validate({ body: createBlogBodySchema }), async (req, res): Promise<void> => {
   const { slug, title, locale, published, content, excerpt, featuredImageUrl, category, metaTitle, metaDescription } =
     getValidated<{ body: typeof createBlogBodySchema }>(req).body;
   const [post] = await db.insert(blogPostsTable).values({
@@ -120,7 +121,7 @@ router.get("/blog/:slug", async (req, res): Promise<void> => {
   res.json(post);
 });
 
-router.patch("/blog/:slug", requireAuth, requireRole(...CONTENT_ROLES), validate({ body: patchBlogBodySchema }), async (req, res): Promise<void> => {
+router.patch("/blog/:slug", crmAction("catalog.edit"), requireAuth, requireRole(...CONTENT_ROLES), validate({ body: patchBlogBodySchema }), async (req, res): Promise<void> => {
   const slug = Array.isArray(req.params.slug) ? req.params.slug[0] : req.params.slug;
   const body = getValidated<{ body: typeof patchBlogBodySchema }>(req).body;
   const updates: Record<string, unknown> = {};
@@ -136,7 +137,7 @@ router.patch("/blog/:slug", requireAuth, requireRole(...CONTENT_ROLES), validate
   res.json(post);
 });
 
-router.delete("/blog/:slug", requireAuth, requireRole(...CONTENT_ROLES), async (req, res): Promise<void> => {
+router.delete("/blog/:slug", crmAction("catalog.edit"), requireAuth, requireRole(...CONTENT_ROLES), async (req, res): Promise<void> => {
   const slug = Array.isArray(req.params.slug) ? req.params.slug[0] : req.params.slug;
   await db.delete(blogPostsTable).where(eq(blogPostsTable.slug, slug));
   res.sendStatus(204);
@@ -159,7 +160,7 @@ router.get("/announcements", async (req, res): Promise<void> => {
   res.json(data.filter((entry) => entry.expiresAt === null || Date.parse(entry.expiresAt) > now));
 });
 
-router.post("/announcements", requireAuth, requireRole(...MANAGER_ROLES), validate({ body: createAnnouncementBodySchema }), async (req, res): Promise<void> => {
+router.post("/announcements", crmAction("catalog.edit"), requireAuth, requireRole(...MANAGER_ROLES), validate({ body: createAnnouncementBodySchema }), async (req, res): Promise<void> => {
   const { title, content, audience, isActive, expiresAt } = getValidated<{ body: typeof createAnnouncementBodySchema }>(req).body;
   const [ann] = await db.insert(announcementsTable).values({
     title, content, audience, isActive, expiresAt: expiresAt || null,
@@ -167,7 +168,7 @@ router.post("/announcements", requireAuth, requireRole(...MANAGER_ROLES), valida
   res.status(201).json(ann);
 });
 
-router.patch("/announcements/:id", requireAuth, requireRole(...MANAGER_ROLES), validate({ body: patchAnnouncementBodySchema }), async (req, res): Promise<void> => {
+router.patch("/announcements/:id", crmAction("catalog.edit"), requireAuth, requireRole(...MANAGER_ROLES), validate({ body: patchAnnouncementBodySchema }), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   const body = getValidated<{ body: typeof patchAnnouncementBodySchema }>(req).body;
   const updates: Record<string, unknown> = {};
@@ -183,7 +184,7 @@ router.patch("/announcements/:id", requireAuth, requireRole(...MANAGER_ROLES), v
   res.json(ann);
 });
 
-router.delete("/announcements/:id", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
+router.delete("/announcements/:id", crmAction("catalog.edit"), requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   await db.delete(announcementsTable).where(eq(announcementsTable.id, id));
   res.sendStatus(204);

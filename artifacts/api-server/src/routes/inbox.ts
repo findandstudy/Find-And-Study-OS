@@ -1,3 +1,4 @@
+import { crmAction } from "../lib/auth";
 import { intakeBranch, requireActiveBranch } from "../lib/branchAssignment";
 import { getEffectivePermissionSet } from "../lib/permissions";
 import { handleWriteAuthorityError, lockWriteActor, WriteAuthorityChanged } from "../lib/writeAuthority";
@@ -204,7 +205,7 @@ import { inboxNonTestConversation, listAvailableInboxChannels } from "../lib/inb
 const router: IRouter = Router();
 
 // Filter labels only: never expose provider configuration, tokens or metadata.
-router.get("/inbox/filter-accounts", requireAuth, requireRole(...STAFF_ROLES, ...ADMIN_ROLES), async (req, res) => {
+router.get("/inbox/filter-accounts", crmAction("inbox.member"), requireAuth, requireRole(...STAFF_ROLES, ...ADMIN_ROLES), async (req, res) => {
   const [accounts, availableChannels] = await Promise.all([
     db.select({ id: channelAccountsTable.id, channel: channelAccountsTable.channel,
       displayName: channelAccountsTable.displayName, isActive: channelAccountsTable.isActive })
@@ -218,6 +219,7 @@ router.get("/inbox/filter-accounts", requireAuth, requireRole(...STAFF_ROLES, ..
 
 router.get(
   "/inbox/whatsapp-accounts",
+  crmAction("inbox.member"),
   requireAuth,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   async (req, res): Promise<void> => {
@@ -730,7 +732,7 @@ function staffAssistId(raw: unknown): number | null {
 
 const staffAssistRoles = [...new Set([...STAFF_ROLES, ...ADMIN_ROLES])];
 
-router.get("/inbox/staff-digest", requireAuth, requireRole(...staffAssistRoles), async (req, res, next) => {
+router.get("/inbox/staff-digest", crmAction("inbox.member"), requireAuth, requireRole(...staffAssistRoles), async (req, res, next) => {
   res.setHeader("Cache-Control", "private, no-store");
   if (!staffInboxFeatures().digest) { res.sendStatus(404); return; }
   try {
@@ -743,7 +745,7 @@ router.get("/inbox/staff-digest", requireAuth, requireRole(...staffAssistRoles),
   } catch (error) { next(error); }
 });
 
-router.post("/inbox/conversations/:id/staff-urgency/dismiss", requireAuth, requireRole(...staffAssistRoles), async (req, res, next) => {
+router.post("/inbox/conversations/:id/staff-urgency/dismiss", crmAction("inbox.member"), requireAuth, requireRole(...staffAssistRoles), async (req, res, next) => {
   res.setHeader("Cache-Control", "private, no-store");
   if (!staffInboxFeatures().urgency) { res.sendStatus(404); return; }
   const id = staffAssistId(req.params.id);
@@ -760,7 +762,7 @@ router.post("/inbox/conversations/:id/staff-urgency/dismiss", requireAuth, requi
   }
 });
 
-router.get("/inbox/conversations/:id/staff-assist", requireAuth, requireRole(...staffAssistRoles), async (req, res, next) => {
+router.get("/inbox/conversations/:id/staff-assist", crmAction("inbox.member"), requireAuth, requireRole(...staffAssistRoles), async (req, res, next) => {
   res.setHeader("Cache-Control", "private, no-store");
   const id = staffAssistId(req.params.id);
   const features = staffInboxFeatures();
@@ -808,7 +810,7 @@ const staffAssistInput = z.discriminatedUnion("action", [
   z.object({ action: z.literal("review"), reply: z.string().trim().min(1).max(MAX_INBOX_REVIEW_CHARS) }).strict(),
 ]);
 
-router.post("/inbox/conversations/:id/staff-assist", requireAuth, requireRole(...staffAssistRoles), async (req, res) => {
+router.post("/inbox/conversations/:id/staff-assist", crmAction("inbox.member"), requireAuth, requireRole(...staffAssistRoles), async (req, res) => {
   res.setHeader("Cache-Control", "private, no-store");
   const id = staffAssistId(req.params.id);
   const features = staffInboxFeatures();
@@ -856,7 +858,7 @@ router.post("/inbox/conversations/:id/staff-assist", requireAuth, requireRole(..
   }
 });
 
-router.post("/inbox/conversations/:id/staff-snooze", requireAuth, requireRole(...staffAssistRoles), async (req, res, next) => {
+router.post("/inbox/conversations/:id/staff-snooze", crmAction("inbox.member"), requireAuth, requireRole(...staffAssistRoles), async (req, res, next) => {
   res.setHeader("Cache-Control", "private, no-store");
   if (!staffInboxFeatures().snooze) { res.status(404).json({ error: "staff_snooze_unavailable" }); return; }
   const id = staffAssistId(req.params.id);
@@ -874,7 +876,7 @@ router.post("/inbox/conversations/:id/staff-snooze", requireAuth, requireRole(..
   }
 });
 
-router.get("/inbox/live-mode", requireAuth, async (_req, res): Promise<void> => {
+router.get("/inbox/live-mode", crmAction("settings.view"), requireAuth, async (_req, res): Promise<void> => {
   res.json({ live: isLiveIntegrationsEnabled() });
 });
 
@@ -893,6 +895,7 @@ router.get("/inbox/live-mode", requireAuth, async (_req, res): Promise<void> => 
  */
 router.get(
   "/inbox/media/:messageId/:index",
+  crmAction("inbox.member"),
   requireAuth,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   async (req, res): Promise<void> => {
@@ -1075,6 +1078,7 @@ router.get(
  */
 router.get(
   "/inbox/media/:messageId/:index/pdf-thumb",
+  crmAction("inbox.member"),
   requireAuth,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   async (req, res): Promise<void> => {
@@ -1252,6 +1256,7 @@ router.get(
  */
 router.get(
   "/inbox/events",
+  crmAction("inbox.member"),
   requireAuth,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   (req, res): void => {
@@ -1309,6 +1314,7 @@ router.get(
 
 router.get(
   "/inbox/conversations",
+  crmAction("inbox.member"),
   requireAuth,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   async (req, res): Promise<void> => {
@@ -1606,6 +1612,7 @@ router.get(
 
 router.get(
   "/inbox/conversations/:id",
+  crmAction("inbox.member"),
   requireAuth,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   async (req, res): Promise<void> => {
@@ -1914,6 +1921,7 @@ router.get(
 
 router.post(
   "/inbox/conversations/:id/read-state",
+  crmAction("inbox.member"),
   requireAuth,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   async (req, res): Promise<void> => {
@@ -1990,6 +1998,7 @@ router.post(
 
 router.patch(
   "/inbox/conversations/:id/assign",
+  crmAction("inbox.member"),
   requireAuth,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   async (req, res): Promise<void> => {
@@ -2181,6 +2190,7 @@ router.patch(
 
 router.patch(
   "/inbox/conversations/:id/bot",
+  crmAction("inbox.member"),
   requireAuth,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   async (req, res): Promise<void> => {
@@ -2315,6 +2325,7 @@ async function readScopedIntake(req: Request, id: number) {
 // require an explicit environment feature flag.
 router.get(
   "/inbox/conversations/:id/application-intake",
+  crmAction("applications.view"),
   requireAuth,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   async (req, res): Promise<void> => {
@@ -2338,6 +2349,7 @@ router.get(
 
 router.post(
   "/inbox/conversations/:id/application-intake/execute",
+  crmAction("applications.create"),
   requireAuth,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   async (req, res): Promise<void> => {
@@ -2400,6 +2412,7 @@ router.post(
 
 router.patch(
   "/inbox/conversations/:id/provider-block",
+  crmAction("inbox.member"),
   requireAuth,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   async (req, res): Promise<void> => {
@@ -2452,6 +2465,7 @@ router.patch(
 
 router.patch(
   "/inbox/conversations/:id/block",
+  crmAction("inbox.member"),
   requireAuth,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   async (req, res): Promise<void> => {
@@ -2547,6 +2561,7 @@ async function lockMatchContext(tx: InboxTx, req: Request, id: number, scope: Ai
 
 router.post(
   "/inbox/conversations/:id/match",
+  crmAction("inbox.member"),
   requireAuth,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   async (req, res): Promise<void> => {
@@ -2609,6 +2624,7 @@ router.post(
 
 router.get(
   "/inbox/conversations/:id/match-suggestions",
+  crmAction("inbox.member"),
   requireAuth,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   async (req, res): Promise<void> => {
@@ -2648,6 +2664,7 @@ const LEAD_EXTRACTION_MODEL = "claude-haiku-4-5-20251001";
 
 router.get(
   "/inbox/conversations/:id/lead-suggestion",
+  crmAction("inbox.member"),
   requireAuth,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   requireAgentStaffPermission("leads"),
@@ -2784,6 +2801,7 @@ async function createInboxLead(req: Request, res: ExpressResponse, id: number,
 
 router.post(
   "/inbox/conversations/:id/create-lead",
+  crmAction("leads.create"),
   requireAuth,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   requireAgentStaffPermission("leads"),
@@ -2799,6 +2817,7 @@ router.post(
 
 router.post(
   "/inbox/conversations/:id/match/new-lead",
+  crmAction("leads.create"),
   requireAuth,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   async (req, res): Promise<void> => {
@@ -2817,6 +2836,7 @@ router.post(
  */
 router.post(
   "/inbox/messages/:messageId/forward",
+  crmAction("inbox.member"),
   requireAuth,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   async (req, res): Promise<void> => {
@@ -2932,6 +2952,7 @@ router.post(
  */
 router.post(
   "/inbox/conversations/:id/template-preview",
+  crmAction("inbox.member"),
   requireAuth,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   async (req, res): Promise<void> => {
@@ -2977,6 +2998,7 @@ router.post(
  */
 router.post(
   "/inbox/conversations/:id/web-chat-media",
+  crmAction("inbox.member"),
   requireAuth,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   webChatMediaBody,
@@ -3045,6 +3067,7 @@ router.post(
  */
 router.post(
   "/inbox/conversations/:id/messages",
+  crmAction("inbox.member"),
   requireAuth,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   async (req, res): Promise<void> => {
@@ -3473,6 +3496,7 @@ router.post(
 // removes if the same user already reacted with that emoji (toggle semantics).
 router.post(
   "/inbox/conversations/:id/messages/:msgId/react",
+  crmAction("inbox.member"),
   requireAuth,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   async (req, res): Promise<void> => {
@@ -3507,6 +3531,7 @@ router.post(
 // composer (Zernio-hosted → Zernio API; otherwise direct channel senders).
 router.post(
   "/inbox/messages/:id/retry",
+  crmAction("inbox.member"),
   requireAuth,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   async (req, res): Promise<void> => {
@@ -3669,6 +3694,7 @@ async function filterBulkAccessibleIds(userId: number, isAdmin: boolean, ids: nu
 
 router.post(
   "/inbox/conversations/bulk-archive",
+  crmAction("inbox.member"),
   requireAuth,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   async (req, res): Promise<void> => {
@@ -3694,6 +3720,7 @@ router.post(
 
 router.post(
   "/inbox/conversations/bulk-unarchive",
+  crmAction("inbox.member"),
   requireAuth,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   async (req, res): Promise<void> => {
@@ -3719,6 +3746,7 @@ router.post(
 
 router.post(
   "/inbox/conversations/bulk-delete",
+  crmAction("inbox.member"),
   requireAuth,
   requireRole("super_admin", "admin"),
   async (req, res): Promise<void> => {
@@ -3801,6 +3829,7 @@ router.post(
  */
 router.get(
   "/inbox/whatsapp-templates/available",
+  crmAction("inbox.member"),
   requireAuth,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   async (req, res): Promise<void> => {
@@ -3940,6 +3969,7 @@ router.get(
 
 router.post(
   "/inbox/conversations/:id/templates",
+  crmAction("inbox.member"),
   requireAuth,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   async (req, res): Promise<void> => {
@@ -4148,6 +4178,7 @@ function resolveTemplateMappingPreview(
 
 router.get(
   "/inbox/whatsapp-templates",
+  crmAction("inbox.member"),
   requireAuth,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   async (req, res): Promise<void> => {
@@ -4207,6 +4238,7 @@ router.get(
 
 router.post(
   "/inbox/whatsapp-templates",
+  crmAction("settings.edit"),
   requireAuth,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   async (req, res): Promise<void> => {
@@ -4373,6 +4405,7 @@ router.post(
 
 router.delete(
   "/inbox/whatsapp-templates/:templateName",
+  crmAction("settings.edit"),
   requireAuth,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   async (req, res): Promise<void> => {
@@ -4458,6 +4491,7 @@ router.delete(
 
 router.get(
   "/inbox/external-history",
+  crmAction("inbox.member"),
   requireAuth,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   async (req, res): Promise<void> => {
@@ -4544,6 +4578,7 @@ router.get(
 
 router.post(
   "/inbox/conversations/:id/summarize",
+  crmAction("inbox.member"),
   requireAuth,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   validate({ params: conversationIdParamSchema }),
@@ -4615,6 +4650,7 @@ const conversationNoteBodySchema = z.object({
 
 router.post(
   "/inbox/conversations/:id/notes",
+  crmAction("inbox.member"),
   requireAuth,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   validate({ params: conversationIdParamSchema, body: conversationNoteBodySchema }),
@@ -4704,6 +4740,7 @@ const conversationTaskBodySchema = z.object({
 
 router.post(
   "/inbox/conversations/:id/tasks",
+  crmAction("inbox.member"),
   requireAuth,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   validate({ params: conversationIdParamSchema, body: conversationTaskBodySchema }),
@@ -5218,6 +5255,7 @@ router.delete(
 // ── Per-conversation star toggle (per-user) ──────────────────────────────────
 router.post(
   "/inbox/conversations/:id/star",
+  crmAction("inbox.member"),
   requireAuth,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   async (req, res): Promise<void> => {
@@ -5270,6 +5308,7 @@ function mimeToExt(mime: string): string {
 // several screenshots/pages).
 router.post(
   "/inbox/conversations/:id/manual-document",
+  crmAction("documents.upload"),
   requireAuth,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   async (req, res): Promise<void> => {
@@ -5413,6 +5452,7 @@ router.post(
 
 router.post(
   "/inbox/conversations/:id/messages/:msgId/attachments/:attachId/save-as-document",
+  crmAction("documents.upload"),
   requireAuth,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   async (req, res): Promise<void> => {
@@ -5763,6 +5803,7 @@ Rules:
 
 router.post(
   "/inbox/conversations/:id/messages/:msgId/attachments/:idx/extract-for-student",
+  crmAction("documents.upload"),
   requireAuth,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   async (req, res): Promise<void> => {
@@ -6024,6 +6065,7 @@ router.post(
 
 router.get(
   "/inbox/conversations/:id/document-summary",
+  crmAction("inbox.member"),
   requireAuth,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   async (req, res): Promise<void> => {
@@ -6076,6 +6118,7 @@ router.get(
 // ── Per-conversation subscribe toggle (per-user) ─────────────────────────────
 router.post(
   "/inbox/conversations/:id/subscribe",
+  crmAction("inbox.member"),
   requireAuth,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   async (req, res): Promise<void> => {
@@ -6122,6 +6165,7 @@ router.post(
  */
 router.post(
   "/inbox/conversations/start",
+  crmAction("inbox.member"),
   requireAuth,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   async (req, res): Promise<void> => {

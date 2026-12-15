@@ -1,3 +1,4 @@
+import { crmAction } from "../lib/auth";
 import { intakeBranch, requireActiveBranch, requireBranchLinks } from "../lib/branchAssignment";
 import { lockWriteActor, handleWriteAuthorityError, WriteAuthorityChanged } from "../lib/writeAuthority";
 import { enqueueLegacyNotification, enqueueLegacyStudentReconcile } from "../lib/legacyNotificationOutbox";
@@ -109,7 +110,7 @@ function addDateRangeCondition(conditions: any[], column: any, range?: string): 
 
 const selfProfileVersion = sql<string>`to_char(${studentsTable.updatedAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
 
-router.get("/students/me", requireAuth, async (req, res): Promise<void> => {
+router.get("/students/me", crmAction("session.self"), requireAuth, async (req, res): Promise<void> => {
   const userId = req.user!.id;
   const [student] = await db.select({ ...getTableColumns(studentsTable), profileVersion: selfProfileVersion }).from(studentsTable).where(and(eq(studentsTable.userId, userId), isNull(studentsTable.deletedAt)));
   if (!student) { res.status(404).json({ error: "Student profile not found" }); return; }
@@ -123,7 +124,7 @@ router.get("/students/me", requireAuth, async (req, res): Promise<void> => {
 // signed-in student's records and never accepts a student/application id from
 // the client. Unknown/custom pipeline stages remain visible through an
 // explicit legacy fallback instead of manufacturing progress certainty.
-router.get("/students/me/journey", requireAuth, async (req, res): Promise<void> => {
+router.get("/students/me/journey", crmAction("session.self"), requireAuth, async (req, res): Promise<void> => {
   const user = req.user!;
   res.setHeader("Cache-Control", "private, no-store");
   if (user.role !== "student") {
@@ -215,7 +216,7 @@ router.get("/students/me/journey", requireAuth, async (req, res): Promise<void> 
 // Task #187 — list every open missing-doc request across all of the
 // signed-in student's applications, with stage/university/program context
 // for the student portal "Bekleyen Talepler" section.
-router.get("/students/me/missing-docs", requireAuth, async (req, res): Promise<void> => {
+router.get("/students/me/missing-docs", crmAction("session.self"), requireAuth, async (req, res): Promise<void> => {
   const user = req.user!;
   if (user.role !== "student") {
     res.status(403).json({ error: "Only students can call this endpoint" });
@@ -271,7 +272,7 @@ router.get("/students/me/missing-docs", requireAuth, async (req, res): Promise<v
   res.json(shaped);
 });
 
-router.get("/students/my-advisor", requireAuth, async (req, res): Promise<void> => {
+router.get("/students/my-advisor", crmAction("session.self"), requireAuth, async (req, res): Promise<void> => {
   const userId = req.user!.id;
   const [student] = await db.select().from(studentsTable).where(and(eq(studentsTable.userId, userId), isNull(studentsTable.deletedAt)));
   if (!student) { res.status(404).json({ error: "Student profile not found" }); return; }
@@ -292,7 +293,7 @@ router.get("/students/my-advisor", requireAuth, async (req, res): Promise<void> 
   res.json(advisor);
 });
 
-router.put("/students/me", requireAuth, async (req, res): Promise<void> => {
+router.put("/students/me", crmAction("session.self"), requireAuth, async (req, res): Promise<void> => {
   if (req.user!.role !== "student") { res.status(403).json({ error: "Students only" }); return; }
   const userId = req.user!.id;
   const SELF_FIELDS = [
@@ -402,7 +403,7 @@ async function photoScope(req: Request, res: Response, studentId: number) {
     await documentApplicationScope(req));
 }
 
-router.get("/students/:id/photo", photoAccessGuard, async (req: Request, res: Response): Promise<void> => {
+router.get("/students/:id/photo", crmAction("students.view"), photoAccessGuard, async (req: Request, res: Response): Promise<void> => {
   const studentId = parseInt(String(req.params.id), 10);
   const [photoDoc] = await db.select({
       id: documentsTable.id,
@@ -456,7 +457,7 @@ function redirectToStudentPhotoSource(req: Request, res: Response, studentId: nu
   res.redirect(302, req.baseUrl + "/students/" + studentId + "/photo" + (query.size ? "?" + query.toString() : ""));
 }
 
-router.get("/students/:id/photo/thumbnail", photoAccessGuard, async (req: Request, res: Response): Promise<void> => {
+router.get("/students/:id/photo/thumbnail", crmAction("students.view"), photoAccessGuard, async (req: Request, res: Response): Promise<void> => {
   const studentId = parseInt(String(req.params.id), 10);
   const [photoDoc] = await db.select({
       id: documentsTable.id,
@@ -516,7 +517,7 @@ router.get("/students/:id/photo/thumbnail", photoAccessGuard, async (req: Reques
   }
 });
 
-router.get("/students", requireAuth, requireRole(...STAFF_ROLES, "student", ...AGENT_ROLES), requireAgentStaffPermission("students"), (req, res) => listStudents(req, res));
+router.get("/students", crmAction("students.view"), requireAuth, requireRole(...STAFF_ROLES, "student", ...AGENT_ROLES), requireAgentStaffPermission("students"), (req, res) => listStudents(req, res));
 
 export async function listStudents(req: Request, res: Response, exportIds?: number[]): Promise<void> {
   const user = req.user!;
@@ -887,7 +888,7 @@ async function reserveStudentIdentity(tx: CreationTx, email: string, passport: s
   }
 }
 
-router.post("/students", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("students"), async (req, res): Promise<void> => {
+router.post("/students", crmAction("students.create"), requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("students"), async (req, res): Promise<void> => {
   if (!req.body || typeof req.body !== "object" || req.body.userId != null ||
       (req.body.agentId != null && !validCreationId(req.body.agentId)) ||
       (req.body.branchId != null && !validCreationId(req.body.branchId)) ||
@@ -1212,7 +1213,7 @@ router.post("/students", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES
   res.status(201).json(studentForViewer(student, user.role));
 });
 
-router.post("/students/bulk", requireAuth, requireRole(...STAFF_ROLES, "agent" as any), async (req, res): Promise<void> => {
+router.post("/students/bulk", crmAction("students.import"), requireAuth, requireRole(...STAFF_ROLES, "agent" as any), async (req, res): Promise<void> => {
   const { students } = req.body as { students: any[] };
   if (!Array.isArray(students) || students.length === 0) {
     res.status(400).json({ error: "students array is required" });
@@ -1310,7 +1311,7 @@ router.post("/students/bulk", requireAuth, requireRole(...STAFF_ROLES, "agent" a
   res.status(201).json({ inserted, errors, total: students.length, success: inserted.length });
 });
 
-router.get("/students/:id", requireAuth, requireAgentStaffPermission("students"), async (req, res): Promise<void> => {
+router.get("/students/:id", crmAction("students.view"), requireAuth, requireAgentStaffPermission("students"), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   const access = await assertCanAccessStudent(req, id);
   if (!access.ok) { res.status(access.status).json({ error: access.error }); return; }
@@ -1321,7 +1322,7 @@ router.get("/students/:id", requireAuth, requireAgentStaffPermission("students")
 // --- Education records (FAZ 2) -------------------------------------------
 const EDUCATION_LEVELS = ["high_school", "bachelor", "master", "doctorate"] as const;
 
-router.get("/students/:id/education", requireAuth, requireAgentStaffPermission("students"), async (req, res): Promise<void> => {
+router.get("/students/:id/education", crmAction("students.view"), requireAuth, requireAgentStaffPermission("students"), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   const access = await assertCanAccessStudent(req, id);
   if (!access.ok) { res.status(access.status).json({ error: access.error }); return; }
@@ -1341,7 +1342,7 @@ router.get("/students/:id/education", requireAuth, requireAgentStaffPermission("
 });
 
 // --- Portal Uyumluluk Katmanı Faz 3 — soft readiness gate (read-only) -----
-router.get("/students/:id/portal-readiness", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("students"), async (req, res): Promise<void> => {
+router.get("/students/:id/portal-readiness", crmAction("students.view"), requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("students"), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   const access = await assertCanAccessStudent(req, id);
   if (!access.ok) { res.status(access.status).json({ error: access.error }); return; }
@@ -1415,7 +1416,7 @@ router.get("/students/:id/portal-readiness", requireAuth, requireRole(...STAFF_R
   });
 });
 
-router.put("/students/:id/education", requireAuth, requireAgentStaffPermission("students"), async (req, res): Promise<void> => {
+router.put("/students/:id/education", crmAction("students.edit"), requireAuth, requireAgentStaffPermission("students"), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   const access = await assertCanAccessStudent(req, id);
   if (!access.ok) { res.status(access.status).json({ error: access.error }); return; }
@@ -1478,7 +1479,7 @@ router.put("/students/:id/education", requireAuth, requireAgentStaffPermission("
   res.json({ records: inserted });
 });
 
-router.patch("/students/:id", requireAuth, requireAgentStaffPermission("students"), async (req, res): Promise<void> => {
+router.patch("/students/:id", crmAction("students.edit", "students.change_stage", "records.change_assigned"), requireAuth, requireAgentStaffPermission("students"), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   const role = req.user!.role;
   const isStaff = (STAFF_ROLES as readonly string[]).includes(role);
@@ -1865,7 +1866,7 @@ router.patch("/students/:id", requireAuth, requireAgentStaffPermission("students
 // resolveAgentCommission recomputes each commission row so commission.agentId
 // stays the PARENT (parentAmount) and subAgentId/subAmount go to the sub-agent.
 // Only a parent agent ("agent" role, no parentAgentId) may call this.
-router.post("/students/:id/transfer-to-sub-agent", requireAuth, requireRole("agent"), async (req, res): Promise<void> => {
+router.post("/students/:id/transfer-to-sub-agent", crmAction("students.edit"), requireAuth, requireRole("agent"), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
   const subAgentId = parseInt(String(req.body?.subAgentId), 10);
@@ -1975,7 +1976,7 @@ router.post("/students/:id/transfer-to-sub-agent", requireAuth, requireRole("age
   res.json(updated);
 });
 
-router.post("/students/bulk-action", requireAuth, requireRole(...STAFF_ROLES), async (req, res): Promise<void> => {
+router.post("/students/bulk-action", crmAction("students.edit", "students.change_stage", "records.change_assigned"), requireAuth, requireRole(...STAFF_ROLES), async (req, res): Promise<void> => {
   const user = req.user!;
   const isAdmin = (ADMIN_ROLES as readonly string[]).includes(user.role);
   const { ids, action, assignedToId, status } = req.body;
@@ -2070,7 +2071,7 @@ router.post("/students/bulk-action", requireAuth, requireRole(...STAFF_ROLES), a
   res.json({ success: true, updated, skipped: numericIds.length - updated });
 });
 
-router.delete("/students/:id", requireAuth, requireRole(...STAFF_ROLES), requireAgentStaffPermission("students"), async (req, res): Promise<void> => {
+router.delete("/students/:id", crmAction("students.delete"), requireAuth, requireRole(...STAFF_ROLES), requireAgentStaffPermission("students"), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   const access = await assertCanAccessStudent(req, id);
   if (!access.ok) { res.status(access.status).json({ error: access.error }); return; }
@@ -2135,7 +2136,7 @@ async function archiveStudentJourneys(
 // PostgreSQL now() is transaction-stable, their deleted_at values are exactly
 // equal; applications/documents deleted earlier for another reason stay
 // archived and are never accidentally resurrected.
-router.post("/students/:id/restore", requireAuth, requireRole("super_admin", "admin"), async (req, res): Promise<void> => {
+router.post("/students/:id/restore", crmAction("students.edit"), requireAuth, requireRole("super_admin", "admin"), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
   const branches = await getVisibleBranchIds(req.user!.id, req.user!.role, req.user!);
@@ -2190,7 +2191,7 @@ router.post("/students/:id/restore", requireAuth, requireRole("super_admin", "ad
 
 // Hard-delete (purge) — super_admin only. Permanently removes student and all
 // associated rows; loses audit/finance history. Use for GDPR-style purges.
-router.post("/students/:id/purge", requireAuth, requireRole("super_admin"), async (req, res): Promise<void> => {
+router.post("/students/:id/purge", crmAction("students.delete"), requireAuth, requireRole("super_admin"), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
   const [student] = await db.select().from(studentsTable).where(eq(studentsTable.id, id));
@@ -2215,7 +2216,7 @@ router.post("/students/:id/purge", requireAuth, requireRole("super_admin"), asyn
   res.json({ success: true });
 });
 
-router.patch("/students/:id/origin", requireAuth, requireRole("super_admin", "admin"), async (req, res): Promise<void> => {
+router.patch("/students/:id/origin", crmAction("students.edit"), requireAuth, requireRole("super_admin", "admin"), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
   const { originType, originEntityType, originEntityId, originDisplayName } = req.body;
@@ -2244,7 +2245,7 @@ router.patch("/students/:id/origin", requireAuth, requireRole("super_admin", "ad
   res.json(updated);
 });
 
-router.post("/students/:id/set-password", requireAuth, requireRole(...ADMIN_ROLES), async (req, res): Promise<void> => {
+router.post("/students/:id/set-password", crmAction("students.edit"), requireAuth, requireRole(...ADMIN_ROLES), async (req, res): Promise<void> => {
   const id = recordId(req.params.id);
   if (!id) { res.status(400).json({ error: "Invalid id" }); return; }
   const password = validatePassword(req.body?.password);
@@ -2297,7 +2298,7 @@ router.post("/students/:id/set-password", requireAuth, requireRole(...ADMIN_ROLE
   res.json(result);
 });
 
-router.get("/students/:id/notes", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES, "student"), requireAgentStaffPermission("students"), async (req, res): Promise<void> => {
+router.get("/students/:id/notes", crmAction("students.view"), requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES, "student"), requireAgentStaffPermission("students"), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
   const { page = "1", limit = "50", internal } = req.query as Record<string, string>;
@@ -2337,7 +2338,7 @@ router.get("/students/:id/notes", requireAuth, requireRole(...STAFF_ROLES, ...AG
   res.json(notes);
 });
 
-router.post("/students/:id/notes", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("students"), async (req, res): Promise<void> => {
+router.post("/students/:id/notes", crmAction("students.edit"), requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("students"), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
   const access = await assertCanAccessStudent(req, id);
@@ -2388,7 +2389,7 @@ router.post("/students/:id/notes", requireAuth, requireRole(...STAFF_ROLES, ...A
   res.status(201).json({ ...note, authorName: `${req.user!.firstName || ""} ${req.user!.lastName || ""}`.trim() });
 });
 
-router.delete("/students/:id/notes/:noteId", requireAuth, requireRole(...STAFF_ROLES), async (req, res): Promise<void> => {
+router.delete("/students/:id/notes/:noteId", crmAction("students.edit"), requireAuth, requireRole(...STAFF_ROLES), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   const noteId = parseInt(String(req.params.noteId), 10);
   if (isNaN(id) || isNaN(noteId)) { res.status(400).json({ error: "Invalid id" }); return; }
@@ -2423,7 +2424,7 @@ router.delete("/students/:id/notes/:noteId", requireAuth, requireRole(...STAFF_R
   res.status(204).end();
 });
 
-router.get("/students/:id/follow-ups", requireAuth, requireRole(...STAFF_ROLES), requireAgentStaffPermission("students"), async (req, res): Promise<void> => {
+router.get("/students/:id/follow-ups", crmAction("students.view"), requireAuth, requireRole(...STAFF_ROLES), requireAgentStaffPermission("students"), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
   const access = await assertCanAccessStudent(req, id);
@@ -2457,7 +2458,7 @@ router.get("/students/:id/follow-ups", requireAuth, requireRole(...STAFF_ROLES),
   res.json(data);
 });
 
-router.post("/students/:id/follow-ups", requireAuth, requireRole(...STAFF_ROLES), requireAgentStaffPermission("students"), async (req, res): Promise<void> => {
+router.post("/students/:id/follow-ups", crmAction("students.edit"), requireAuth, requireRole(...STAFF_ROLES), requireAgentStaffPermission("students"), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
   const access = await assertCanAccessStudent(req, id);

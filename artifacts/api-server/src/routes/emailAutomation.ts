@@ -1,3 +1,4 @@
+import { crmAction } from "../lib/auth";
 import { discardAfterRollback } from "../lib/rollbackConnection";
 import { writeAuditInTransaction } from "../lib/transactionAudit";
 import {NOTICE_VARIABLES} from "../lib/notifications/pipelineNoticeContext";
@@ -44,13 +45,13 @@ async function testSmtpContext(senderId?: number): Promise<TestSmtpContext> {
   if (meta.sourceIntegrationKey) return testSmtpContext();
   return { token: smtpTestToken([row.id, row.configEncrypted, row.metadata, row.updatedAt]), config: senderInputFromRow(row) };
 }
-router.get("/notification-email/smtp-test", handle(async (req, res) => {
+router.get("/notification-email/smtp-test", crmAction("settings.view"), handle(async (req, res) => {
   const senderId = req.query.senderAccountId === undefined ? undefined : positiveEmailId(req.query.senderAccountId);
   const context = await testSmtpContext(senderId);
   res.json({ allowed: smtpTestEmailAllowed(), allowedDomains: smtpTestDomains(), token: context.token,
     fromEmail: context.config.fromEmail, fromName: context.config.fromName });
 }));
-router.post("/notification-email/smtp-test", handle(async (req, res) => {
+router.post("/notification-email/smtp-test", crmAction("settings.edit"), handle(async (req, res) => {
   const senderId = req.body?.senderAccountId === undefined ? undefined : positiveEmailId(req.body.senderAccountId);
   const outcome = await sendSmtpTestEmail(req.user!.id, req.body ?? {}, async () => {
     const [actor] = await db.select({ id: usersTable.id, role: usersTable.role, isActive: usersTable.isActive }).from(usersTable).where(eq(usersTable.id, req.user!.id)).limit(1);
@@ -69,30 +70,30 @@ function identity(input: unknown) {
   return { name: data.name.trim(), category: typeof data.category === "string" ? data.category : "applications" };
 }
 
-router.get("/notification-email/capabilities", handle(async (_req, res) => {
+router.get("/notification-email/capabilities", crmAction("settings.view"), handle(async (_req, res) => {
   res.json({ enabled: stageEmailRuntime().enabled && emailDeliveryAllowed() && backgroundJobsEnabled(), runtimeConfigured: stageEmailRuntime().enabled,
     deliveryAllowed: emailDeliveryAllowed(), backgroundJobsConfigured: backgroundJobsEnabled(), verificationAllowed: emailDeliveryAllowed(), connectionTestAllowed: smtpConnectionTestAllowed(), canManage: true,
     variables: EMAIL_TEMPLATE_VARIABLES, stageVariables: STAGE_EMAIL_TEMPLATE_VARIABLES, variablesByKind:NOTICE_VARIABLES, languages: EMAIL_TEMPLATE_LANGUAGES, categories: EMAIL_TEMPLATE_CATEGORIES });
 }));
 
-router.get("/notification-email/readiness", handle(async (_req, res) => {
+router.get("/notification-email/readiness", crmAction("settings.view"), handle(async (_req, res) => {
   res.json(await stageEmailReadiness());
 }));
 
-router.get("/notification-email/senders", handle(async (_req, res) => {
+router.get("/notification-email/senders", crmAction("settings.view"), handle(async (_req, res) => {
   const rows = await db.select().from(channelAccountsTable).where(and(eq(channelAccountsTable.channel, "email"), eq(channelAccountsTable.provider, "smtp")))
     .orderBy(desc(channelAccountsTable.id)).limit(101);
   res.json({ senders: await Promise.all(rows.slice(0, 100).map(projectEmailSender)), truncated: rows.length > 100 });
 }));
 
-router.get("/notification-email/smtp-integration", handle(async (_req, res) => {
+router.get("/notification-email/smtp-integration", crmAction("settings.view"), handle(async (_req, res) => {
   const source = await legacySmtpSnapshot();
   let available = false;
   try { if (source?.enabled) { validateEmailSender(source.input); available = true; } } catch { /* no secrets in response */ }
   res.json({ configured: !!source, available });
 }));
 
-router.post("/notification-email/senders/use-smtp-integration", handle(async (req, res) => {
+router.post("/notification-email/senders/use-smtp-integration", crmAction("settings.edit"), handle(async (req, res) => {
   const source = await legacySmtpSnapshot();
   if (!source?.enabled) throw new EmailLibraryError("EMAIL_SMTP_INTEGRATION_REQUIRED", 409);
   const input = validateEmailSender(source.input);
@@ -114,13 +115,13 @@ router.post("/notification-email/senders/use-smtp-integration", handle(async (re
   res.json({ sender: await projectEmailSender(row) });
 }));
 
-router.get("/notification-email/senders/:id", handle(async (req, res) => {
+router.get("/notification-email/senders/:id", crmAction("settings.view"), handle(async (req, res) => {
   const [row] = await db.select().from(channelAccountsTable).where(senderWhere(positiveEmailId(req.params.id))).limit(1);
   if (!row) throw new EmailLibraryError("EMAIL_SENDER_NOT_FOUND", 404);
   res.json({ sender: await projectEmailSender(row) });
 }));
 
-router.post("/notification-email/senders", handle(async (req, res) => {
+router.post("/notification-email/senders", crmAction("settings.edit"), handle(async (req, res) => {
   const input = validateEmailSender(req.body);
   const [row] = await db.transaction(async (tx) => {
     const [row] = await tx.insert(channelAccountsTable).values({ channel: "email", provider: "smtp", displayName: input.displayName,
@@ -134,7 +135,7 @@ router.post("/notification-email/senders", handle(async (req, res) => {
   res.status(201).json({ sender: safeEmailSender(row) });
 }));
 
-router.patch("/notification-email/senders/:id", handle(async (req, res) => {
+router.patch("/notification-email/senders/:id", crmAction("settings.edit"), handle(async (req, res) => {
   const id = positiveEmailId(req.params.id), expected = positiveEmailId(req.body?.expectedRevision);
   const row = await db.transaction(async tx => {
     const [old] = await tx.select().from(channelAccountsTable).where(senderWhere(id)).for("update");
@@ -158,7 +159,7 @@ router.patch("/notification-email/senders/:id", handle(async (req, res) => {
 }));
 
 // Read-only authentication probe: does not approve, activate or enqueue anything.
-router.post("/notification-email/senders/:id/test-connection", handle(async (req, res) => {
+router.post("/notification-email/senders/:id/test-connection", crmAction("settings.edit"), handle(async (req, res) => {
   const id = positiveEmailId(req.params.id), expected = positiveEmailId(req.body?.expectedRevision);
   if (!smtpConnectionTestAllowed()) throw new EmailLibraryError("EMAIL_VERIFICATION_DISABLED", 409);
   const [old] = await db.select().from(channelAccountsTable).where(senderWhere(id)).limit(1);
@@ -174,7 +175,7 @@ router.post("/notification-email/senders/:id/test-connection", handle(async (req
   res.json({ success: true, code: "SMTP_CONNECTION_VERIFIED", verificationExecuted: true, senderActivated: false });
 }));
 
-router.post("/notification-email/senders/:id/verify", handle(async (req, res) => {
+router.post("/notification-email/senders/:id/verify", crmAction("settings.edit"), handle(async (req, res) => {
   const id = positiveEmailId(req.params.id), expected = positiveEmailId(req.body?.expectedRevision);
   if (!emailDeliveryAllowed()) throw new EmailLibraryError("EMAIL_VERIFICATION_DISABLED", 409);
   const [old] = await db.select().from(channelAccountsTable).where(senderWhere(id)).limit(1);
@@ -201,7 +202,7 @@ router.post("/notification-email/senders/:id/verify", handle(async (req, res) =>
   res.json({ sender: await projectEmailSender(row) });
 }));
 
-router.get("/notification-email/templates", handle(async (req, res) => {
+router.get("/notification-email/templates", crmAction("settings.view"), handle(async (req, res) => {
   const cursor = req.query.cursor === undefined ? undefined : positiveEmailId(req.query.cursor);
   const rows = await db.select().from(messageTemplatesTable).where(and(inArray(messageTemplatesTable.channel, ["email", "all"]), cursor ? lt(messageTemplatesTable.id, cursor) : undefined))
     .orderBy(desc(messageTemplatesTable.id)).limit(51);
@@ -213,7 +214,7 @@ router.get("/notification-email/templates", handle(async (req, res) => {
     nextCursor: rows.length > 50 ? selected.at(-1)!.id : null, versionsTruncated: versions.length > 250 });
 }));
 
-router.post("/notification-email/templates", handle(async (req, res) => {
+router.post("/notification-email/templates", crmAction("settings.edit"), handle(async (req, res) => {
   const fields = validateEmailVersion(req.body), name = identity(req.body);
   const result = await db.transaction(async tx => {
     const [template] = await tx.insert(messageTemplatesTable).values({ ...name, ...fields, channel: "email", createdById: req.user!.id }).returning();
@@ -226,7 +227,7 @@ router.post("/notification-email/templates", handle(async (req, res) => {
   res.status(201).json(result);
 }));
 
-router.post("/notification-email/templates/:id/versions", handle(async (req, res) => {
+router.post("/notification-email/templates/:id/versions", crmAction("settings.edit"), handle(async (req, res) => {
   const id = positiveEmailId(req.params.id), fields = validateEmailVersion(req.body);
   const version = await db.transaction(async tx => {
     const [template] = await tx.select().from(messageTemplatesTable).where(eq(messageTemplatesTable.id, id)).for("update");
@@ -242,7 +243,7 @@ router.post("/notification-email/templates/:id/versions", handle(async (req, res
   res.status(201).json({ version });
 }));
 
-router.get("/notification-email/templates/:id/versions", handle(async (req, res) => {
+router.get("/notification-email/templates/:id/versions", crmAction("settings.view"), handle(async (req, res) => {
   const id = positiveEmailId(req.params.id), cursor = req.query.cursor === undefined ? undefined : positiveEmailId(req.query.cursor);
   const [template] = await db.select({ channel: messageTemplatesTable.channel }).from(messageTemplatesTable).where(eq(messageTemplatesTable.id, id)).limit(1);
   if (!template || !["email", "all"].includes(template.channel)) throw new EmailLibraryError("EMAIL_TEMPLATE_NOT_FOUND", 404);
@@ -251,7 +252,7 @@ router.get("/notification-email/templates/:id/versions", handle(async (req, res)
   res.json({ versions: rows.slice(0, 100), nextCursor: rows.length > 100 ? rows[99].id : null });
 }));
 
-router.get("/notification-email/versions/:id", handle(async (req, res) => {
+router.get("/notification-email/versions/:id", crmAction("settings.view"), handle(async (req, res) => {
   const [row] = await db.select({ version: emailTemplateVersionsTable, template: { id: messageTemplatesTable.id, name: messageTemplatesTable.name,
     category: messageTemplatesTable.category, channel: messageTemplatesTable.channel, isActive: messageTemplatesTable.isActive, language: messageTemplatesTable.language } })
     .from(emailTemplateVersionsTable).innerJoin(messageTemplatesTable, eq(messageTemplatesTable.id, emailTemplateVersionsTable.templateId))
@@ -261,7 +262,7 @@ router.get("/notification-email/versions/:id", handle(async (req, res) => {
 }));
 
 for (const [action, target] of [["submit", "review"], ["approve", "approved"], ["retire", "retired"]] as const) {
-  router.post(`/notification-email/versions/:id/${action}`, handle(async (req, res) => {
+  router.post(`/notification-email/versions/:id/${action}`, crmAction("settings.edit"), handle(async (req, res) => {
     const id = positiveEmailId(req.params.id);
     const version = await db.transaction(async tx => {
       const [old] = await tx.select().from(emailTemplateVersionsTable).where(eq(emailTemplateVersionsTable.id, id)).for("update");
@@ -279,14 +280,14 @@ for (const [action, target] of [["submit", "review"], ["approve", "approved"], [
   }));
 }
 
-router.post("/notification-email/versions/:id/preview", handle(async (req, res) => {
+router.post("/notification-email/versions/:id/preview", crmAction("settings.edit"), handle(async (req, res) => {
   const id = positiveEmailId(req.params.id);
   const [version] = await db.select().from(emailTemplateVersionsTable).where(eq(emailTemplateVersionsTable.id, id)).limit(1);
   if (!version) throw new EmailLibraryError("EMAIL_VERSION_NOT_FOUND", 404);
   res.json(await renderEmailVersion(version, req.body?.variables));
 }));
 
-router.get("/notification-email/history", handle(async (req, res) => {
+router.get("/notification-email/history", crmAction("settings.view"), handle(async (req, res) => {
   const cursor = req.query.cursor === undefined ? undefined : positiveEmailId(req.query.cursor);
   const source = req.query.source ?? "stage";
   const safeCode = (value: string | null) => value && /^[A-Z0-9_:-]{1,80}$/i.test(value) ? value : value ? "EMAIL_ERROR_REDACTED" : null;

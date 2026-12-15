@@ -1,3 +1,4 @@
+import { crmAction } from "../lib/auth";
 import { Router, type IRouter } from "express";
 import { db, entityViewEventsTable, userSessionsTable, agentsTable, usersTable } from "@workspace/db";
 import { eq, and, gte, lt, isNull, inArray, sql } from "drizzle-orm";
@@ -32,6 +33,7 @@ const summaryQuerySchema = z.object({
 
 router.post(
   "/v1/activity/view",
+  crmAction("session.self"),
   requireAuth,
   validate({ body: viewBodySchema }),
   async (req, res): Promise<void> => {
@@ -82,6 +84,7 @@ router.post(
 
 router.get(
   "/v1/activity/summary",
+  crmAction("reporting.workforce"),
   requireAuth,
   requireRole(...STAFF_ROLES, "agent_staff"),
   requireAgentStaffPermission("leads"),

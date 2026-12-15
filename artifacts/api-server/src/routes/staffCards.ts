@@ -1,3 +1,4 @@
+import { crmAction } from "../lib/auth";
 import { financeBranch, ledgerScope, newLedgerScope } from "../lib/financeBranchScope";
 import { sparsePartial } from "../lib/zodPatch";
 import { Router, type IRouter, type Request, type Response } from "express";
@@ -102,7 +103,7 @@ async function prepareStaffDocumentUpload(input: {
 // ─────────────────────────────────────────────────────────────────────────────
 // Liste — staff/manager rolündeki kullanıcılar
 // ─────────────────────────────────────────────────────────────────────────────
-router.get("/staff-cards", requireAuth, requireStaffCardAdmin, async (req, res): Promise<void> => {
+router.get("/staff-cards", crmAction("users.view"), requireAuth, requireStaffCardAdmin, async (req, res): Promise<void> => {
   const { search, role } = req.query as Record<string, string>;
   const conditions = [
     isNull(usersTable.deletedAt),
@@ -142,7 +143,7 @@ router.get("/staff-cards", requireAuth, requireStaffCardAdmin, async (req, res):
 // ─────────────────────────────────────────────────────────────────────────────
 // Aggregate kart
 // ─────────────────────────────────────────────────────────────────────────────
-router.get("/staff-cards/me/revenue-month", requireAuth, async (req, res): Promise<void> => {
+router.get("/staff-cards/me/revenue-month", crmAction("session.self"), requireAuth, async (req, res): Promise<void> => {
   const userId = req.user!.id;
   const [settingsRow] = await db.select({ directStudentEnrollmentBonusRate: settingsTable.directStudentEnrollmentBonusRate }).from(settingsTable);
   const rate = Number(settingsRow?.directStudentEnrollmentBonusRate ?? 0) || 0;
@@ -175,7 +176,7 @@ router.get("/staff-cards/me/revenue-month", requireAuth, async (req, res): Promi
   res.json({ potentialBonus, bonusRate: rate, pendingSalaryByCurrency, unpaidEnrolledDirectStudents: unpaidEnrolled.length });
 });
 
-router.get("/staff-cards/:userId", requireAuth, requireStaffCardAdmin, async (req, res): Promise<void> => {
+router.get("/staff-cards/:userId", crmAction("users.view"), requireAuth, requireStaffCardAdmin, async (req, res): Promise<void> => {
   const userId = parseInt(String(req.params.userId), 10);
   if (Number.isNaN(userId)) { res.status(400).json({ error: "Invalid user id" }); return; }
 
@@ -293,7 +294,7 @@ const profileBodySchema = z.object({
   isActive: z.boolean().optional(),
 });
 
-router.put("/staff-cards/:userId/profile", requireAuth, requireStaffCardAdmin, async (req, res): Promise<void> => {
+router.put("/staff-cards/:userId/profile", crmAction("users.edit"), requireAuth, requireStaffCardAdmin, async (req, res): Promise<void> => {
   const userId = parsePositiveRouteId(req.params.userId);
   if (!userId) { res.status(400).json({ error: "Invalid user id" }); return; }
   const parsed = profileBodySchema.safeParse(req.body);
@@ -320,7 +321,7 @@ const scheduleEntrySchema = z.object({
   endMinutes: z.number().int().min(0).max(24 * 60),
 }).refine(s => s.endMinutes > s.startMinutes, { message: "endMinutes must be greater than startMinutes" });
 
-router.put("/staff-cards/:userId/schedule", requireAuth, requireStaffCardAdmin, async (req, res): Promise<void> => {
+router.put("/staff-cards/:userId/schedule", crmAction("users.edit"), requireAuth, requireStaffCardAdmin, async (req, res): Promise<void> => {
   const userId = parsePositiveRouteId(req.params.userId);
   if (!userId) { res.status(400).json({ error: "Invalid user id" }); return; }
   const parsed = z.object({ entries: z.array(scheduleEntrySchema).max(100) }).safeParse(req.body);
@@ -355,7 +356,7 @@ router.put("/staff-cards/:userId/schedule", requireAuth, requireStaffCardAdmin, 
 // ─────────────────────────────────────────────────────────────────────────────
 // Diller
 // ─────────────────────────────────────────────────────────────────────────────
-router.put("/staff-cards/:userId/languages", requireAuth, requireStaffCardAdmin, async (req, res): Promise<void> => {
+router.put("/staff-cards/:userId/languages", crmAction("users.edit"), requireAuth, requireStaffCardAdmin, async (req, res): Promise<void> => {
   const userId = parsePositiveRouteId(req.params.userId);
   if (!userId) { res.status(400).json({ error: "Invalid user id" }); return; }
   const parsed = z.object({
@@ -380,7 +381,7 @@ router.put("/staff-cards/:userId/languages", requireAuth, requireStaffCardAdmin,
 // ─────────────────────────────────────────────────────────────────────────────
 // İlgilendiği ülkeler (Faz 1 — otomatik sohbet atama motorunun veri temeli)
 // ─────────────────────────────────────────────────────────────────────────────
-router.get("/staff-cards/:userId/countries", requireAuth, requireStaffCardAdmin, async (req, res): Promise<void> => {
+router.get("/staff-cards/:userId/countries", crmAction("users.view"), requireAuth, requireStaffCardAdmin, async (req, res): Promise<void> => {
   const userId = parseInt(String(req.params.userId), 10);
   if (Number.isNaN(userId)) { res.status(400).json({ error: "Invalid user id" }); return; }
   const rows = await db.select({ country: staffCountriesTable.country }).from(staffCountriesTable)
@@ -388,7 +389,7 @@ router.get("/staff-cards/:userId/countries", requireAuth, requireStaffCardAdmin,
   res.json({ data: rows.map(r => r.country) });
 });
 
-router.put("/staff-cards/:userId/countries", requireAuth, requireStaffCardAdmin, async (req, res): Promise<void> => {
+router.put("/staff-cards/:userId/countries", crmAction("users.edit"), requireAuth, requireStaffCardAdmin, async (req, res): Promise<void> => {
   const userId = parsePositiveRouteId(req.params.userId);
   if (!userId) { res.status(400).json({ error: "Invalid user id" }); return; }
   const parsed = z.object({
@@ -422,7 +423,7 @@ const documentRegisterSchema = z.object({
   mimeType: z.string().trim().min(1).max(100),
 });
 
-router.post("/staff-cards/:userId/documents", requireAuth, requireStaffCardAdmin, async (req, res): Promise<void> => {
+router.post("/staff-cards/:userId/documents", crmAction("users.edit"), requireAuth, requireStaffCardAdmin, async (req, res): Promise<void> => {
   const userId = parseInt(String(req.params.userId), 10);
   const parsed = documentRegisterSchema.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ error: "Invalid body" }); return; }
@@ -508,7 +509,7 @@ router.post("/staff-cards/:userId/documents", requireAuth, requireStaffCardAdmin
   res.status(201).json(safe);
 });
 
-router.delete("/staff-cards/:userId/documents/:docId", requireAuth, requireStaffCardAdmin, async (req, res): Promise<void> => {
+router.delete("/staff-cards/:userId/documents/:docId", crmAction("users.edit"), requireAuth, requireStaffCardAdmin, async (req, res): Promise<void> => {
   const userId = parseInt(String(req.params.userId), 10);
   const docId = parseInt(String(req.params.docId), 10);
   const [doc] = await db.select().from(staffDocumentsTable)
@@ -521,7 +522,7 @@ router.delete("/staff-cards/:userId/documents/:docId", requireAuth, requireStaff
   res.sendStatus(204);
 });
 
-router.get("/staff-cards/:userId/documents/:docId/download", requireAuth, requireStaffCardAdmin, async (req: Request, res: Response): Promise<void> => {
+router.get("/staff-cards/:userId/documents/:docId/download", crmAction("users.view"), requireAuth, requireStaffCardAdmin, async (req: Request, res: Response): Promise<void> => {
   const userId = parseInt(String(req.params.userId), 10);
   const docId = parseInt(String(req.params.docId), 10);
   const [doc] = await db.select().from(staffDocumentsTable)
@@ -545,7 +546,7 @@ router.get("/staff-cards/:userId/documents/:docId/download", requireAuth, requir
 // ─────────────────────────────────────────────────────────────────────────────
 // Atanmış acenteler — agency_assigned_staff M:N
 // ─────────────────────────────────────────────────────────────────────────────
-router.post("/staff-cards/:userId/assigned-agents", requireAuth, requireStaffCardAdmin, async (req, res): Promise<void> => {
+router.post("/staff-cards/:userId/assigned-agents", crmAction("users.edit"), requireAuth, requireStaffCardAdmin, async (req, res): Promise<void> => {
   const userId = parsePositiveRouteId(req.params.userId);
   if (!userId) { res.status(400).json({ error: "Invalid user id" }); return; }
   const parsed = z.object({ agentId: z.number().int().positive(), isPrimary: z.boolean().optional() }).safeParse(req.body);
@@ -567,7 +568,7 @@ router.post("/staff-cards/:userId/assigned-agents", requireAuth, requireStaffCar
   res.json({ success: true });
 });
 
-router.delete("/staff-cards/:userId/assigned-agents/:agentId", requireAuth, requireStaffCardAdmin, async (req, res): Promise<void> => {
+router.delete("/staff-cards/:userId/assigned-agents/:agentId", crmAction("users.edit"), requireAuth, requireStaffCardAdmin, async (req, res): Promise<void> => {
   const userId = parsePositiveRouteId(req.params.userId);
   const agentId = parsePositiveRouteId(req.params.agentId);
   if (!userId || !agentId) { res.status(400).json({ error: "Invalid id" }); return; }
@@ -591,7 +592,7 @@ router.delete("/staff-cards/:userId/assigned-agents/:agentId", requireAuth, requ
 // ─────────────────────────────────────────────────────────────────────────────
 // Atanmış öğrenciler — students.assigned_to_id
 // ─────────────────────────────────────────────────────────────────────────────
-router.post("/staff-cards/:userId/assigned-students", requireAuth, requireStaffCardAdmin, async (req, res): Promise<void> => {
+router.post("/staff-cards/:userId/assigned-students", crmAction("users.edit"), requireAuth, requireStaffCardAdmin, async (req, res): Promise<void> => {
   const userId = parsePositiveRouteId(req.params.userId);
   if (!userId) { res.status(400).json({ error: "Invalid user id" }); return; }
   const parsed = z.object({ studentId: z.number().int().positive() }).safeParse(req.body);
@@ -619,7 +620,7 @@ router.post("/staff-cards/:userId/assigned-students", requireAuth, requireStaffC
   res.json({ success: true });
 });
 
-router.delete("/staff-cards/:userId/assigned-students/:studentId", requireAuth, requireStaffCardAdmin, async (req, res): Promise<void> => {
+router.delete("/staff-cards/:userId/assigned-students/:studentId", crmAction("users.edit"), requireAuth, requireStaffCardAdmin, async (req, res): Promise<void> => {
   const userId = parsePositiveRouteId(req.params.userId);
   const studentId = parsePositiveRouteId(req.params.studentId);
   if (!userId || !studentId) { res.status(400).json({ error: "Invalid id" }); return; }
@@ -657,7 +658,7 @@ const salaryBodySchema = z.object({
   notes: z.string().trim().max(2_000).nullable().optional(),
 });
 
-router.post("/staff-cards/:userId/salary-payments", requireAuth, requireStaffCardAdmin, async (req, res): Promise<void> => {
+router.post("/staff-cards/:userId/salary-payments", crmAction("finance.view"), requireAuth, requireStaffCardAdmin, async (req, res): Promise<void> => {
   const userId = parsePositiveRouteId(req.params.userId);
   if (userId === null) { res.status(400).json({ error: "Invalid user id" }); return; }
   const parsed = salaryBodySchema.safeParse(req.body);
@@ -685,7 +686,7 @@ router.post("/staff-cards/:userId/salary-payments", requireAuth, requireStaffCar
   res.status(201).json(row);
 });
 
-router.post("/staff-cards/:userId/salary-payments/bulk", requireAuth, requireStaffCardAdmin, async (req, res): Promise<void> => {
+router.post("/staff-cards/:userId/salary-payments/bulk", crmAction("finance.view"), requireAuth, requireStaffCardAdmin, async (req, res): Promise<void> => {
   const userId = parsePositiveRouteId(req.params.userId);
   if (userId === null) { res.status(400).json({ error: "Invalid user id" }); return; }
   const bulkSchema = z.object({
@@ -719,7 +720,7 @@ router.post("/staff-cards/:userId/salary-payments/bulk", requireAuth, requireSta
   res.status(201).json({ created: created.length, rows: created });
 });
 
-router.patch("/staff-cards/:userId/salary-payments/:id", requireAuth, requireStaffCardAdmin, async (req, res): Promise<void> => {
+router.patch("/staff-cards/:userId/salary-payments/:id", crmAction("finance.view"), requireAuth, requireStaffCardAdmin, async (req, res): Promise<void> => {
   const userId = parsePositiveRouteId(req.params.userId);
   const id = parsePositiveRouteId(req.params.id);
   if (userId === null || id === null) { res.status(400).json({ error: "Invalid id" }); return; }
@@ -749,7 +750,7 @@ router.patch("/staff-cards/:userId/salary-payments/:id", requireAuth, requireSta
   res.json(row);
 });
 
-router.delete("/staff-cards/:userId/salary-payments/:id", requireAuth, requireStaffCardAdmin, async (req, res): Promise<void> => {
+router.delete("/staff-cards/:userId/salary-payments/:id", crmAction("finance.view"), requireAuth, requireStaffCardAdmin, async (req, res): Promise<void> => {
   const userId = parsePositiveRouteId(req.params.userId);
   const id = parsePositiveRouteId(req.params.id);
   if (userId === null || id === null) { res.status(400).json({ error: "Invalid id" }); return; }
@@ -776,7 +777,7 @@ const commissionBodySchema = z.object({
   notes: z.string().trim().max(2_000).nullable().optional(),
 });
 
-router.post("/staff-cards/:userId/commissions", requireAuth, requireStaffCardAdmin, async (req, res): Promise<void> => {
+router.post("/staff-cards/:userId/commissions", crmAction("finance.view"), requireAuth, requireStaffCardAdmin, async (req, res): Promise<void> => {
   const userId = parsePositiveRouteId(req.params.userId);
   if (userId === null) { res.status(400).json({ error: "Invalid user id" }); return; }
   const parsed = commissionBodySchema.safeParse(req.body);
@@ -809,7 +810,7 @@ router.post("/staff-cards/:userId/commissions", requireAuth, requireStaffCardAdm
   res.status(201).json(row);
 });
 
-router.patch("/staff-cards/:userId/commissions/:id", requireAuth, requireStaffCardAdmin, async (req, res): Promise<void> => {
+router.patch("/staff-cards/:userId/commissions/:id", crmAction("finance.view"), requireAuth, requireStaffCardAdmin, async (req, res): Promise<void> => {
   const userId = parsePositiveRouteId(req.params.userId);
   const id = parsePositiveRouteId(req.params.id);
   if (userId === null || id === null) { res.status(400).json({ error: "Invalid id" }); return; }
@@ -848,7 +849,7 @@ router.patch("/staff-cards/:userId/commissions/:id", requireAuth, requireStaffCa
   res.json(row);
 });
 
-router.delete("/staff-cards/:userId/commissions/:id", requireAuth, requireStaffCardAdmin, async (req, res): Promise<void> => {
+router.delete("/staff-cards/:userId/commissions/:id", crmAction("finance.view"), requireAuth, requireStaffCardAdmin, async (req, res): Promise<void> => {
   const userId = parsePositiveRouteId(req.params.userId);
   const id = parsePositiveRouteId(req.params.id);
   if (userId === null || id === null) { res.status(400).json({ error: "Invalid id" }); return; }
@@ -899,7 +900,7 @@ function tzWeekday(date: Date, tz: string): number {
   } catch { return date.getDay(); }
 }
 
-router.get("/staff-cards/:userId/activity", requireAuth, requireStaffCardAdmin, async (req, res): Promise<void> => {
+router.get("/staff-cards/:userId/activity", crmAction("users.view"), requireAuth, requireStaffCardAdmin, async (req, res): Promise<void> => {
   const userId = parseInt(String(req.params.userId), 10);
   if (Number.isNaN(userId)) { res.status(400).json({ error: "Invalid user id" }); return; }
   const range = ((req.query.range as string) || "weekly").toLowerCase();

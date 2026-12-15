@@ -1,3 +1,4 @@
+import { crmAction } from "../lib/auth";
 import { Router, type Request, type Response } from "express";
 import crypto from "crypto";
 import { requireAuth, requireRole } from "../lib/auth";
@@ -19,7 +20,7 @@ function signHs256(payload: Record<string, unknown>, secret: string): string {
   return data + "." + sig;
 }
 
-router.get("/academy-sso", requireAuth, requireRole("super_admin", "admin", "manager", "agent", "sub_agent", "agent_staff", "staff", "consultant", "accountant", "editor"), async (req: Request, res: Response) => {
+router.get("/academy-sso", crmAction("academy.access"), requireAuth, requireRole("super_admin", "admin", "manager", "agent", "sub_agent", "agent_staff", "staff", "consultant", "accountant", "editor"), async (req: Request, res: Response) => {
   res.setHeader("Cache-Control", "private, no-store");
   res.setHeader("Referrer-Policy", "no-referrer");
   // Staging uses NODE_ENV=production too. An explicit outbound disable must

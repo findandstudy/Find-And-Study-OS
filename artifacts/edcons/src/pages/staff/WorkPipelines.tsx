@@ -993,6 +993,17 @@ export default function WorkPipelines() {
               className="space-y-4"
             >
               {m.error && notice(m.error)}
+              {(settings === "create" || !m.b?.branchId) && !!m.options.data?.branches?.length && (
+                <div className="space-y-2">
+                  <Label htmlFor="pipeline-branch">{m.t("reporting.branch")}</Label>
+                  <select id="pipeline-branch" className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm"
+                    required value={m.boardDraft.document.branchId ?? ""}
+                    onChange={(e) => m.boardEdit({branchId: Number(e.target.value) || undefined, memberIds: [], sources: []})}>
+                    <option value="" disabled>{m.t("reporting.branch")}</option>
+                    {m.options.data.branches.map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+                  </select>
+                </div>
+              )}
               {(settings === "create" || settings === "rename") && (
                 <div className="space-y-2">
                   <Label htmlFor="pipeline-name">{l.name}</Label>
@@ -1013,7 +1024,8 @@ export default function WorkPipelines() {
                     {m.t("workPipelines.chooseTeamMembersWhoCan")}
                   </p>
                   {m.options.data?.people
-                    .filter((p) => p.id !== m.boardDraft!.document.createdBy)
+                    .filter((p) => p.id !== m.boardDraft!.document.createdBy &&
+                      (p.role === "super_admin" || p.branchId === m.boardDraft!.document.branchId))
                     .map((p) => (
                       <label
                         key={p.id}

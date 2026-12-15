@@ -1,3 +1,4 @@
+import { crmAction } from "../lib/auth";
 import { Router, type IRouter } from "express";
 import { execSync } from "child_process";
 import fs from "fs";
@@ -176,7 +177,7 @@ export function startActivityStaleSessionCleanup(): () => void {
   return () => clearInterval(timer);
 }
 
-router.post("/activity/session/start", requireAuth, async (req, res): Promise<void> => {
+router.post("/activity/session/start", crmAction("session.self"), requireAuth, async (req, res): Promise<void> => {
   const userId = req.user!.id;
   const userAgent = req.headers["user-agent"] || "";
 
@@ -204,7 +205,7 @@ router.post("/activity/session/start", requireAuth, async (req, res): Promise<vo
   res.json({ sessionId: session.id });
 });
 
-router.post("/activity/heartbeat", requireAuth, validate({ body: heartbeatBodySchema }), async (req, res): Promise<void> => {
+router.post("/activity/heartbeat", crmAction("session.self"), requireAuth, validate({ body: heartbeatBodySchema }), async (req, res): Promise<void> => {
   const userId = req.user!.id;
   const { sessionId, status, route } = getValidated<{ body: typeof heartbeatBodySchema }>(req).body;
 
@@ -248,7 +249,7 @@ router.post("/activity/heartbeat", requireAuth, validate({ body: heartbeatBodySc
   res.json({ ok: true });
 });
 
-router.post("/activity/page-visit", requireAuth, validate({ body: pageVisitBodySchema }), async (req, res): Promise<void> => {
+router.post("/activity/page-visit", crmAction("session.self"), requireAuth, validate({ body: pageVisitBodySchema }), async (req, res): Promise<void> => {
   const userId = req.user!.id;
   const { sessionId, route, moduleName } = getValidated<{ body: typeof pageVisitBodySchema }>(req).body;
 
@@ -268,7 +269,7 @@ router.post("/activity/page-visit", requireAuth, validate({ body: pageVisitBodyS
   res.json({ visitId: visit.id });
 });
 
-router.post("/activity/page-leave", requireAuth, validate({ body: pageLeaveBodySchema }), async (req, res): Promise<void> => {
+router.post("/activity/page-leave", crmAction("session.self"), requireAuth, validate({ body: pageLeaveBodySchema }), async (req, res): Promise<void> => {
   const userId = req.user!.id;
   const { visitId, activeDuration, idleDuration } = getValidated<{ body: typeof pageLeaveBodySchema }>(req).body;
 
@@ -293,7 +294,7 @@ router.post("/activity/page-leave", requireAuth, validate({ body: pageLeaveBodyS
   res.json({ ok: true });
 });
 
-router.post("/activity/event", requireAuth, validate({ body: activityEventBodySchema }), async (req, res): Promise<void> => {
+router.post("/activity/event", crmAction("session.self"), requireAuth, validate({ body: activityEventBodySchema }), async (req, res): Promise<void> => {
   const userId = req.user!.id;
   const { sessionId, eventType, route, metadata } = getValidated<{ body: typeof activityEventBodySchema }>(req).body;
   if (sessionId) {
@@ -313,7 +314,7 @@ router.post("/activity/event", requireAuth, validate({ body: activityEventBodySc
   res.json({ ok: true });
 });
 
-router.post("/activity/session/end", requireAuth, validate({ body: sessionEndBodySchema }), async (req, res): Promise<void> => {
+router.post("/activity/session/end", crmAction("session.self"), requireAuth, validate({ body: sessionEndBodySchema }), async (req, res): Promise<void> => {
   const userId = req.user!.id;
   const { sessionId, reason } = getValidated<{ body: typeof sessionEndBodySchema }>(req).body;
 
@@ -342,7 +343,7 @@ const presenceQuerySchema = z.object({
 });
 type PresenceSchemas = { query: typeof presenceQuerySchema };
 
-router.get("/activity/presence", requireAuth, requireRole(...ADMIN_ROLES), validate({ query: presenceQuerySchema }), async (req, res): Promise<void> => {
+router.get("/activity/presence", crmAction("session.self"), requireAuth, requireRole(...ADMIN_ROLES), validate({ query: presenceQuerySchema }), async (req, res): Promise<void> => {
   const { userId: targetUserId } = getValidated<PresenceSchemas>(req).query;
   // User Activity scope is internal team only — exclude agent/sub_agent/agent_staff (Job H).
   const presenceConditions = [ne(userPresenceTable.status, "offline"), inArray(usersTable.role, STAFF_ROLES)];
@@ -375,7 +376,7 @@ const analyticsQuerySchema = z.object({
 });
 type AnalyticsSchemas = { query: typeof analyticsQuerySchema };
 
-router.get("/activity/analytics", requireAuth, requireRole(...ADMIN_ROLES), validate({ query: analyticsQuerySchema }), async (req, res): Promise<void> => {
+router.get("/activity/analytics", crmAction("reporting.workforce"), requireAuth, requireRole(...ADMIN_ROLES), validate({ query: analyticsQuerySchema }), async (req, res): Promise<void> => {
   const { from, to, userId: targetUserId } = getValidated<AnalyticsSchemas>(req).query;
 
   const dateFrom = from ? new Date(from) : new Date(new Date().setHours(0, 0, 0, 0));
@@ -492,7 +493,7 @@ const activityUserQuerySchema = z.object({
 });
 type ActivityUserSchemas = { query: typeof activityUserQuerySchema };
 
-router.get("/activity/user/:userId", requireAuth, requireRole(...ADMIN_ROLES), validate({ query: activityUserQuerySchema }), async (req, res): Promise<void> => {
+router.get("/activity/user/:userId", crmAction("reporting.workforce"), requireAuth, requireRole(...ADMIN_ROLES), validate({ query: activityUserQuerySchema }), async (req, res): Promise<void> => {
   const targetUserId = parseInt(String(req.params.userId), 10);
   if (!Number.isSafeInteger(targetUserId) || targetUserId <= 0) {
     res.status(400).json({ error: "Invalid user id" });
@@ -586,7 +587,7 @@ const modulesQuerySchema = z.object({
 });
 type ModulesSchemas = { query: typeof modulesQuerySchema };
 
-router.get("/activity/modules", requireAuth, requireRole(...ADMIN_ROLES), validate({ query: modulesQuerySchema }), async (req, res): Promise<void> => {
+router.get("/activity/modules", crmAction("reporting.workforce"), requireAuth, requireRole(...ADMIN_ROLES), validate({ query: modulesQuerySchema }), async (req, res): Promise<void> => {
   const { from, to, userId: targetUserId } = getValidated<ModulesSchemas>(req).query;
   const dateFrom = from ? new Date(from) : new Date(new Date().setHours(0, 0, 0, 0));
   const dateTo = to ? new Date(to) : new Date();
@@ -633,7 +634,7 @@ const pdfReportQuerySchema = z.object({
 });
 type PdfReportSchemas = { query: typeof pdfReportQuerySchema };
 
-router.get("/activity/report/pdf", requireAuth, requireRole(...ADMIN_ROLES), validate({ query: pdfReportQuerySchema }), async (req, res): Promise<void> => {
+router.get("/activity/report/pdf", crmAction("reporting.workforce"), requireAuth, requireRole(...ADMIN_ROLES), validate({ query: pdfReportQuerySchema }), async (req, res): Promise<void> => {
   const { userId: targetUserId, from, to, locale: localeParam } = getValidated<PdfReportSchemas>(req).query;
   const locale = resolveLocale(localeParam);
 

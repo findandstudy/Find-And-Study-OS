@@ -1,3 +1,4 @@
+import { crmAction } from "../lib/auth";
 import { enqueueLegacyNotification, enqueueLegacyDocumentReconcile } from "../lib/legacyNotificationOutbox";
 import { areEquivalentDocTypes } from "@workspace/doc-equivalence";
 import { Router, type IRouter, type Request, type RequestHandler, type ErrorRequestHandler } from "express";
@@ -237,7 +238,7 @@ function isValidHttpUrl(value: string): boolean {
   }
 }
 
-router.get("/documents", requireAuth, requireAgentStaffPermission("documents"), readDocument, async (req, res): Promise<void> => {
+router.get("/documents", crmAction("documents.view"), requireAuth, requireAgentStaffPermission("documents"), readDocument, async (req, res): Promise<void> => {
   const { studentId, applicationId, type, status } = req.query as Record<string, string>;
 
   const conditions = [isNull(documentsTable.deletedAt)];
@@ -309,7 +310,7 @@ router.get("/documents", requireAuth, requireAgentStaffPermission("documents"), 
   res.json(docs);
 });
 
-router.post("/documents", requireAuth, requireAgentStaffPermission("documents"), staffDocumentAccess("documents.upload"), async (req, res): Promise<void> => {
+router.post("/documents", crmAction("documents.upload"), requireAuth, requireAgentStaffPermission("documents"), staffDocumentAccess("documents.upload"), async (req, res): Promise<void> => {
   const user = req.user!;
   const isStaff = STAFF_ROLES.includes(user.role as any);
   const { name, type: requestedType, status = "pending", studentId, applicationId, fileUrl, fileKey, notes, originalFileName, respondingToNoteId } = req.body;
@@ -647,7 +648,7 @@ router.post("/documents", requireAuth, requireAgentStaffPermission("documents"),
   res.status(201).json(doc);
 });
 
-router.get("/documents/:id/download", requireAuth, requireAgentStaffPermission("documents"), downloadDocument, async (req, res): Promise<void> => {
+router.get("/documents/:id/download", crmAction("documents.download"), requireAuth, requireAgentStaffPermission("documents"), downloadDocument, async (req, res): Promise<void> => {
   const id = recordId(req.params.id) ?? NaN;
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
   const [doc] = await db.select().from(documentsTable).where(and(eq(documentsTable.id, id), isNull(documentsTable.deletedAt), await documentApplicationScope(req)));
@@ -755,7 +756,7 @@ function buildPublicApiUrl(req: import("express").Request, path: string): string
 // gated by assertCanAccessStudent, which for an agent (API-token owner) enforces
 // that the student belongs to the token's agency — closing the IDOR. Only
 // content-bearing documents are returned so every downloadUrl is downloadable.
-router.get("/students/:id/documents", requireAuth, requireAgentStaffPermission("documents"), readDocument, async (req, res): Promise<void> => {
+router.get("/students/:id/documents", crmAction("documents.view"), requireAuth, requireAgentStaffPermission("documents"), readDocument, async (req, res): Promise<void> => {
   const studentId = recordId(req.params.id) ?? NaN;
   if (isNaN(studentId)) { res.status(400).json({ error: "Invalid id" }); return; }
 
@@ -797,7 +798,7 @@ router.get("/students/:id/documents", requireAuth, requireAgentStaffPermission("
 // GET /students/:id/documents/:docId/download — stream a single document's
 // binary content. Same agency IDOR gate as the listing; the document is also
 // re-bound to :id so a doc from another student cannot be fetched via this path.
-router.get("/students/:id/documents/:docId/download", requireAuth, requireAgentStaffPermission("documents"), downloadDocument, async (req, res): Promise<void> => {
+router.get("/students/:id/documents/:docId/download", crmAction("documents.download"), requireAuth, requireAgentStaffPermission("documents"), downloadDocument, async (req, res): Promise<void> => {
   const studentId = recordId(req.params.id) ?? NaN;
   const docId = recordId(req.params.docId) ?? NaN;
   if (isNaN(studentId) || isNaN(docId)) { res.status(400).json({ error: "Invalid id" }); return; }
@@ -834,7 +835,7 @@ router.get("/students/:id/documents/:docId/download", requireAuth, requireAgentS
   }
 });
 
-router.get("/documents/:id", requireAuth, requireAgentStaffPermission("documents"), readDocument, async (req, res): Promise<void> => {
+router.get("/documents/:id", crmAction("documents.view"), requireAuth, requireAgentStaffPermission("documents"), readDocument, async (req, res): Promise<void> => {
   const id = recordId(req.params.id) ?? NaN;
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
   const [doc] = await db.select(await readableFields(req)).from(documentsTable).where(and(eq(documentsTable.id, id), isNull(documentsTable.deletedAt), await documentApplicationScope(req)));
@@ -846,7 +847,7 @@ router.get("/documents/:id", requireAuth, requireAgentStaffPermission("documents
   res.json(doc);
 });
 
-router.get("/documents/:id/versions", requireAuth, requireAgentStaffPermission("documents"), readDocument, async (req, res): Promise<void> => {
+router.get("/documents/:id/versions", crmAction("documents.view"), requireAuth, requireAgentStaffPermission("documents"), readDocument, async (req, res): Promise<void> => {
   const id = recordId(req.params.id) ?? NaN;
   if (!Number.isFinite(id) || id <= 0) { res.status(400).json({ error: "Invalid id" }); return; }
 
@@ -889,7 +890,7 @@ router.get("/documents/:id/versions", requireAuth, requireAgentStaffPermission("
   });
 });
 
-router.patch("/documents/:id", requireAuth, requireRole(...STAFF_ROLES), readDocument, async (req, res): Promise<void> => {
+router.patch("/documents/:id", crmAction("documents.verify", "documents.upload"), requireAuth, requireRole(...STAFF_ROLES), readDocument, async (req, res): Promise<void> => {
   const id = documentDeleteId(req.params.id);
   if (id === null) { res.status(400).json({ error: "Invalid id" }); return; }
 
@@ -1017,7 +1018,7 @@ router.patch("/documents/:id", requireAuth, requireRole(...STAFF_ROLES), readDoc
   res.json(doc);
 });
 
-router.post("/documents/bulk-delete", requireAuth, requireRole(...STAFF_ROLES), deleteDocument, async (req, res): Promise<void> => {
+router.post("/documents/bulk-delete", crmAction("documents.delete"), requireAuth, requireRole(...STAFF_ROLES), deleteDocument, async (req, res): Promise<void> => {
   const { ids } = req.body;
   if (!Array.isArray(ids) || ids.length === 0 || ids.length > MAX_DOCUMENT_DELETE_IDS) {
     res.status(400).json({ error: "ids array is required" });
@@ -1080,7 +1081,7 @@ router.post("/documents/bulk-delete", requireAuth, requireRole(...STAFF_ROLES), 
   res.json({ deleted: docs.length });
 });
 
-router.delete("/documents/:id", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("documents"), deleteDocument, async (req, res): Promise<void> => {
+router.delete("/documents/:id", crmAction("documents.delete"), requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("documents"), deleteDocument, async (req, res): Promise<void> => {
   const id = documentDeleteId(req.params.id);
   if (id === null) { res.status(400).json({ error: "Invalid id" }); return; }
   const [doc] = await db.select({ id: documentsTable.id, studentId: documentsTable.studentId, applicationId: documentsTable.applicationId, type: documentsTable.type })
@@ -1116,7 +1117,7 @@ router.delete("/documents/:id", requireAuth, requireRole(...STAFF_ROLES, ...AGEN
   res.sendStatus(204);
 });
 
-router.get("/documents/download-zip/:studentId", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("documents"), downloadDocument, async (req, res): Promise<void> => {
+router.get("/documents/download-zip/:studentId", crmAction("documents.download"), requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("documents"), downloadDocument, async (req, res): Promise<void> => {
   const studentId = recordId(req.params.studentId) ?? NaN;
   if (isNaN(studentId)) { res.status(400).json({ error: "Invalid studentId" }); return; }
 
@@ -1158,7 +1159,7 @@ router.get("/documents/download-zip/:studentId", requireAuth, requireRole(...STA
   await sendDocumentExport(req, res, "zip", docs.map(doc => ({ ...doc, exportName: exportDocumentName(student.firstName, student.lastName, doc.type, doc.mimeType, doc.id, seenNames) })), `${studentName}_documents.zip`, exportAudit(req, "zip"));
 });
 
-router.post("/documents/merge-pdf", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("documents"), downloadDocument, async (req, res): Promise<void> => {
+router.post("/documents/merge-pdf", crmAction("documents.upload"), requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("documents"), downloadDocument, async (req, res): Promise<void> => {
   const { documentIds } = req.body;
 
   if (!Array.isArray(documentIds) || documentIds.length < 2) {
@@ -1193,7 +1194,7 @@ router.post("/documents/merge-pdf", requireAuth, requireRole(...STAFF_ROLES, ...
   await sendDocumentExport(req, res, "pdf", ordered, "merged_documents.pdf", exportAudit(req, "pdf"));
 });
 
-router.post("/documents/:id/extract", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("documents"), downloadDocument, async (req, res): Promise<void> => {
+router.post("/documents/:id/extract", crmAction("documents.upload"), requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("documents"), downloadDocument, async (req, res): Promise<void> => {
   const id = documentDeleteId(req.params.id);
   if (id === null) { res.status(400).json({ error: "Invalid id" }); return; }
   const [doc] = await db.select({ id:documentsTable.id, studentId:documentsTable.studentId, applicationId:documentsTable.applicationId,

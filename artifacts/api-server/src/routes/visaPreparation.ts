@@ -1,3 +1,4 @@
+import { crmAction } from "../lib/auth";
 import { createHash, randomUUID } from "node:crypto";
 import {
   raw,
@@ -8,7 +9,6 @@ import {
 } from "express";
 import { z } from "zod/v4";
 import { requireAuth, requireRole } from "../lib/auth";
-import { ADMIN_ROLES } from "../lib/roles";
 import { getSession, getSessionId } from "../lib/replitAuth";
 import {
   publishedVisaVersion,
@@ -50,7 +50,7 @@ const base = "/visa-preparation";
 const xlsx =
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 const revisionInput = z.number().int().nonnegative().max(0x7fff_ffff);
-const reviewer = (role: string) => role === "super_admin" || role === "admin";
+const reviewer = (role: string) => role === "super_admin";
 
 router.use(
   base,
@@ -63,7 +63,7 @@ router.use(
     next();
   },
   requireAuth,
-  requireRole(...ADMIN_ROLES),
+  requireRole("super_admin"),
   async (req, res, next) => {
     try {
       const sid = getSessionId(req);
@@ -109,6 +109,7 @@ function expectRevision(current: number, requested: number) {
 
 router.get(
   base,
+  crmAction("settings.view"),
   handle(async (req, res) => {
     const {
       revision,
@@ -160,6 +161,7 @@ router.get(
 
 router.put(
   base + "/destinations",
+  crmAction("settings.edit"),
   handle(async (req, res) => {
     const expected = revisionInput.parse(req.body?.revision),
       data = visaDestination.parse(req.body?.data);
@@ -188,6 +190,7 @@ router.put(
 
 router.put(
   base + "/draft/:kind",
+  crmAction("settings.edit"),
   handle(async (req, res) => {
     const kind = z
       .enum(["routes", "sources", "instructions"])
@@ -239,6 +242,7 @@ router.put(
 
 router.post(
   base + "/release",
+  crmAction("settings.edit"),
   handle(async (req, res) => {
     const input = z
       .object({
@@ -282,6 +286,7 @@ router.post(
 
 router.post(
   base + "/preview",
+  crmAction("settings.edit"),
   handle(async (req, res) => {
     const input = z
       .object({
@@ -298,6 +303,7 @@ router.post(
 
 router.get(
   base + "/workbook/:kind",
+  crmAction("settings.view"),
   handle(async (req, res) => {
     const kind = z.enum(["template", "export"]).parse(req.params.kind);
     const file =
@@ -313,6 +319,7 @@ router.get(
 
 router.post(
   base + "/workbook/:operation",
+  crmAction("settings.edit"),
   raw({ type: xlsx, limit: MAX_VISA_WORKBOOK }),
   handle(async (req, res) => {
     const operation = z.enum(["preview", "commit"]).parse(req.params.operation);
@@ -351,6 +358,7 @@ router.post(
 
 router.put(
   base + "/sources/:code/pdf",
+  crmAction("settings.edit"),
   raw({ type: "application/pdf", limit: 5 * 1024 * 1024 }),
   handle(async (req, res) => {
     const code = visaCode.parse(req.params.code);
@@ -398,6 +406,7 @@ router.put(
 
 router.get(
   base + "/pdf/:id",
+  crmAction("settings.view"),
   handle(async (req, res) => {
     const id = z.uuid().parse(req.params.id);
     const stored = await visaRequestTransaction(req,

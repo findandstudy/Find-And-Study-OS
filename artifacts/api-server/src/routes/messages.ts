@@ -1,3 +1,4 @@
+import { crmAction } from "../lib/auth";
 import { writeAuditInTransaction } from "../lib/transactionAudit";
 import { requireEmailAutomationHuman } from "../lib/notifications/emailAutomationPolicy";
 import { getVisibleBranchIds } from "../lib/branchScope";
@@ -179,7 +180,7 @@ async function getVisibleUserIdsForStaff(staffUserId: number, role: string): Pro
   return [...new Set([...staffUserIds, ...studentUserIds, ...agentUserIds, staffUserId])];
 }
 
-router.get("/conversations", requireAuth, requireRole(...STAFF_ROLES, ...ADMIN_ROLES), async (req, res): Promise<void> => {
+router.get("/conversations", crmAction("inbox.member"), requireAuth, requireRole(...STAFF_ROLES, ...ADMIN_ROLES), async (req, res): Promise<void> => {
   const userId = req.user!.id;
   const { search } = req.query as Record<string, string>;
   const order = String(req.query.order || "desc") === "asc" ? "asc" : "desc";
@@ -334,7 +335,7 @@ router.get("/conversations", requireAuth, requireRole(...STAFF_ROLES, ...ADMIN_R
   });
 });
 
-router.post("/conversations", requireAuth, requireRole(...STAFF_ROLES, ...ADMIN_ROLES), async (req, res): Promise<void> => {
+router.post("/conversations", crmAction("inbox.member"), requireAuth, requireRole(...STAFF_ROLES, ...ADMIN_ROLES), async (req, res): Promise<void> => {
   const { type = "direct", title, participantIds } = req.body;
   const userId = req.user!.id;
 
@@ -395,7 +396,7 @@ router.post("/conversations", requireAuth, requireRole(...STAFF_ROLES, ...ADMIN_
   res.status(201).json(conv);
 });
 
-router.get("/conversations/:id/messages", requireAuth, requireRole(...STAFF_ROLES, ...ADMIN_ROLES), async (req, res): Promise<void> => {
+router.get("/conversations/:id/messages", crmAction("inbox.member"), requireAuth, requireRole(...STAFF_ROLES, ...ADMIN_ROLES), async (req, res): Promise<void> => {
   const conversationId = parseInt(String(req.params.id), 10);
   const userId = req.user!.id;
   const { limit = "50", before } = req.query as Record<string, string>;
@@ -525,7 +526,7 @@ router.get("/conversations/:id/messages", requireAuth, requireRole(...STAFF_ROLE
   });
 });
 
-router.post("/conversations/:id/messages", requireAuth, requireRole(...STAFF_ROLES, ...ADMIN_ROLES), async (req, res): Promise<void> => {
+router.post("/conversations/:id/messages", crmAction("inbox.member"), requireAuth, requireRole(...STAFF_ROLES, ...ADMIN_ROLES), async (req, res): Promise<void> => {
   const conversationId = parseInt(String(req.params.id), 10);
   const userId = req.user!.id;
   const { content, channel = "internal", replyToId, metadata } = req.body;
@@ -665,7 +666,7 @@ router.post("/conversations/:id/messages", requireAuth, requireRole(...STAFF_ROL
   }
 });
 
-router.get("/conversations/:id/participants", requireAuth, requireRole(...STAFF_ROLES, ...ADMIN_ROLES), async (req, res): Promise<void> => {
+router.get("/conversations/:id/participants", crmAction("inbox.member"), requireAuth, requireRole(...STAFF_ROLES, ...ADMIN_ROLES), async (req, res): Promise<void> => {
   const conversationId = parseInt(String(req.params.id), 10);
   const userId = req.user!.id;
 
@@ -701,7 +702,7 @@ router.get("/conversations/:id/participants", requireAuth, requireRole(...STAFF_
   res.json({ data: participants });
 });
 
-router.patch("/conversations/:id/read-receipts", requireAuth, requireRole(...STAFF_ROLES, ...ADMIN_ROLES), async (req, res): Promise<void> => {
+router.patch("/conversations/:id/read-receipts", crmAction("inbox.member"), requireAuth, requireRole(...STAFF_ROLES, ...ADMIN_ROLES), async (req, res): Promise<void> => {
   const conversationId = parseInt(String(req.params.id), 10);
   const userId = req.user!.id;
 
@@ -739,7 +740,7 @@ router.patch("/conversations/:id/read-receipts", requireAuth, requireRole(...STA
   res.json({ readReceiptsEnabled: updated.readReceiptsEnabled });
 });
 
-router.get("/users-search", requireAuth, requireRole(...STAFF_ROLES, ...ADMIN_ROLES), async (req, res): Promise<void> => {
+router.get("/users-search", crmAction("inbox.member"), requireAuth, requireRole(...STAFF_ROLES, ...ADMIN_ROLES), async (req, res): Promise<void> => {
   const { search, limit = "20" } = req.query as Record<string, string>;
   const user = req.user!;
   const isAdminUser = user.role === "super_admin";
@@ -783,7 +784,7 @@ router.get("/users-search", requireAuth, requireRole(...STAFF_ROLES, ...ADMIN_RO
   res.json({ data: users });
 });
 
-router.post("/broadcasts", requireAuth, requireRole("super_admin", "admin"), requireEmailAutomationHuman, async (req, res): Promise<void> => {
+router.post("/broadcasts", crmAction("inbox.member"), requireAuth, requireRole("super_admin", "admin"), requireEmailAutomationHuman, async (req, res): Promise<void> => {
   const { title, content, channel = "internal", targetAudience = "all", targetRoles } = req.body;
   const userId = req.user!.id;
 
@@ -826,7 +827,7 @@ router.post("/broadcasts", requireAuth, requireRole("super_admin", "admin"), req
   res.status(201).json({ ...broadcast, recipientCount: recipients.length });
 });
 
-router.get("/broadcasts", requireAuth, requireRole(...ADMIN_ROLES), async (_req, res): Promise<void> => {
+router.get("/broadcasts", crmAction("inbox.member"), requireAuth, requireRole(...ADMIN_ROLES), async (_req, res): Promise<void> => {
   const broadcasts = await db
     .select({
       id: broadcastsTable.id,
@@ -911,7 +912,7 @@ async function createQuickContactConversation(
   return conv;
 }
 
-router.post("/quick-contact", requireAuth, requireRole(...STAFF_ROLES, ...ADMIN_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("messages"), async (req, res): Promise<void> => {
+router.post("/quick-contact", crmAction("inbox.member"), requireAuth, requireRole(...STAFF_ROLES, ...ADMIN_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("messages"), async (req, res): Promise<void> => {
   const userId = req.user!.id;
   const { channel, recipientName, recipientEmail, recipientPhone, subject, message, entityType, entityId } = req.body;
   const agentActor = isAgentRole(req.user!.role);
@@ -1362,6 +1363,7 @@ router.post("/quick-contact", requireAuth, requireRole(...STAFF_ROLES, ...ADMIN_
  */
 router.get(
   "/quick-contact/window",
+  crmAction("inbox.member"),
   requireAuth,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   async (req, res): Promise<void> => {
@@ -1468,7 +1470,7 @@ router.get(
 
 /* ─── MESSAGE TEMPLATES ─────────────────────────────────────── */
 
-router.get("/message-templates", requireAuth, requireRole(...ADMIN_ROLES, ...STAFF_ROLES), async (req, res): Promise<void> => {
+router.get("/message-templates", crmAction("inbox.member"), requireAuth, requireRole(...ADMIN_ROLES, ...STAFF_ROLES), async (req, res): Promise<void> => {
   const { category, channel, language, activeOnly } = req.query as Record<string, string>;
   const conditions: any[] = [];
   if (req.query.campaign !== "crm" || !crmCampaignUatEnabled()) {
@@ -1510,7 +1512,7 @@ router.get("/message-templates", requireAuth, requireRole(...ADMIN_ROLES, ...STA
   res.json({ data: templates });
 });
 
-router.post("/message-templates", requireAuth, requireRole(...ADMIN_ROLES, ...STAFF_ROLES), async (req, res): Promise<void> => {
+router.post("/message-templates", crmAction("settings.edit"), requireAuth, requireRole(...ADMIN_ROLES, ...STAFF_ROLES), async (req, res): Promise<void> => {
   const userId = req.user!.id;
   const { name, category, subject, content, channel, language, variables } = req.body;
 
@@ -1537,7 +1539,7 @@ router.post("/message-templates", requireAuth, requireRole(...ADMIN_ROLES, ...ST
   res.status(201).json(template);
 });
 
-router.patch("/message-templates/:id", requireAuth, requireRole(...ADMIN_ROLES, ...STAFF_ROLES), async (req, res): Promise<void> => {
+router.patch("/message-templates/:id", crmAction("settings.edit"), requireAuth, requireRole(...ADMIN_ROLES, ...STAFF_ROLES), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   const [versioned] = await db.select({ id: emailTemplateVersionsTable.id }).from(emailTemplateVersionsTable)
     .where(eq(emailTemplateVersionsTable.templateId, id)).limit(1);
@@ -1574,7 +1576,7 @@ router.patch("/message-templates/:id", requireAuth, requireRole(...ADMIN_ROLES, 
   res.json(template);
 });
 
-router.delete("/message-templates/:id", requireAuth, requireRole(...ADMIN_ROLES, ...STAFF_ROLES), async (req, res): Promise<void> => {
+router.delete("/message-templates/:id", crmAction("settings.edit"), requireAuth, requireRole(...ADMIN_ROLES, ...STAFF_ROLES), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   const [versioned] = await db.select({ id: emailTemplateVersionsTable.id }).from(emailTemplateVersionsTable)
     .where(eq(emailTemplateVersionsTable.templateId, id)).limit(1);
@@ -1596,7 +1598,7 @@ router.delete("/message-templates/:id", requireAuth, requireRole(...ADMIN_ROLES,
   res.json({ success: true });
 });
 
-router.get("/student/conversations", requireAuth, async (req, res): Promise<void> => {
+router.get("/student/conversations", crmAction("inbox.member"), requireAuth, async (req, res): Promise<void> => {
   const userId = req.user!.id;
   if (req.user!.role !== "student") { res.status(403).json({ error: "Students only" }); return; }
 
@@ -1604,7 +1606,7 @@ router.get("/student/conversations", requireAuth, async (req, res): Promise<void
   res.json(req.query.summary === "unread" ? await internalUnreadSummary(userId) : await portalThreads(userId));
 });
 
-router.get("/student/conversations/:id/messages", requireAuth, async (req, res): Promise<void> => {
+router.get("/student/conversations/:id/messages", crmAction("inbox.member"), requireAuth, async (req, res): Promise<void> => {
   if (req.user!.role !== "student") { res.status(403).json({ error: "Students only" }); return; }
   const userId = req.user!.id;
   const conversationId = parseInt(String(req.params.id), 10);
@@ -1648,7 +1650,7 @@ router.get("/student/conversations/:id/messages", requireAuth, async (req, res):
   res.json({ data: messages });
 });
 
-router.post("/student/conversations", requireAuth, async (req, res): Promise<void> => {
+router.post("/student/conversations", crmAction("inbox.member"), requireAuth, async (req, res): Promise<void> => {
   if (req.user!.role !== "student") { res.status(403).json({ error: "Students only" }); return; }
   const userId = req.user!.id;
 
@@ -1678,7 +1680,7 @@ router.post("/student/conversations", requireAuth, async (req, res): Promise<voi
   res.status(201).json(conv);
 });
 
-router.post("/student/conversations/:id/messages", requireAuth, async (req, res): Promise<void> => {
+router.post("/student/conversations/:id/messages", crmAction("inbox.member"), requireAuth, async (req, res): Promise<void> => {
   if (req.user!.role !== "student") { res.status(403).json({ error: "Students only" }); return; }
   const userId = req.user!.id;
   const conversationId = parseInt(String(req.params.id), 10);
@@ -1822,7 +1824,7 @@ async function getAgentContactUserIds(userId: number, userRole: string): Promise
   return contactUserIds;
 }
 
-router.get("/agent/conversations", requireAuth, requireAgentStaffPermission("messages"), async (req, res): Promise<void> => {
+router.get("/agent/conversations", crmAction("inbox.member"), requireAuth, requireAgentStaffPermission("messages"), async (req, res): Promise<void> => {
   const userId = req.user!.id;
   if (!AGENT_ROLE_LIST.includes(req.user!.role)) { res.status(403).json({ error: "Agents only" }); return; }
 
@@ -1830,7 +1832,7 @@ router.get("/agent/conversations", requireAuth, requireAgentStaffPermission("mes
   res.json(req.query.summary === "unread" ? await internalUnreadSummary(userId) : await portalThreads(userId));
 });
 
-router.get("/agent/conversations/:id/messages", requireAuth, requireAgentStaffPermission("messages"), async (req, res): Promise<void> => {
+router.get("/agent/conversations/:id/messages", crmAction("inbox.member"), requireAuth, requireAgentStaffPermission("messages"), async (req, res): Promise<void> => {
   if (!AGENT_ROLE_LIST.includes(req.user!.role)) { res.status(403).json({ error: "Agents only" }); return; }
   const userId = req.user!.id;
   const conversationId = parseInt(String(req.params.id), 10);
@@ -1875,7 +1877,7 @@ router.get("/agent/conversations/:id/messages", requireAuth, requireAgentStaffPe
   res.json({ data: messages });
 });
 
-router.get("/agent/staff-contacts", requireAuth, requireAgentStaffPermission("messages"), async (req, res): Promise<void> => {
+router.get("/agent/staff-contacts", crmAction("inbox.member"), requireAuth, requireAgentStaffPermission("messages"), async (req, res): Promise<void> => {
   if (!AGENT_ROLE_LIST.includes(req.user!.role)) { res.status(403).json({ error: "Agents only" }); return; }
   const userId = req.user!.id;
   const userRole = req.user!.role;
@@ -1893,7 +1895,7 @@ router.get("/agent/staff-contacts", requireAuth, requireAgentStaffPermission("me
   res.json({ data: contacts });
 });
 
-router.post("/agent/conversations", requireAuth, requireAgentStaffPermission("messages"), async (req, res): Promise<void> => {
+router.post("/agent/conversations", crmAction("inbox.member"), requireAuth, requireAgentStaffPermission("messages"), async (req, res): Promise<void> => {
   if (!AGENT_ROLE_LIST.includes(req.user!.role)) { res.status(403).json({ error: "Agents only" }); return; }
   const userId = req.user!.id;
   const userRole = req.user!.role;
@@ -1928,7 +1930,7 @@ router.post("/agent/conversations", requireAuth, requireAgentStaffPermission("me
   res.status(201).json(conv);
 });
 
-router.post("/agent/conversations/:id/messages", requireAuth, requireAgentStaffPermission("messages"), async (req, res): Promise<void> => {
+router.post("/agent/conversations/:id/messages", crmAction("inbox.member"), requireAuth, requireAgentStaffPermission("messages"), async (req, res): Promise<void> => {
   if (!AGENT_ROLE_LIST.includes(req.user!.role)) { res.status(403).json({ error: "Agents only" }); return; }
   const userId = req.user!.id;
   const conversationId = parseInt(String(req.params.id), 10);

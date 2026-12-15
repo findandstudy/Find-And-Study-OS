@@ -1,3 +1,4 @@
+import { crmAction } from "../lib/auth";
 import { writeAuditInTransaction } from "../lib/transactionAudit";
 import { adminCatalogConditions } from "../lib/adminCatalogFilters";
 import { loadExams, rejectInvalidExamScores } from "../lib/examCatalog";
@@ -415,8 +416,14 @@ router.get("/universities", async (req, res): Promise<void> => {
   res.json({ data, meta: { total: Number(count), page: pageNum, limit: limitNum, totalPages: Math.ceil(Number(count) / limitNum) } });
 });
 
-router.get("/universities/options", requireAuth, async (req, res): Promise<void> => {
+router.get("/universities/options", crmAction("catalog.view", "course_finder.access", "applications.view"), requireAuth, async (req, res): Promise<void> => {
   try {
+    if (req.query.portal === "1" && MANAGER_ROLES.includes(req.user!.role)) {
+      const data = await db.select({ id: universitiesTable.id, name: universitiesTable.name,
+        city: universitiesTable.city, country: universitiesTable.country }).from(universitiesTable)
+        .where(eq(universitiesTable.isActive, true)).orderBy(universitiesTable.name, universitiesTable.id);
+      res.json({ data }); return;
+    }
     const data = await db
       .select({
         id: universitiesTable.id,
@@ -501,7 +508,7 @@ router.get("/universities/:id/logo", async (req, res): Promise<void> => {
   res.status(404).json({ error: "University logo is not available" });
 });
 
-router.post("/universities", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
+router.post("/universities", crmAction("catalog.create"), requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   if(await rejectInvalidExamScores(res,req.body))return;
   const {
     name, country, city, website, logoUrl, description, ranking, isActive = true,
@@ -595,7 +602,7 @@ router.post("/universities", requireAuth, requireRole(...MANAGER_ROLES), async (
   res.status(201).json(uni);
 });
 
-router.patch("/universities/bulk-status", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
+router.patch("/universities/bulk-status", crmAction("catalog.import"), requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   let input: ReturnType<typeof parseUniversityBulkStatus>;
   try { input = parseUniversityBulkStatus(req.body); }
   catch (error) { res.status(400).json({ error: (error as Error).message }); return; }
@@ -630,7 +637,7 @@ function applicationPeriodRevision(rows: (typeof universityApplicationPeriodsTab
   )).digest("hex");
 }
 
-router.get("/universities/:id/application-periods", requireAuth, async (req, res): Promise<void> => {
+router.get("/universities/:id/application-periods", crmAction("catalog.view", "course_finder.access", "applications.view"), requireAuth, async (req, res): Promise<void> => {
   const universityId = Number(req.params.id);
   if (!Number.isSafeInteger(universityId) || universityId < 1) { res.status(400).json({ error: "Invalid university id" }); return; }
   const rows = await db.select().from(universityApplicationPeriodsTable)
@@ -640,7 +647,7 @@ router.get("/universities/:id/application-periods", requireAuth, async (req, res
   res.json({ data: rows, revision: applicationPeriodRevision(rows) });
 });
 
-router.put("/universities/:id/application-periods", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
+router.put("/universities/:id/application-periods", crmAction("catalog.edit"), requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const universityId = Number(req.params.id);
   if (!Number.isSafeInteger(universityId) || universityId < 1) { res.status(400).json({ error: "Invalid university id" }); return; }
   if (!Array.isArray(req.body?.periods) || req.body.periods.length > 100) {
@@ -708,7 +715,7 @@ router.put("/universities/:id/application-periods", requireAuth, requireRole(...
   }
 });
 
-router.get("/universities/:id/application-periods/:periodId/reminder-preview", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
+router.get("/universities/:id/application-periods/:periodId/reminder-preview", crmAction("catalog.view", "course_finder.access", "applications.view"), requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const universityId = Number(req.params.id);
   const periodId = Number(req.params.periodId);
   if (!Number.isSafeInteger(universityId)||universityId<1||!Number.isSafeInteger(periodId)||periodId<1){res.status(400).json({code:"INVALID_CALENDAR_ID"});return;}
@@ -745,7 +752,7 @@ router.get("/universities/:id/application-periods/:periodId/reminder-preview", r
 // Protected read of internal per-university assigned staff IDs.
 // Public /universities responses mask this field, so admin UIs use
 // this endpoint to prefill the assignment editor.
-router.get("/universities/:id/assigned-staff", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
+router.get("/universities/:id/assigned-staff", crmAction("catalog.view", "course_finder.access", "applications.view"), requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
   const [uni] = await db.select({ assignedStaffIds: universitiesTable.assignedStaffIds })
@@ -754,7 +761,7 @@ router.get("/universities/:id/assigned-staff", requireAuth, requireRole(...MANAG
   res.json({ assignedStaffIds: Array.isArray(uni.assignedStaffIds) ? uni.assignedStaffIds : [] });
 });
 
-router.patch("/universities/:id", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
+router.patch("/universities/:id", crmAction("catalog.edit"), requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
   const gradePrevious=(await db.select().from(universitiesTable).where(eq(universitiesTable.id,id)))[0];
@@ -850,7 +857,7 @@ router.patch("/universities/:id", requireAuth, requireRole(...MANAGER_ROLES), as
   res.json(uni);
 });
 
-router.delete("/universities/:id", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
+router.delete("/universities/:id", crmAction("catalog.delete"), requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
   await db.transaction(async tx => {
@@ -999,7 +1006,7 @@ router.get("/programs", async (req, res): Promise<void> => {
   res.json({ data, meta: { total: Number(count), page: pageNum, limit: limitNum, totalPages: Math.ceil(Number(count) / limitNum) } });
 });
 
-router.post("/programs", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
+router.post("/programs", crmAction("catalog.create"), requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   if(await rejectInvalidExamScores(res,req.body))return;
   const {
     universityId, name, description, degree, field, language, duration,
@@ -1097,7 +1104,7 @@ router.post("/programs", requireAuth, requireRole(...MANAGER_ROLES), async (req,
   res.status(201).json(prog);
 });
 
-router.get("/programs/enrolled-counts", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
+router.get("/programs/enrolled-counts", crmAction("catalog.view", "course_finder.access", "applications.view"), requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const seasonParam = typeof req.query.season === "string" && req.query.season ? req.query.season : null;
   const season = seasonParam ?? await getCurrentSeason();
   const wonStages = await db.select({ key: pipelineStagesTable.key })
@@ -1127,7 +1134,7 @@ router.get("/programs/enrolled-counts", requireAuth, requireRole(...MANAGER_ROLE
 // Apart from being much faster than issuing one PATCH per row, this prevents a
 // large selection from being left half-updated if the client disconnects.
 // Keep this route above /programs/:id so "bulk-status" is never parsed as an id.
-router.patch("/programs/bulk-status", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
+router.patch("/programs/bulk-status", crmAction("catalog.import"), requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const rawIds = req.body?.ids;
   const isActive = req.body?.isActive;
   if (!Array.isArray(rawIds) || rawIds.length === 0 || rawIds.length > 5000) {
@@ -1264,7 +1271,7 @@ router.get("/programs/:id/translations", requireAuth, requireRole(...MANAGER_ROL
   });
 });
 
-router.post("/programs/:id/translations/retry", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
+router.post("/programs/:id/translations/retry", crmAction("catalog.edit"), requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const id = translationId(req.params.id);
   if (!Number.isSafeInteger(id) || id < 1) { res.status(400).json({ error: "Invalid id" }); return; }
   const requested = Array.isArray(req.body?.locales) ? req.body.locales : undefined;
@@ -1279,14 +1286,14 @@ router.post("/programs/:id/translations/retry", requireAuth, requireRole(...MANA
   });
 });
 
-router.post("/programs/translations/retry-failed", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
+router.post("/programs/translations/retry-failed", crmAction("catalog.edit"), requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   await changeTranslation(req, res, "program_translations.requeue_failed", undefined, async client => {
     const queued = await requeueAllFailedProgramTranslations(client);
     return { result:{ queued }, receipt:{ queued } };
   });
 });
 
-router.post("/programs/translations/reconcile", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
+router.post("/programs/translations/reconcile", crmAction("catalog.edit"), requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const afterProgramId = Number(req.body?.afterProgramId ?? 0);
   const limit = Number(req.body?.limit ?? 100);
   if (!Number.isSafeInteger(afterProgramId) || afterProgramId < 0 || afterProgramId > 2147483647) {
@@ -1303,7 +1310,7 @@ router.post("/programs/translations/reconcile", requireAuth, requireRole(...MANA
   });
 });
 
-router.put("/programs/:id/translations/:locale", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
+router.put("/programs/:id/translations/:locale", crmAction("catalog.edit"), requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const id = translationId(req.params.id);
   const locale = String(req.params.locale || "").toLowerCase();
   if (!Number.isSafeInteger(id) || id < 1) { res.status(400).json({ error: "Invalid id" }); return; }
@@ -1353,7 +1360,7 @@ router.put("/programs/:id/translations/:locale", requireAuth, requireRole(...MAN
   });
 });
 
-router.patch("/programs/:id", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
+router.patch("/programs/:id", crmAction("catalog.edit"), requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
   const gradePrevious=(await db.select().from(programsTable).where(eq(programsTable.id,id)))[0];
@@ -1421,7 +1428,7 @@ router.patch("/programs/:id", requireAuth, requireRole(...MANAGER_ROLES), async 
   res.json(prog);
 });
 
-router.delete("/programs/:id", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
+router.delete("/programs/:id", crmAction("catalog.delete"), requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
   await db.transaction(async tx => {
@@ -1435,7 +1442,7 @@ router.delete("/programs/:id", requireAuth, requireRole(...MANAGER_ROLES), async
   res.sendStatus(204);
 });
 
-router.delete("/programs", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
+router.delete("/programs", crmAction("catalog.delete"), requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const result = await db.transaction(async tx => {
     const result = await tx.delete(programsTable).returning({ id: programsTable.id });
     await writeAuditInTransaction(tx, req.user!.id, "delete_all_programs", "program", undefined, { count: result.length }, req.ip);

@@ -182,8 +182,9 @@ export async function noticeContext(
     [policy.configuredById],
   );
   if (!actor.rows.length) return { code: "NOTICE_CONFIGURATOR_INACTIVE" };
-  if (n.entity_kind !== "work" && actor.rows[0].role !== "super_admin" &&
-      actor.rows[0].branch_id !== record.branch_id) return { code: "NOTICE_SCOPE_CHANGED" };
+  if (n.entity_kind === "work" && !board?.branchId) return { code: "NOTICE_SCOPE_CHANGED" };
+  if (actor.rows[0].role !== "super_admin" &&
+      actor.rows[0].branch_id !== (board ? board.branchId : record.branch_id)) return { code: "NOTICE_SCOPE_CHANGED" };
   let agent: any = null;
   if (agentId) {
     const r = await c.query(
@@ -242,6 +243,8 @@ export async function noticeContext(
       )
     )
       return { code: "NOTICE_RECIPIENT_MISSING" };
+    if (board && user.role !== "super_admin" && user.branch_id !== board.branchId)
+      return { code: "NOTICE_SCOPE_CHANGED" };
     if (n.entity_kind !== "work" && user.role !== "super_admin") {
       const defaults = DEFAULT_ROLE_PERMISSIONS as Record<string, string[]>;
       const grants = applyPermissionOverrides(user.role_grants ?? defaults[user.role] ?? [], user.permission_overrides);

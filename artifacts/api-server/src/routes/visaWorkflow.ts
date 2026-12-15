@@ -1,3 +1,4 @@
+import { crmAction } from "../lib/auth";
 import type { PoolClient } from "pg";
 import { resolveVisaReportBranding } from "../lib/visaPreparation/reportBranding";
 import { Router, type IRouter, type Request, type Response } from "express";
@@ -88,6 +89,10 @@ const manager = (req: Request) => {
   if (!managers.includes(req.user!.role))
     throw new VisaPreparationError(403, "forbidden");
 };
+function requireVisaOwner(req: Request) {
+  if (req.user?.role !== "super_admin" || req.impersonatedSession)
+    throw new VisaPreparationError(403, "forbidden");
+}
 function handler(run: (req: Request, res: Response) => Promise<void>) {
   return async (req: Request, res: Response) => {
     try {
@@ -137,6 +142,7 @@ router.use(
 
 router.get(
   base + "/access",
+  crmAction("applications.view"),
   handler(async (req, res) => {
     const enabled = await visaRequestTransaction(req, async (client, tenant) => {
       const { document } = await readVisaWorkflow(client, tenant);
@@ -166,6 +172,7 @@ router.get(
 
 router.get(
   base,
+  crmAction("applications.view"),
   handler(async (req, res) => {
     const result = await visaRequestTransaction(req, async (client, tenant) => {
       const { revision, document: state } = await readVisaWorkflow(
@@ -309,7 +316,7 @@ router.get(
         state: {
           ...state,
           cases,
-          rules: isManager ? state.rules : [],
+          rules: who.role === "super_admin" ? state.rules : [],
           registrations,
           invitations: isManager ? Object.fromEntries(Object.entries(state.invitations)
             .filter(([, notice]) => Object.hasOwn(cases, notice.applicationCode))) : {},
@@ -359,8 +366,9 @@ async function visaStageAvailable(
 
 router.put(
   base + "/rules",
+  crmAction("settings.edit"),
   handler(async (req, res) => {
-    manager(req);
+    requireVisaOwner(req);
     const input = z
       .object({ revision: expected, rules: z.array(visaStageRule).max(100) })
       .parse(req.body);
@@ -425,6 +433,7 @@ router.put(
 
 router.get(
   base + "/applications/:id",
+  crmAction("applications.view"),
   handler(async (req, res) => {
     const id = z.coerce
       .number()
@@ -436,6 +445,7 @@ router.get(
       const workflow = await readVisaWorkflow(client, tenant);
       const isManager = managers.includes(req.user!.role);
       const item = workflow.document.cases[`TEST-APPLICATION-${id}`];
+      if (isManager && item) await requireVisaCaseScope(client, req, item);
       if (isManager && !(await managerApplicationInScope(client, req, id, item?.application.recordBinding?.studentId)))
         throw new VisaPreparationError(404, "not_found");
       if (!isManager) {
@@ -507,6 +517,7 @@ router.get(
 );
 router.post(
   base + "/applications/:id/reconcile",
+  crmAction("applications.view"),
   handler(async (req, res) => {
     manager(req);
     const id = z.coerce.number().int().positive().max(999999).parse(req.params.id);
@@ -525,6 +536,7 @@ router.post(
 );
 router.post(
   base + "/applications/:id/activate",
+  crmAction("applications.view"),
   handler(async (req, res) => {
     manager(req);
     const id = z.coerce
@@ -580,6 +592,7 @@ router.post(
       const now = new Date().toISOString(),
         caseCode = `TEST-APPLICATION-${id}`;
       const existing = current.document.cases[caseCode];
+      if (existing) await requireVisaCaseScope(client, req, existing);
       const finalDocumentHash = await readFinalDocument(
         client,
         id,
@@ -667,6 +680,7 @@ router.post(
 );
 router.post(
   base + "/applications/:id/reuse-document",
+  crmAction("applications.view"),
   handler(async (req, res) => {
     const id = z.coerce
       .number()
@@ -770,8 +784,9 @@ router.post(
 );
 router.post(
   base + "/activate-test",
+  crmAction("settings.edit"),
   handler(async (req, res) => {
-    manager(req);
+    requireVisaOwner(req);
     const input = z
       .object({
         ...visaStageScope.shape,
@@ -975,15 +990,18 @@ async function applyCommand(req: Request, res: Response, simulation: boolean) {
 }
 router.post(
   base + "/command",
+  crmAction("applications.view"),
   handler((req, res) => applyCommand(req, res, false)),
 );
 router.post(
   base + "/simulate-student",
+  crmAction("applications.view"),
   handler((req, res) => applyCommand(req, res, true)),
 );
 
 router.post(
   base + "/evaluate-test",
+  crmAction("applications.view"),
   handler(async (req, res) => {
     const input = z
       .object({ revision: expected, caseCode: code, engine: z.enum(["known_answer", "document_provider"]).default("known_answer") })
@@ -1176,6 +1194,7 @@ router.post(
 
 router.post(
   base + "/mock-delivery",
+  crmAction("applications.view"),
   handler(async (req, res) => {
     manager(req);
     const input = z.object({ revision: expected }).parse(req.body);
@@ -1271,6 +1290,7 @@ router.post(
 
 router.post(
   base + "/help-test",
+  crmAction("applications.view"),
   handler(async (req, res) => {
     const input = z
       .object({
@@ -1470,6 +1490,7 @@ router.post(
 
 router.get(
   base + "/reports/:caseCode/:reportId.pdf",
+  crmAction("applications.view"),
   handler(async (req, res) => {
     const caseCode = code.parse(req.params.caseCode),
       reportId = z.uuid().parse(req.params.reportId);
@@ -1577,6 +1598,7 @@ router.get(
 
 router.get(
   base + "/reports/:caseCode/:reportId/status",
+  crmAction("applications.view"),
   handler(async (req, res) => {
     const caseCode = code.parse(req.params.caseCode),
       reportId = z.uuid().parse(req.params.reportId);

@@ -1,3 +1,4 @@
+import { crmAction } from "../lib/auth";
 import { Router, type IRouter } from "express";
 import { z } from "zod";
 import rateLimit from "express-rate-limit";
@@ -50,7 +51,7 @@ function view(row: Pick<typeof offers.$inferSelect, "id" | "applicationId" | "st
     })), admissionDecision: false, authorizationEffect: "NONE" };
 }
 
-router.get("/applications/:id/alternatives", requireAuth, limit, async (req, res, next): Promise<void> => {
+router.get("/applications/:id/alternatives", crmAction("applications.view"), requireAuth, limit, async (req, res, next): Promise<void> => {
   res.set("Cache-Control", "private, no-store");
   const parsed = id.safeParse(req.params.id);
   if (!parsed.success) { res.status(400).json({ error: "ALTERNATIVE_DECISION_INVALID" }); return; }
@@ -72,7 +73,7 @@ router.get("/applications/:id/alternatives", requireAuth, limit, async (req, res
   } catch (error) { if (!respondApplicationEligibilityProblem(res, error)) next(error); }
 });
 
-router.post("/applications/:id/alternatives/preview", requireAuth, limit, async (req, res, next): Promise<void> => {
+router.post("/applications/:id/alternatives/preview", crmAction("applications.edit"), requireAuth, limit, async (req, res, next): Promise<void> => {
   res.set("Cache-Control", "private, no-store");
   const parsed = id.safeParse(req.params.id);
   if (!parsed.success || !z.object({}).strict().safeParse(req.body).success) { res.status(400).json({ error: "ALTERNATIVE_DECISION_INVALID" }); return; }
@@ -84,7 +85,7 @@ router.post("/applications/:id/alternatives/preview", requireAuth, limit, async 
   } catch (error) { if (!respondApplicationEligibilityProblem(res, error)) next(error); }
 });
 
-router.post("/applications/:id/alternatives/publish", requireAuth, limit, async (req, res, next): Promise<void> => {
+router.post("/applications/:id/alternatives/publish", crmAction("applications.edit"), requireAuth, limit, async (req, res, next): Promise<void> => {
   res.set("Cache-Control", "private, no-store");
   const app = id.safeParse(req.params.id), input = publish.safeParse(req.body);
   if (!app.success || !input.success) { res.status(400).json({ error: "ALTERNATIVE_DECISION_INVALID" }); return; }
@@ -109,7 +110,7 @@ router.post("/applications/:id/alternatives/publish", requireAuth, limit, async 
   } catch (error) { if (!respondApplicationEligibilityProblem(res, error)) next(error); }
 });
 
-router.post("/applications/:id/alternatives/decision", requireAuth, requireDirectStudentConsent, limit, async (req, res, next): Promise<void> => {
+router.post("/applications/:id/alternatives/decision", crmAction("applications.view"), requireAuth, requireDirectStudentConsent, limit, async (req, res, next): Promise<void> => {
   res.set("Cache-Control", "private, no-store");
   const app = id.safeParse(req.params.id), input = decide.safeParse(req.body);
   if (!app.success || !input.success || (input.data.decision === "interested") !== (input.data.programId !== null)) { res.status(400).json({ error: "ALTERNATIVE_DECISION_INVALID" }); return; }

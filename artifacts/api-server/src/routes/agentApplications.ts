@@ -1,3 +1,4 @@
+import { crmAction } from "../lib/auth";
 import { handleWriteAuthorityError, lockWriteActor, WriteAuthorityChanged } from "../lib/writeAuthority";
 import { writeAuditInTransaction } from "../lib/transactionAudit";
 import { activeAgencyBranches, requireActiveBranch, intakeBranch } from "../lib/branchAssignment";
@@ -1120,7 +1121,7 @@ router.get("/agent-applications/:id/documents/:kind", requireAuth, requireRole(.
   await deliverReviewDocument(req, res, application);
 });
 
-router.get("/agents/me/agency-application/documents/:kind", requireAuth, async (req, res): Promise<void> => {
+router.get("/agents/me/agency-application/documents/:kind", crmAction("documents.download"), requireAuth, async (req, res): Promise<void> => {
   if (req.user!.role !== "agent") { res.status(403).json({ error: "Forbidden" }); return; }
   const [agent] = await db.select({ id: agentsTable.id }).from(agentsTable)
     .where(and(eq(agentsTable.userId, req.user!.id), isNull(agentsTable.deletedAt)));

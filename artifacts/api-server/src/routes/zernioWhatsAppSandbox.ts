@@ -1,3 +1,4 @@
+import { crmAction } from "../lib/auth";
 import { raw, Router, type IRouter, type Request, type Response } from "express";
 import { createHash, randomUUID } from "node:crypto";
 import { db, auditLogsTable, conversationsTable, externalContactsTable, messagesTable, integrationsTable } from "@workspace/db";
@@ -74,7 +75,7 @@ function handleProviderError(res: Response, error: unknown) {
   res.status(error.httpStatus).json({ error: error.code });
 }
 
-router.get("/", async (_req, res) => {
+router.get("/", crmAction("settings.view"), async (_req, res) => {
   const [row] = await db.select({ config: integrationsTable.config }).from(integrationsTable).where(condition);
   const config = parseStoredZernioSandboxConfig(row?.config);
   res.json(config
@@ -82,7 +83,7 @@ router.get("/", async (_req, res) => {
     : { configured: false });
 });
 
-router.put("/", limitProviderRequests, async (req, res) => {
+router.put("/", crmAction("settings.edit"), limitProviderRequests, async (req, res) => {
   const config = configSchema.safeParse(req.body);
   if (!config.success) {
     res.status(400).json({ error: "sandbox_credentials_invalid" });
@@ -120,7 +121,7 @@ router.put("/", limitProviderRequests, async (req, res) => {
   }
 });
 
-router.post("/check", limitProviderRequests, async (req, res) => {
+router.post("/check", crmAction("settings.edit"), limitProviderRequests, async (req, res) => {
   const [row] = await db.select({ config: integrationsTable.config }).from(integrationsTable).where(condition);
   const config = parseStoredZernioSandboxConfig(row?.config);
   if (!config) {
@@ -136,7 +137,7 @@ router.post("/check", limitProviderRequests, async (req, res) => {
   }
 });
 
-router.post("/activate", limitProviderRequests, async (req, res) => {
+router.post("/activate", crmAction("settings.edit"), limitProviderRequests, async (req, res) => {
   const activation = activationSchema.safeParse(req.body);
   if (!activation.success) {
     res.status(400).json({ error: "sandbox_activation_invalid" });
@@ -171,7 +172,7 @@ router.post("/activate", limitProviderRequests, async (req, res) => {
   }
 });
 
-router.get("/chat", limitProviderRequests, async (req, res) => {
+router.get("/chat", crmAction("settings.view"), limitProviderRequests, async (req, res) => {
   const [row] = await db.select({ config: integrationsTable.config }).from(integrationsTable).where(condition);
   const config = parseStoredZernioSandboxConfig(row?.config);
   if (!config) {
@@ -187,7 +188,7 @@ router.get("/chat", limitProviderRequests, async (req, res) => {
   }
 });
 
-router.post("/chat/sync", limitProviderRequests, async (req, res) => {
+router.post("/chat/sync", crmAction("settings.edit"), limitProviderRequests, async (req, res) => {
   const config = await getSandboxInboxSettings();
   if (!config) {
     res.json({ configured: false });
@@ -208,7 +209,7 @@ router.post("/chat/sync", limitProviderRequests, async (req, res) => {
   }
 });
 
-router.get("/chat/attachments/:id", limitProviderRequests, async (req, res) => {
+router.get("/chat/attachments/:id", crmAction("settings.view"), limitProviderRequests, async (req, res) => {
   const id = attachmentIdSchema.safeParse(req.params.id);
   if (!id.success) {
     res.status(404).json({ error: "sandbox_attachment_missing" });
@@ -234,7 +235,7 @@ router.get("/chat/attachments/:id", limitProviderRequests, async (req, res) => {
   }
 });
 
-router.post("/chat/attachments/:id/save-as-document", limitProviderRequests, async (req, res) => {
+router.post("/chat/attachments/:id/save-as-document", crmAction("settings.edit"), limitProviderRequests, async (req, res) => {
   const id = attachmentIdSchema.safeParse(req.params.id);
   const input = saveDocumentSchema.safeParse(req.body);
   if (!id.success || !input.success) {
@@ -270,7 +271,7 @@ router.post("/chat/attachments/:id/save-as-document", limitProviderRequests, asy
 
 const readMedia = raw({ type: "multipart/form-data", limit: WEB_CHAT_MEDIA_MAX_BYTES + 16_384, inflate: false });
 
-router.post("/chat", limitProviderRequests, readMedia, async (req, res) => {
+router.post("/chat", crmAction("settings.edit"), limitProviderRequests, readMedia, async (req, res) => {
   let input: unknown = req.body;
   let media: Awaited<ReturnType<typeof validateSandboxUpload>> | undefined;
   if (req.is("multipart/form-data")) {

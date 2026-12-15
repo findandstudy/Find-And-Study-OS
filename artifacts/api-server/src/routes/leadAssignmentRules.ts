@@ -1,3 +1,4 @@
+import { crmAction } from "../lib/auth";
 import { Router, type IRouter, type Request } from "express";
 import { db, leadAssignmentRulesTable, auditLogsTable } from "@workspace/db";
 import { eq, asc } from "drizzle-orm";
@@ -35,13 +36,13 @@ async function writeRuleAudit(
   });
 }
 
-router.get("/settings/lead-assignment-rules", requireAuth, requireRole(...MANAGER_ROLES), async (_req, res): Promise<void> => {
+router.get("/settings/lead-assignment-rules", crmAction("settings.view"), requireAuth, requireRole(...MANAGER_ROLES), async (_req, res): Promise<void> => {
   const rows = await db.select().from(leadAssignmentRulesTable)
     .orderBy(asc(leadAssignmentRulesTable.priority), asc(leadAssignmentRulesTable.id));
   res.json({ data: rows });
 });
 
-router.post("/settings/lead-assignment-rules", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
+router.post("/settings/lead-assignment-rules", crmAction("settings.edit"), requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const { name, priority, isActive, countries, universityIds, cities, phoneCodes, sources, staffUserIds, strategy } = req.body;
   if (!name || !String(name).trim()) { res.status(400).json({ error: "name is required" }); return; }
   const staff = sanitizeIntArray(staffUserIds);
@@ -72,7 +73,7 @@ router.post("/settings/lead-assignment-rules", requireAuth, requireRole(...MANAG
   res.status(201).json(rule);
 });
 
-router.post("/settings/lead-assignment-rules/:id/conversion-preview", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
+router.post("/settings/lead-assignment-rules/:id/conversion-preview", crmAction("settings.edit"), requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const id = Number(req.params.id);
   if (!Number.isSafeInteger(id) || id < 1) { res.status(400).json({ error: "INVALID_ASSIGNMENT_RULE" }); return; }
   const [rule] = await db.select().from(leadAssignmentRulesTable).where(eq(leadAssignmentRulesTable.id, id));
@@ -84,7 +85,7 @@ router.post("/settings/lead-assignment-rules/:id/conversion-preview", requireAut
   } catch { res.status(400).json({ error: "INVALID_ASSIGNMENT_MAPPING" }); }
 });
 
-router.post("/settings/lead-assignment-rules/:id/convert", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
+router.post("/settings/lead-assignment-rules/:id/convert", crmAction("settings.edit"), requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const id = Number(req.params.id);
   if (!Number.isSafeInteger(id) || id < 1) { res.status(400).json({ error: "INVALID_ASSIGNMENT_RULE" }); return; }
   const result = await db.transaction(async tx => {
@@ -101,7 +102,7 @@ router.post("/settings/lead-assignment-rules/:id/convert", requireAuth, requireR
   res.status(result.status).json(result.saved ?? { error: result.error });
 });
 
-router.patch("/settings/lead-assignment-rules/:id", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
+router.patch("/settings/lead-assignment-rules/:id", crmAction("settings.edit"), requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
   const updates: Record<string, unknown> = {};
@@ -148,7 +149,7 @@ router.patch("/settings/lead-assignment-rules/:id", requireAuth, requireRole(...
   res.json(updated);
 });
 
-router.delete("/settings/lead-assignment-rules/:id", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
+router.delete("/settings/lead-assignment-rules/:id", crmAction("settings.edit"), requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
   const deleted = await db.transaction(async tx => {

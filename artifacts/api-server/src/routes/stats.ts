@@ -1,3 +1,4 @@
+import { crmAction } from "../lib/auth";
 import { Router, type IRouter } from "express";
 import { activityWindow } from "@workspace/i18n";
 import {
@@ -82,7 +83,7 @@ async function dashboardRevenue(
   );
 }
 
-router.get("/stats/overview", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), async (req, res): Promise<void> => {
+router.get("/stats/overview", crmAction("dashboard.view"), requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), async (req, res): Promise<void> => {
   const user = req.user!;
   const season = typeof req.query.season === "string" && req.query.season ? req.query.season : null;
   const [scope, stages] = await Promise.all([
@@ -124,7 +125,7 @@ router.get("/stats/overview", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_
   });
 });
 
-router.get("/stats/growth/trends", requireAuth, requireRole(...STAFF_ROLES), validate({ query: dashboardGrowthQuerySchema }), async (req, res): Promise<void> => {
+router.get("/stats/growth/trends", crmAction("dashboard.view"), requireAuth, requireRole(...STAFF_ROLES), validate({ query: dashboardGrowthQuerySchema }), async (req, res): Promise<void> => {
   const { query } = getValidated<{ query: typeof dashboardGrowthQuerySchema }>(req);
   if (query.staffId !== undefined && !isAdminRole(req.user!.role)) {
     res.status(403).json({ error: "Staff filtering is not available to this role" });
@@ -142,7 +143,7 @@ router.get("/stats/growth/trends", requireAuth, requireRole(...STAFF_ROLES), val
   });
 });
 
-router.get("/stats/growth", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), async (req, res): Promise<void> => {
+router.get("/stats/growth", crmAction("dashboard.view"), requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), async (req, res): Promise<void> => {
   const season = typeof req.query.season === "string" && /^[1-9]\d{3}$/.test(req.query.season) ? req.query.season : null;
   const scope = await dashboardRecordScope(req.user!);
   res.setHeader("Cache-Control", "private, no-store");
@@ -195,7 +196,7 @@ const emptyWorkMetrics = () => ({
   onTimeRate: 0,
 });
 
-router.get("/stats/kommo-summary", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), validate({ query: kommoQuerySchema }), async (req, res): Promise<void> => {
+router.get("/stats/kommo-summary", crmAction("dashboard.view"), requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), validate({ query: kommoQuerySchema }), async (req, res): Promise<void> => {
   const user = req.user!;
   const { from: fromStr, to: toStr, staffId: rawStaffId } = getValidated<{ query: typeof kommoQuerySchema }>(req).query;
 

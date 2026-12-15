@@ -1,3 +1,4 @@
+import { crmAction } from "../lib/auth";
 import { sparsePartial } from "../lib/zodPatch";
 import { Router, type IRouter, json } from "express";
 import { z } from "zod";
@@ -67,6 +68,7 @@ const extractorSchema = z.object({
 // List
 router.get(
   "/ai-extractors",
+  crmAction("settings.view"),
   requireAuth,
   requireRole(...ADMIN_ROLES),
   async (_req, res): Promise<void> => {
@@ -87,6 +89,7 @@ router.get(
 // Get one
 router.get(
   "/ai-extractors/:id",
+  crmAction("settings.view"),
   requireAuth,
   requireRole(...ADMIN_ROLES),
   async (req, res): Promise<void> => {
@@ -122,6 +125,7 @@ async function clearOtherDefaultsForScopes(tx: ExtractorTransaction, scopes: str
 // Create
 router.post(
   "/ai-extractors",
+  crmAction("settings.edit"),
   requireAuth,
   requireRole(...ADMIN_ROLES),
   configJsonBody,
@@ -167,6 +171,7 @@ router.post(
 // Update
 router.put(
   "/ai-extractors/:id",
+  crmAction("settings.edit"),
   requireAuth,
   requireRole(...ADMIN_ROLES),
   configJsonBody,
@@ -221,7 +226,7 @@ router.put(
 );
 
 const providerPolicyInput=z.object({expectedVersion:z.string().regex(/^[a-f0-9]{64}$/),confirm:z.literal(true),connectionKey:z.string().max(80).optional(),fallbacks:z.array(documentAiFallbackInputSchema).max(2)}).strict();
-router.put("/ai-extractors/:id/document-ai-policy",requireAuth,requireRole(...ADMIN_ROLES),configJsonBody,async(req,res):Promise<void>=>{
+router.put("/ai-extractors/:id/document-ai-policy",crmAction("settings.edit"),requireAuth,requireRole(...ADMIN_ROLES),configJsonBody,async(req,res):Promise<void>=>{
   res.set("Cache-Control","private, no-store");
   const id=Number(req.params.id),input=providerPolicyInput.safeParse(req.body);
   if(!Number.isSafeInteger(id)||id<=0||!input.success){res.status(400).json({error:"AI_PROVIDER_POLICY_INVALID"});return;}
@@ -258,6 +263,7 @@ router.put("/ai-extractors/:id/document-ai-policy",requireAuth,requireRole(...AD
 // Delete
 router.delete(
   "/ai-extractors/:id",
+  crmAction("settings.edit"),
   requireAuth,
   requireRole(...ADMIN_ROLES),
   async (req, res): Promise<void> => {
@@ -296,6 +302,7 @@ router.delete(
 // Test run (does not persist run)
 router.post(
   "/ai-extractors/:id/test",
+  crmAction("settings.edit"),
   requireAuth,
   requireRole(...ADMIN_ROLES),
   jsonBody,
@@ -373,6 +380,7 @@ router.post(
 // Recent runs (for detail page)
 router.get(
   "/ai-extractors/:id/runs",
+  crmAction("settings.view"),
   requireAuth,
   requireRole(...ADMIN_ROLES),
   async (req, res): Promise<void> => {

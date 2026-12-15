@@ -1,3 +1,4 @@
+import { crmAction } from "../lib/auth";
 import { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
 import { db, apiTokensTable, auditLogsTable } from "@workspace/db";
 import { eq, and, desc, sql, gt, isNull, or } from "drizzle-orm";
@@ -55,13 +56,13 @@ function publicToken(t: typeof apiTokensTable.$inferSelect) {
 }
 
 // List of scopes a token may hold, for the management UI.
-router.get("/api-tokens/scopes", requireAuth, requireRole(...ADMIN_ROLES), blockTokenAuth, async (req, res): Promise<void> => {
+router.get("/api-tokens/scopes", crmAction("settings.view"), requireAuth, requireRole(...ADMIN_ROLES), blockTokenAuth, async (req, res): Promise<void> => {
   const grants = await db.transaction(tx => lockWriteActor(tx, req, []));
   res.json({ data: AVAILABLE_SCOPES.filter(scope => SCOPE_PERMISSIONS[scope].every(key => grants.has(key))) });
 });
 
 // List the current user's own tokens (most recent first).
-router.get("/api-tokens", requireAuth, requireRole(...ADMIN_ROLES), blockTokenAuth, async (req, res): Promise<void> => {
+router.get("/api-tokens", crmAction("settings.view"), requireAuth, requireRole(...ADMIN_ROLES), blockTokenAuth, async (req, res): Promise<void> => {
   const rows = await db.transaction(async tx => {
     await lockWriteActor(tx, req, []);
     return tx
@@ -75,7 +76,7 @@ router.get("/api-tokens", requireAuth, requireRole(...ADMIN_ROLES), blockTokenAu
 
 // Create a token. The plain value is returned exactly once in this response and
 // can never be retrieved again.
-router.post("/api-tokens", requireAuth, requireRole(...ADMIN_ROLES), blockTokenAuth, async (req, res): Promise<void> => {
+router.post("/api-tokens", crmAction("settings.edit"), requireAuth, requireRole(...ADMIN_ROLES), blockTokenAuth, async (req, res): Promise<void> => {
   if (adminMfaRequired(req.user!)) {
     res.status(403).json({ error: "API keys are disabled for accounts requiring two-step sign-in" });
     return;
@@ -147,7 +148,7 @@ router.post("/api-tokens", requireAuth, requireRole(...ADMIN_ROLES), blockTokenA
 // Revoke a token (soft — keeps the row for audit/last-used history). Only the
 // owner may revoke their own token; revoking an already-revoked token is a no-op
 // returning the current state.
-router.post("/api-tokens/:id/revoke", requireAuth, requireRole(...ADMIN_ROLES), blockTokenAuth, async (req, res): Promise<void> => {
+router.post("/api-tokens/:id/revoke", crmAction("settings.edit"), requireAuth, requireRole(...ADMIN_ROLES), blockTokenAuth, async (req, res): Promise<void> => {
   const id = Number(req.params.id);
   if (!/^[1-9]\d*$/.test(String(req.params.id)) || !Number.isSafeInteger(id) || id > 2147483647) {
     res.status(400).json({ error: "Invalid id" });
@@ -187,7 +188,7 @@ router.post("/api-tokens/:id/revoke", requireAuth, requireRole(...ADMIN_ROLES), 
 // Atomically replace an active token. The old token is revoked in the same
 // transaction that creates its replacement, so rotation cannot leave two
 // indefinitely active credentials. The new plain token is returned once.
-router.post("/api-tokens/:id/rotate", requireAuth, requireRole(...ADMIN_ROLES), blockTokenAuth, async (req, res): Promise<void> => {
+router.post("/api-tokens/:id/rotate", crmAction("settings.edit"), requireAuth, requireRole(...ADMIN_ROLES), blockTokenAuth, async (req, res): Promise<void> => {
   if (adminMfaRequired(req.user!)) {
     res.status(403).json({ error: "API keys are disabled for accounts requiring two-step sign-in" });
     return;

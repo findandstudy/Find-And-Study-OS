@@ -1,3 +1,4 @@
+import { crmAction } from "../lib/auth";
 import { waitingForDocumentApproval } from "../lib/missingDocsFulfillment";
 import { applicationCommissionScope } from "../lib/financeBranchScope";
 import { lockIntakeActor, lockWriteActor, WriteAuthorityChanged, handleWriteAuthorityError } from "../lib/writeAuthority";
@@ -502,7 +503,7 @@ async function canReadApplications(user: SessionUser) {
     && await userHasPermission(user, "applications.view"));
 }
 
-router.get("/applications", requireAuth, requireAgentStaffPermission("applications"), (req, res) => listApplications(req, res));
+router.get("/applications", crmAction("applications.view"), requireAuth, requireAgentStaffPermission("applications"), (req, res) => listApplications(req, res));
 
 export async function listApplications(req: Request, res: Response, exportIds?: number[]): Promise<void> {
   if (!await canReadApplications(req.user!)) { res.status(403).json({ error: "Access denied" }); return; }
@@ -981,7 +982,7 @@ export async function listApplications(req: Request, res: Response, exportIds?: 
   });
 }
 
-router.get("/applications/doc-required-stages", requireAuth, async (_req, res) => {
+router.get("/applications/doc-required-stages", crmAction("applications.view"), requireAuth, async (_req, res) => {
   const rows = await db.select({ key: pipelineStagesTable.key })
     .from(pipelineStagesTable)
     .where(and(
@@ -991,7 +992,7 @@ router.get("/applications/doc-required-stages", requireAuth, async (_req, res) =
   res.json(rows.map(r => r.key));
 });
 
-router.get("/applications/offer-letter-deadlines", requireAuth, async (req, res): Promise<void> => {
+router.get("/applications/offer-letter-deadlines", crmAction("applications.view"), requireAuth, async (req, res): Promise<void> => {
   const user = req.user!;
 
   // Super admin sees nothing per product rules.
@@ -1063,7 +1064,7 @@ router.get("/applications/offer-letter-deadlines", requireAuth, async (req, res)
   res.json({ data });
 });
 
-router.post("/applications", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("applications"), async (req, res): Promise<void> => {
+router.post("/applications", crmAction("applications.create"), requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("applications"), async (req, res): Promise<void> => {
   try {
   const user = req.user!;
   const {
@@ -1445,7 +1446,7 @@ router.post("/applications", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_R
   }
 });
 
-router.get("/applications/:id", requireAuth, requireAgentStaffPermission("applications"), async (req, res): Promise<void> => {
+router.get("/applications/:id", crmAction("applications.view"), requireAuth, requireAgentStaffPermission("applications"), async (req, res): Promise<void> => {
   if (!await canReadApplications(req.user!)) { res.status(403).json({ error: "Access denied" }); return; }
   const id = parseInt(String(req.params.id), 10);
   const [row] = await db
@@ -1545,7 +1546,7 @@ router.get("/applications/:id", requireAuth, requireAgentStaffPermission("applic
   res.json(row);
 });
 
-router.patch("/applications/:id", requireAuth, privateSession, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("applications"), async (req, res): Promise<void> => {
+router.patch("/applications/:id", crmAction("applications.edit", "applications.change_stage", "applications.change_student_app_stage"), requireAuth, privateSession, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("applications"), async (req, res): Promise<void> => {
   const id = positiveApplicationCommandId(req.params.id);
   if (!id || id > 2147483647 || !req.body || typeof req.body !== "object" || Array.isArray(req.body)) {
     res.status(400).json({error:"Invalid application"}); return;
@@ -2162,7 +2163,7 @@ router.patch("/applications/:id", requireAuth, privateSession, requireRole(...ST
   res.json(app);
 });
 
-router.post("/applications/bulk-action", requireAuth, privateSession, requireRole(...STAFF_ROLES), async (req, res): Promise<void> => {
+router.post("/applications/bulk-action", crmAction("applications.edit", "applications.change_stage", "applications.change_student_app_stage"), requireAuth, privateSession, requireRole(...STAFF_ROLES), async (req, res): Promise<void> => {
   const user = req.user!;
   const isAdmin = (ADMIN_ROLES as readonly string[]).includes(user.role);
   const { ids, action, assignedToId, stage } = req.body ?? {};
@@ -2454,7 +2455,7 @@ router.delete("/applications/:id", requireAuth, privateSession, requirePermissio
 
 // Hard-delete (purge) — super_admin only. Permanently removes the row and all
 // child rows. Use only when retention is no longer required.
-router.post("/applications/:id/purge", requireAuth, requireRole("super_admin"), async (req, res): Promise<void> => {
+router.post("/applications/:id/purge", crmAction("applications.delete"), requireAuth, requireRole("super_admin"), async (req, res): Promise<void> => {
   const id = positiveApplicationCommandId(req.params.id);
   if (!id || id > 2147483647) { res.status(400).json({ error: "Invalid id" }); return; }
   const purged = await db.transaction(async (tx) => {
@@ -2518,7 +2519,7 @@ async function lockNoteApplication(tx: DbTx, req: Request, id: number, required 
   return app;
 }
 
-router.get("/applications/:id/notes", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("applications"), async (req, res): Promise<void> => {
+router.get("/applications/:id/notes", crmAction("applications.view"), requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("applications"), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   const { page = "1", limit = "50", internal } = req.query as Record<string, string>;
   const pageNum = Math.max(1, parseInt(page, 10));
@@ -2560,7 +2561,7 @@ router.get("/applications/:id/notes", requireAuth, requireRole(...STAFF_ROLES, .
   res.json(notes);
 });
 
-router.post("/applications/:id/notes", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("applications"), async (req, res): Promise<void> => {
+router.post("/applications/:id/notes", crmAction("applications.edit", "applications.change_stage", "applications.change_student_app_stage"), requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("applications"), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   const { content, isInternal } = req.body ?? {};
   if (!Number.isSafeInteger(id) || id <= 0 || id > 2147483647 || String(id) !== req.params.id) {
@@ -2614,7 +2615,7 @@ router.post("/applications/:id/notes", requireAuth, requireRole(...STAFF_ROLES, 
   res.status(201).json({ ...note, authorName: `${req.user!.firstName || ""} ${req.user!.lastName || ""}`.trim() });
 });
 
-router.patch("/applications/:id/origin", requireAuth, requireRole("super_admin", "admin"), async (req, res): Promise<void> => {
+router.patch("/applications/:id/origin", crmAction("applications.edit", "applications.change_stage", "applications.change_student_app_stage"), requireAuth, requireRole("super_admin", "admin"), async (req, res): Promise<void> => {
   const id = positiveApplicationCommandId(req.params.id);
   if (!id || id > 2147483647) { res.status(400).json({ error: "Invalid id" }); return; }
   const { originType, originEntityType, originEntityId, originDisplayName } = req.body ?? {};
@@ -2642,11 +2643,11 @@ router.patch("/applications/:id/origin", requireAuth, requireRole("super_admin",
 // Historical bulk rejection must never convert grade scales or reject an
 // existing case because new catalogue information is absent. Explicit IDs only;
 // preview is advisory and cannot alter pipeline/finance/evidence state.
-router.post("/applications/reject-unqualified", requireAuth, requireRole("super_admin"), async (_req, res): Promise<void> => {
+router.post("/applications/reject-unqualified", crmAction("applications.edit", "applications.change_stage", "applications.change_student_app_stage"), requireAuth, requireRole("super_admin"), async (_req, res): Promise<void> => {
   res.status(409).json({code: "ELIGIBILITY_PREVIEW_REQUIRED", error: "Automatic academic rejection is unavailable. Review the selected applications first.", previewPath: "/api/applications/eligibility-preview", authorizationEffect: "NONE"});
 });
 
-router.post("/applications/eligibility-preview", requireAuth, requireRole("super_admin"), async (req, res): Promise<void> => {
+router.post("/applications/eligibility-preview", crmAction("applications.view"), requireAuth, requireRole("super_admin"), async (req, res): Promise<void> => {
   const raw = req.body?.applicationIds;
   if (!Array.isArray(raw) || raw.length < 1 || raw.length > 50 || raw.some(value => !positiveApplicationCommandId(value))) {
     res.status(400).json({error: "Select between 1 and 50 application IDs."}); return;

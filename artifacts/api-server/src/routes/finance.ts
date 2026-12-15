@@ -1,3 +1,4 @@
+import { crmAction } from "../lib/auth";
 import { financeAgency, financeBranch, ledgerScope, newLedgerScope, transactionScope, type FinanceActor } from "../lib/financeBranchScope";
 import { enqueueLegacyNotification } from "../lib/legacyNotificationOutbox";
 import { writeAuditInTransaction } from "../lib/transactionAudit";
@@ -2512,7 +2513,7 @@ const serviceFeeAmounts = {
   secondInstallmentPaidAt: feeHistory.secondInstallmentPaidAt,
 };
 
-router.get("/agent/finance-summary", requireAuth, requireRole(...AGENT_ROLES), privateSession, requireAgentStaffPermission("commissions"), async (req, res): Promise<void> => {
+router.get("/agent/finance-summary", crmAction("agency.commissions"), requireAuth, requireRole(...AGENT_ROLES), privateSession, requireAgentStaffPermission("commissions"), async (req, res): Promise<void> => {
   const userId = req.user!.id;
   const userRole = req.user!.role;
   const agent = await getAgentRecord(userId, userRole);
@@ -2544,7 +2545,7 @@ router.get("/agent/finance-summary", requireAuth, requireRole(...AGENT_ROLES), p
   });
 });
 
-router.get("/agent/commissions", requireAuth, requireRole(...AGENT_ROLES), privateSession, requireAgentStaffPermission("commissions"), async (req, res): Promise<void> => {
+router.get("/agent/commissions", crmAction("agency.commissions"), requireAuth, requireRole(...AGENT_ROLES), privateSession, requireAgentStaffPermission("commissions"), async (req, res): Promise<void> => {
   const userId = req.user!.id;
   const userRole = req.user!.role;
   const agent = await getAgentRecord(userId, userRole);
@@ -2582,7 +2583,7 @@ router.get("/agent/commissions", requireAuth, requireRole(...AGENT_ROLES), priva
   res.json({ data, isSubAgent, byCurrency, meta: { total: Number(count), page: pageNum, limit: limitNum, totalPages: Math.ceil(Number(count) / limitNum) } });
 });
 
-router.get("/agent/service-fees", requireAuth, requireRole(...AGENT_ROLES), privateSession, requireAgentStaffPermission("commissions"), async (req, res): Promise<void> => {
+router.get("/agent/service-fees", crmAction("agency.commissions"), requireAuth, requireRole(...AGENT_ROLES), privateSession, requireAgentStaffPermission("commissions"), async (req, res): Promise<void> => {
   const userId = req.user!.id;
   const userRole = req.user!.role;
   const agent = await getAgentRecord(userId, userRole);

@@ -134,7 +134,8 @@ export interface ReconcileLinked {
 export interface ReconcileUnmatched {
   universityKey: string;
   universityName: string;
-  reason: "aggregator" | "no_match" | "ambiguous";
+  reason: "aggregator" | "no_match" | "ambiguous" | "approval_required";
+  suggestion?: { id: number; name: string };
 }
 
 export interface ReconcileStale {
@@ -259,8 +260,8 @@ async function reconcile(tx: AuditTransaction, context: {request: Request; force
     const isAggregator =
       row.isMultiPortal || AGGREGATOR_KEYS.has(row.universityKey);
 
-    // --- Already-linked rows: verify, never auto-overwrite unless force ---
-    if (row.crmUniversityId != null && !force) {
+    // Reconciliation never replaces an approved mapping, even on a forced scan.
+    if (row.crmUniversityId != null) {
       const crm = crmById.get(row.crmUniversityId);
       if (!crm) {
         result.stale.push({
@@ -388,6 +389,12 @@ async function reconcile(tx: AuditTransaction, context: {request: Request; force
       }
     }
 
+    // Aliases and token overlap are suggestions, never routing authority.
+    if (chosen && (matchVia !== "exact" || normalizeUniName(row.universityName) !== chosen.normalized)) {
+      result.unmatched.push({ universityKey: row.universityKey, universityName: row.universityName,
+        reason: "approval_required", suggestion: { id: chosen.id, name: chosen.name } });
+      continue;
+    }
     // Compare the exact mapping read above, then invalidate old partner evidence.
     if (chosen) {
       if (row.crmUniversityId === chosen.id) {

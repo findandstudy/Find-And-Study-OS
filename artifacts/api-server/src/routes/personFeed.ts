@@ -1,3 +1,4 @@
+import { crmAction } from "../lib/auth";
 import { Router } from "express";
 import { db, leadsTable, studentsTable, applicationsTable, notesTable, followUpsTable, auditLogsTable, usersTable, externalContactsTable } from "@workspace/db";
 import { and, eq, or, inArray, isNull, desc, lt, sql } from "drizzle-orm";
@@ -109,7 +110,7 @@ function buildNotesConditions(ids: PersonIds) {
   return conds;
 }
 
-router.get("/persons/feed", requireAuth, requireRole(...STAFF_ROLES, ...ADMIN_ROLES, ...AGENT_ROLES), async (req, res): Promise<void> => {
+router.get("/persons/feed", crmAction("leads.view", "students.view"), requireAuth, requireRole(...STAFF_ROLES, ...ADMIN_ROLES, ...AGENT_ROLES), async (req, res): Promise<void> => {
   const parsed = contextQuerySchema.safeParse(req.query);
   if (!parsed.success) { res.status(400).json({ error: "Invalid query params", details: parsed.error.flatten() }); return; }
 
@@ -264,7 +265,7 @@ const addNoteBodySchema = z.object({
   isInternal: z.boolean().default(false),
 });
 
-router.post("/persons/feed/notes", requireAuth, requireRole(...STAFF_ROLES, ...ADMIN_ROLES, ...AGENT_ROLES), async (req, res): Promise<void> => {
+router.post("/persons/feed/notes", crmAction("leads.edit", "students.edit"), requireAuth, requireRole(...STAFF_ROLES, ...ADMIN_ROLES, ...AGENT_ROLES), async (req, res): Promise<void> => {
   const parsed = contextQuerySchema.safeParse(req.query);
   if (!parsed.success) { res.status(400).json({ error: "Invalid query params" }); return; }
 
@@ -321,7 +322,7 @@ router.post("/persons/feed/notes", requireAuth, requireRole(...STAFF_ROLES, ...A
   });
 });
 
-router.delete("/persons/feed/notes/:noteId", requireAuth, requireRole(...STAFF_ROLES, ...ADMIN_ROLES, ...AGENT_ROLES), async (req, res): Promise<void> => {
+router.delete("/persons/feed/notes/:noteId", crmAction("leads.edit", "students.edit"), requireAuth, requireRole(...STAFF_ROLES, ...ADMIN_ROLES, ...AGENT_ROLES), async (req, res): Promise<void> => {
   const parsedQ = contextQuerySchema.safeParse(req.query);
   if (!parsedQ.success) { res.status(400).json({ error: "Invalid query params" }); return; }
 
@@ -365,7 +366,7 @@ const addFollowUpBodySchema = z.object({
   assignedToId: z.number().int().positive().optional(),
 });
 
-router.post("/persons/feed/follow-ups", requireAuth, requireRole(...STAFF_ROLES, ...ADMIN_ROLES, ...AGENT_ROLES), async (req, res): Promise<void> => {
+router.post("/persons/feed/follow-ups", crmAction("leads.edit", "students.edit"), requireAuth, requireRole(...STAFF_ROLES, ...ADMIN_ROLES, ...AGENT_ROLES), async (req, res): Promise<void> => {
   const parsedQ = contextQuerySchema.safeParse(req.query);
   if (!parsedQ.success) { res.status(400).json({ error: "Invalid query params" }); return; }
 
@@ -423,7 +424,7 @@ const patchFollowUpBodySchema = z.object({
   assignedToId: z.number().int().positive().nullable().optional(),
 });
 
-router.patch("/persons/feed/follow-ups/:fuId", requireAuth, requireRole(...STAFF_ROLES, ...ADMIN_ROLES, ...AGENT_ROLES), async (req, res): Promise<void> => {
+router.patch("/persons/feed/follow-ups/:fuId", crmAction("leads.edit", "students.edit"), requireAuth, requireRole(...STAFF_ROLES, ...ADMIN_ROLES, ...AGENT_ROLES), async (req, res): Promise<void> => {
   const parsedQ = contextQuerySchema.safeParse(req.query);
   if (!parsedQ.success) { res.status(400).json({ error: "Invalid query params" }); return; }
 
@@ -477,7 +478,7 @@ router.patch("/persons/feed/follow-ups/:fuId", requireAuth, requireRole(...STAFF
   res.json({ data: updated });
 });
 
-router.get("/persons/feed/stream", requireAuth, requireRole(...STAFF_ROLES, ...ADMIN_ROLES, ...AGENT_ROLES), async (req, res): Promise<void> => {
+router.get("/persons/feed/stream", crmAction("leads.view", "students.view"), requireAuth, requireRole(...STAFF_ROLES, ...ADMIN_ROLES, ...AGENT_ROLES), async (req, res): Promise<void> => {
   const parsed = contextQuerySchema.safeParse(req.query);
   if (!parsed.success) { res.status(400).json({ error: "Invalid query params" }); return; }
 

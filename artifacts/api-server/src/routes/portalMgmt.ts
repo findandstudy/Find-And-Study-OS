@@ -1,3 +1,4 @@
+import { crmAction } from "../lib/auth";
 import { portalSettingsRead, portalSettingsWrite } from "../lib/portalAccess";
 /**
  * portalMgmt.ts — Portal Otomasyon Yönetim Route'ları
@@ -51,7 +52,7 @@ import { getValidated, validate } from "../middlewares/validate";
 import { batchPortalCredentialKeys } from "../lib/portalCreds";
 import { setPortalCredentials, lockPortalCredentialScope, PortalCredentialConflict } from "../lib/portalCredentials.js";
 import { queuePortalCommand, portalSettingsTransaction } from "../lib/portalManagementCommands";
-import { handleWriteAuthorityError } from "../lib/writeAuthority";
+import { handleWriteAuthorityError, WriteAuthorityChanged } from "../lib/writeAuthority";
 import { isEncrypted } from "../lib/encryption";
 import { buildPortalTriggerStageSnapshot } from "../lib/portalTriggerStagePolicy.js";
 import { loadPortalPartnerOnboardingSnapshot } from "../lib/portalPartnerOnboarding.js";
@@ -222,6 +223,7 @@ async function quarantinePortalPartnerRoutingWorkTx(
 // ---------------------------------------------------------------------------
 router.get(
   "/portal-automation/settings",
+  crmAction("settings.view"),
   requireAuth, ...portalSettingsRead,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   async (_req, res): Promise<void> => {
@@ -262,6 +264,7 @@ router.get(
 // ---------------------------------------------------------------------------
 router.get(
   "/portal-automation/stage-options",
+  crmAction("settings.view"),
   requireAuth, ...portalSettingsRead,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   async (_req, res): Promise<void> => {
@@ -298,6 +301,7 @@ router.get(
 // ---------------------------------------------------------------------------
 router.get(
   "/portal-automation/onboarding-readiness",
+  crmAction("settings.view"),
   requireAuth, ...portalSettingsRead,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   async (_req, res): Promise<void> => {
@@ -325,6 +329,7 @@ type PutSettingsSchemas = { body: typeof putSettingsBodySchema };
 
 router.put(
   "/portal-automation/settings",
+  crmAction("settings.edit"),
   requireAuth, ...portalSettingsWrite,
   requireRole(...ADMIN_ROLES),
   validate({ body: putSettingsBodySchema }),
@@ -475,6 +480,7 @@ function safePortalUrl(value: unknown): string | null {
 
 router.get(
   "/portal-universities",
+  crmAction("settings.view"),
   requireAuth, ...portalSettingsRead,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   validate({ query: listUniversitiesQuerySchema }),
@@ -498,6 +504,7 @@ router.get(
       conditions.push(
         or(
           ilike(portalUniversitiesTable.universityName, pattern),
+          sql`EXISTS (SELECT 1 FROM ${universitiesTable} WHERE ${universitiesTable.id} = ${portalUniversitiesTable.crmUniversityId} AND ${universitiesTable.isActive} AND ${universitiesTable.name} ILIKE ${pattern})`,
           ilike(portalUniversitiesTable.universityKey, pattern),
           ilike(portalUniversitiesTable.adapterKey, pattern),
         ),
@@ -568,7 +575,7 @@ router.get(
             eq(programsTable.isActive, true),
           ),
         )
-        .where(inArray(universitiesTable.id, crmIds))
+        .where(and(inArray(universitiesTable.id, crmIds), eq(universitiesTable.isActive, true)))
         .groupBy(universitiesTable.id, universitiesTable.name);
       for (const i of info) {
         crmInfo.set(i.id, { name: i.name, programCount: Number(i.programCount) || 0 });
@@ -610,6 +617,8 @@ router.get(
         : null;
       return {
         ...row,
+        portalAlias: row.universityName,
+        universityName: crm?.name ?? row.universityName,
         portalUrl: adapterUrls.get(row.adapterKey) ?? null,
         hasCredentials,
         crmUniversityName: crm?.name ?? null,
@@ -635,23 +644,33 @@ router.get(
 // ---------------------------------------------------------------------------
 // POST /portal-universities
 // ---------------------------------------------------------------------------
+async function lockPortalCatalogChoice(tx: Parameters<Parameters<typeof portalSettingsTransaction>[1]>[0], catalogId: number, editingId?: number) {
+  const [catalog] = await tx.select({ name: universitiesTable.name }).from(universitiesTable)
+    .where(and(eq(universitiesTable.id, catalogId), eq(universitiesTable.isActive, true))).for("update");
+  if (!catalog) throw new WriteAuthorityChanged();
+  const [duplicate] = await tx.select({ id: portalUniversitiesTable.id }).from(portalUniversitiesTable)
+    .where(and(isNull(portalUniversitiesTable.deletedAt), eq(portalUniversitiesTable.crmUniversityId, catalogId),
+      editingId ? sql`${portalUniversitiesTable.id} <> ${editingId}` : undefined)).limit(1);
+  return duplicate ? null : catalog;
+}
+
 const createUniversityBodySchema = z.object({
   universityKey:    z.string().min(1).regex(/^[a-z0-9_-]+$/, "Only lowercase letters, digits, underscores and hyphens").refine((k) => k !== GENERAL_MAPPING_KEY, `'${GENERAL_MAPPING_KEY}' is reserved for the General mapping tier`),
-  universityName:   z.string().min(1),
   // Normally omitted: the canonical resolver selects the adapter from the
   // university name. Kept optional for backwards-compatible operational API
   // clients that intentionally pin a specific registered adapter.
   adapterKey:       z.string().min(1).optional(),
-  crmUniversityId:  z.coerce.number().int().positive().optional(),
+  crmUniversityId:  z.number().int().positive().max(2147483647),
   // New partners always start inert. Activation is a separate readiness-bound
   // operation so a stale client cannot skip credentials/catalog checks.
   isActive:         z.literal(false).optional(),
   defaults:         z.record(z.string(), z.unknown()).optional(),
-});
+}).strict();
 type CreateUniSchemas = { body: typeof createUniversityBodySchema };
 
 router.post(
   "/portal-universities",
+  crmAction("settings.edit"),
   requireAuth, ...portalSettingsWrite,
   requireRole(...ADMIN_ROLES),
   validate({ body: createUniversityBodySchema }),
@@ -674,28 +693,34 @@ router.post(
       return;
     }
 
+    const [catalog] = await db.select({ name: universitiesTable.name }).from(universitiesTable)
+      .where(and(eq(universitiesTable.id, body.crmUniversityId), eq(universitiesTable.isActive, true)));
+    if (!catalog) { res.status(422).json({ error: "ACTIVE_CATALOG_UNIVERSITY_REQUIRED" }); return; }
     const adapter = body.adapterKey
       ? await resolveAdapterByKey(body.adapterKey)
-      : await resolveAdapterForUniversity(body.universityName);
+      : await resolveAdapterForUniversity(catalog.name);
 
     if (!adapter) {
       res.status(422).json({
         error: body.adapterKey ? "ADAPTER_NOT_FOUND" : "NO_MATCHING_ADAPTER",
         message: body.adapterKey
           ? `Registered adapter '${body.adapterKey}' was not found.`
-          : `No registered adapter matches '${body.universityName}'. Create or register the adapter first.`,
+          : `No registered adapter matches '${catalog.name}'. Create or register the adapter first.`,
       });
       return;
     }
 
     const row = await portalSettingsTransaction(req, async (tx) => {
+      const locked = await lockPortalCatalogChoice(tx, body.crmUniversityId);
+      if (!locked) return null;
+      if (locked.name !== catalog.name) throw new WriteAuthorityChanged();
       const [created] = await tx
         .insert(portalUniversitiesTable)
         .values({
           universityKey:   body.universityKey,
-          universityName:  body.universityName,
+          universityName:  locked.name,
           adapterKey:      adapter.key,
-          crmUniversityId: body.crmUniversityId ?? null,
+          crmUniversityId: body.crmUniversityId,
           // A newly discovered portal must complete credentials, login testing
           // and program mapping before it participates in routing.
           isActive:        false,
@@ -706,12 +731,13 @@ router.post(
         userId: user.id,
         action: "create_portal_university",
         resourceId: created.id,
-        changes: { universityKey: created.universityKey, adapterKey: created.adapterKey },
+        changes: { universityKey: created.universityKey, adapterKey: created.adapterKey, crmUniversityId: created.crmUniversityId },
         ipAddress: req.ip,
       });
       return created;
     });
 
+    if (!row) { res.status(409).json({ error: 'DUPLICATE_CATALOG_LINK' }); return; }
     res.status(201).json({
       ...row,
       portalUrl: safePortalUrl(adapter.portalUrl),
@@ -729,6 +755,7 @@ type ToggleAutoProcessSchemas = { params: typeof idParamsSchema; body: typeof to
 
 router.patch(
   "/portal-universities/:id/auto-process",
+  crmAction("settings.edit"),
   requireAuth, ...portalSettingsWrite,
   requireRole(...ADMIN_ROLES),
   validate({ params: idParamsSchema, body: toggleAutoProcessBodySchema }),
@@ -807,6 +834,7 @@ type ToggleFanOutModeSchemas = { params: typeof idParamsSchema; body: typeof tog
 
 router.patch(
   "/portal-universities/:id/fan-out-mode",
+  crmAction("settings.edit"),
   requireAuth, ...portalSettingsWrite,
   requireRole(...ADMIN_ROLES),
   validate({ params: idParamsSchema, body: toggleFanOutModeBodySchema }),
@@ -874,6 +902,7 @@ type ToggleSchemas = { params: typeof idParamsSchema; body: typeof toggleActiveB
 
 router.patch(
   "/portal-universities/:id/active",
+  crmAction("settings.edit"),
   requireAuth, ...portalSettingsWrite,
   requireRole(...ADMIN_ROLES),
   validate({ params: idParamsSchema, body: toggleActiveBodySchema }),
@@ -938,9 +967,10 @@ router.patch(
 // ---------------------------------------------------------------------------
 const updateUniversityBodySchema = z.object({
   universityKey:   z.string().min(1).regex(/^[a-z0-9_-]+$/).refine((k) => k !== GENERAL_MAPPING_KEY, `'${GENERAL_MAPPING_KEY}' is reserved for the General mapping tier`).optional(),
-  universityName:  z.string().min(1).optional(),
+  expectedGeneration: z.number().int().nonnegative().optional(),
+  approveLink: z.literal(true).optional(),
   adapterKey:      z.string().min(1).optional(),
-  crmUniversityId: z.coerce.number().int().positive().nullable().optional(),
+  crmUniversityId: z.number().int().positive().max(2147483647).optional(),
   defaults:        z.record(z.string(), z.unknown()).nullable().optional(),
   isMultiPortal:   z.boolean().optional(),
   fanOutMode:      z.enum(["off", "manual", "auto"]).nullable().optional(),
@@ -949,6 +979,7 @@ type UpdateUniSchemas = { params: typeof idParamsSchema; body: typeof updateUniv
 
 router.patch(
   "/portal-universities/:id",
+  crmAction("settings.edit"),
   requireAuth, ...portalSettingsWrite,
   requireRole(...ADMIN_ROLES),
   validate({ params: idParamsSchema, body: updateUniversityBodySchema }),
@@ -990,7 +1021,14 @@ router.patch(
       updatedAt: new Date(),
     };
     if (body.universityKey   !== undefined) patch.universityKey   = body.universityKey;
-    if (body.universityName  !== undefined) patch.universityName  = body.universityName;
+    if (body.crmUniversityId !== undefined) {
+      if (user.role !== "super_admin" || req.impersonatedSession || !body.approveLink) {
+        res.status(403).json({ error: "CATALOG_LINK_APPROVAL_REQUIRED" }); return;
+      }
+      if (row.isMultiPortal || body.isMultiPortal || body.expectedGeneration !== row.verificationGeneration) {
+        res.status(409).json({ error: "INVALID_OR_STALE_CATALOG_LINK" }); return;
+      }
+    }
     if (body.adapterKey      !== undefined) patch.adapterKey      = body.adapterKey;
     if ("crmUniversityId" in body)          patch.crmUniversityId = body.crmUniversityId ?? null;
     if ("defaults"        in body)          patch.defaults        = body.defaults ?? null;
@@ -1002,7 +1040,6 @@ router.patch(
     const disabledMultiPortal = body.isMultiPortal === false;
     const routingChanged =
       keyRenamed ||
-      (body.universityName !== undefined && body.universityName !== row.universityName) ||
       (body.adapterKey !== undefined && body.adapterKey !== row.adapterKey) ||
       ("crmUniversityId" in body && body.crmUniversityId !== row.crmUniversityId) ||
       "defaults" in body ||
@@ -1032,6 +1069,11 @@ router.patch(
     let updated;
     try {
       updated = await portalSettingsTransaction(req, async (tx) => {
+        if (body.crmUniversityId !== undefined && !await lockPortalCatalogChoice(tx, body.crmUniversityId, id)) return null;
+        const [live] = await tx.select({ id: portalUniversitiesTable.id }).from(portalUniversitiesTable)
+          .where(and(eq(portalUniversitiesTable.id, id), isNull(portalUniversitiesTable.deletedAt),
+            eq(portalUniversitiesTable.verificationGeneration, row.verificationGeneration))).for("update");
+        if (!live) throw new WriteAuthorityChanged();
         if (routingChanged) {
           safetyReset = await quarantinePortalPartnerRoutingWorkTx(
             tx,
@@ -1080,12 +1122,13 @@ router.patch(
           userId: user.id,
           action: "update_portal_university",
           resourceId: id,
-          changes: { ...body, safetyReset },
+          changes: { ...body, previousCrmUniversityId: row.crmUniversityId, safetyReset },
           ipAddress: req.ip,
         });
 
         return u;
       });
+      if (!updated) { res.status(409).json({ error: "DUPLICATE_CATALOG_LINK" }); return; }
     } catch (error) {
       if (error instanceof PortalPartnerRoutingInFlightError) {
         res.status(409).json({
@@ -1107,6 +1150,7 @@ router.patch(
 // ---------------------------------------------------------------------------
 router.delete(
   "/portal-universities/:id",
+  crmAction("settings.edit"),
   requireAuth, ...portalSettingsWrite,
   requireRole(...ADMIN_ROLES),
   validate({ params: idParamsSchema }),
@@ -1159,6 +1203,7 @@ type BulkActiveSchemas = { body: typeof bulkActiveBodySchema };
 
 router.post(
   "/portal-universities/bulk-active",
+  crmAction("settings.edit"),
   requireAuth, ...portalSettingsWrite,
   requireRole(...ADMIN_ROLES),
   validate({ body: bulkActiveBodySchema }),
@@ -1219,6 +1264,7 @@ type BulkAutoProcessSchemas = { body: typeof bulkAutoProcessBodySchema };
 
 router.post(
   "/portal-universities/bulk-auto-process",
+  crmAction("settings.edit"),
   requireAuth, ...portalSettingsWrite,
   requireRole(...ADMIN_ROLES),
   validate({ body: bulkAutoProcessBodySchema }),
@@ -1280,6 +1326,7 @@ type BulkUniIdsSchemas = { body: typeof bulkUniIdsBodySchema };
 
 router.post(
   "/portal-universities/bulk-delete",
+  crmAction("settings.edit"),
   requireAuth, ...portalSettingsWrite,
   requireRole(...ADMIN_ROLES),
   validate({ body: bulkUniIdsBodySchema }),
@@ -1330,6 +1377,7 @@ type TestLoginSchemas = { params: typeof idParamsSchema; body: typeof testLoginB
 // ---------------------------------------------------------------------------
 router.post(
   "/portal-universities/:id/test-login",
+  crmAction("settings.edit"),
   requireAuth, ...portalSettingsWrite,
   requireRole(...ADMIN_ROLES),
   validate({ params: idParamsSchema, body: testLoginBodySchema }),
@@ -1381,6 +1429,7 @@ router.post(
 // page content are intentionally absent from the response.
 router.get(
   "/portal-worker-jobs/:id",
+  crmAction("settings.view"),
   requireAuth, ...portalSettingsRead,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   validate({ params: idParamsSchema }),
@@ -1426,6 +1475,7 @@ type UniKeySchemas = { params: typeof uniKeyParamsSchema };
 // ---------------------------------------------------------------------------
 router.get(
   "/portal-program-mapping/:universityKey",
+  crmAction("settings.view"),
   requireAuth, ...portalSettingsRead,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   validate({ params: uniKeyParamsSchema }),
@@ -1473,6 +1523,7 @@ type PutMappingSchemas = { params: typeof uniKeyParamsSchema; body: typeof putMa
 
 router.put(
   "/portal-program-mapping/:universityKey",
+  crmAction("settings.edit"),
   requireAuth, ...portalSettingsWrite,
   requireRole(...ADMIN_ROLES),
   validate({ params: uniKeyParamsSchema, body: putMappingBodySchema }),
@@ -1569,6 +1620,7 @@ router.put(
 // ---------------------------------------------------------------------------
 router.post(
   "/portal-program-mapping/migrate-ids-to-names",
+  crmAction("settings.edit"),
   requireAuth, ...portalSettingsWrite,
   requireRole(...ADMIN_ROLES),
   async (req, res): Promise<void> => {
@@ -1661,6 +1713,7 @@ router.post(
 // ---------------------------------------------------------------------------
 router.get(
   "/portal-adapters",
+  crmAction("settings.view"),
   requireAuth, ...portalSettingsRead,
   requireRole(...STAFF_ROLES, ...ADMIN_ROLES),
   async (_req, res): Promise<void> => {
@@ -1724,6 +1777,7 @@ type CreateAdapterSchemas = { body: typeof createAdapterBodySchema };
 
 router.post(
   "/portal-adapters",
+  crmAction("settings.edit"),
   requireAuth, ...portalSettingsWrite,
   requireRole(...ADMIN_ROLES),
   validate({ body: createAdapterBodySchema }),
@@ -1792,6 +1846,7 @@ type UpdateAdapterSchemas = { params: typeof idParamsSchema; body: typeof update
 
 router.patch(
   "/portal-adapters/:id",
+  crmAction("settings.edit"),
   requireAuth, ...portalSettingsWrite,
   requireRole(...ADMIN_ROLES),
   validate({ params: idParamsSchema, body: updateAdapterBodySchema }),
@@ -1851,6 +1906,7 @@ router.patch(
 // ---------------------------------------------------------------------------
 router.delete(
   "/portal-adapters/:id",
+  crmAction("settings.edit"),
   requireAuth, ...portalSettingsWrite,
   requireRole(...ADMIN_ROLES),
   validate({ params: idParamsSchema }),
@@ -1921,6 +1977,7 @@ type CredentialsBodySchemas = { body: typeof credentialsBodySchema };
 // ---------------------------------------------------------------------------
 router.put(
   "/portal-universities/:portalKey/credentials",
+  crmAction("settings.edit"),
   requireAuth, ...portalSettingsWrite,
   requireRole(...ADMIN_ROLES),
   validate({ params: portalKeyParamsSchema, body: credentialsBodySchema }),
@@ -1996,6 +2053,7 @@ router.put(
 // ---------------------------------------------------------------------------
 router.delete(
   "/portal-universities/:portalKey/credentials",
+  crmAction("settings.edit"),
   requireAuth, ...portalSettingsWrite,
   requireRole(...ADMIN_ROLES),
   validate({ params: portalKeyParamsSchema }),

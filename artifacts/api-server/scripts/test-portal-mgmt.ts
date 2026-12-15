@@ -23,6 +23,7 @@ import express, { type Express } from "express";
 import { and, eq, isNull } from "drizzle-orm";
 import {
   db,
+  universitiesTable,
   portalAutomationSettingsTable,
   portalUniversitiesTable,
   pipelineStagesTable,
@@ -36,6 +37,7 @@ const cleanupUniIds:      number[] = [];
 const cleanupPipelineStageIds: number[] = [];
 let   savedSettingsId:    number | null = null;
 let   savedSettingsRow:   Record<string, unknown> | null = null;
+let catalogId: number;
 let session: Awaited<ReturnType<typeof fixtureSession>>;
 
 // ---------------------------------------------------------------------------
@@ -48,6 +50,10 @@ const TEST_STAGE_TWO = `tau_submit_${RUN}`;
 
 before(async () => {
   session = await fixtureSession();
+  const [catalog] = await db.insert(universitiesTable).values({
+    name: `Haliç University ${RUN}`, country: "Turkey", isActive: true,
+  }).returning();
+  catalogId = catalog.id;
 
   const stages = await db.insert(pipelineStagesTable).values([
     { entityType: "application", key: TEST_STAGE_ONE, label: "Ready", sortOrder: 90_010 },
@@ -89,6 +95,7 @@ after(async () => {
       .catch(() => {});
   }
 
+  if (catalogId) await db.update(universitiesTable).set({ isActive: false }).where(eq(universitiesTable.id, catalogId));
   for (const id of cleanupPipelineStageIds) {
     await db.delete(pipelineStagesTable).where(eq(pipelineStagesTable.id, id)).catch(() => {});
   }
@@ -268,7 +275,7 @@ test("TAU3: POST /portal-universities creates a new university inert", async () 
   try {
     const res = await sendReq(server, "POST", "/api/portal-universities", {
       universityKey:  TEST_KEY,
-      universityName: `Haliç University ${RUN}`,
+      crmUniversityId: catalogId,
       isActive:       false,
     });
     assert.equal(res.status, 201, `Expected 201 got ${res.status}: ${JSON.stringify(res.body)}`);
@@ -281,7 +288,7 @@ test("TAU3: POST /portal-universities creates a new university inert", async () 
     // Duplicate key should be 409
     const dup = await sendReq(server, "POST", "/api/portal-universities", {
       universityKey:  TEST_KEY,
-      universityName: "Another Name",
+      crmUniversityId: catalogId,
       adapterKey:     "some_adapter",
     });
     assert.equal(dup.status, 409);
@@ -289,7 +296,7 @@ test("TAU3: POST /portal-universities creates a new university inert", async () 
 
     const unsafe = await sendReq(server, "POST", "/api/portal-universities", {
       universityKey:  `${TEST_KEY}_unsafe`,
-      universityName: "Unsafe Active Partner",
+      crmUniversityId: catalogId,
       isActive:       true,
     });
     assert.equal(unsafe.status, 400, "New partners must not bypass onboarding activation");
@@ -393,12 +400,11 @@ test("TAU5: PATCH /portal-universities/:id updates fields", async () => {
   const server = await listen(app);
   try {
     const res = await sendReq(server, "PATCH", `/api/portal-universities/${uniId}`, {
-      universityName: `TAU Updated ${RUN}`,
       adapterKey:     `updated_adapter_${RUN}`,
       defaults:       { intake: "September" },
     });
     assert.equal(res.status, 200, `Expected 200 got ${res.status}: ${JSON.stringify(res.body)}`);
-    assert.equal(res.body.universityName, `TAU Updated ${RUN}`);
+    assert.equal(res.body.crmUniversityId, catalogId);
     assert.equal(res.body.adapterKey, `updated_adapter_${RUN}`);
     assert.deepEqual(res.body.defaults, { intake: "September" });
     assert.equal(res.body.isActive, false, "routing changes must force the partner inactive");

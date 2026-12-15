@@ -1,3 +1,4 @@
+import { crmAction } from "../lib/auth";
 import { lockIntakeActor, handleWriteAuthorityError } from "../lib/writeAuthority";
 import { intakeBranch, requireActiveBranch, requireBranchLinks } from "../lib/branchAssignment";
 import { applicantNationalityContext, courseFinderNationalityScope, NationalitySearchError } from "../lib/courseFinderNationality";
@@ -184,7 +185,7 @@ function parseNonNegativeInt(raw: string | undefined): number | null {
   return n;
 }
 
-router.get("/course-finder/applicant-context", async (req, res): Promise<void> => {
+router.get("/course-finder/applicant-context", crmAction("optional.catalog"), async (req, res): Promise<void> => {
   res.setHeader("Cache-Control", "private, no-store");
   try { res.json(await applicantNationalityContext(req)); }
   catch (error) {
@@ -193,7 +194,7 @@ router.get("/course-finder/applicant-context", async (req, res): Promise<void> =
   }
 });
 
-router.get("/course-finder", async (req, res): Promise<void> => {
+router.get("/course-finder", crmAction("optional.catalog"), async (req, res): Promise<void> => {
   const filters = parseCourseFinderFilters(req.query);
   if (!filters) { res.status(400).json({ error: "INVALID_COURSE_FINDER_FILTERS" }); return; }
   let nationalityScope: Awaited<ReturnType<typeof courseFinderNationalityScope>>;
@@ -593,7 +594,7 @@ export function buildProgramFacetConditions(
   return and(...conditions);
 }
 
-router.get("/course-finder/filters", async (req, res): Promise<void> => {
+router.get("/course-finder/filters", crmAction("optional.catalog"), async (req, res): Promise<void> => {
   const params = parseCourseFinderFilters(req.query);
   if (!params) { res.status(400).json({ error: "INVALID_COURSE_FINDER_FILTERS" }); return; }
   try { parseCourseFinderDetailContext(req.query); } catch {
@@ -714,6 +715,7 @@ router.get("/course-finder/filters", async (req, res): Promise<void> => {
 
 router.get(
   "/course-finder/public-settings",
+  crmAction("settings.view"),
   requireAuth,
   requireRole(...ADMIN_ROLES),
   async (_req, res): Promise<void> => {
@@ -740,6 +742,7 @@ router.get(
 
 router.patch(
   "/course-finder/public-settings",
+  crmAction("settings.edit"),
   requireAuth,
   requireRole(...ADMIN_ROLES),
   async (req, res): Promise<void> => {
@@ -823,7 +826,7 @@ router.patch(
   },
 );
 
-router.get("/course-finder/students", requireAuth, requireAgentStaffPermission("course_finder", "students"), async (req, res): Promise<void> => {
+router.get("/course-finder/students", crmAction("course_finder.access"), requireAuth, requireAgentStaffPermission("course_finder", "students"), async (req, res): Promise<void> => {
   const user = req.user!;
   const { search, limit = "10" } = req.query as Record<string, string>;
   const limitNum = Math.min(20, Math.max(1, parseInt(limit, 10)));
@@ -906,7 +909,7 @@ function creationConfirmation({ application, eligibilityReceipt }: CourseCreatio
   };
 }
 
-router.post("/course-finder/apply", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES, "student"), requireAgentStaffPermission("course_finder"), async (req, res): Promise<void> => {
+router.post("/course-finder/apply", crmAction("applications.create", "course_finder.access"), requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES, "student"), requireAgentStaffPermission("course_finder"), async (req, res): Promise<void> => {
   try {
   res.setHeader("Cache-Control", "private, no-store");
   const { studentId, programId: requestedProgramId, notes, uploadedDocumentIds: requestedDocumentIds } = req.body;
@@ -1355,13 +1358,13 @@ router.post("/course-finder/apply", requireAuth, requireRole(...STAFF_ROLES, ...
   }
 });
 
-router.get("/wishlists", requireAuth, async (req, res): Promise<void> => {
+router.get("/wishlists", crmAction("course_finder.access"), requireAuth, async (req, res): Promise<void> => {
   const userId = req.user!.id;
   const rows = await db.select().from(wishlistsTable).where(eq(wishlistsTable.userId, userId));
   res.json(rows.map(r => r.programId));
 });
 
-router.get("/wishlists/details", requireAuth, async (req, res): Promise<void> => {
+router.get("/wishlists/details", crmAction("course_finder.access"), requireAuth, async (req, res): Promise<void> => {
   const userId = req.user!.id;
   const rows = await db.select().from(wishlistsTable).where(eq(wishlistsTable.userId, userId));
   if (rows.length === 0) { res.json([]); return; }
@@ -1392,7 +1395,7 @@ router.get("/wishlists/details", requireAuth, async (req, res): Promise<void> =>
   res.json(programs);
 });
 
-router.post("/wishlists", requireAuth, async (req, res): Promise<void> => {
+router.post("/wishlists", crmAction("course_finder.access"), requireAuth, async (req, res): Promise<void> => {
   const userId = req.user!.id;
   const { programId } = req.body;
   if (!programId) { res.status(400).json({ error: "programId required" }); return; }
@@ -1404,7 +1407,7 @@ router.post("/wishlists", requireAuth, async (req, res): Promise<void> => {
   }
 });
 
-router.delete("/wishlists/:programId", requireAuth, async (req, res): Promise<void> => {
+router.delete("/wishlists/:programId", crmAction("course_finder.access"), requireAuth, async (req, res): Promise<void> => {
   const userId = req.user!.id;
   const programId = parseInt(String(req.params.programId), 10);
   if (isNaN(programId)) { res.status(400).json({ error: "Invalid programId" }); return; }

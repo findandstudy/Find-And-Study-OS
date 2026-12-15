@@ -29,9 +29,7 @@ export function VisaStageRuleFields({
 }) {
   const { toast } = useToast();
   const { user } = useAuth();
-  const canConfigure = ["super_admin", "admin", "manager"].includes(
-    user?.role ?? "",
-  );
+  const canConfigure = user?.role === "super_admin";
   const binding = {
     stageKey,
     ...(entityType !== "application" ? { entityType } : {}),
@@ -47,6 +45,7 @@ export function VisaStageRuleFields({
   });
   const templates = useQuery({
     queryKey: ["visa-workflow", "wa-templates"],
+    enabled: canConfigure,
     queryFn: () =>
       customFetch<
         | {
@@ -68,6 +67,7 @@ export function VisaStageRuleFields({
   });
   const senders = useQuery({
     queryKey: ["visa-workflow", "wa-senders"],
+    enabled: canConfigure,
     queryFn: () =>
       customFetch<{ accounts: Array<{ id: number; displayName: string }> }>(
         "/api/inbox/whatsapp-accounts",

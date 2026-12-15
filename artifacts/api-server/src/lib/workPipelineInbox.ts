@@ -158,7 +158,7 @@ async function writeWorkCard(
   if (!b.stages.some((s) => s.id === input.stageId))
     throw new WorkError(400, "Invalid stage");
   if (input.assigneeId !== null) {
-    await validateWorkMembers(c, [input.assigneeId]);
+    await validateWorkMembers(c, [input.assigneeId], b.branchId);
     if (
       input.assigneeId !== b.createdBy &&
       !b.memberIds.includes(input.assigneeId)

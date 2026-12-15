@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import { db, auditLogsTable } from "@workspace/db";
+import { crmRequired, crmActionAllowed } from "./crmCeiling";
 import { isScopeList } from "./apiToken";
 import { currentMemberSwitches, getEffectivePermissionSet, matchesRequestPackage } from "./permissions";
 import { diagnosticAuditFields } from "./diagnosticAudit";
@@ -27,6 +28,23 @@ function activeActor(req: Request, res: Response): req is Request & { user: NonN
     return false;
   }
   return true;
+}
+
+// The CRM rollout is pinned to its own tenant. Other installations keep their
+// existing authorization middleware until their signed packages are issued.
+// This gate is additional to object, agent-switch, token, and transaction gates.
+export function crmAction(first: string, ...others: string[]) {
+  const alternatives = [first, ...others];
+  return (req: Request, res: Response, next: NextFunction): void => {
+    if (!crmRequired()) return next();
+    if (first === "optional.catalog" && !req.user) return next();
+    if (!activeActor(req, res)) return;
+    if (!crmActionAllowed(req.user, alternatives)) {
+      res.status(403).json({ error: "Permission denied" });
+      return;
+    }
+    next();
+  };
 }
 
 export async function requireAuth(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -107,7 +125,8 @@ export function requirePermission(...required: string[]) {
     if (!activeActor(req, res)) return;
     try {
       const have = await getEffectivePermissionSet(req.user);
-      const ok = required.length > 0 && required.every(p => p.length > 0 && have.has(p));
+      const ok = required.length > 0 && required.every(p => p.length > 0 && have.has(p) &&
+        (!crmRequired() || crmActionAllowed(req.user!, [p])));
       if (!ok) {
         res.status(403).json({ error: "You do not have permission to perform this action" });
         return;

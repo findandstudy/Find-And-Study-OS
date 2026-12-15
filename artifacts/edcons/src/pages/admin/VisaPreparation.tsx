@@ -68,6 +68,7 @@ import {
   VisaRuleInventory,
   VisaPreparationPolicies,
 } from "@/components/visa-preparation/VisaWorkspaceOverview";
+import { useAuth } from "@/hooks/use-auth";
 import { VisaWorkflowPanel } from "@/components/visa-preparation/VisaWorkflowPanel";
 import { VisaAdminStudents } from "@/components/visa-preparation/VisaAdminStudents";
 import { VisaSourceMaintenance } from "@/components/visa-preparation/VisaSourceMaintenance";
@@ -245,6 +246,13 @@ function VisaReleaseActions<T>({
 }
 
 export default function VisaPreparation() {
+  const { user } = useAuth();
+  if (!user) return null;
+  if (user.role !== "super_admin") return <div className="space-y-5"><VisaAdminStudents /></div>;
+  return <VisaCatalog />;
+}
+
+function VisaCatalog() {
   const countryName = useVisaCountryNames();
   const [mainTab, setMainTab] = useState("overview");
   const [tab, setTab] = useState("routes");

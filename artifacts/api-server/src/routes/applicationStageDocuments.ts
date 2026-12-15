@@ -1,3 +1,4 @@
+import { crmAction } from "../lib/auth";
 import { validAgencyStaff } from "../lib/agencyStaff";
 import { writeAuditInTransaction } from "../lib/transactionAudit";
 import { recordApplicationNotice } from "../lib/notifications/applicationNotice";
@@ -159,7 +160,7 @@ async function scopedStageDocuments(req: Request) {
       .where(await stageScope(req)));
 }
 
-router.get("/applications/:id/stage-documents", requireAuth, requireAgentStaffPermission("documents"), staffStageGrant("documents.view"), async (req, res): Promise<void> => {
+router.get("/applications/:id/stage-documents", crmAction("documents.view"), requireAuth, requireAgentStaffPermission("documents"), staffStageGrant("documents.view"), async (req, res): Promise<void> => {
   const applicationId = recordId(req.params.id);
   if (applicationId === null) { res.status(400).json({ error: "Invalid record ID" }); return; }
   const user = req.user!;
@@ -202,7 +203,7 @@ router.get("/applications/:id/stage-documents", requireAuth, requireAgentStaffPe
   res.json(docs);
 });
 
-router.post("/applications/:id/stage-documents", requireAuth, requireAgentStaffPermission("documents"), staffStageGrant(...editGrants), async (req, res, next): Promise<void> => {
+router.post("/applications/:id/stage-documents", crmAction("documents.upload"), requireAuth, requireAgentStaffPermission("documents"), staffStageGrant(...editGrants), async (req, res, next): Promise<void> => {
   const id = String(req.params.id);
   const applicationId = Number(id);
   if (recordId(id) === null) {
@@ -420,7 +421,7 @@ router.post("/applications/:id/stage-documents", requireAuth, requireAgentStaffP
   });
 });
 
-router.patch("/applications/:id/stage-documents/:docId", requireAuth, requireAgentStaffPermission("documents"), staffStageGrant(...editGrants), async (req, res): Promise<void> => {
+router.patch("/applications/:id/stage-documents/:docId", crmAction("documents.verify", "documents.upload"), requireAuth, requireAgentStaffPermission("documents"), staffStageGrant(...editGrants), async (req, res): Promise<void> => {
   const applicationId = recordId(req.params.id);
   if (applicationId === null) { res.status(400).json({ error: "Invalid record ID" }); return; }
   const docId = recordId(req.params.docId);
@@ -484,7 +485,7 @@ router.patch("/applications/:id/stage-documents/:docId", requireAuth, requireAge
   res.json(updated);
 });
 
-router.delete("/applications/:id/stage-documents/:docId", requireAuth, requireAgentStaffPermission("documents"), staffStageGrant(...deleteGrants), async (req, res): Promise<void> => {
+router.delete("/applications/:id/stage-documents/:docId", crmAction("documents.delete"), requireAuth, requireAgentStaffPermission("documents"), staffStageGrant(...deleteGrants), async (req, res): Promise<void> => {
   const applicationId = recordId(req.params.id);
   if (applicationId === null) { res.status(400).json({ error: "Invalid record ID" }); return; }
   const docId = recordId(req.params.docId);
@@ -542,7 +543,7 @@ router.delete("/applications/:id/stage-documents/:docId", requireAuth, requireAg
   res.sendStatus(204);
 });
 
-router.get("/applications/:id/missing-doc-notes", requireAuth, requireAgentStaffPermission("documents"), staffStageGrant("documents.view"), async (req, res): Promise<void> => {
+router.get("/applications/:id/missing-doc-notes", crmAction("documents.view"), requireAuth, requireAgentStaffPermission("documents"), staffStageGrant("documents.view"), async (req, res): Promise<void> => {
   const applicationId = recordId(req.params.id);
   if (applicationId === null) { res.status(400).json({ error: "Invalid record ID" }); return; }
   const user = req.user!;
@@ -673,7 +674,7 @@ router.get("/applications/:id/missing-doc-notes", requireAuth, requireAgentStaff
   res.json([...shaped, ...derived]);
 });
 
-router.post("/applications/:id/missing-doc-notes", requireAuth, (req, res, next) => {
+router.post("/applications/:id/missing-doc-notes", crmAction("applications.edit"), requireAuth, (req, res, next) => {
   // Task #187 — block students from creating missing-doc requests on
   // their own application. The pre-existing handler only protected via
   // verifyApplicationAccess, which returns true for the student owner.
@@ -790,7 +791,7 @@ function requireStaffOrAdmin(req: any, res: any, next: any) {
   }
   next();
 }
-router.patch("/applications/:id/missing-doc-notes/:noteId", requireAuth, requireStaffOrAdmin, requireAgentStaffPermission("documents"), staffStageGrant(...editGrants), async (req, res): Promise<void> => {
+router.patch("/applications/:id/missing-doc-notes/:noteId", crmAction("applications.edit"), requireAuth, requireStaffOrAdmin, requireAgentStaffPermission("documents"), staffStageGrant(...editGrants), async (req, res): Promise<void> => {
   const applicationId = recordId(req.params.id);
   if (applicationId === null) { res.status(400).json({ error: "Invalid record ID" }); return; }
   const noteId = recordId(req.params.noteId);
@@ -836,7 +837,7 @@ router.patch("/applications/:id/missing-doc-notes/:noteId", requireAuth, require
 });
 
 // Task #187 — delete a single missing-doc request row (admin / staff).
-router.delete("/applications/:id/missing-doc-notes/:noteId", requireAuth, requireStaffOrAdmin, requireAgentStaffPermission("documents"), staffStageGrant(...deleteGrants), async (req, res): Promise<void> => {
+router.delete("/applications/:id/missing-doc-notes/:noteId", crmAction("applications.edit"), requireAuth, requireStaffOrAdmin, requireAgentStaffPermission("documents"), staffStageGrant(...deleteGrants), async (req, res): Promise<void> => {
   const applicationId = recordId(req.params.id);
   if (applicationId === null) { res.status(400).json({ error: "Invalid record ID" }); return; }
   const noteId = recordId(req.params.noteId);
@@ -870,7 +871,7 @@ router.delete("/applications/:id/missing-doc-notes/:noteId", requireAuth, requir
 // Task #167 — aggregate every stage-document across all of a student's
 // applications, with university/program/stage context. Powers the
 // "Başvuru Belgeleri" section on the student detail page.
-router.get("/students/:id/application-documents", requireAuth, requireAgentStaffPermission("students", "documents"), staffStageGrant("documents.view"), async (req, res): Promise<void> => {
+router.get("/students/:id/application-documents", crmAction("documents.view"), requireAuth, requireAgentStaffPermission("students", "documents"), staffStageGrant("documents.view"), async (req, res): Promise<void> => {
   const studentId = recordId(req.params.id);
   if (studentId === null) { res.status(400).json({ error: "Invalid record ID" }); return; }
   const access = await assertCanAccessStudent(req, studentId, "document");
@@ -916,7 +917,7 @@ router.get("/students/:id/application-documents", requireAuth, requireAgentStaff
   res.json(rows);
 });
 
-router.get("/applications/:id/stage-documents/:docId/download", requireAuth, requireAgentStaffPermission("documents"), staffStageGrant("documents.view", "documents.download"), async (req, res): Promise<void> => {
+router.get("/applications/:id/stage-documents/:docId/download", crmAction("documents.download"), requireAuth, requireAgentStaffPermission("documents"), staffStageGrant("documents.view", "documents.download"), async (req, res): Promise<void> => {
   const applicationId = recordId(req.params.id);
   if (applicationId === null) { res.status(400).json({ error: "Invalid record ID" }); return; }
   const docId = recordId(req.params.docId);

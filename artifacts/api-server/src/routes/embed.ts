@@ -1,3 +1,4 @@
+import { crmAction } from "../lib/auth";
 import { intakeBranch, requireActiveBranch } from "../lib/branchAssignment";
 import { getCurrentSeason } from "../lib/season";
 import { applicantSearchCopy } from "../lib/applicantSearchCopy";
@@ -690,7 +691,7 @@ async function widgetPartnerExtras(agentId: number | null | undefined) {
   };
 }
 
-router.get("/embed/widgets", requireAuth, requireRole(...STAFF_ROLES), async (req, res): Promise<void> => {
+router.get("/embed/widgets", crmAction("settings.view"), requireAuth, requireRole(...STAFF_ROLES), async (req, res): Promise<void> => {
   const {
     page = "1",
     limit = "20",
@@ -739,7 +740,7 @@ router.get("/embed/widgets", requireAuth, requireRole(...STAFF_ROLES), async (re
 
 // Secret-free choices for the widget editor. API keys remain inside the
 // integrations table and are never serialized to the browser.
-router.get("/embed/widgets/ai-options", requireAuth, requireRole(...ADMIN_ROLES), async (_req, res): Promise<void> => {
+router.get("/embed/widgets/ai-options", crmAction("settings.view"), requireAuth, requireRole(...ADMIN_ROLES), async (_req, res): Promise<void> => {
   const [integrations, extractors] = await Promise.all([
     db.select({
       key: integrationsTable.key,
@@ -770,7 +771,7 @@ router.get("/embed/widgets/ai-options", requireAuth, requireRole(...ADMIN_ROLES)
 // Non-numeric ids fall through to sibling string paths like
 // `/embed/widgets/template` and `/embed/widgets/export` instead of
 // failing with a misleading "Invalid ID" 400.
-router.get("/embed/widgets/:id", requireAuth, requireRole(...STAFF_ROLES), async (req, res, next): Promise<void> => {
+router.get("/embed/widgets/:id", crmAction("settings.view"), requireAuth, requireRole(...STAFF_ROLES), async (req, res, next): Promise<void> => {
   if (!/^\d+$/.test(String(req.params.id))) { next(); return; }
   const id = parseInt(String(req.params.id), 10);
   const [widget] = await db.select().from(embedWidgetsTable).where(eq(embedWidgetsTable.id, id));
@@ -778,7 +779,7 @@ router.get("/embed/widgets/:id", requireAuth, requireRole(...STAFF_ROLES), async
   res.json(sanitizeWidget(widget, req.user!.role));
 });
 
-router.get("/embed/widgets/partner-options", requireAuth, requireRole(...ADMIN_ROLES), async (_req, res): Promise<void> => {
+router.get("/embed/widgets/partner-options", crmAction("settings.view"), requireAuth, requireRole(...ADMIN_ROLES), async (_req, res): Promise<void> => {
   const rows = await db.select({
     id: agentsTable.id,
     parentAgentId: agentsTable.parentAgentId,
@@ -805,7 +806,7 @@ router.get("/embed/widgets/partner-options", requireAuth, requireRole(...ADMIN_R
   });
 });
 
-router.post("/embed/widgets", requireAuth, requireRole(...ADMIN_ROLES), async (req, res): Promise<void> => {
+router.post("/embed/widgets", crmAction("settings.edit"), requireAuth, requireRole(...ADMIN_ROLES), async (req, res): Promise<void> => {
   const { name, slug, mode, presetFilters, lockedFilters, hiddenFilters, visibleFilters, theme, allowedDomains, isActive, aiConnectionKey, aiExtractorId, aiBotId, communicationPipelineId, agentId } = req.body;
   if (!name || !slug) { res.status(400).json({ error: "name and slug are required" }); return; }
   const validMode = VALID_MODES.includes(mode) ? mode : "combined";
@@ -873,7 +874,7 @@ router.post("/embed/widgets", requireAuth, requireRole(...ADMIN_ROLES), async (r
   }
 });
 
-router.patch("/embed/widgets/:id", requireAuth, requireRole(...ADMIN_ROLES), async (req, res, next): Promise<void> => {
+router.patch("/embed/widgets/:id", crmAction("settings.edit"), requireAuth, requireRole(...ADMIN_ROLES), async (req, res, next): Promise<void> => {
   if (!/^\d+$/.test(String(req.params.id))) { next(); return; }
   const id = parseInt(String(req.params.id), 10);
   const { name, slug, mode, presetFilters, lockedFilters, hiddenFilters, visibleFilters, theme, allowedDomains, isActive, aiConnectionKey, aiExtractorId, aiBotId, communicationPipelineId, agentId } = req.body;
@@ -1041,7 +1042,7 @@ async function loadEmbedFilterCatalog(): Promise<EmbedFilterCatalog> {
   };
 }
 
-router.post("/embed/widgets/export", requireAuth, requireRole(...EMBED_ADMIN_ROLES), json({ limit: "64kb" }), async (req, res): Promise<void> => {
+router.post("/embed/widgets/export", crmAction("settings.edit"), requireAuth, requireRole(...EMBED_ADMIN_ROLES), json({ limit: "64kb" }), async (req, res): Promise<void> => {
   const { ids } = (req.body || {}) as { ids?: unknown };
   let rows;
   if (Array.isArray(ids) && ids.length > 0) {
@@ -1066,7 +1067,7 @@ router.post("/embed/widgets/export", requireAuth, requireRole(...EMBED_ADMIN_ROL
   res.send(buf);
 });
 
-router.get("/embed/widgets/template", requireAuth, requireRole(...EMBED_ADMIN_ROLES), async (req, res): Promise<void> => {
+router.get("/embed/widgets/template", crmAction("settings.view"), requireAuth, requireRole(...EMBED_ADMIN_ROLES), async (req, res): Promise<void> => {
   const catalog = await loadEmbedFilterCatalog();
   const columns = embedWidgetColumns(VALID_MODES, catalog);
   // Several diverse example rows pre-filled from the LIVE catalog so admins
@@ -1173,6 +1174,7 @@ router.get("/embed/widgets/template", requireAuth, requireRole(...EMBED_ADMIN_RO
 
 router.post(
   "/embed/widgets/import",
+  crmAction("settings.edit"),
   requireAuth,
   requireRole(...EMBED_ADMIN_ROLES),
   express.raw({ type: XLSX_CONTENT_TYPE, limit: "2mb" }),
@@ -1240,7 +1242,7 @@ router.post(
   },
 );
 
-router.delete("/embed/widgets/:id", requireAuth, requireRole(...ADMIN_ROLES), async (req, res, next): Promise<void> => {
+router.delete("/embed/widgets/:id", crmAction("settings.edit"), requireAuth, requireRole(...ADMIN_ROLES), async (req, res, next): Promise<void> => {
   if (!/^\d+$/.test(String(req.params.id))) { next(); return; }
   const id = parseInt(String(req.params.id), 10);
   await db.transaction(async (tx) => {
@@ -1255,7 +1257,7 @@ router.delete("/embed/widgets/:id", requireAuth, requireRole(...ADMIN_ROLES), as
 // Partners hold the embedApiKey on their backend server — it is NEVER placed
 // in HTML.  Use this endpoint to issue a new key when a key may be compromised.
 // The old key is immediately invalidated.
-router.post("/embed/widgets/:id/rotate-key", requireAuth, requireRole(...ADMIN_ROLES), async (req, res, next): Promise<void> => {
+router.post("/embed/widgets/:id/rotate-key", crmAction("settings.edit"), requireAuth, requireRole(...ADMIN_ROLES), async (req, res, next): Promise<void> => {
   if (!/^\d+$/.test(String(req.params.id))) { next(); return; }
   const id = parseInt(String(req.params.id), 10);
   const [widget] = await db.select().from(embedWidgetsTable).where(eq(embedWidgetsTable.id, id));
@@ -1279,7 +1281,7 @@ router.post("/embed/widgets/:id/rotate-key", requireAuth, requireRole(...ADMIN_R
   res.json({ embedApiKey: updated.embedApiKey });
 });
 
-router.get("/embed/widgets/:id/submissions", requireAuth, requireRole(...STAFF_ROLES), async (req, res, next): Promise<void> => {
+router.get("/embed/widgets/:id/submissions", crmAction("settings.view"), requireAuth, requireRole(...STAFF_ROLES), async (req, res, next): Promise<void> => {
   if (!/^\d+$/.test(String(req.params.id))) { next(); return; }
   const widgetId = parseInt(String(req.params.id), 10);
   const { page = "1", limit = "20" } = req.query as Record<string, string>;
@@ -1294,7 +1296,7 @@ router.get("/embed/widgets/:id/submissions", requireAuth, requireRole(...STAFF_R
   res.json({ data: rows, meta: { total: Number(count), page: pageNum, limit: limitNum, totalPages: Math.ceil(Number(count) / limitNum) } });
 });
 
-router.get("/embed/submissions", requireAuth, requireRole(...STAFF_ROLES), async (req, res): Promise<void> => {
+router.get("/embed/submissions", crmAction("settings.view"), requireAuth, requireRole(...STAFF_ROLES), async (req, res): Promise<void> => {
   const { page = "1", limit = "20", widgetId } = req.query as Record<string, string>;
   const pageNum = Math.max(1, parseInt(page, 10));
   const limitNum = Math.min(100, Math.max(1, parseInt(limit, 10)));
@@ -3235,7 +3237,7 @@ router.post(
   },
 );
 
-router.get("/embed/widgets/:id/preview", requireAuth, requireRole(...STAFF_ROLES), async (req, res): Promise<void> => {
+router.get("/embed/widgets/:id/preview", crmAction("settings.view"), requireAuth, requireRole(...STAFF_ROLES), async (req, res): Promise<void> => {
   if (!await hasEmbedPreviewSession(req)) { res.status(403).send("Widget preview requires a staff session"); return; }
   const id = Number(req.params.id);
   if (!Number.isSafeInteger(id) || id < 1) { res.status(404).send("Widget not found"); return; }

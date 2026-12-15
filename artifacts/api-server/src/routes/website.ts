@@ -1,3 +1,4 @@
+import { crmAction } from "../lib/auth";
 import { reserveDirectWebsiteBudget } from "../lib/websiteTranslationQueue";
 import { WriteAuthorityChanged } from "../lib/writeAuthority";
 import { lockWebsiteAdmin } from "../lib/websiteTranslationAuthority";
@@ -133,13 +134,13 @@ async function readWebsiteAiUsage(days = 30) {
   return { requests, estimatedTokens, succeeded, failed, since: since.toISOString() };
 }
 
-router.get("/website/ai/content-settings", ...adminOnly, async (_req, res) => {
+router.get("/website/ai/content-settings", crmAction("catalog.view"), ...adminOnly, async (_req, res) => {
   res.setHeader("Cache-Control", "private, no-store");
   try { res.json({ settings: await loadWebsiteAiSettings(), usage: await readWebsiteAiUsage(30) }); }
   catch { res.status(503).json({ error: "AI content settings are temporarily unavailable" }); }
 });
 
-router.put("/website/ai/content-settings", ...adminOnly, async (req, res) => {
+router.put("/website/ai/content-settings", crmAction("catalog.edit"), ...adminOnly, async (req, res) => {
   try {
     if (!(await requireDirectSuperAdmin(req, res))) return;
     const settings = parseWebsiteAiSettings(req.body);
@@ -232,7 +233,7 @@ function buildPagePublicationPreflight(
   };
 }
 
-router.get("/website/catalog-pages", ...adminOnly, async (req, res) => {
+router.get("/website/catalog-pages", crmAction("catalog.view"), ...adminOnly, async (req, res) => {
   res.setHeader("Cache-Control", "private, no-store");
   res.setHeader("X-Robots-Tag", "noindex, nofollow");
   let query: ReturnType<typeof parseCatalogInventoryQuery>;
@@ -245,7 +246,7 @@ router.get("/website/catalog-pages", ...adminOnly, async (req, res) => {
 // Rebuilds reviewable page-local drafts from the latest authoritative facts
 // and shared layout. Existing locale-owned copy always wins. Generated copy is
 // intentionally never auto-published.
-router.post("/website/catalog-pages/reapply", ...adminOnly, async (req, res) => {
+router.post("/website/catalog-pages/reapply", crmAction("catalog.edit"), ...adminOnly, async (req, res) => {
   const kind = req.body?.kind;
   const locales = req.body?.locales;
   const sourceIds = req.body?.sourceIds;
@@ -319,13 +320,13 @@ router.post("/website/catalog-pages/reapply", ...adminOnly, async (req, res) => 
   }
 });
 
-router.get("/website/detail-layouts", ...adminOnly, async (_req, res) => {
+router.get("/website/detail-layouts", crmAction("catalog.view"), ...adminOnly, async (_req, res) => {
   res.setHeader("Cache-Control", "private, no-store");
   try { res.json(await Promise.all(DETAIL_LAYOUT_KINDS.map(readDetailLayoutDraft))); }
   catch { res.status(503).json({ error: "Layout read unavailable" }); }
 });
 
-router.post("/website/detail-layouts/draft", ...adminOnly, async (req, res) => {
+router.post("/website/detail-layouts/draft", crmAction("catalog.edit"), ...adminOnly, async (req, res) => {
   try {
     const sid = getSessionId(req);
     const session = sid && !req.apiTokenAuth && !req.headers.authorization ? await getSession(sid) : null;
@@ -353,7 +354,7 @@ router.post("/website/detail-layouts/draft", ...adminOnly, async (req, res) => {
 });
 
 // Presentation-template batch only. Does not activate governed entity publication or indexing.
-router.post("/website/detail-layouts/publish", ...adminOnly, async (req, res) => {
+router.post("/website/detail-layouts/publish", crmAction("catalog.edit"), ...adminOnly, async (req, res) => {
   try {
     const sid = getSessionId(req);
     const session = sid && !req.apiTokenAuth && !req.headers.authorization ? await getSession(sid) : null;
@@ -452,7 +453,7 @@ function registerCrud(
   orderCol?: AnyPgColumn,
   onMutation?: (id: number) => void,
 ): void {
-  router.get(basePath, ...adminOnly, async (_req: Request, res: Response): Promise<void> => {
+  router.get(basePath, crmAction("catalog.view"), ...adminOnly, async (_req: Request, res: Response): Promise<void> => {
     try {
       const rows = await db.select().from(table).orderBy(orderCol ? asc(orderCol) : asc(idCol));
       res.json(rows);
@@ -462,7 +463,7 @@ function registerCrud(
     }
   });
 
-  router.get(`${basePath}/:id`, ...adminOnly, async (req: Request, res: Response): Promise<void> => {
+  router.get(`${basePath}/:id`, crmAction("catalog.view"), ...adminOnly, async (req: Request, res: Response): Promise<void> => {
     try {
       const [row] = await db.select().from(table).where(eq(idCol, Number(req.params.id)));
       if (!row) { res.status(404).json({ error: "Not found" }); return; }
@@ -473,7 +474,7 @@ function registerCrud(
     }
   });
 
-  router.post(basePath, ...adminOnly, async (req: Request, res: Response): Promise<void> => {
+  router.post(basePath, crmAction("catalog.edit"), ...adminOnly, async (req: Request, res: Response): Promise<void> => {
     try {
       const [row] = await db.insert(table).values(req.body).returning();
       if (row && onMutation) onMutation(Number((row as { id: number }).id));
@@ -484,7 +485,7 @@ function registerCrud(
     }
   });
 
-  router.put(`${basePath}/:id`, ...adminOnly, async (req: Request, res: Response): Promise<void> => {
+  router.put(`${basePath}/:id`, crmAction("catalog.edit"), ...adminOnly, async (req: Request, res: Response): Promise<void> => {
     try {
       const [row] = await db.update(table).set(req.body).where(eq(idCol, Number(req.params.id))).returning();
       if (!row) { res.status(404).json({ error: "Not found" }); return; }
@@ -496,7 +497,7 @@ function registerCrud(
     }
   });
 
-  router.delete(`${basePath}/:id`, ...adminOnly, async (req: Request, res: Response): Promise<void> => {
+  router.delete(`${basePath}/:id`, crmAction("catalog.edit"), ...adminOnly, async (req: Request, res: Response): Promise<void> => {
     try {
       const [row] = await db.delete(table).where(eq(idCol, Number(req.params.id))).returning();
       if (!row) { res.status(404).json({ error: "Not found" }); return; }
@@ -544,7 +545,7 @@ const createPageDraft: RequestHandler = async (req, res): Promise<void> => {
   }
 };
 
-router.get("/website/catalog-preview", ...adminOnly, async (req, res): Promise<void> => {
+router.get("/website/catalog-preview", crmAction("catalog.view"), ...adminOnly, async (req, res): Promise<void> => {
   res.setHeader("Cache-Control", "private, no-store");
   res.setHeader("X-Robots-Tag", "noindex, nofollow");
   let preview: ReturnType<typeof parseWebsiteCatalogPreview>;
@@ -557,7 +558,7 @@ router.get("/website/catalog-preview", ...adminOnly, async (req, res): Promise<v
   } catch { res.status(503).json({ error: "Catalogue preview is temporarily unavailable" }); }
 });
 
-router.get("/website/catalog-filters", ...adminOnly, async (req, res): Promise<void> => {
+router.get("/website/catalog-filters", crmAction("catalog.view"), ...adminOnly, async (req, res): Promise<void> => {
   res.setHeader("Cache-Control", "private, no-store");
   let parsed: ReturnType<typeof parseWebsiteCatalogPreview>;
   try {
@@ -570,7 +571,7 @@ router.get("/website/catalog-filters", ...adminOnly, async (req, res): Promise<v
     res.json(await readWebsiteCatalogFilters(parsed.config.source, parsed.locale, (parsed.config as { countryId?: number }).countryId));
   } catch { res.status(503).json({ error: "Catalogue filters are temporarily unavailable" }); }
 });
-router.post("/website/pages/drafts", ...adminOnly, createPageDraft);
+router.post("/website/pages/drafts", crmAction("catalog.edit"), ...adminOnly, createPageDraft);
 registerCrud("/website/pages", websitePagesTable, websitePagesTable.id, websitePagesTable.sortOrder, invalidatePagePublicationCaches);
 registerCrud("/website/page-versions", websitePageVersionsTable, websitePageVersionsTable.id);
 registerCrud("/website/page-blocks", websitePageBlocksTable, websitePageBlocksTable.id, websitePageBlocksTable.sortOrder);
@@ -611,7 +612,7 @@ registerCrud("/website/collections/team-members", websiteCollectionsTeamMembersT
 registerCrud("/website/collections/faqs", websiteCollectionsFaqsTable, websiteCollectionsFaqsTable.id, websiteCollectionsFaqsTable.sortOrder);
 registerCrud("/website/collections/testimonials", websiteCollectionsTestimonialsTable, websiteCollectionsTestimonialsTable.id, websiteCollectionsTestimonialsTable.sortOrder);
 
-router.get("/website/pages/:pageId/blocks", ...adminOnly, async (req: Request, res: Response): Promise<void> => {
+router.get("/website/pages/:pageId/blocks", crmAction("catalog.view"), ...adminOnly, async (req: Request, res: Response): Promise<void> => {
   try {
     const rows = await db.select().from(websitePageBlocksTable)
       .where(eq(websitePageBlocksTable.pageId, Number(req.params.pageId)))
@@ -623,7 +624,7 @@ router.get("/website/pages/:pageId/blocks", ...adminOnly, async (req: Request, r
   }
 });
 
-router.get("/website/pages/:pageId/versions", ...adminOnly, async (req: Request, res: Response): Promise<void> => {
+router.get("/website/pages/:pageId/versions", crmAction("catalog.view"), ...adminOnly, async (req: Request, res: Response): Promise<void> => {
   try {
     const rows = await db.select({
       id: websitePageVersionsTable.id,
@@ -708,7 +709,7 @@ function fieldsExportRows(
   }));
 }
 
-router.post("/website/forms/export", ...adminOnly, async (req: Request, res: Response): Promise<void> => {
+router.post("/website/forms/export", crmAction("catalog.edit"), ...adminOnly, async (req: Request, res: Response): Promise<void> => {
   try {
     const { ids } = (req.body || {}) as { ids?: unknown };
     let forms;
@@ -746,7 +747,7 @@ router.post("/website/forms/export", ...adminOnly, async (req: Request, res: Res
   }
 });
 
-router.get("/website/forms/template", ...adminOnly, async (_req: Request, res: Response): Promise<void> => {
+router.get("/website/forms/template", crmAction("catalog.view"), ...adminOnly, async (_req: Request, res: Response): Promise<void> => {
   try {
     const opts = await loadFormDropdownOptions();
     const pick = <T,>(arr: readonly T[], i: number): T | undefined => arr[i] ?? arr[0];
@@ -865,6 +866,7 @@ router.get("/website/forms/template", ...adminOnly, async (_req: Request, res: R
 
 router.post(
   "/website/forms/import",
+  crmAction("catalog.edit"),
   ...adminOnly,
   express.raw({ type: XLSX_CONTENT_TYPE, limit: "2mb" }),
   async (req: Request, res: Response): Promise<void> => {
@@ -1000,7 +1002,7 @@ router.post(
   },
 );
 
-router.get("/website/forms/:formId/fields", ...adminOnly, async (req: Request, res: Response): Promise<void> => {
+router.get("/website/forms/:formId/fields", crmAction("catalog.view"), ...adminOnly, async (req: Request, res: Response): Promise<void> => {
   try {
     const rows = await db.select().from(websiteFormFieldsTable)
       .where(eq(websiteFormFieldsTable.formId, Number(req.params.formId)))
@@ -1012,7 +1014,7 @@ router.get("/website/forms/:formId/fields", ...adminOnly, async (req: Request, r
   }
 });
 
-router.get("/website/menus/:menuId/items", ...adminOnly, async (req: Request, res: Response): Promise<void> => {
+router.get("/website/menus/:menuId/items", crmAction("catalog.view"), ...adminOnly, async (req: Request, res: Response): Promise<void> => {
   try {
     const rows = await db.select().from(websiteNavigationItemsTable)
       .where(eq(websiteNavigationItemsTable.menuId, Number(req.params.menuId)))
@@ -1024,7 +1026,7 @@ router.get("/website/menus/:menuId/items", ...adminOnly, async (req: Request, re
   }
 });
 
-router.post("/website/pages/:id/request-review", ...adminOnly, async (req: Request, res: Response): Promise<void> => {
+router.post("/website/pages/:id/request-review", crmAction("catalog.edit"), ...adminOnly, async (req: Request, res: Response): Promise<void> => {
   try {
     const pageId = Number(req.params.id);
     const expectedUpdatedAt = req.body?.expectedUpdatedAt;
@@ -1059,7 +1061,7 @@ router.post("/website/pages/:id/request-review", ...adminOnly, async (req: Reque
   }
 });
 
-router.post("/website/pages/:id/publication-preflight", ...adminOnly, async (req: Request, res: Response): Promise<void> => {
+router.post("/website/pages/:id/publication-preflight", crmAction("catalog.edit"), ...adminOnly, async (req: Request, res: Response): Promise<void> => {
   try {
     const pageId = Number(req.params.id);
     const expectedUpdatedAt = req.body?.expectedUpdatedAt;
@@ -1093,7 +1095,7 @@ router.post("/website/pages/:id/publication-preflight", ...adminOnly, async (req
   }
 });
 
-router.post("/website/pages/:id/request-changes", ...adminOnly, async (req: Request, res: Response): Promise<void> => {
+router.post("/website/pages/:id/request-changes", crmAction("catalog.edit"), ...adminOnly, async (req: Request, res: Response): Promise<void> => {
   try {
     const pageId = Number(req.params.id);
     const expectedUpdatedAt = req.body?.expectedUpdatedAt;
@@ -1132,7 +1134,7 @@ router.post("/website/pages/:id/request-changes", ...adminOnly, async (req: Requ
   }
 });
 
-router.post("/website/pages/:id/publish", ...adminOnly, async (req: Request, res: Response): Promise<void> => {
+router.post("/website/pages/:id/publish", crmAction("catalog.edit"), ...adminOnly, async (req: Request, res: Response): Promise<void> => {
   try {
     const pageId = Number(req.params.id);
     const expectedUpdatedAt = req.body?.expectedUpdatedAt;
@@ -1211,7 +1213,7 @@ router.post("/website/pages/:id/publish", ...adminOnly, async (req: Request, res
   }
 });
 
-router.post("/website/pages/:id/unpublish", ...adminOnly, async (req: Request, res: Response): Promise<void> => {
+router.post("/website/pages/:id/unpublish", crmAction("catalog.edit"), ...adminOnly, async (req: Request, res: Response): Promise<void> => {
   try {
     const [page] = await db.update(websitePagesTable)
       .set({ status: "draft", publishedAt: null })
@@ -1227,7 +1229,7 @@ router.post("/website/pages/:id/unpublish", ...adminOnly, async (req: Request, r
   }
 });
 
-router.post("/website/blog-posts/:id/publish", ...adminOnly, async (req: Request, res: Response): Promise<void> => {
+router.post("/website/blog-posts/:id/publish", crmAction("catalog.edit"), ...adminOnly, async (req: Request, res: Response): Promise<void> => {
   try {
     const [post] = await db.update(websiteBlogPostsTable)
       .set({ status: "published", publishedAt: new Date() })
@@ -1243,7 +1245,7 @@ router.post("/website/blog-posts/:id/publish", ...adminOnly, async (req: Request
   }
 });
 
-router.post("/website/blog-posts/:id/unpublish", ...adminOnly, async (req: Request, res: Response): Promise<void> => {
+router.post("/website/blog-posts/:id/unpublish", crmAction("catalog.edit"), ...adminOnly, async (req: Request, res: Response): Promise<void> => {
   try {
     const [post] = await db.update(websiteBlogPostsTable)
       .set({ status: "draft", publishedAt: null })
@@ -1259,7 +1261,7 @@ router.post("/website/blog-posts/:id/unpublish", ...adminOnly, async (req: Reque
   }
 });
 
-router.put("/website/theme-tokens/batch", ...adminOnly, async (req: Request, res: Response): Promise<void> => {
+router.put("/website/theme-tokens/batch", crmAction("catalog.edit"), ...adminOnly, async (req: Request, res: Response): Promise<void> => {
   try {
     const tokens: { tokenGroup: string; tokenKey: string; tokenValue: string | null; description?: string }[] = req.body.tokens;
     if (!Array.isArray(tokens)) return void res.status(400).json({ error: "tokens array required" });
@@ -1307,7 +1309,7 @@ router.put("/website/theme-tokens/batch", ...adminOnly, async (req: Request, res
   }
 });
 
-router.delete("/website/theme-tokens/all", ...adminOnly, async (_req: Request, res: Response): Promise<void> => {
+router.delete("/website/theme-tokens/all", crmAction("catalog.edit"), ...adminOnly, async (_req: Request, res: Response): Promise<void> => {
   try {
     await db.delete(websiteThemeTokensTable);
     res.json({ success: true });
@@ -1326,7 +1328,7 @@ const DEFAULT_PAGES = [
   { title: "Contact", slug: "contact", sortOrder: 5, template: "contact" },
 ];
 
-router.post("/website/pages/seed", ...adminOnly, async (req: Request, res: Response): Promise<void> => {
+router.post("/website/pages/seed", crmAction("catalog.edit"), ...adminOnly, async (req: Request, res: Response): Promise<void> => {
   try {
     const existing = await db.select().from(websitePagesTable);
     const existingSystemKeys = new Set(existing.map(page => `${page.locale}:${page.template}:${page.slug}`));
@@ -1351,7 +1353,7 @@ router.post("/website/pages/seed", ...adminOnly, async (req: Request, res: Respo
   }
 });
 
-router.post("/website/pages/:pageId/save-draft", ...adminOnly, async (req: Request, res: Response): Promise<void> => {
+router.post("/website/pages/:pageId/save-draft", crmAction("catalog.edit"), ...adminOnly, async (req: Request, res: Response): Promise<void> => {
   try {
     const pageId = Number(req.params.pageId);
     const { blocks, meta, translationsJson, expectedUpdatedAt } = req.body;
@@ -1459,7 +1461,7 @@ router.post("/website/pages/:pageId/save-draft", ...adminOnly, async (req: Reque
   }
 });
 
-router.post("/website/pages/:pageId/restore-version/:versionId", ...adminOnly, async (req: Request, res: Response): Promise<void> => {
+router.post("/website/pages/:pageId/restore-version/:versionId", crmAction("catalog.edit"), ...adminOnly, async (req: Request, res: Response): Promise<void> => {
   try {
     const pageId = Number(req.params.pageId);
     const versionId = Number(req.params.versionId);
@@ -1536,7 +1538,7 @@ router.post("/website/pages/:pageId/restore-version/:versionId", ...adminOnly, a
 
 registerCrud("/website/form-submissions", websiteFormSubmissionsTable, websiteFormSubmissionsTable.id);
 
-router.get("/website/forms/:formId/submissions", ...adminOnly, async (req: Request, res: Response): Promise<void> => {
+router.get("/website/forms/:formId/submissions", crmAction("catalog.view"), ...adminOnly, async (req: Request, res: Response): Promise<void> => {
   try {
     const { page = "1", limit = "20" } = req.query as Record<string, string>;
     const pageNum = Math.max(1, parseInt(page, 10));
@@ -1694,7 +1696,7 @@ router.post("/public/website-forms/:slug/submit", publicFormLimiter, async (req:
   }
 });
 
-router.get("/website/seo-overview", ...adminOnly, async (_req: Request, res: Response): Promise<void> => {
+router.get("/website/seo-overview", crmAction("catalog.view"), ...adminOnly, async (_req: Request, res: Response): Promise<void> => {
   try {
     const pages = await db.select({
       id: websitePagesTable.id,
@@ -1745,7 +1747,7 @@ router.get("/website/seo-overview", ...adminOnly, async (_req: Request, res: Res
   }
 });
 
-router.get("/website/seo-health", ...adminOnly, async (_req: Request, res: Response): Promise<void> => {
+router.get("/website/seo-health", crmAction("catalog.view"), ...adminOnly, async (_req: Request, res: Response): Promise<void> => {
   res.setHeader("Cache-Control", "private, no-store");
   try {
     const scope = publicWebDiscoveryConfigFromEnvironment().scope;
@@ -1848,7 +1850,7 @@ router.get("/website/seo-health", ...adminOnly, async (_req: Request, res: Respo
   }
 });
 
-router.get("/website/publication-center", ...adminOnly, async (_req: Request, res: Response): Promise<void> => {
+router.get("/website/publication-center", crmAction("catalog.view"), ...adminOnly, async (_req: Request, res: Response): Promise<void> => {
   res.setHeader("Cache-Control", "private, no-store");
   try {
     const [pages, blogPosts, versions] = await Promise.all([
@@ -1898,7 +1900,7 @@ router.get("/website/publication-center", ...adminOnly, async (_req: Request, re
   }
 });
 
-router.get("/website/pages/:id/seo", ...adminOnly, async (req: Request, res: Response): Promise<void> => {
+router.get("/website/pages/:id/seo", crmAction("catalog.view"), ...adminOnly, async (req: Request, res: Response): Promise<void> => {
   try {
     const [page] = await db.select({
       slug: websitePagesTable.slug,
@@ -1922,7 +1924,7 @@ router.get("/website/pages/:id/seo", ...adminOnly, async (req: Request, res: Res
   }
 });
 
-router.put("/website/pages/:id/seo", ...adminOnly, async (req: Request, res: Response): Promise<void> => {
+router.put("/website/pages/:id/seo", crmAction("catalog.edit"), ...adminOnly, async (req: Request, res: Response): Promise<void> => {
   try {
     const allowedFields = [
       "metaTitle", "metaDescription", "ogImageUrl", "canonicalUrl",
@@ -2019,7 +2021,7 @@ function aiIntegrationMessage(reason: Awaited<ReturnType<typeof inspectAiIntegra
   return "AI is ready.";
 }
 
-router.post("/website/ai/generate", ...adminOnly, async (req: Request, res: Response): Promise<void> => {
+router.post("/website/ai/generate", crmAction("catalog.edit"), ...adminOnly, async (req: Request, res: Response): Promise<void> => {
   try {
     const policy = await loadWebsiteAiSettings();
     if (!policy.enabled || !policy.allowedKinds.includes("managed")) return void res.status(403).json({ error: "AI writing is disabled for managed pages" });
@@ -2043,7 +2045,7 @@ router.post("/website/ai/generate", ...adminOnly, async (req: Request, res: Resp
   }
 });
 
-router.get("/website/ai/status", ...adminOnly, async (_req: Request, res: Response): Promise<void> => {
+router.get("/website/ai/status", crmAction("catalog.view"), ...adminOnly, async (_req: Request, res: Response): Promise<void> => {
   try {
     const settings = await loadWebsiteAiSettings();
     const status = await inspectAiIntegration(settings);
@@ -2054,7 +2056,7 @@ router.get("/website/ai/status", ...adminOnly, async (_req: Request, res: Respon
   }
 });
 
-router.post("/website/ai/translate", ...adminOnly, async (req: Request, res: Response): Promise<void> => {
+router.post("/website/ai/translate", crmAction("catalog.edit"), ...adminOnly, async (req: Request, res: Response): Promise<void> => {
   res.setHeader("Cache-Control", "private, no-store");
   try {
     const policy = await loadWebsiteAiSettings();
@@ -2100,7 +2102,7 @@ router.post("/website/ai/translate", ...adminOnly, async (req: Request, res: Res
   }
 });
 
-router.post("/website/ai/write", ...adminOnly, async (req: Request, res: Response): Promise<void> => {
+router.post("/website/ai/write", crmAction("catalog.edit"), ...adminOnly, async (req: Request, res: Response): Promise<void> => {
   res.setHeader("Cache-Control", "private, no-store");
   try {
     const policy = await loadWebsiteAiSettings();
@@ -2134,7 +2136,7 @@ router.post("/website/ai/write", ...adminOnly, async (req: Request, res: Respons
   }
 });
 
-router.get('/website/content-link-candidates',...adminOnly,async(req,res):Promise<void>=>{
+router.get('/website/content-link-candidates',crmAction("catalog.view"),...adminOnly,async(req,res):Promise<void>=>{
   const {contentLinkLocale,readContentNetworkNodes}=await import('../lib/publicContentNetwork');
   const locale=contentLinkLocale(req.query.locale);
   if(!locale){res.status(400).json({error:'Invalid locale'});return;}
@@ -2142,7 +2144,7 @@ router.get('/website/content-link-candidates',...adminOnly,async(req,res):Promis
   try{res.json({nodes:(await readContentNetworkNodes(locale)).map(({kind,id,title,canonicalPath,locale})=>({kind,id,title,canonicalPath,locale}))});}
   catch{res.status(503).json({error:'Published content unavailable'});}
 });
-router.post("/website/ai/generate-blog-post", ...adminOnly, async (req: Request, res: Response): Promise<void> => {
+router.post("/website/ai/generate-blog-post", crmAction("catalog.edit"), ...adminOnly, async (req: Request, res: Response): Promise<void> => {
   res.setHeader("Cache-Control", "private, no-store");
   try {
     const policy = await loadWebsiteAiSettings();
@@ -2298,7 +2300,7 @@ router.post("/website/ai/generate-blog-post", ...adminOnly, async (req: Request,
   }
 });
 
-router.get("/website/translations/status", ...adminOnly, async (_req: Request, res: Response): Promise<void> => {
+router.get("/website/translations/status", crmAction("catalog.view"), ...adminOnly, async (_req: Request, res: Response): Promise<void> => {
   try {
     const [settings] = await db.select({ supportedLanguages: settingsTable.supportedLanguages }).from(settingsTable);
     const locales = (settings?.supportedLanguages || "en").split(",").map((l: string) => l.trim());
@@ -2335,7 +2337,7 @@ router.get("/website/translations/status", ...adminOnly, async (_req: Request, r
   }
 });
 
-router.put("/website/pages/:id/translations", ...adminOnly, async (req: Request, res: Response): Promise<void> => {
+router.put("/website/pages/:id/translations", crmAction("catalog.edit"), ...adminOnly, async (req: Request, res: Response): Promise<void> => {
   try {
     const pageId = Number(req.params.id);
     const [current] = await db.select().from(websitePagesTable).where(eq(websitePagesTable.id, pageId)).limit(1);
@@ -2355,7 +2357,7 @@ router.put("/website/pages/:id/translations", ...adminOnly, async (req: Request,
   }
 });
 
-router.get('/website/blog-posts/:id/editorial-health',...adminOnly,async(req,res):Promise<void>=>{
+router.get('/website/blog-posts/:id/editorial-health',crmAction("catalog.view"),...adminOnly,async(req,res):Promise<void>=>{
   res.setHeader('Cache-Control','private, no-store');
   const id=Number(req.params.id);
   if(!Number.isSafeInteger(id)||id<1){res.sendStatus(400);return;}
@@ -2364,7 +2366,7 @@ router.get('/website/blog-posts/:id/editorial-health',...adminOnly,async(req,res
   const {blogTranslationFreshness}=await import('../lib/blogRevision');
   res.json({translations:blogTranslationFreshness(post)});
 });
-router.put("/website/blog-posts/:id/translations", ...adminOnly, async (req: Request, res: Response): Promise<void> => {
+router.put("/website/blog-posts/:id/translations", crmAction("catalog.edit"), ...adminOnly, async (req: Request, res: Response): Promise<void> => {
   try {
     const [previous]=await db.select().from(websiteBlogPostsTable).where(eq(websiteBlogPostsTable.id,Number(req.params.id)));
     if(!previous)return void res.status(404).json({error:'Not found'});

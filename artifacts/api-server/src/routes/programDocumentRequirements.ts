@@ -1,3 +1,4 @@
+import { crmAction } from "../lib/auth";
 import { lockWriteActor, handleWriteAuthorityError } from "../lib/writeAuthority";
 import { catalogId, lockDocumentTypes, parseDocumentRequirements } from "../lib/documentRequirementInput";
 import { writeAuditInTransaction } from "../lib/transactionAudit";
@@ -10,7 +11,7 @@ import { getEffectiveDocRequirements } from "../lib/effectiveDocRequirements";
 
 const router: IRouter = Router();
 
-router.get("/programs/:id/document-requirements", requireAuth, async (req, res): Promise<void> => {
+router.get("/programs/:id/document-requirements", crmAction("catalog.view", "documents.view", "applications.view", "course_finder.access"), requireAuth, async (req, res): Promise<void> => {
   const id = catalogId(req.params.id);
   if (id === null) { res.status(400).json({ error: "Invalid id" }); return; }
   const rows = await db.select().from(programDocumentRequirementsTable)

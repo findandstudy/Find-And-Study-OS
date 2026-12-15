@@ -1,3 +1,4 @@
+import { crmAction } from "../lib/auth";
 import { writeAuditInTransaction } from "../lib/transactionAudit";
 import { Router, type IRouter, type Request } from "express";
 import {
@@ -239,6 +240,7 @@ async function loadEnrichedFollowUp(id: number) {
 
 router.get(
   "/follow-ups",
+  crmAction("leads.view", "students.view"),
   requireAuth,
   requireRole(...STAFF_ROLES, "agent_staff"),
   requireAgentStaffPermission("tasks"),
@@ -366,6 +368,7 @@ router.get(
 
 router.post(
   "/follow-ups",
+  crmAction("leads.edit", "students.edit"),
   requireAuth,
   requireRole(...STAFF_ROLES, "agent_staff"),
   requireAgentStaffPermission("tasks"),
@@ -425,6 +428,7 @@ router.post(
 
 router.put(
   "/follow-ups/bulk",
+  crmAction("leads.edit", "students.edit"),
   requireAuth,
   requireRole(...STAFF_ROLES, "agent_staff"),
   requireAgentStaffPermission("tasks"),

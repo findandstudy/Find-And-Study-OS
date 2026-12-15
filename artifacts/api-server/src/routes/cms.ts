@@ -1,3 +1,4 @@
+import { crmAction } from "../lib/auth";
 import { Router, type IRouter, type Request, type Response } from "express";
 import { db, websiteCollectionsTeamMembersTable, websiteCollectionsOfficesTable, auditLogsTable } from "@workspace/db";
 import { eq, asc } from "drizzle-orm";
@@ -78,7 +79,7 @@ router.get("/cms/team-members", async (req: Request, res: Response): Promise<voi
   }
 });
 
-router.post("/cms/team-members", ...adminOnly, async (req: Request, res: Response): Promise<void> => {
+router.post("/cms/team-members", crmAction("settings.edit"), ...adminOnly, async (req: Request, res: Response): Promise<void> => {
   try {
     const { name, title, bio, photoUrl, email, linkedinUrl, sortOrder, isActive, translationsJson } = req.body as Record<string, unknown>;
     if (!name || typeof name !== "string" || !name.trim()) {
@@ -106,7 +107,7 @@ router.post("/cms/team-members", ...adminOnly, async (req: Request, res: Respons
   }
 });
 
-router.patch("/cms/team-members/:id", ...adminOnly, async (req: Request, res: Response): Promise<void> => {
+router.patch("/cms/team-members/:id", crmAction("settings.edit"), ...adminOnly, async (req: Request, res: Response): Promise<void> => {
   try {
     const id = validId(req.params.id);
     if (!id) { res.status(400).json({ error: "Invalid id" }); return; }
@@ -138,7 +139,7 @@ router.patch("/cms/team-members/:id", ...adminOnly, async (req: Request, res: Re
   }
 });
 
-router.delete("/cms/team-members/:id", ...adminOnly, async (req: Request, res: Response): Promise<void> => {
+router.delete("/cms/team-members/:id", crmAction("settings.edit"), ...adminOnly, async (req: Request, res: Response): Promise<void> => {
   try {
     const id = validId(req.params.id);
     if (!id) { res.status(400).json({ error: "Invalid id" }); return; }
@@ -183,7 +184,7 @@ router.get("/cms/offices", async (req: Request, res: Response): Promise<void> =>
   }
 });
 
-router.post("/cms/offices", ...adminOnly, async (req: Request, res: Response): Promise<void> => {
+router.post("/cms/offices", crmAction("settings.edit"), ...adminOnly, async (req: Request, res: Response): Promise<void> => {
   try {
     const body = req.body as Record<string, unknown>;
     if (!body.name || typeof body.name !== "string" || !body.name.trim()) {
@@ -213,7 +214,7 @@ router.post("/cms/offices", ...adminOnly, async (req: Request, res: Response): P
   }
 });
 
-router.patch("/cms/offices/:id", ...adminOnly, async (req: Request, res: Response): Promise<void> => {
+router.patch("/cms/offices/:id", crmAction("settings.edit"), ...adminOnly, async (req: Request, res: Response): Promise<void> => {
   try {
     const id = validId(req.params.id);
     if (!id) { res.status(400).json({ error: "Invalid id" }); return; }
@@ -247,7 +248,7 @@ router.patch("/cms/offices/:id", ...adminOnly, async (req: Request, res: Respons
   }
 });
 
-router.delete("/cms/offices/:id", ...adminOnly, async (req: Request, res: Response): Promise<void> => {
+router.delete("/cms/offices/:id", crmAction("settings.edit"), ...adminOnly, async (req: Request, res: Response): Promise<void> => {
   try {
     const id = validId(req.params.id);
     if (!id) { res.status(400).json({ error: "Invalid id" }); return; }

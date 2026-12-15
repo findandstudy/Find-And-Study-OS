@@ -1,3 +1,4 @@
+import { crmAction } from "../lib/auth";
 import {configurePipelineNotice} from "../lib/notifications/pipelineNoticeConfiguration";
 import {NOTICE_VARIABLES} from "../lib/notifications/pipelineNoticeContext";
 import { readPipelineNoticeHistory } from "../lib/notifications/pipelineNoticeHistory";
@@ -354,7 +355,7 @@ const BUILTIN_DOC_TYPES = [
   "other_certificates_documents","ielts_pte_gre_gmat_toefl_duolingo","photo","diploma_recognition",
 ];
 
-router.get("/document-types", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), async (_req, res): Promise<void> => {
+router.get("/document-types", crmAction("dashboard.view", "documents.view", "applications.view"), requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), async (_req, res): Promise<void> => {
   let extra: string[] = [];
   try {
     const rows = await db
@@ -368,7 +369,7 @@ router.get("/document-types", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_
 
 // Read-only student projection: only keys already present on their own cases or
 // issued stage documents. Never exposes automation accounts, grants or transitions.
-router.get("/students/me/application-stages", requireAuth, requireRole("student"), async (req, res): Promise<void> => {
+router.get("/students/me/application-stages", crmAction("dashboard.view", "documents.view", "applications.view"), requireAuth, requireRole("student"), async (req, res): Promise<void> => {
   res.set("Cache-Control", "private, no-store");
   const { rows } = await pool.query<{key:string}>(`SELECT DISTINCT stage AS key FROM (
     SELECT a.stage FROM applications a JOIN students s ON s.id=a.student_id
@@ -382,7 +383,7 @@ router.get("/students/me/application-stages", requireAuth, requireRole("student"
   res.json(projectStudentApplicationStages(stages, rows.map(row=>row.key)));
 });
 
-router.get("/pipeline-stages/:entityType", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), async (req, res): Promise<void> => {
+router.get("/pipeline-stages/:entityType", crmAction("dashboard.view", "documents.view", "applications.view"), requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), async (req, res): Promise<void> => {
   const entityType = String(req.params.entityType);
   if (!ENTITY_TYPES.includes(entityType)) {
     res.status(400).json({ error: "Invalid entity type" });
@@ -430,7 +431,7 @@ router.get("/pipeline-stages/:entityType", requireAuth, requireRole(...STAFF_ROL
   res.json(stages);
 });
 
-router.get("/pipeline-stages/:entityType/delivery-history", requireAuth, requireRole(...ADMIN_ROLES), async (req, res): Promise<void> => {
+router.get("/pipeline-stages/:entityType/delivery-history", crmAction("dashboard.view", "documents.view", "applications.view"), requireAuth, requireRole(...ADMIN_ROLES), async (req, res): Promise<void> => {
   const kind = String(req.params.entityType);
   if (kind !== "lead" && kind !== "student" && kind !== "application") {
     res.status(400).json({ error: "Invalid entity type" });
@@ -440,7 +441,7 @@ router.get("/pipeline-stages/:entityType/delivery-history", requireAuth, require
   res.json({ items: await readPipelineNoticeHistory(pool, kind) });
 });
 
-router.put("/pipeline-stages/:entityType", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
+router.put("/pipeline-stages/:entityType", crmAction("settings.edit"), requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const entityType = String(req.params.entityType);
   if (!ENTITY_TYPES.includes(entityType)) {
     res.status(400).json({ error: "Invalid entity type" });

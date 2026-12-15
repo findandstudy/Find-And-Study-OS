@@ -1,3 +1,4 @@
+import { crmAction } from "../lib/auth";
 import { Router, type IRouter, type Request, type Response, json } from "express";
 import rateLimit from "express-rate-limit";
 import * as XLSX from "xlsx";
@@ -91,6 +92,7 @@ const DEFAULT_CSV_MODEL = "claude-haiku-4-5";
 
 router.post(
   "/ai/merge-document-parts",
+  crmAction("documents.upload"),
   ...aiPanelAccess,
   aiRateLimit(30, "ai-authenticated-merge"),
   aiJson,
@@ -119,7 +121,7 @@ router.post(
   },
 );
 
-router.get("/ai/document-provider-policy", requireAuth, requireRole(...STAFF_ROLES,...AGENT_ROLES), requireAgentStaffPermission("documents"), aiRateLimit(30, "ai-authenticated-disclosure"), async (req,res):Promise<void>=>{
+router.get("/ai/document-provider-policy", crmAction("documents.view"), requireAuth, requireRole(...STAFF_ROLES,...AGENT_ROLES), requireAgentStaffPermission("documents"), aiRateLimit(30, "ai-authenticated-disclosure"), async (req,res):Promise<void>=>{
   res.set("Cache-Control","private, no-store");
   try {
     await assertDocumentAiActorCurrent(req);
@@ -133,7 +135,7 @@ router.get("/ai/document-provider-policy", requireAuth, requireRole(...STAFF_ROL
   } catch {res.status(503).json({error:"AI_DOCUMENT_UNAVAILABLE"});}
 });
 
-router.post("/ai/extract-document", ...aiPanelAccess, aiRateLimit(10, "ai-authenticated-extract"), aiJson, async (req, res): Promise<void> => {
+router.post("/ai/extract-document", crmAction("documents.upload"), ...aiPanelAccess, aiRateLimit(10, "ai-authenticated-extract"), aiJson, async (req, res): Promise<void> => {
   const runStart = Date.now();
   const requestedLang = ((req as any).body?.lang || req.headers["accept-language"] || "en").toString().slice(0, 2);
   // Scope is a server-side authorization decision. Never let a client select
@@ -450,6 +452,7 @@ function parseCsvRows(csvData: string): string[][] {
 
 router.post(
   "/ai/extract-bulk-csv",
+  crmAction("students.import"),
   requireAuth,
   requireRole(...STAFF_ROLES, ...AGENT_ROLES),
   aiRateLimit(20, "ai-authenticated-csv"),
@@ -557,6 +560,7 @@ const extractEducationParamsSchema = z.object({
 
 router.post(
   "/ai/students/:id/extract-education",
+  crmAction("documents.upload"),
   requireAuth,
   requireRole(...STAFF_ROLES),
   requireAgentStaffPermission("students"),

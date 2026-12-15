@@ -1,3 +1,4 @@
+import { crmAction } from "../lib/auth";
 import { Router, type IRouter } from "express";
 import { db, auditLogsTable, usersTable, studentsTable, leadsTable, applicationsTable, documentsTable, programsTable, agentsTable } from "@workspace/db";
 import { sql, desc, ilike, or, eq, and, inArray, isNull } from "drizzle-orm";
@@ -217,7 +218,7 @@ async function enrichAuditRows(data: any[]) {
  * Document events are included only when the document belongs to one of those
  * assigned leads, students, or applications.
  */
-router.get("/audit/dashboard", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), async (req, res): Promise<void> => {
+router.get("/audit/dashboard", crmAction("audit.view"), requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), async (req, res): Promise<void> => {
   const user = req.user!;
   const requestedLimit = parseInt(String(req.query.limit ?? "20"), 10);
   const limit = Math.min(20, Math.max(1, Number.isFinite(requestedLimit) ? requestedLimit : 20));
@@ -232,7 +233,7 @@ router.get("/audit/dashboard", requireAuth, requireRole(...STAFF_ROLES, ...AGENT
   res.json({ data });
 });
 
-router.get("/audit", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
+router.get("/audit", crmAction("audit.view"), requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const user = req.user!;
   res.setHeader("Cache-Control", "private, no-store");
   const scope = await auditReadScope(user, false);
@@ -301,7 +302,7 @@ router.get("/audit", requireAuth, requireRole(...MANAGER_ROLES), async (req, res
   });
 });
 
-router.get("/audit/assignment-inconsistencies", requireAuth, requireRole("super_admin", "admin"), async (req, res): Promise<void> => {
+router.get("/audit/assignment-inconsistencies", crmAction("audit.view"), requireAuth, requireRole("super_admin", "admin"), async (req, res): Promise<void> => {
   res.setHeader("Cache-Control", "private, no-store");
   try {
     const user = req.user!;

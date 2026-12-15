@@ -8,7 +8,7 @@ import { isInBranchScope } from "../branchScope";
 import { getEffectivePermissionSet } from "../permissions";
 import { canReceiveAgencyExpiry, canReceiveContractNotice } from "../sensitiveRecordAccess";
 import { STAFF_ROLES } from "../roles";
-import { workPipelineTenant } from "../workPipelines";
+import { canUseWorkBoard, workPipelineTenant } from "../workPipelines";
 
 export type NoticeScopeInput = {
   type?: string;
@@ -117,7 +117,7 @@ export async function notificationScope(
     return async (user) =>
       Boolean(
         board &&
-        !board.document.archived &&
+        !board.document.archived && canUseWorkBoard(user,board.document) &&
         (board.document.createdBy === user.id ||
           board.document.memberIds?.includes(user.id)),
       );

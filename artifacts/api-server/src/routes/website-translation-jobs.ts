@@ -1,3 +1,4 @@
+import { crmAction } from "../lib/auth";
 import { Router } from "express";
 import { draftRequestReceipt, lockWebsiteAdmin, publicationReceipt } from "../lib/websiteTranslationAuthority";
 import { WriteAuthorityChanged } from "../lib/writeAuthority";
@@ -117,7 +118,7 @@ async function direct(req: any, res: any) {
   return true;
 }
 
-router.post("/", async (req, res) => {
+router.post("/", crmAction("catalog.edit"), async (req, res) => {
   try {
     if (!(await direct(req, res))) return;
     const kind = req.body?.kind;
@@ -140,7 +141,7 @@ router.post("/", async (req, res) => {
     res.status(code === "POLICY_DENIED" ? 403 : code === "BATCH_TOO_LARGE" ? 413 : code === "BUDGET_EXCEEDED" ? 429 : 503).json({ error: code }); }
 });
 
-router.get("/", async (req, res) => {
+router.get("/", crmAction("catalog.view"), async (req, res) => {
   if (!(await direct(req, res))) return;
   const status = typeof req.query.status === "string" ? req.query.status : "";
   const batchId = typeof req.query.batchId === "string" ? req.query.batchId : "";
@@ -165,7 +166,7 @@ router.get("/", async (req, res) => {
   res.json({ items, summary: Object.fromEntries(totals.map(item => [item.status, Number(item.count)])), pagination: { page, pageSize, hasMore: items.length === pageSize } });
 });
 
-router.post("/bulk-action", async (req, res) => {
+router.post("/bulk-action", crmAction("catalog.edit"), async (req, res) => {
   try {
     if (!(await direct(req, res))) return;
     const ids = Array.isArray(req.body?.ids) ? [...new Set(req.body.ids)] : [];

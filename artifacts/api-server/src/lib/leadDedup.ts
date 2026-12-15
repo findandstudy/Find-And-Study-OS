@@ -103,10 +103,13 @@ function buildUpdatePatch(fields: LeadDedupFields): Partial<typeof leadsTable.$i
   return patch;
 }
 
-function uniqueWhere(source: string, emailNorm: string, key: UniqueKey): SQL {
+function uniqueWhere(source: string, emailNorm: string, key: UniqueKey, branchId: number, agentId: number | null): SQL {
   const conds: SQL[] = [
     sql`lower(${leadsTable.email}) = ${emailNorm}`,
     eq(leadsTable.source, source),
+    eq(leadsTable.branchId, branchId),
+    agentId === null ? isNull(leadsTable.agentId) : eq(leadsTable.agentId, agentId),
+    isNull(leadsTable.convertedStudentId),
     isNull(leadsTable.deletedAt),
   ];
   if (key.kind === "emailSourceAgent") {
@@ -132,9 +135,15 @@ export async function findOrUpsertPublicLead(opts: {
     throw new Error("findOrUpsertPublicLead: email is required");
   }
   const extras = opts.extras ?? {};
+  const agentId = extras.agentId ?? (opts.uniqueKey.kind === "emailSourceAgent" ? opts.uniqueKey.agentId : null);
+  if ((opts.uniqueKey.kind === "emailSourceAgent" && agentId !== opts.uniqueKey.agentId) ||
+      (opts.uniqueKey.kind === "emailSourceNoAgent" && agentId !== null))
+    throw new Error("Inconsistent intake agency");
+  const branchId = await intakeBranch(conn, agentId, extras.branchId);
+  const scope = uniqueWhere(source, emailNorm, opts.uniqueKey, branchId, agentId);
 
   const existing = await conn.select().from(leadsTable)
-    .where(uniqueWhere(source, emailNorm, opts.uniqueKey))
+    .where(scope)
     .orderBy(desc(leadsTable.createdAt))
     .limit(1);
 
@@ -145,8 +154,9 @@ export async function findOrUpsertPublicLead(opts: {
       if (!opts.tx && row.assignedToId == null) await applyLeadAssignmentRules(row, opts.ip);
       return { lead: row, created: false };
     }
-    const [updated] = await conn.update(leadsTable).set(patch).where(eq(leadsTable.id, row.id)).returning();
-    const resolved = updated ?? row;
+    const [updated] = await conn.update(leadsTable).set(patch).where(and(eq(leadsTable.id, row.id),scope)).returning();
+    if (!updated) throw new Error("Intake scope changed");
+    const resolved = updated;
     if (!opts.tx && resolved.assignedToId == null) await applyLeadAssignmentRules(resolved, opts.ip);
     return { lead: resolved, created: false };
   }
@@ -172,8 +182,7 @@ export async function findOrUpsertPublicLead(opts: {
       utmCampaign: opts.fields.utmCampaign ?? null,
       utmTerm: opts.fields.utmTerm ?? null,
       utmContent: opts.fields.utmContent ?? null,
-      branchId: await intakeBranch(conn, extras.agentId ?? (opts.uniqueKey.kind === "emailSourceAgent" ? opts.uniqueKey.agentId : null), extras.branchId),
-      agentId: extras.agentId ?? (opts.uniqueKey.kind === "emailSourceAgent" ? opts.uniqueKey.agentId : null),
+      branchId, agentId,
       season: extras.season || await getCurrentSeason(conn),
       originType: extras.originType ?? "direct",
       originEntityType: extras.originEntityType ?? null,
@@ -188,7 +197,7 @@ export async function findOrUpsertPublicLead(opts: {
   } catch (err: any) {
     if (err && (err.code === "23505" || /duplicate key|unique/i.test(err.message || ""))) {
       const [reFound] = await conn.select().from(leadsTable)
-        .where(uniqueWhere(source, emailNorm, opts.uniqueKey))
+        .where(scope)
         .orderBy(desc(leadsTable.createdAt))
         .limit(1);
       if (reFound) {
@@ -197,8 +206,9 @@ export async function findOrUpsertPublicLead(opts: {
           if (!opts.tx && reFound.assignedToId == null) await applyLeadAssignmentRules(reFound, opts.ip);
           return { lead: reFound, created: false };
         }
-        const [updated] = await conn.update(leadsTable).set(patch).where(eq(leadsTable.id, reFound.id)).returning();
-        const resolved = updated ?? reFound;
+        const [updated] = await conn.update(leadsTable).set(patch).where(and(eq(leadsTable.id, reFound.id),scope)).returning();
+        if (!updated) throw new Error("Intake scope changed");
+    const resolved = updated;
         if (!opts.tx && resolved.assignedToId == null) await applyLeadAssignmentRules(resolved, opts.ip);
         return { lead: resolved, created: false };
       }

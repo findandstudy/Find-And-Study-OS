@@ -1,3 +1,4 @@
+import { crmAction } from "../lib/auth";
 import { writeAuditInTransaction } from "../lib/transactionAudit";
 import { Router, type IRouter } from "express";
 import crypto from "crypto";
@@ -113,7 +114,7 @@ function publicWidget(widget: Record<string, any> | null) {
   return safe;
 }
 
-router.get("/agents/me/embed-widget", requireAuth, requireRole(...AGENT_ROLES), async (req, res): Promise<void> => {
+router.get("/agents/me/embed-widget", crmAction("session.self"), requireAuth, requireRole(...AGENT_ROLES), async (req, res): Promise<void> => {
   const agent = await getAgentForActor(req.user!.id, req.user!.role);
   if (!agent) { res.status(404).json({ error: "Agent profile not found" }); return; }
   const features = resolveAgentFeatures(agent.planTier, agent.featureOverrides);
@@ -128,7 +129,7 @@ router.get("/agents/me/embed-widget", requireAuth, requireRole(...AGENT_ROLES), 
   res.json({ widget: publicWidget(widget || null), features });
 });
 
-router.put("/agents/me/embed-widget", requireAuth, requireRole("agent", "sub_agent"), async (req, res): Promise<void> => {
+router.put("/agents/me/embed-widget", crmAction("session.self"), requireAuth, requireRole("agent", "sub_agent"), async (req, res): Promise<void> => {
   const agent = await getAgentForActor(req.user!.id, req.user!.role);
   if (!agent) { res.status(404).json({ error: "Agent profile not found" }); return; }
   const features = resolveAgentFeatures(agent.planTier, agent.featureOverrides);

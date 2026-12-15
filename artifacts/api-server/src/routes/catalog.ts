@@ -1,3 +1,4 @@
+import { crmAction } from "../lib/auth";
 import { writeAuditInTransaction } from "../lib/transactionAudit";
 import { adminCatalogConditions } from "../lib/adminCatalogFilters";
 import { readCountryHeroVisibility } from "../lib/countryHeroVisibility";
@@ -234,7 +235,7 @@ router.get("/public/countries", async (req, res): Promise<void> => {
   res.json({ data });
 });
 
-router.post("/countries", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
+router.post("/countries", crmAction("catalog.create"), requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const { name, code, flagEmoji, dialCode, isActive = true } = req.body;
   if (!name || !code) { res.status(400).json({ error: "name and code are required" }); return; }
   let sourceMetadata: ReturnType<typeof normalizeCatalogSourceMetadata>;
@@ -272,7 +273,7 @@ router.post("/countries", requireAuth, requireRole(...MANAGER_ROLES), async (req
   }
 });
 
-router.post("/countries/bulk", bulkJson, requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
+router.post("/countries/bulk", crmAction("catalog.import"), bulkJson, requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const rawRows: Record<string, unknown>[] = req.body;
   const rows = Array.isArray(rawRows) ? rawRows.map(row => normalizeImportRow(row, COUNTRY_IMPORT_ALIASES)) : rawRows;
   if (!Array.isArray(rows) || rows.length === 0) { res.status(400).json({ error: "Expected non-empty array" }); return; }
@@ -293,7 +294,7 @@ router.post("/countries/bulk", bulkJson, requireAuth, requireRole(...MANAGER_ROL
   res.json({ inserted: inserted.length, skipped: rows.length - inserted.length });
 });
 
-router.get("/countries/:id/public-university-types", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
+router.get("/countries/:id/public-university-types", crmAction("catalog.view", "course_finder.access", "applications.view"), requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   const [country] = await db.select().from(countriesTable).where(eq(countriesTable.id, id)).limit(1);
   if (!country) { res.status(404).json({ error: "Not found" }); return; }
@@ -335,7 +336,7 @@ router.get("/countries/:id/public-university-types", requireAuth, requireRole(..
   });
 });
 
-router.patch("/countries/:id/public-university-types", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
+router.patch("/countries/:id/public-university-types", crmAction("catalog.edit"), requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   const inheritDefault = req.body?.inheritDefault === true;
   const selectedTypes = normaliseStringList(req.body?.universityTypes);
@@ -366,7 +367,7 @@ router.patch("/countries/:id/public-university-types", requireAuth, requireRole(
   res.json({ inherited: inheritDefault, selectedTypes });
 });
 
-router.patch("/countries/:id", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
+router.patch("/countries/:id", crmAction("catalog.edit"), requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   const { name, code, flagEmoji, dialCode, isActive } = req.body;
   const updates: Record<string, unknown> = {};
@@ -415,7 +416,7 @@ router.patch("/countries/:id", requireAuth, requireRole(...MANAGER_ROLES), async
   res.json(country);
 });
 
-router.delete("/countries/:id", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
+router.delete("/countries/:id", crmAction("catalog.delete"), requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   await db.delete(countriesTable).where(eq(countriesTable.id, id));
   invalidatePublicCatalogRenderCache({ entityType: "catalog" });
@@ -448,7 +449,7 @@ function weatherSettingsResponse(integration?: {
   };
 }
 
-router.get("/catalog/weather/settings", requireAuth, requireRole(...ADMIN_ROLES), async (_req, res): Promise<void> => {
+router.get("/catalog/weather/settings", crmAction("catalog.view", "course_finder.access", "applications.view"), requireAuth, requireRole(...ADMIN_ROLES), async (_req, res): Promise<void> => {
   const [integration] = await db.select({
     isEnabled: integrationsTable.isEnabled,
     config: integrationsTable.config,
@@ -457,7 +458,7 @@ router.get("/catalog/weather/settings", requireAuth, requireRole(...ADMIN_ROLES)
   res.json(weatherSettingsResponse(integration));
 });
 
-router.put("/catalog/weather/settings", requireAuth, requireRole(...ADMIN_ROLES), async (req, res): Promise<void> => {
+router.put("/catalog/weather/settings", crmAction("catalog.edit"), requireAuth, requireRole(...ADMIN_ROLES), async (req, res): Promise<void> => {
   const isEnabled = req.body?.isEnabled === true;
   const automaticSyncEnabled = req.body?.automaticSyncEnabled === true;
   const batchSize = Number(req.body?.batchSize);
@@ -519,11 +520,11 @@ router.put("/catalog/weather/settings", requireAuth, requireRole(...ADMIN_ROLES)
   res.json(weatherSettingsResponse(saved));
 });
 
-router.get("/catalog/weather/status", requireAuth, requireRole(...ADMIN_ROLES), async (_req, res): Promise<void> => {
+router.get("/catalog/weather/status", crmAction("catalog.view", "course_finder.access", "applications.view"), requireAuth, requireRole(...ADMIN_ROLES), async (_req, res): Promise<void> => {
   res.json(await readCityWeatherAdminStatus());
 });
 
-router.get("/catalog/weather/cities", requireAuth, requireRole(...ADMIN_ROLES), async (_req, res): Promise<void> => {
+router.get("/catalog/weather/cities", crmAction("catalog.view", "course_finder.access", "applications.view"), requireAuth, requireRole(...ADMIN_ROLES), async (_req, res): Promise<void> => {
   const now = new Date();
   const rows = await db.select({
     cityId: citiesTable.id,
@@ -574,7 +575,7 @@ router.get("/catalog/weather/cities", requireAuth, requireRole(...ADMIN_ROLES), 
   res.json({ data, meta: { total: data.length, generatedAt: now.toISOString() } });
 });
 
-router.post("/catalog/weather/refresh-due", requireAuth, requireRole(...ADMIN_ROLES), async (req, res): Promise<void> => {
+router.post("/catalog/weather/refresh-due", crmAction("catalog.edit"), requireAuth, requireRole(...ADMIN_ROLES), async (req, res): Promise<void> => {
   try {
     const result = await syncDueCityWeather(process.env, new Date(), { manual: true });
     if (result.status === "disabled") {
@@ -627,7 +628,7 @@ router.get("/cities", async (req, res): Promise<void> => {
   res.json({ data: req.user && MANAGER_ROLES.includes(req.user.role) ? data : data.map(row => omitCatalogSourceMetadata(row)), meta: { total: Number(count), page: pageNum, limit: limitNum } });
 });
 
-router.post("/cities", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
+router.post("/cities", crmAction("catalog.create"), requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const { name, countryId, isActive = true, transportModes, campusGeography, latitude, longitude } = req.body;
   if (!name || !countryId) { res.status(400).json({ error: "name and countryId are required" }); return; }
   let sourceMetadata: ReturnType<typeof normalizeCatalogSourceMetadata>;
@@ -646,7 +647,7 @@ router.post("/cities", requireAuth, requireRole(...MANAGER_ROLES), async (req, r
   res.status(201).json(city);
 });
 
-router.post("/cities/bulk", bulkJson, requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
+router.post("/cities/bulk", crmAction("catalog.import"), bulkJson, requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const rawRows: Record<string, unknown>[] = req.body;
   const rows = (Array.isArray(rawRows) ? rawRows.map(row => normalizeImportRow(row, CITY_IMPORT_ALIASES)) : rawRows) as Array<Record<string, unknown> & { name: string; countryId?: number; countryCode?: string }>;
   if (!Array.isArray(rows) || rows.length === 0) { res.status(400).json({ error: "Expected non-empty array" }); return; }
@@ -696,7 +697,7 @@ router.post("/cities/bulk", bulkJson, requireAuth, requireRole(...MANAGER_ROLES)
   res.json({ inserted: inserted.length, skipped: rows.length - inserted.length });
 });
 
-router.post("/cities/bulk-coordinates", bulkJson, requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
+router.post("/cities/bulk-coordinates", crmAction("catalog.import"), bulkJson, requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const rawRows: Record<string, unknown>[] = req.body;
   const rows = Array.isArray(rawRows)
     ? rawRows.map(row => normalizeImportRow(row, CITY_IMPORT_ALIASES))
@@ -776,7 +777,7 @@ router.post("/cities/bulk-coordinates", bulkJson, requireAuth, requireRole(...MA
   res.json({ inserted: 0, updated, skipped });
 });
 
-router.patch("/cities/:id", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
+router.patch("/cities/:id", crmAction("catalog.edit"), requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   const { name, countryId, isActive, transportModes, campusGeography, latitude, longitude } = req.body;
   const updates: Record<string, unknown> = {};
@@ -798,13 +799,13 @@ router.patch("/cities/:id", requireAuth, requireRole(...MANAGER_ROLES), async (r
   res.json(city);
 });
 
-router.get("/cities/:id/external-facts", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
+router.get("/cities/:id/external-facts", crmAction("catalog.view", "course_finder.access", "applications.view"), requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   const [facts] = await db.select().from(cityExternalFactsTable).where(eq(cityExternalFactsTable.cityId, id)).limit(1);
   res.json(facts ?? { cityId: id, climateMonths: [], housingFormats: [] });
 });
 
-router.put("/cities/:id/external-facts", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
+router.put("/cities/:id/external-facts", crmAction("catalog.edit"), requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const cityId = parseInt(String(req.params.id), 10);
   const [city] = await db.select({ id: citiesTable.id }).from(citiesTable).where(eq(citiesTable.id, cityId)).limit(1);
   if (!city) { res.status(404).json({ error: "City not found" }); return; }
@@ -833,7 +834,7 @@ router.put("/cities/:id/external-facts", requireAuth, requireRole(...MANAGER_ROL
   res.json(facts);
 });
 
-router.get("/cities/:id/weather", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
+router.get("/cities/:id/weather", crmAction("catalog.view", "course_finder.access", "applications.view"), requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const cityId = parseInt(String(req.params.id), 10);
   if (!Number.isSafeInteger(cityId) || cityId <= 0) { res.status(400).json({ error: "Invalid city id" }); return; }
   const [state] = await db.select({
@@ -857,7 +858,7 @@ router.get("/cities/:id/weather", requireAuth, requireRole(...MANAGER_ROLES), as
   });
 });
 
-router.post("/cities/:id/weather/refresh", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
+router.post("/cities/:id/weather/refresh", crmAction("catalog.edit"), requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const cityId = parseInt(String(req.params.id), 10);
   if (!Number.isSafeInteger(cityId) || cityId <= 0) { res.status(400).json({ error: "Invalid city id" }); return; }
   try {
@@ -875,7 +876,7 @@ router.post("/cities/:id/weather/refresh", requireAuth, requireRole(...MANAGER_R
   }
 });
 
-router.delete("/cities/:id", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
+router.delete("/cities/:id", crmAction("catalog.delete"), requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   await db.delete(citiesTable).where(eq(citiesTable.id, id));
   invalidatePublicCatalogRenderCache({ entityType: "catalog" });
@@ -885,7 +886,7 @@ router.delete("/cities/:id", requireAuth, requireRole(...MANAGER_ROLES), async (
 
 /* ─── UNIVERSITIES BULK ──────────────────────────────────────── */
 
-router.post("/universities/bulk", bulkJson, requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
+router.post("/universities/bulk", crmAction("catalog.import"), bulkJson, requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const rawRows: Record<string, unknown>[] = req.body;
   const rows = (Array.isArray(rawRows) ? rawRows.map(row => normalizeImportRow(row, UNIVERSITY_IMPORT_ALIASES)) : rawRows) as unknown as {
     name: string; country: string; city?: string; website?: string;
@@ -987,7 +988,7 @@ const PROGRAM_TEMPLATE_SOURCE_COLUMNS = CATALOG_SOURCE_FIELDS.program.flatMap(fi
   `source.${field}.notes`,
 ]);
 
-router.get("/programs/import-template", requireAuth, requireRole(...MANAGER_ROLES), async (_req, res): Promise<void> => {
+router.get("/programs/import-template", crmAction("catalog.view", "course_finder.access", "applications.view"), requireAuth, requireRole(...MANAGER_ROLES), async (_req, res): Promise<void> => {
   try {
     const catalog = await loadDocCatalog();
     const docKeys = Object.keys(catalog);
@@ -1160,12 +1161,12 @@ async function reviewProgramImport(rows: Record<string, unknown>[], executor: Pi
   return { rows: preview, summary, canImport: summary.error === 0, revision };
 }
 
-router.post("/programs/bulk/preview", requireAuth, requireRole(...MANAGER_ROLES), bulkJson, async (req, res): Promise<void> => {
+router.post("/programs/bulk/preview", crmAction("catalog.import"), requireAuth, requireRole(...MANAGER_ROLES), bulkJson, async (req, res): Promise<void> => {
   if (!isProgramImportRows(req.body)) { res.status(400).json({ error: "Expected non-empty program rows" }); return; }
   res.json(await reviewProgramImport(normalizeProgramImportRows(req.body), db));
 });
 
-router.post("/programs/bulk", requireAuth, requireRole(...MANAGER_ROLES), bulkJson, async (req, res): Promise<void> => {
+router.post("/programs/bulk", crmAction("catalog.import"), requireAuth, requireRole(...MANAGER_ROLES), bulkJson, async (req, res): Promise<void> => {
   try {
   const rows: ({
     universityId?: number; universityName?: string; name: string; description?: string;
@@ -1583,7 +1584,7 @@ router.get("/catalog-options", async (_req, res): Promise<void> => {
   res.json({ data, grouped });
 });
 
-router.post("/catalog-options/grading-systems/defaults", requireAuth, requireRole(...MANAGER_ROLES), async(req,res):Promise<void>=>{
+router.post("/catalog-options/grading-systems/defaults", crmAction("catalog.edit"), requireAuth, requireRole(...MANAGER_ROLES), async(req,res):Promise<void>=>{
   const added=await db.transaction(async tx=>{
     await tx.execute(sql`SELECT pg_advisory_xact_lock(61742,931)`);
     const current=await tx.select().from(catalogOptionsTable).where(eq(catalogOptionsTable.category,"grading_systems"));
@@ -1601,7 +1602,7 @@ router.post("/catalog-options/grading-systems/defaults", requireAuth, requireRol
 });
 
 // Add missing official defaults only; never rewrite an administrator's rule or existing score.
-router.post("/catalog-options/:category/defaults", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
+router.post("/catalog-options/:category/defaults", crmAction("catalog.edit"), requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const { category } = req.params;
   if (!examCatalogueCategory(category)) { res.status(404).json({ error: "Exam catalogue not found" }); return; }
   const { parse, defaults } = examCatalogues[category];
@@ -1623,7 +1624,7 @@ router.post("/catalog-options/:category/defaults", requireAuth, requireRole(...M
   res.json({added:count});
 });
 
-router.post("/catalog-options", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
+router.post("/catalog-options", crmAction("catalog.create"), requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const category = catalogOptionCategories.find(key => key === req.body?.category);
   if (!category) { res.status(400).json({ error: "Invalid category" }); return; }
   try {
@@ -1636,7 +1637,7 @@ router.post("/catalog-options", requireAuth, requireRole(...MANAGER_ROLES), asyn
   }
 });
 
-router.patch("/catalog-options/:id", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
+router.patch("/catalog-options/:id", crmAction("catalog.edit"), requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const id = Number(req.params.id);
   if (!Number.isSafeInteger(id) || id < 1 || id > 2_147_483_647) { res.status(404).json({ error: "Not found" }); return; }
   try {
@@ -1734,7 +1735,7 @@ async function getDegreeUsage(catalogOptionId: number, dbx: DbOrTx = db): Promis
 
 // GET /api/catalog-options/:id/usage — proactive lookup for the UI so
 // admins see "kullanılıyor mu?" before they even click delete.
-router.get("/catalog-options/:id/usage", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
+router.get("/catalog-options/:id/usage", crmAction("catalog.view", "course_finder.access", "applications.view"), requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (Number.isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
   const [opt] = await db.select().from(catalogOptionsTable).where(eq(catalogOptionsTable.id, id));
@@ -1757,7 +1758,7 @@ router.get("/catalog-options/:id/usage", requireAuth, requireRole(...MANAGER_ROL
 // requirements but no longer exist in catalog_options (any active state).
 // Includes a usage breakdown per orphan so the admin can decide whether to
 // purge the references or restore the catalog entry.
-router.get("/catalog-options/orphans", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
+router.get("/catalog-options/orphans", crmAction("catalog.view", "course_finder.access", "applications.view"), requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const category = String(req.query.category || "documents");
   if (category !== "documents") {
     // Degree orphans don't exist: degree_document_requirements.catalog_option_id
@@ -1811,7 +1812,7 @@ router.get("/catalog-options/orphans", requireAuth, requireRole(...MANAGER_ROLES
 //   restore_to_catalog → re-insert the document_type as a (humanised) entry
 //                        in catalog_options so existing program/degree
 //                        config keeps working.
-router.post("/catalog-options/orphans/cleanup", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
+router.post("/catalog-options/orphans/cleanup", crmAction("catalog.edit"), requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const { documentType, action } = (req.body || {}) as { documentType?: unknown; action?: unknown };
   if (typeof documentType !== "string" || !documentType.trim()) {
     res.status(400).json({ error: "documentType is required" }); return;
@@ -1895,7 +1896,7 @@ router.post("/catalog-options/orphans/cleanup", requireAuth, requireRole(...MANA
   res.json({ ok: true, action, documentType: key, restoredId: opt.id });
 });
 
-router.delete("/catalog-options/:id", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
+router.delete("/catalog-options/:id", crmAction("catalog.delete"), requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (Number.isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
 

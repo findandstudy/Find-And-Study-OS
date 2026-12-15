@@ -64,6 +64,54 @@ test("staging access boundaries with disposable organisations and sessions", asy
     {...person(),agentId:first.id,branchId:away.id},
     {...person(),branchId:local.id},
   ]).returning();
+  await t.test("board scope precedes role, creator, membership and pagination",async()=>{
+    const {canUseWorkBoard, workBoardBranch} = await import("../src/lib/workPipelines");
+    const board = {branchId:local.id, createdBy:staff.id, memberIds:[staff.id]} as any;
+    const user = {id:staff.id,role:"staff",branchId:local.id};
+    assert.equal(canUseWorkBoard(user,board),true);
+    assert.equal(canUseWorkBoard({...user,id:manager.id},board),false);
+    assert.equal(canUseWorkBoard({...user,branchId:away.id},board),false);
+    assert.equal(canUseWorkBoard({...user,role:"admin",branchId:away.id},board),false);
+    assert.equal(canUseWorkBoard({...user,role:"admin"},board),true);
+    assert.equal(canUseWorkBoard({...user,role:"agent"},board),false);
+    assert.equal(canUseWorkBoard({...user,branchId:null},{...board,branchId:undefined}),false);
+    assert.equal(canUseWorkBoard({...user,role:"super_admin",branchId:away.id},board),true);
+    const c = await pool.connect();
+    try {
+      assert.equal(await workBoardBranch(c,user),local.id);
+      await assert.rejects(workBoardBranch(c,{...user,role:"admin"},away.id));
+      await assert.rejects(workBoardBranch(c,{...user,role:"super_admin"},away.id,board));
+      await assert.rejects(workBoardBranch(c,{...user,role:"super_admin"},2147483647));
+    } finally {c.release();}
+  });
+  await t.test("shared contact details cannot reparent documents or satisfy the preflight",async()=>{
+    const {leadsTable}=await import("@workspace/db");
+    const {studentIntakeTypes,adoptConvertedLeadDocuments}=await import("../src/lib/leadDocAdoption");
+    const [lead]=await db.insert(leadsTable).values({...person(),email:mine.email,branchId:local.id,agentId:first.id}).returning();
+    const add = (source:string,status:string)=>db.insert(documentsTable).values({
+      name:"test",leadId:lead.id,type:"passport",source,status
+    }).returning();
+    const [chat]=await add("inbox","pending");
+    const [auto]=await add("inbox_ai","approved");
+    const [selected]=await add("inbox","approved");
+    assert.deepEqual(await studentIntakeTypes(mine.id),[]);
+    for (const other of [theirs,foreign,sub])
+      await assert.rejects(db.transaction(tx=>adoptConvertedLeadDocuments(tx,lead.id,other.id)),/scope changed/);
+    await db.transaction(tx=>adoptConvertedLeadDocuments(tx,lead.id,mine.id));
+    assert.deepEqual(await studentIntakeTypes(mine.id),["passport"]);
+    const owner=async(id:number)=>(await db.select().from(documentsTable).where(eq(documentsTable.id,id)))[0].studentId;
+    assert.equal(await owner(chat.id),null);
+    assert.equal(await owner(auto.id),null);
+    assert.equal(await owner(selected.id),mine.id);
+    await db.delete(documentsTable).where(eq(documentsTable.leadId,lead.id));
+    await db.delete(leadsTable).where(eq(leadsTable.id,lead.id));
+  });
+  await t.test("an active role and a copied permission array do not prove a signed package",async()=>{
+    const {crmActionAllowed}=await import("../src/lib/crmCeiling");
+    const actor={id:manager.id,role:"super_admin",branchId:local.id,effectivePermissions:["settings.edit"]};
+    for (const key of ["settings.edit","session.self","inbox.member","agency.commissions","optional.catalog"])
+      assert.equal(crmActionAllowed(actor,[key]),false);
+  });
   const path=(id:number)=>"/students/"+id;
   const notePath=(id:number)=>path(id)+"/notes";
   const [note]=await db.insert(notesTable).values({

@@ -1,3 +1,4 @@
+import { crmAction } from "../lib/auth";
 import { activeAgencyBranches, intakeBranch, requireBranchLinks } from "../lib/branchAssignment";
 import { lockWriteActor, handleWriteAuthorityError, WriteAuthorityChanged } from "../lib/writeAuthority";
 import { recordId, recordIds } from "../lib/recordId";
@@ -289,7 +290,7 @@ function browserStorageUrl(value: string | null | undefined): string | null {
   return `/api/storage/objects/${key.split("/").map(encodeURIComponent).join("/")}`;
 }
 
-router.get("/agents/contract-alerts", requireAuth, requireRole(...STAFF_ROLES), async (req, res): Promise<void> => {
+router.get("/agents/contract-alerts", crmAction("agents.view"), requireAuth, requireRole(...STAFF_ROLES), async (req, res): Promise<void> => {
   try {
     const sixtyDaysFromNow = new Date(Date.now() + 60 * 24 * 60 * 60 * 1000);
     const conditions: SQL[] = [
@@ -375,7 +376,7 @@ async function loadAgentCatalog(visible: number[] | null): Promise<AgentCatalog>
   };
 }
 
-router.post("/agents/export", requireAuth, requireRole(...MANAGER_ROLES), json({ limit: "64kb" }), async (req, res): Promise<void> => {
+router.post("/agents/export", crmAction("agents.view"), requireAuth, requireRole(...MANAGER_ROLES), json({ limit: "64kb" }), async (req, res): Promise<void> => {
   const { ids } = (req.body || {}) as { ids?: unknown };
   const visible = await getVisibleBranchIds(req.user!.id, req.user!.role, req.user!);
   const conditions: SQL[] = [isNull(agentsTable.deletedAt)];
@@ -404,7 +405,7 @@ router.post("/agents/export", requireAuth, requireRole(...MANAGER_ROLES), json({
   res.send(buf);
 });
 
-router.get("/agents/template", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
+router.get("/agents/template", crmAction("agents.view"), requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const visible = await getVisibleBranchIds(req.user!.id, req.user!.role, req.user!);
   const catalog = await loadAgentCatalog(visible);
   const exampleRows = [
@@ -438,6 +439,7 @@ router.get("/agents/template", requireAuth, requireRole(...MANAGER_ROLES), async
 
 router.post(
   "/agents/import",
+  crmAction("agents.create"),
   requireAuth,
   requireRole(...MANAGER_ROLES),
   raw({ type: XLSX_CONTENT_TYPE, limit: "2mb" }),
@@ -562,7 +564,7 @@ router.post(
   },
 );
 
-router.get("/agents/me", requireAuth, requireRole(...AGENT_ROLES), async (req, res): Promise<void> => {
+router.get("/agents/me", crmAction("session.self"), requireAuth, requireRole(...AGENT_ROLES), async (req, res): Promise<void> => {
   const userId = req.user!.id;
   const userRole = req.user!.role;
 
@@ -695,7 +697,7 @@ router.get("/agents/me", requireAuth, requireRole(...AGENT_ROLES), async (req, r
   res.json({ ...browserAgent, contractUrl, assignedStaff, assignedStaffList, parentAgent, effectiveCommissionRate, effectiveHideServiceFees });
 });
 
-router.patch("/agents/me", requireAuth, requireRole("agent", "sub_agent"), async (req, res): Promise<void> => {
+router.patch("/agents/me", crmAction("session.self"), requireAuth, requireRole("agent", "sub_agent"), async (req, res): Promise<void> => {
   const userId = req.user!.id;
   const [agent] = await db.select().from(agentsTable).where(eq(agentsTable.userId, userId));
   if (!agent) { res.status(404).json({ error: "Agent profile not found" }); return; }
@@ -804,7 +806,7 @@ router.patch("/agents/me", requireAuth, requireRole("agent", "sub_agent"), async
   res.json(updated);
 });
 
-router.get("/agents/me/embed-token", requireAuth, async (req, res): Promise<void> => {
+router.get("/agents/me/embed-token", crmAction("session.self"), requireAuth, async (req, res): Promise<void> => {
   const agent = await getAgentForActor(req.user!.id, req.user!.role);
   if (!agent) { res.status(404).json({ error: "Agent profile not found" }); return; }
   if (!resolveAgentFeatures(agent.planTier, agent.featureOverrides).web_to_lead) {
@@ -824,7 +826,7 @@ router.get("/agents/me/embed-token", requireAuth, async (req, res): Promise<void
 // strips the generated form's inline styling in production. This real,
 // same-origin preview document has its own narrow CSP: CSS is allowed while
 // scripts, navigation and form submission remain disabled.
-router.get("/agents/me/web-to-lead-preview", requireAuth, requireRole(...AGENT_ROLES), async (req, res): Promise<void> => {
+router.get("/agents/me/web-to-lead-preview", crmAction("session.self"), requireAuth, requireRole(...AGENT_ROLES), async (req, res): Promise<void> => {
   const agent = await getAgentForActor(req.user!.id, req.user!.role);
   if (!agent || !resolveAgentFeatures(agent.planTier, agent.featureOverrides).web_to_lead) {
     res.status(404).send("Preview unavailable");
@@ -835,7 +837,7 @@ router.get("/agents/me/web-to-lead-preview", requireAuth, requireRole(...AGENT_R
   res.type("html").send(webToLeadPreviewHtml(agent));
 });
 
-router.get("/agents/me/integrations", requireAuth, requireRole(...AGENT_ROLES), async (req, res): Promise<void> => {
+router.get("/agents/me/integrations", crmAction("session.self"), requireAuth, requireRole(...AGENT_ROLES), async (req, res): Promise<void> => {
   const agent = await getAgentForActor(req.user!.id, req.user!.role);
   if (!agent) { res.status(404).json({ error: "Agent profile not found" }); return; }
   const features = resolveAgentFeatures(agent.planTier, agent.featureOverrides);
@@ -856,7 +858,7 @@ router.get("/agents/me/integrations", requireAuth, requireRole(...AGENT_ROLES), 
   });
 });
 
-router.put("/agents/me/integrations/:kind", requireAuth, requireRole("agent", "sub_agent"), async (req, res): Promise<void> => {
+router.put("/agents/me/integrations/:kind", crmAction("session.self"), requireAuth, requireRole("agent", "sub_agent"), async (req, res): Promise<void> => {
   const kind = String(req.params.kind);
   const featureKey = AGENT_INTEGRATION_FEATURE[kind];
   if (!featureKey) { res.status(400).json({ error: "Unsupported integration kind" }); return; }
@@ -906,7 +908,7 @@ router.put("/agents/me/integrations/:kind", requireAuth, requireRole("agent", "s
   res.json(publicAgentIntegration(saved));
 });
 
-router.get("/agents/:id/integrations", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
+router.get("/agents/:id/integrations", crmAction("agents.view"), requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const agentId = Number(req.params.id);
   if (!Number.isSafeInteger(agentId) || !(await isAgentInScope(req.user!.id, req.user!.role, agentId))) {
     res.status(404).json({ error: "Agent not found" }); return;
@@ -915,7 +917,7 @@ router.get("/agents/:id/integrations", requireAuth, requireRole(...MANAGER_ROLES
   res.json(rows.map(publicAgentIntegration));
 });
 
-router.get("/agents/:agentId/embed-token", requireAuth, requireRole("super_admin"), async (req, res): Promise<void> => {
+router.get("/agents/:agentId/embed-token", crmAction("agents.view"), requireAuth, requireRole("super_admin"), async (req, res): Promise<void> => {
   const agentId = parseInt(String(req.params.agentId), 10);
   if (isNaN(agentId)) { res.status(400).json({ error: "Invalid agent id" }); return; }
   const [agent] = await db.select().from(agentsTable).where(eq(agentsTable.id, agentId));
@@ -929,7 +931,7 @@ router.get("/agents/:agentId/embed-token", requireAuth, requireRole("super_admin
   res.json({ embedToken: agent.embedToken });
 });
 
-router.get("/agents/me/sub-agents", requireAuth, requireRole("agent"), async (req, res): Promise<void> => {
+router.get("/agents/me/sub-agents", crmAction("agents.manage_sub_agents"), requireAuth, requireRole("agent"), async (req, res): Promise<void> => {
   const userId = req.user!.id;
   const [agent] = await db.select().from(agentsTable).where(eq(agentsTable.userId, userId));
   if (!agent) { res.status(404).json({ error: "Agent profile not found" }); return; }
@@ -973,7 +975,7 @@ router.get("/agents/me/sub-agents", requireAuth, requireRole("agent"), async (re
   });
 });
 
-router.post("/agents/me/sub-agents", requireAuth, requireRole("agent"), async (req, res): Promise<void> => {
+router.post("/agents/me/sub-agents", crmAction("agents.manage_sub_agents"), requireAuth, requireRole("agent"), async (req, res): Promise<void> => {
   const userId = req.user!.id;
   const [parentAgent] = await db.select().from(agentsTable).where(eq(agentsTable.userId, userId));
   if (!parentAgent) { res.status(404).json({ error: "Agent profile not found" }); return; }
@@ -1085,7 +1087,7 @@ router.post("/agents/me/sub-agents", requireAuth, requireRole("agent"), async (r
   res.status(201).json(subAgent);
 });
 
-router.patch("/agents/me/sub-agents/:id", requireAuth, requireRole("agent"), async (req, res): Promise<void> => {
+router.patch("/agents/me/sub-agents/:id", crmAction("agents.manage_sub_agents"), requireAuth, requireRole("agent"), async (req, res): Promise<void> => {
   const userId = req.user!.id;
   const subAgentId = recordId(req.params.id);
   if (!subAgentId) { res.status(400).json({error:"Invalid id"}); return; }
@@ -1196,7 +1198,7 @@ router.patch("/agents/me/sub-agents/:id", requireAuth, requireRole("agent"), asy
   res.json(updated);
 });
 
-router.delete("/agents/me/sub-agents/:id", requireAuth, requireRole("agent"), async (req, res): Promise<void> => {
+router.delete("/agents/me/sub-agents/:id", crmAction("agents.manage_sub_agents"), requireAuth, requireRole("agent"), async (req, res): Promise<void> => {
   const userId = req.user!.id;
   const subAgentId = recordId(req.params.id);
   if (!subAgentId) { res.status(400).json({error:"Invalid id"}); return; }
@@ -1217,7 +1219,7 @@ router.delete("/agents/me/sub-agents/:id", requireAuth, requireRole("agent"), as
   res.json({ success: true });
 });
 
-router.post("/agents/me/sub-agents/:id/set-password", requireAuth, requireRole("agent"), async (req, res): Promise<void> => {
+router.post("/agents/me/sub-agents/:id/set-password", crmAction("agents.manage_sub_agents"), requireAuth, requireRole("agent"), async (req, res): Promise<void> => {
   const userId = req.user!.id;
   const subAgentId = recordId(req.params.id);
   if (!subAgentId) { res.status(400).json({error:"Invalid id"}); return; }
@@ -1236,7 +1238,7 @@ router.post("/agents/me/sub-agents/:id/set-password", requireAuth, requireRole("
   res.json({ success: true });
 });
 
-router.patch("/agents/me/sub-agents/:id/status", requireAuth, requireRole("agent"), async (req, res): Promise<void> => {
+router.patch("/agents/me/sub-agents/:id/status", crmAction("agents.manage_sub_agents"), requireAuth, requireRole("agent"), async (req, res): Promise<void> => {
   const userId = req.user!.id;
   const subAgentId = recordId(req.params.id);
   if (!subAgentId) { res.status(400).json({error:"Invalid id"}); return; }
@@ -1265,7 +1267,7 @@ router.patch("/agents/me/sub-agents/:id/status", requireAuth, requireRole("agent
   res.json(updated);
 });
 
-router.post("/agents/me/sub-agents/:id/impersonate", requireAuth, requireRole("agent"), async (req, res): Promise<void> => {
+router.post("/agents/me/sub-agents/:id/impersonate", crmAction("agents.manage_sub_agents"), requireAuth, requireRole("agent"), async (req, res): Promise<void> => {
   const userId = req.user!.id;
   const subAgentId = recordId(req.params.id);
   if (!subAgentId) { res.status(400).json({error:"Invalid id"}); return; }
@@ -1439,7 +1441,7 @@ async function resolveManagingAgent(userId: number, userRole: string) {
   return null;
 }
 
-router.get("/agents/me/staff", requireAuth, requireRole("agent", "sub_agent"), async (req, res): Promise<void> => {
+router.get("/agents/me/staff", crmAction("session.self"), requireAuth, requireRole("agent", "sub_agent"), async (req, res): Promise<void> => {
   const userId = req.user!.id;
   const userRole = req.user!.role;
   const agent = await resolveManagingAgent(userId, userRole);
@@ -1491,7 +1493,7 @@ router.get("/agents/me/staff", requireAuth, requireRole("agent", "sub_agent"), a
   });
 });
 
-router.post("/agents/me/staff", requireAuth, requireRole("agent", "sub_agent"), async (req, res): Promise<void> => {
+router.post("/agents/me/staff", crmAction("session.self"), requireAuth, requireRole("agent", "sub_agent"), async (req, res): Promise<void> => {
   const userId = req.user!.id;
   const userRole = req.user!.role;
   const agent = await resolveManagingAgent(userId, userRole);
@@ -1544,7 +1546,7 @@ router.post("/agents/me/staff", requireAuth, requireRole("agent", "sub_agent"), 
   });
 });
 
-router.patch("/agents/me/staff/:id", requireAuth, requireRole("agent", "sub_agent"), async (req, res): Promise<void> => {
+router.patch("/agents/me/staff/:id", crmAction("session.self"), requireAuth, requireRole("agent", "sub_agent"), async (req, res): Promise<void> => {
   const userId = req.user!.id;
   const userRole = req.user!.role;
   const staffId = recordId(req.params.id);
@@ -1605,7 +1607,7 @@ router.patch("/agents/me/staff/:id", requireAuth, requireRole("agent", "sub_agen
   });
 });
 
-router.delete("/agents/me/staff/:id", requireAuth, requireRole("agent", "sub_agent"), async (req, res): Promise<void> => {
+router.delete("/agents/me/staff/:id", crmAction("session.self"), requireAuth, requireRole("agent", "sub_agent"), async (req, res): Promise<void> => {
   const userId = req.user!.id;
   const userRole = req.user!.role;
   const staffId = recordId(req.params.id);
@@ -1626,11 +1628,11 @@ router.delete("/agents/me/staff/:id", requireAuth, requireRole("agent", "sub_age
   res.json({ success: true });
 });
 
-router.get("/agents/me/staff/permissions", requireAuth, requireRole("agent", "sub_agent"), async (_req, res): Promise<void> => {
+router.get("/agents/me/staff/permissions", crmAction("session.self"), requireAuth, requireRole("agent", "sub_agent"), async (_req, res): Promise<void> => {
   res.json(AGENT_STAFF_PERMISSIONS);
 });
 
-router.get("/agents", requireAuth, requireRole(...STAFF_ROLES), async (req, res): Promise<void> => {
+router.get("/agents", crmAction("agents.view"), requireAuth, requireRole(...STAFF_ROLES), async (req, res): Promise<void> => {
   const { search, status, page = "1", limit = "50", type, country, branchId } = req.query as Record<string, string>;
   const pageNum = Math.max(1, parseInt(page, 10));
   const limitNum = Math.min(500, Math.max(1, parseInt(limit, 10)));
@@ -1769,7 +1771,7 @@ router.get("/agents", requireAuth, requireRole(...STAFF_ROLES), async (req, res)
   });
 });
 
-router.get("/agents/:id/sub-agents", requireAuth, requireRole(...STAFF_ROLES), async (req, res): Promise<void> => {
+router.get("/agents/:id/sub-agents", crmAction("agents.view"), requireAuth, requireRole(...STAFF_ROLES), async (req, res): Promise<void> => {
   const parentId = parseInt(String(req.params.id), 10);
   if (!(await isAgentInScope(req.user!.id, req.user!.role, parentId))) {
     res.status(403).json({ error: "Agent not in your branch scope" });
@@ -1784,7 +1786,7 @@ router.get("/agents/:id/sub-agents", requireAuth, requireRole(...STAFF_ROLES), a
 });
 
 // PATCH /agents/:id/academy-access — süper admin (herkes için) veya agent (sadece kendi sub_agent'ı için)
-router.patch("/agents/:id/academy-access", requireAuth, async (req, res): Promise<void> => {
+router.patch("/agents/:id/academy-access", crmAction("agents.edit"), requireAuth, async (req, res): Promise<void> => {
   const agentId = parseInt(String(req.params.id), 10);
   if (Number.isNaN(agentId)) { res.status(400).json({ error: "Invalid agent id" }); return; }
   const parsed = z.object({ academyAccess: z.boolean() }).safeParse(req.body);
@@ -1811,7 +1813,7 @@ router.patch("/agents/:id/academy-access", requireAuth, async (req, res): Promis
   res.json({ success: true });
 });
 
-router.post("/agents", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
+router.post("/agents", crmAction("agents.create"), requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const {
     firstName, lastName, status = "active", email, phone,
     companyName, country, commissionRate,
@@ -2120,7 +2122,7 @@ router.post("/agents", requireAuth, requireRole(...MANAGER_ROLES), async (req, r
   res.status(201).json(agent);
 });
 
-router.get("/agents/:id", requireAuth, requireRole(...STAFF_ROLES), async (req, res): Promise<void> => {
+router.get("/agents/:id", crmAction("agents.view"), requireAuth, requireRole(...STAFF_ROLES), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   const [agent] = await db.select().from(agentsTable).where(eq(agentsTable.id, id));
   if (!agent) { res.status(404).json({ error: "Agent not found" }); return; }
@@ -2147,7 +2149,7 @@ router.get("/agents/:id", requireAuth, requireRole(...STAFF_ROLES), async (req, 
   });
 });
 
-router.patch("/agents/:id", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
+router.patch("/agents/:id", crmAction("agents.edit"), requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const id = recordId(req.params.id);
   if (!id) { res.status(400).json({ error: "Invalid agency id" }); return; }
   if (!(await isAgentInScope(req.user!.id, req.user!.role, id))) {
@@ -2405,7 +2407,7 @@ async function clearUserReferencesAndDelete(
   await tx.delete(usersTable).where(inArray(usersTable.id, userIds));
 }
 
-router.delete("/agents/:id", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
+router.delete("/agents/:id", crmAction("agents.delete"), requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (!(await isAgentInScope(req.user!.id, req.user!.role, id))) {
     res.status(403).json({ error: "Agent not in your branch scope" });
@@ -2428,7 +2430,7 @@ router.delete("/agents/:id", requireAuth, requireRole(...MANAGER_ROLES), async (
   res.json({ success: true });
 });
 
-router.post("/agents/bulk-delete", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
+router.post("/agents/bulk-delete", crmAction("agents.delete"), requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const { ids } = req.body;
   if (!Array.isArray(ids) || ids.length === 0) {
     res.status(400).json({ error: "ids array is required" });
@@ -2460,7 +2462,7 @@ router.post("/agents/bulk-delete", requireAuth, requireRole(...MANAGER_ROLES), a
   res.json({ success: true, count: deleted.length, skipped: numIds.length - deleted.length });
 });
 
-router.post("/agents/bulk-assign", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
+router.post("/agents/bulk-assign", crmAction("agents.edit"), requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const numIds = recordIds(req.body?.ids);
   const raw = req.body?.assignedStaffId;
   const staffId = recordId(raw);
@@ -2485,7 +2487,7 @@ router.post("/agents/bulk-assign", requireAuth, requireRole(...MANAGER_ROLES), a
   res.json({ success: true, count, skipped: numIds.length - count });
 });
 
-router.patch("/agents/:id/status", requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
+router.patch("/agents/:id/status", crmAction("agents.edit"), requireAuth, requireRole(...MANAGER_ROLES), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   const { status } = req.body;
   if (!status || !["active", "inactive"].includes(status)) {
@@ -2501,7 +2503,7 @@ router.patch("/agents/:id/status", requireAuth, requireRole(...MANAGER_ROLES), a
   res.json(agent);
 });
 
-router.post("/agents/:id/set-password", requireAuth, async (req, res, next): Promise<void> => {
+router.post("/agents/:id/set-password", crmAction("agents.edit"), requireAuth, async (req, res, next): Promise<void> => {
   // `/agents/me/set-password` belongs to the agent self-service onboarding
   // router (agentOnboarding.ts). Express matches this `:id` route first
   // because agentsRouter is mounted earlier; without skipping "me" here
@@ -2535,7 +2537,7 @@ router.post("/agents/:id/set-password", requireAuth, async (req, res, next): Pro
   res.json({ success: true });
 });
 
-router.post("/agents/:id/resend-credentials", requireAuth, async (req, res, next): Promise<void> => {
+router.post("/agents/:id/resend-credentials", crmAction("agents.edit"), requireAuth, async (req, res, next): Promise<void> => {
   if (req.params.id === "me") { next(); return; }
   if (!req.user || !MANAGER_ROLES.includes(req.user.role)) {
     res.status(403).json({ error: "Unauthorised action: Only an administrator can perform this action." });
@@ -2601,7 +2603,7 @@ router.post("/agents/:id/resend-credentials", requireAuth, async (req, res, next
   res.json({ success: true, emailSent });
 });
 
-router.post("/agents/:id/impersonate", requireAuth, async (req, res, next): Promise<void> => {
+router.post("/agents/:id/impersonate", crmAction("agents.impersonate"), requireAuth, async (req, res, next): Promise<void> => {
   // Same defence as /agents/:id/set-password above — never let "me" fall
   // through to a `parseInt("me") = NaN` agents lookup. No agentOnboarding
   // counterpart today, so we 404 instead of next()'ing.

@@ -12,6 +12,7 @@ export const WP_UUID = z.string().uuid();
 const text = (max: number) => z.string().trim().max(max);
 export const workBoardInput = z
   .object({
+    branchId: z.number().int().positive().max(2147483647).optional(),
     name: text(120).min(1),
     description: text(2000).default(""),
     stages: z
@@ -123,7 +124,7 @@ export type WorkCard = z.infer<typeof workCardInput> & {
   history: WorkEvent[];
   source?: { kind: string; key: string; conversationId?: number };
 };
-export type WorkActor = { id: number; role: string };
+export type WorkActor = { id: number; role: string; branchId?: number | null };
 export class WorkError extends Error {
   constructor(
     public status: number,
@@ -196,9 +197,24 @@ export async function workTx<T>(
 export const canManageAllWorkBranches = (actor: WorkActor) => actor.role === "super_admin";
 export const isWorkAdmin = (a: WorkActor) =>
   ["super_admin", "admin"].includes(a.role);
+// Missing ownership never implies a shared board, including for its creator.
+export function sameWorkBranch(actor: WorkActor, board: Pick<WorkBoard, "branchId">) {
+  return canManageAllWorkBranches(actor) ||
+    (Number.isSafeInteger(board.branchId) && (board.branchId ?? 0) > 0 && board.branchId === actor.branchId);
+}
+export async function workBoardBranch(c: PoolClient, actor: WorkActor, chosen?: number, old?: WorkBoard) {
+  const id = chosen ?? (old ? old.branchId : actor.branchId);
+  if (!id || !Number.isSafeInteger(id) || id < 1) throw new WorkError(400, "Choose an active branch");
+  if ((!canManageAllWorkBranches(actor) && id !== actor.branchId) ||
+      (old?.branchId != null && id !== old.branchId))
+    throw new WorkError(403, "Pipeline branch cannot be changed");
+  const result = await c.query("SELECT id FROM branches WHERE id=$1 AND archived_at IS NULL FOR SHARE", [id]);
+  if (result.rowCount !== 1) throw new WorkError(400, "Choose an active branch");
+  return id;
+}
 export function canUseWorkBoard(a: WorkActor, b: WorkBoard): boolean {
   return (
-    STAFF_ROLES.includes(a.role) &&
+    STAFF_ROLES.includes(a.role) && sameWorkBranch(a,b) &&
     (isWorkAdmin(a) || b.createdBy === a.id || b.memberIds.includes(a.id))
   );
 }
@@ -231,14 +247,14 @@ export function event(
     text: value,
   };
 }
-export async function validateWorkMembers(c: PoolClient, ids: number[]) {
+export async function validateWorkMembers(c: PoolClient, ids: number[], branchId?: number) {
   if (!ids.length) return;
   const request = workRequests.getStore();
   if (request && !request.user) throw new WorkError(403, "Internal active session required");
   const r = await c.query(
     `SELECT id FROM users WHERE id=ANY($1::int[]) AND is_active=true AND deleted_at IS NULL
-       AND role=ANY($2::text[]) AND ($3::boolean OR branch_id=$4) ORDER BY id FOR SHARE`,
-    [ids, STAFF_ROLES, !request || canManageAllWorkBranches(request.user!), request?.user?.branchId ?? null],
+       AND role=ANY($2::text[]) AND (role='super_admin' OR branch_id=$3) ORDER BY id FOR SHARE`,
+    [ids, STAFF_ROLES, branchId ?? null],
   );
   if (new Set(ids).size !== r.rowCount)
     throw new WorkError(400, "Choose active internal team members");
@@ -285,6 +301,13 @@ export async function captureWorkSource(input: {
     );
     if (!binding.rowCount) return null;
     const { document: b } = await readWorkBoard(c, t, binding.rows[0].board_id);
+    if (!b.branchId || !(await c.query("SELECT id FROM branches WHERE id=$1 AND archived_at IS NULL FOR SHARE", [b.branchId])).rowCount)
+      throw new WorkError(409, "The source pipeline needs an active branch");
+    if (input.kind === "web") {
+      const links = await c.query("SELECT branch_id FROM agent_branches WHERE agent_id::text=$1 FOR SHARE", [input.key]);
+      if (links.rowCount !== 1 || links.rows[0].branch_id !== b.branchId)
+        throw new WorkError(409, "The source pipeline branch has changed");
+    }
     if (b.archived) throw new WorkError(409, "The source pipeline is archived");
     const card: WorkCard = {
       ...workCardInput.parse({

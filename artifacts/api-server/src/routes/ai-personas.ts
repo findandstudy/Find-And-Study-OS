@@ -1,3 +1,4 @@
+import { crmAction } from "../lib/auth";
 import { sparsePartial } from "../lib/zodPatch";
 import { Router, type IRouter, json } from "express";
 import { z } from "zod";
@@ -34,6 +35,7 @@ const personaConfigBody = json({ limit: "256kb" });
 // normal read contract so clients do not misrepresent a 409 as an empty list.
 router.get(
   "/ai-personas/status",
+  crmAction("settings.view"),
   requireAuth,
   requireRole(...ADMIN_ROLES),
   (_req, res): void => {
@@ -98,6 +100,7 @@ function guardToolsForType(
 // Registry endpoints
 router.get(
   "/ai-personas/registry/scopes",
+  crmAction("settings.view"),
   requireAuth,
   requireRole(...ADMIN_ROLES),
   (_req, res): void => {
@@ -110,6 +113,7 @@ router.get(
 // stale or sensitive context.
 router.post(
   "/ai-personas/runs/:runId/retry",
+  crmAction("settings.edit"),
   requireAuth,
   requireRole(...ADMIN_ROLES),
   async (req, res): Promise<void> => {
@@ -167,6 +171,7 @@ router.post(
 
 router.get(
   "/ai-personas/registry/tools",
+  crmAction("settings.view"),
   requireAuth,
   requireRole(...ADMIN_ROLES),
   (_req, res): void => {
@@ -177,6 +182,7 @@ router.get(
 // List
 router.get(
   "/ai-personas",
+  crmAction("settings.view"),
   requireAuth,
   requireRole(...ADMIN_ROLES),
   async (_req, res): Promise<void> => {
@@ -191,6 +197,7 @@ router.get(
 // Get one
 router.get(
   "/ai-personas/:id",
+  crmAction("settings.view"),
   requireAuth,
   requireRole(...ADMIN_ROLES),
   async (req, res): Promise<void> => {
@@ -211,6 +218,7 @@ router.get(
 // Create
 router.post(
   "/ai-personas",
+  crmAction("settings.edit"),
   requireAuth,
   requireRole(...ADMIN_ROLES),
   personaConfigBody,
@@ -279,6 +287,7 @@ router.post(
 // Update
 router.put(
   "/ai-personas/:id",
+  crmAction("settings.edit"),
   requireAuth,
   requireRole(...ADMIN_ROLES),
   personaConfigBody,
@@ -333,6 +342,7 @@ router.put(
 // Delete
 router.delete(
   "/ai-personas/:id",
+  crmAction("settings.edit"),
   requireAuth,
   requireRole(...ADMIN_ROLES),
   async (req, res): Promise<void> => {
@@ -372,6 +382,7 @@ router.delete(
 // Manual run
 router.post(
   "/ai-personas/:id/run",
+  crmAction("settings.edit"),
   requireAuth,
   requireRole(...ADMIN_ROLES),
   async (req, res): Promise<void> => {
@@ -402,6 +413,7 @@ router.post(
 // Runs history
 router.get(
   "/ai-personas/:id/runs",
+  crmAction("settings.view"),
   requireAuth,
   requireRole(...ADMIN_ROLES),
   async (req, res): Promise<void> => {
@@ -445,6 +457,7 @@ router.get(
 // Action queue list
 router.get(
   "/ai-personas/queue/actions",
+  crmAction("settings.view"),
   requireAuth,
   requireRole(...ADMIN_ROLES),
   async (_req, res): Promise<void> => {
@@ -501,6 +514,7 @@ function reviewRecord(value: unknown): Record<string, unknown> {
 // process, writes production code, or performs a portal mutation.
 router.post(
   "/ai-personas/queue/actions/:id/review",
+  crmAction("settings.edit"),
   requireAuth,
   requireRole(...ADMIN_ROLES),
   async (req, res): Promise<void> => {

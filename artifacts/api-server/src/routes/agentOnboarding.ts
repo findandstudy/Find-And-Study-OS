@@ -1,3 +1,4 @@
+import { crmAction } from "../lib/auth";
 import { recordId } from "../lib/recordId";
 import { signingSnapshotIdentity } from "../lib/contractSigningPreflight";
 import { boundSignature } from "../lib/signedArtifactScope";
@@ -215,7 +216,7 @@ async function lazyExpire(session: typeof signingSessionsTable.$inferSelect) {
  * Returns the gate state for the current agent: emailVerified flag plus
  * a snapshot of their primary onboarding signing session (if any).
  */
-router.get("/agents/me/onboarding-status", requireAuth, async (req: Request, res: Response): Promise<void> => {
+router.get("/agents/me/onboarding-status", crmAction("session.self"), requireAuth, async (req: Request, res: Response): Promise<void> => {
   if (!AGENT_ROLES.includes(req.user!.role)) {
     res.json({ requiresOnboarding: false, emailVerified: true, contractStatus: "n/a" });
     return;
@@ -312,7 +313,7 @@ router.get("/agents/me/onboarding-status", requireAuth, async (req: Request, res
  * POST /api/agents/me/resend-verification — generates a new 6-digit code,
  * invalidates older codes, emails the agent.
  */
-router.post("/agents/me/resend-verification", requireAuth, async (req: Request, res: Response): Promise<void> => {
+router.post("/agents/me/resend-verification", crmAction("session.self"), requireAuth, async (req: Request, res: Response): Promise<void> => {
   if (!AGENT_ROLES.includes(req.user!.role)) throw new WriteAuthorityChanged();
   const ip = getRateLimitIp(req);
   try {
@@ -351,7 +352,7 @@ router.post("/agents/me/resend-verification", requireAuth, async (req: Request, 
  * POST /api/agents/me/verify-email — confirms the 6-digit code, flips
  * users.emailVerified=true, refreshes the session payload.
  */
-router.post("/agents/me/verify-email", requireAuth, async (req: Request, res: Response): Promise<void> => {
+router.post("/agents/me/verify-email", crmAction("session.self"), requireAuth, async (req: Request, res: Response): Promise<void> => {
   if (!AGENT_ROLES.includes(req.user!.role)) throw new WriteAuthorityChanged();
   const { code } = req.body || {};
   if (!code || typeof code !== "string") { res.status(400).json({ error: "Code is required" }); return; }
@@ -476,7 +477,7 @@ router.post("/agents/onboarding/resend-public", async (req: Request, res: Respon
  * a password chooses one. Refuses to overwrite an existing password (use the
  * standard /auth/set-password reset flow for that).
  */
-router.post("/agents/me/set-password", requireAuth, async (req: Request, res: Response): Promise<void> => {
+router.post("/agents/me/set-password", crmAction("session.self"), requireAuth, async (req: Request, res: Response): Promise<void> => {
   if (!AGENT_ROLES.includes(req.user!.role)) {
     res.status(403).json({ error: "Only agents may use this endpoint" });
     return;
@@ -521,7 +522,7 @@ router.post("/agents/me/set-password", requireAuth, async (req: Request, res: Re
  * GET /api/contracts/me — primary onboarding session info plus rendered
  * preview HTML for the review step. Returns the signed PDF link if signed.
  */
-router.get("/contracts/me", requireAuth, signerSession, async (req: Request, res: Response): Promise<void> => {
+router.get("/contracts/me", crmAction("session.self"), requireAuth, signerSession, async (req: Request, res: Response): Promise<void> => {
   const agent = await loadAgentForUser(req.user!.id, req.user!.role);
   if (!agent) { res.status(404).json({ error: "Agent profile not found" }); return; }
   let session = await loadOnboardingSession(agent.id);
@@ -608,7 +609,7 @@ router.get("/contracts/me", requireAuth, signerSession, async (req: Request, res
  * is ignored), and there is NO separate email verification step. Operates only
  * on the agent's own session.
  */
-router.post("/contracts/me/intake", requireAuth, signerSession, async (req: Request, res: Response): Promise<void> => {
+router.post("/contracts/me/intake", crmAction("session.self"), requireAuth, signerSession, async (req: Request, res: Response): Promise<void> => {
   const agent = await loadAgentForUser(req.user!.id, req.user!.role);
   if (!agent) { res.status(404).json({ error: "Agent profile not found" }); return; }
   let session = await loadOnboardingSession(agent.id);
@@ -677,7 +678,7 @@ router.post("/contracts/me/intake", requireAuth, signerSession, async (req: Requ
  * agentId must match the agent record bound to the current user. This is
  * the agent-side counterpart of the admin-only /api/contracts/signed/:id/pdf.
  */
-router.get("/contracts/me/pdf", requireAuth, signerSession, async (req: Request, res: Response): Promise<void> => {
+router.get("/contracts/me/pdf", crmAction("session.self"), requireAuth, signerSession, async (req: Request, res: Response): Promise<void> => {
   try {
     const agent = await loadAgentForUser(req.user!.id, req.user!.role);
     if (!agent) { res.status(404).json({ error: "Agent profile not found" }); return; }
@@ -728,7 +729,7 @@ router.get("/contracts/me/pdf", requireAuth, signerSession, async (req: Request,
  * POST /api/contracts/me/sign — agent draws their signature in the dashboard
  * and finalizes the primary onboarding session (no token).
  */
-router.post("/contracts/me/sign", signBodyParser, requireAuth, signerSession, async (req: Request, res: Response): Promise<void> => {
+router.post("/contracts/me/sign", crmAction("session.self"), signBodyParser, requireAuth, signerSession, async (req: Request, res: Response): Promise<void> => {
   const signStart = Date.now();
   console.log(`[contracts/sign] start user=${req.user!.id} rss=${Math.round(process.memoryUsage().rss / (1024 * 1024))}MB`);
   const agent = await loadAgentForUser(req.user!.id, req.user!.role);
@@ -850,7 +851,7 @@ async function syncAdminContracts(agent: typeof agentsTable.$inferSelect) {
  * authenticated agent still needs to sign, each with its signing deadline.
  * Enforces the deadline (suspends the account on miss) as a side effect.
  */
-router.get("/contracts/me/pending", requireAuth, signerSession, async (req: Request, res: Response): Promise<void> => {
+router.get("/contracts/me/pending", crmAction("session.self"), requireAuth, signerSession, async (req: Request, res: Response): Promise<void> => {
   const agent = await loadAgentForUser(req.user!.id, req.user!.role);
   if (!agent) { res.json({ data: [] }); return; }
   const pending = await syncAdminContracts(agent);
@@ -867,7 +868,7 @@ router.get("/contracts/me/pending", requireAuth, signerSession, async (req: Requ
  * GET /api/contracts/me/session/:id — agent-scoped detail (with rendered
  * preview HTML) for one of the agent's own non-onboarding signing sessions.
  */
-router.get("/contracts/me/session/:id", requireAuth, signerSession, async (req: Request, res: Response): Promise<void> => {
+router.get("/contracts/me/session/:id", crmAction("session.self"), requireAuth, signerSession, async (req: Request, res: Response): Promise<void> => {
   const agent = await loadAgentForUser(req.user!.id, req.user!.role);
   if (!agent) { res.status(404).json({ error: "Agent profile not found" }); return; }
   const sid = recordId(req.params.id);
@@ -908,7 +909,7 @@ router.get("/contracts/me/session/:id", requireAuth, signerSession, async (req: 
  * POST /api/contracts/me/session/:id/sign — agent draws their signature in the
  * dashboard and finalizes one of their own non-onboarding signing sessions.
  */
-router.post("/contracts/me/session/:id/sign", signBodyParser, requireAuth, signerSession, async (req: Request, res: Response): Promise<void> => {
+router.post("/contracts/me/session/:id/sign", crmAction("session.self"), signBodyParser, requireAuth, signerSession, async (req: Request, res: Response): Promise<void> => {
   const agent = await loadAgentForUser(req.user!.id, req.user!.role);
   if (!agent) { res.status(404).json({ error: "Agent profile not found" }); return; }
   const sid = recordId(req.params.id);

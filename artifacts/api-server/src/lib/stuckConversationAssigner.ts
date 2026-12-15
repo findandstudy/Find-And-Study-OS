@@ -1,5 +1,6 @@
 import { db, pool, conversationsTable, usersTable, settingsTable, staffWorkSchedulesTable, externalContactsTable, leadsTable } from "@workspace/db";
-import { and, eq, isNull, lte, ne, inArray } from "drizzle-orm";
+import { intakeBranchId } from "./branchAssignment";
+import { and, eq, isNull, lte, ne, inArray, sql } from "drizzle-orm";
 import { STAFF_ROLES } from "@workspace/roles";
 import { logAudit } from "./auth";
 import { dispatchNotification } from "./notificationDispatcher";
@@ -217,12 +218,32 @@ async function pickAssignee(conv: StuckConversation, pool0: number[], settings: 
 export async function assignStuckConversation(conv: StuckConversation, staffPool: number[], settings?: AssignSettings): Promise<number | null> {
   if (staffPool.length === 0) return null;
   const resolvedSettings = settings ?? await getAssignSettings();
-  const assigneeId = await pickAssignee(conv, staffPool, resolvedSettings);
+  // Candidate choice and final compare-and-set use the same active branch.
+  // Never infer a branch from the next available staff member.
+  const branch = sql`(select case
+    when ec.student_id is not null then s.branch_id
+    when ec.lead_id is not null then l.branch_id
+    when ec.agent_id is null then ${intakeBranchId()}::int end
+    from external_contacts ec
+    left join students s on s.id=ec.student_id and s.deleted_at is null
+    left join leads l on l.id=ec.lead_id and l.deleted_at is null
+    where ec.id=${conv.externalContactId} and not ec.is_blocked
+      and (ec.student_id is null or ec.lead_id is null or
+        (s.id=l.converted_student_id and s.branch_id=l.branch_id and s.agent_id is not distinct from l.agent_id)))`;
+  const scope = and(eq(usersTable.isActive,true),isNull(usersTable.deletedAt),
+    inArray(usersTable.role,STAFF_ROLES),eq(usersTable.branchId,branch),
+    sql`exists (select 1 from branches b where b.id=${usersTable.branchId} and b.archived_at is null)`);
+  const eligible=await db.select({id:usersTable.id}).from(usersTable).where(and(scope,inArray(usersTable.id,staffPool)));
+  const available = new Set(eligible.map(u=>u.id));
+  if (!available.size) return null;
+  const assigneeId = await pickAssignee(conv, staffPool.filter(id=>available.has(id)), resolvedSettings);
   if (assigneeId === null) return null;
 
   const [updated] = await db.update(conversationsTable)
     .set({ assignedToId: assigneeId })
-    .where(and(eq(conversationsTable.id, conv.id), isNull(conversationsTable.assignedToId)))
+    .where(and(eq(conversationsTable.id, conv.id), isNull(conversationsTable.assignedToId),
+      sql`${conversationsTable.externalContactId} is not distinct from ${conv.externalContactId}::int`,
+      sql`exists (select 1 from users where id=${assigneeId} and ${scope} for share)`))
     .returning({ id: conversationsTable.id });
   if (!updated) return null; // lost the race — someone else already assigned it
 

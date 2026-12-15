@@ -1,3 +1,4 @@
+import { crmAction } from "../lib/auth";
 import { Router } from "express";
 import {
   db,
@@ -55,7 +56,7 @@ function fail(res: any, error: unknown) {
           : "Refresh and review again",
     });
 }
-router.get("/", async (req, res) => {
+router.get("/", crmAction("catalog.view"), async (req, res) => {
   const content = parseDetailContent({
     version: 1,
     kind: req.query.kind,
@@ -99,7 +100,7 @@ router.get("/", async (req, res) => {
     fail(res, error);
   }
 });
-router.post("/draft", async (req, res) => {
+router.post("/draft", crmAction("catalog.edit"), async (req, res) => {
   try {
     const sid = getSessionId(req);
     const session =
@@ -208,7 +209,7 @@ router.post("/draft", async (req, res) => {
     fail(res, error);
   }
 });
-router.post("/publish", async (req, res) => {
+router.post("/publish", crmAction("catalog.edit"), async (req, res) => {
   if (
     !object(req.body) ||
     Object.keys(req.body).sort().join() !== "approved,digest,pageId" ||

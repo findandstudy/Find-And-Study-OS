@@ -1,3 +1,4 @@
+import { crmAction } from "../lib/auth";
 import { lockWriteActor, handleWriteAuthorityError } from "../lib/writeAuthority";
 import { catalogId, lockDocumentTypes, parseDocumentRequirements } from "../lib/documentRequirementInput";
 import { writeAuditInTransaction } from "../lib/transactionAudit";
@@ -10,7 +11,7 @@ import { MANAGER_ROLES } from "../lib/roles";
 const router: IRouter = Router();
 
 // GET — by catalog option id (admin/staff use)
-router.get("/catalog-options/:id/document-requirements", requireAuth, async (req, res): Promise<void> => {
+router.get("/catalog-options/:id/document-requirements", crmAction("course_finder.access", "catalog.view", "documents.view"), requireAuth, async (req, res): Promise<void> => {
   const id = catalogId(req.params.id);
   if (id === null) { res.status(400).json({ error: "Invalid id" }); return; }
   const rows = await db.select().from(degreeDocumentRequirementsTable)
@@ -20,7 +21,7 @@ router.get("/catalog-options/:id/document-requirements", requireAuth, async (req
 });
 
 // GET — by degree value (used by Add Student form when only the value string is in hand)
-router.get("/degrees/by-value/:value/document-requirements", requireAuth, async (req, res): Promise<void> => {
+router.get("/degrees/by-value/:value/document-requirements", crmAction("course_finder.access", "catalog.view", "documents.view"), requireAuth, async (req, res): Promise<void> => {
   const raw = String(req.params.value || "").trim();
   if (!raw) { res.status(400).json({ error: "Invalid value" }); return; }
   const [opt] = await db.select({ id: catalogOptionsTable.id }).from(catalogOptionsTable)

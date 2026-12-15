@@ -1,3 +1,4 @@
+import { STAFF_ROLES } from "./roles";
 import { randomUUID } from "node:crypto";
 import { notificationPreferenceAllows } from "@workspace/api-zod";
 import { notificationPriority } from "./notificationPriority";
@@ -55,7 +56,7 @@ async function notify(
   followUpId?: string,
 ) {
   const data = { resourceType: "work_pipeline", boardId, cardId, followUpId };
-  const { rows: [recipient] } = await c.query("SELECT notification_preferences FROM users WHERE id=$1 AND is_active=true AND deleted_at IS NULL",[userId]);
+  const { rows: [recipient] } = await c.query("SELECT u.notification_preferences FROM users u JOIN local_work_pipelines.boards b ON b.id=$2 AND b.tenant_id::text=current_setting('app.work_pipeline_tenant') WHERE u.id=$1 AND u.is_active AND u.deleted_at IS NULL AND (u.role='super_admin' OR (u.role=ANY($3::text[]) AND b.document->'branchId'=to_jsonb(u.branch_id))) FOR SHARE OF u",[userId,boardId,STAFF_ROLES]);
   if (!recipient || !notificationPreferenceAllows(type,recipient.notification_preferences,"in_app")) return;
   const url = `/staff/pipelines?pipeline=${boardId}&card=${cardId}`;
   const title =
@@ -125,7 +126,7 @@ export async function changeWorkActivity(
       }
     } else {
       if (input.action === "followup") {
-        await validateWorkMembers(c, [input.assigneeId]);
+        await validateWorkMembers(c, [input.assigneeId], board.branchId);
         if (
           input.assigneeId !== board.createdBy &&
           !board.memberIds.includes(input.assigneeId)
@@ -198,12 +199,13 @@ export async function workActivityDashboard(actor: WorkActor) {
   return workTx(async (c, t) => {
     // Authorization before expansion/limit: never return another board's notes.
     const allowed =
-      "b.tenant_id=$1 AND coalesce((b.document->>'archived')::boolean,false)=false AND ($2::boolean OR b.document->>'createdBy'=$3 OR b.document->'memberIds' @> $4::jsonb)";
+      "b.tenant_id=$1 AND ($5::boolean OR b.document->'branchId'=to_jsonb($6::int)) AND coalesce((b.document->>'archived')::boolean,false)=false AND ($2::boolean OR b.document->>'createdBy'=$3 OR b.document->'memberIds' @> $4::jsonb)";
     const args = [
       t,
       ["super_admin", "admin"].includes(actor.role),
       String(actor.id),
       JSON.stringify([actor.id]),
+      actor.role === "super_admin", actor.branchId ?? null,
     ];
     const followUps = await c.query(
       `SELECT f AS item,b.id AS "boardId",b.document->>'name' AS "boardName",k.id AS "cardId",k.document->>'title' AS "cardTitle" FROM local_work_pipelines.boards b JOIN local_work_pipelines.cards k ON k.tenant_id=b.tenant_id AND k.board_id=b.id CROSS JOIN LATERAL jsonb_array_elements(coalesce(k.document->'followUps','[]')) f WHERE ${allowed} AND k.document->>'removedAt' IS NULL AND f->>'completed'='false' AND (f->>'assigneeId'=$3 OR f->>'createdBy'=$3) AND (f->>'scheduledAt')::timestamptz <= now()+interval '7 days' ORDER BY (f->>'scheduledAt')::timestamptz LIMIT 50`,
@@ -225,7 +227,7 @@ export async function runWorkReminders(now = new Date(), onlyBoardId?: string) {
     // Lock boards before cards, the same order as edits and membership changes.
     // This also stops revoked/archived sources from occupying the reminder batch.
     const boards = await c.query(
-      "SELECT b.id,b.document FROM local_work_pipelines.boards b WHERE b.tenant_id=$1 AND ($3::uuid IS NULL OR b.id=$3::uuid) AND coalesce((b.document->>'archived')::boolean,false)=false AND EXISTS(SELECT 1 FROM local_work_pipelines.cards k CROSS JOIN LATERAL jsonb_array_elements(coalesce(k.document->'followUps','[]')) f JOIN users u ON u.id=(f->>'assigneeId')::int AND u.is_active=true AND u.deleted_at IS NULL WHERE k.tenant_id=b.tenant_id AND k.board_id=b.id AND k.document->>'removedAt' IS NULL AND f->>'completed'='false' AND f->>'remindedAt' IS NULL AND (f->>'scheduledAt')::timestamptz <= $2::timestamptz AND (b.document->>'createdBy'=f->>'assigneeId' OR b.document->'memberIds' @> jsonb_build_array((f->>'assigneeId')::int))) ORDER BY b.id LIMIT 50 FOR UPDATE OF b SKIP LOCKED",
+      "SELECT b.id,b.document FROM local_work_pipelines.boards b WHERE b.tenant_id=$1 AND ($3::uuid IS NULL OR b.id=$3::uuid) AND coalesce((b.document->>'archived')::boolean,false)=false AND EXISTS(SELECT 1 FROM local_work_pipelines.cards k CROSS JOIN LATERAL jsonb_array_elements(coalesce(k.document->'followUps','[]')) f JOIN users u ON u.id=(f->>'assigneeId')::int AND u.is_active=true AND u.deleted_at IS NULL AND (u.role='super_admin' OR b.document->'branchId'=to_jsonb(u.branch_id)) WHERE k.tenant_id=b.tenant_id AND k.board_id=b.id AND k.document->>'removedAt' IS NULL AND f->>'completed'='false' AND f->>'remindedAt' IS NULL AND (f->>'scheduledAt')::timestamptz <= $2::timestamptz AND (b.document->>'createdBy'=f->>'assigneeId' OR b.document->'memberIds' @> jsonb_build_array((f->>'assigneeId')::int))) ORDER BY b.id LIMIT 50 FOR UPDATE OF b SKIP LOCKED",
       [t, now.toISOString(), onlyBoardId ?? null],
     );
     let sent = 0,
@@ -254,8 +256,8 @@ export async function runWorkReminders(now = new Date(), onlyBoardId?: string) {
           )
             continue;
           const active = await c.query(
-            "SELECT id FROM users WHERE id=$1 AND is_active=true AND deleted_at IS NULL",
-            [f.assigneeId],
+            "SELECT id FROM users WHERE id=$1 AND is_active AND deleted_at IS NULL AND role=ANY($3::text[]) AND (role='super_admin' OR branch_id=$2) FOR SHARE",
+            [f.assigneeId,board.branchId ?? null,STAFF_ROLES],
           );
           if (!active.rowCount) continue;
           await notify(

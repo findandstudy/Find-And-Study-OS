@@ -13,6 +13,7 @@ import { useQuery } from "@tanstack/react-query";
 import { customFetch } from "@workspace/api-client-react";
 import type { VisaWorkflowResponse } from "@workspace/api-zod";
 import { VISA_REPORT_TOPICS, VISA_TOPIC_COLORS, visaRequirementTopic } from "@workspace/api-zod";
+import { useAuth } from "@/hooks/use-auth";
 import { useI18n } from "@/hooks/use-i18n";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -38,13 +39,14 @@ import { useVisaCountryNames } from "./VisaCountrySelect";
 /** Authorized admin projection only. This screen cannot impersonate consent,
  * upload documents or launch student assessments. The TEST simulator is separate. */
 export function VisaAdminStudents() {
+  const { user } = useAuth();
   const { t, lang } = useI18n(),
     countryName = useVisaCountryNames();
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState("");
   const [reportsOpen, setReportsOpen] = useState(false);
   const query = useQuery({
-    queryKey: ["visa-workflow"],
+    queryKey: ["visa-workflow", user?.id, user?.role],
     queryFn: () => customFetch<VisaWorkflowResponse>(VISA_WORKFLOW_API),
     retry: false,
   });

@@ -1,3 +1,4 @@
+import { crmAction } from "../lib/auth";
 import { Router, type IRouter } from "express";
 import { db, settingsTable, auditLogsTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
@@ -156,7 +157,7 @@ router.get("/settings/branding", async (req, res): Promise<void> => {
  * integration endpoints and identifiers that ordinary staff/agents must not
  * be able to enumerate.
  */
-router.get("/settings/client", requireAuth, async (_req, res): Promise<void> => {
+router.get("/settings/client", crmAction("session.self"), requireAuth, async (_req, res): Promise<void> => {
   const [settings] = await db.select({
     dateFormat: settingsTable.dateFormat,
     companyName: settingsTable.companyName,
@@ -181,7 +182,7 @@ router.get("/settings/client", requireAuth, async (_req, res): Promise<void> => 
   res.json(settings || {});
 });
 
-router.get("/settings", requireAuth, requireRole(...MANAGER_ROLES), async (_req, res): Promise<void> => {
+router.get("/settings", crmAction("settings.view"), requireAuth, requireRole(...MANAGER_ROLES), async (_req, res): Promise<void> => {
   const [settings] = await db.select().from(settingsTable);
   if (!settings) {
     // Read paths must never bootstrap mutable platform configuration. The
@@ -202,7 +203,7 @@ router.get("/settings", requireAuth, requireRole(...MANAGER_ROLES), async (_req,
   res.json(safe);
 });
 
-router.patch("/settings", requireAuth, requireRole("super_admin"), async (req, res): Promise<void> => {
+router.patch("/settings", crmAction("settings.edit"), requireAuth, requireRole("super_admin"), async (req, res): Promise<void> => {
   const updates: Record<string, unknown> = {};
   for (const key of SETTINGS_PATCH_FIELDS) {
     if (req.body[key] !== undefined) {
@@ -342,7 +343,7 @@ router.patch("/settings", requireAuth, requireRole("super_admin"), async (req, r
   res.json(safe);
 });
 
-router.get("/settings/available-years", requireAuth, async (req, res): Promise<void> => {
+router.get("/settings/available-years", crmAction("session.self"), requireAuth, async (req, res): Promise<void> => {
   const [settings] = await db.select({ availableYears: settingsTable.availableYears }).from(settingsTable);
   const today = businessDate();
   let details = normalizeYears(settings?.availableYears ?? null);
@@ -459,7 +460,7 @@ router.get("/settings/branding/logo", async (req, res): Promise<void> => {
   }
 });
 
-router.post("/settings/admin/wipe-crm", requireAuth, requireRole("super_admin"), async (req, res): Promise<void> => {
+router.post("/settings/admin/wipe-crm", crmAction("settings.edit"), requireAuth, requireRole("super_admin"), async (req, res): Promise<void> => {
   const { confirm } = req.body || {};
   if (confirm !== "WIPE-CRM-DATA") {
     res.status(400).json({ error: "Missing confirmation. Send body: { \"confirm\": \"WIPE-CRM-DATA\" }" });
@@ -501,7 +502,7 @@ router.post("/settings/admin/wipe-crm", requireAuth, requireRole("super_admin"),
   }
 });
 
-router.post("/settings/admin/backfill-assignments", requireAuth, requireRole("super_admin"), async (req, res): Promise<void> => {
+router.post("/settings/admin/backfill-assignments", crmAction("settings.edit"), requireAuth, requireRole("super_admin"), async (req, res): Promise<void> => {
   try {
     const { backfillNullAssignments } = await import("../lib/leadAssignment");
     const result = await backfillNullAssignments(req.user!.id, req.ip);

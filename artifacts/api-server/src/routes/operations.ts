@@ -1,3 +1,4 @@
+import { crmAction } from "../lib/auth";
 import { discardAfterRollback } from "../lib/rollbackConnection";
 import { Router, type IRouter } from "express";
 import { pool } from "@workspace/db";
@@ -17,6 +18,7 @@ const router: IRouter = Router();
 
 router.get(
   "/operations/work-items",
+  crmAction("dashboard.view"),
   requireAuth,
   requireRole(...STAFF_ROLES),
   async (req, res): Promise<void> => {

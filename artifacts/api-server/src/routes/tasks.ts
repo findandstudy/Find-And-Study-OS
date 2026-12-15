@@ -1,3 +1,4 @@
+import { crmAction } from "../lib/auth";
 import { Router, type IRouter, type Request } from "express";
 import { db, tasksTable, usersTable, auditLogsTable, applicationPassportRenewalsTable, type TaskNote } from "@workspace/db";
 import { eq, and, desc, isNull, isNotNull, or, sql, inArray } from "drizzle-orm";
@@ -79,7 +80,7 @@ async function getUserDisplayName(userId: number): Promise<string> {
   return full || u.email || "Unknown";
 }
 
-router.get("/tasks", requireAuth, requireRole(...STAFF_ROLES, "agent_staff"), requireAgentStaffPermission("tasks"), async (req, res): Promise<void> => {
+router.get("/tasks", crmAction("dashboard.view"), requireAuth, requireRole(...STAFF_ROLES, "agent_staff"), requireAgentStaffPermission("tasks"), async (req, res): Promise<void> => {
   const archived = String(req.query.archived ?? "") === "true";
   const limit = Math.min(1000, Math.max(1, parseInt(String(req.query.limit ?? "500"), 10) || 500));
   const offset = Math.max(0, parseInt(String(req.query.offset ?? "0"), 10) || 0);
@@ -107,7 +108,7 @@ router.get("/tasks", requireAuth, requireRole(...STAFF_ROLES, "agent_staff"), re
   res.json({ data });
 });
 
-router.get("/tasks/assignees", requireAuth, requireRole(...STAFF_ROLES), async (req, res): Promise<void> => {
+router.get("/tasks/assignees", crmAction("dashboard.view"), requireAuth, requireRole(...STAFF_ROLES), async (req, res): Promise<void> => {
   res.setHeader("Cache-Control","private, no-store");
   const data = await db
     .select({
@@ -122,7 +123,7 @@ router.get("/tasks/assignees", requireAuth, requireRole(...STAFF_ROLES), async (
   res.json({ data });
 });
 
-router.post("/tasks", requireAuth, requireRole(...ADMIN_ROLES), async (req, res): Promise<void> => {
+router.post("/tasks", crmAction("dashboard.view"), requireAuth, requireRole(...ADMIN_ROLES), async (req, res): Promise<void> => {
   const { title, description, assignedTo, dueDate, priority, status } = req.body ?? {};
   if (!title || typeof title !== "string" || !title.trim()) {
     res.status(400).json({ error: "Title is required" });
@@ -183,7 +184,7 @@ router.post("/tasks", requireAuth, requireRole(...ADMIN_ROLES), async (req, res)
   res.status(201).json(created);
 });
 
-router.put("/tasks/:id", requireAuth, requireRole(...STAFF_ROLES), async (req, res): Promise<void> => {
+router.put("/tasks/:id", crmAction("dashboard.view"), requireAuth, requireRole(...STAFF_ROLES), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (!Number.isFinite(id)) { res.status(400).json({ error: "Invalid id" }); return; }
   const me = req.user!;
@@ -298,7 +299,7 @@ router.put("/tasks/:id", requireAuth, requireRole(...STAFF_ROLES), async (req, r
   res.json(updated);
 });
 
-router.delete("/tasks/:id", requireAuth, requireRole(...ADMIN_ROLES), async (req, res): Promise<void> => {
+router.delete("/tasks/:id", crmAction("dashboard.view"), requireAuth, requireRole(...ADMIN_ROLES), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (!Number.isFinite(id)) { res.status(400).json({ error: "Invalid id" }); return; }
   const now = new Date();
@@ -316,7 +317,7 @@ router.delete("/tasks/:id", requireAuth, requireRole(...ADMIN_ROLES), async (req
   res.json({ success: true });
 });
 
-router.post("/tasks/bulk-archive", requireAuth, requireRole(...ADMIN_ROLES), async (req, res): Promise<void> => {
+router.post("/tasks/bulk-archive", crmAction("dashboard.view"), requireAuth, requireRole(...ADMIN_ROLES), async (req, res): Promise<void> => {
   const rawIds = Array.isArray(req.body?.ids) ? req.body.ids : [];
   const ids: number[] = Array.from(new Set<number>(
     rawIds
@@ -356,7 +357,7 @@ router.post("/tasks/bulk-archive", requireAuth, requireRole(...ADMIN_ROLES), asy
   res.json({ success: true, archived: updated.length });
 });
 
-router.post("/tasks/restore/:id", requireAuth, requireRole(...ADMIN_ROLES), async (req, res): Promise<void> => {
+router.post("/tasks/restore/:id", crmAction("dashboard.view"), requireAuth, requireRole(...ADMIN_ROLES), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (!Number.isFinite(id)) { res.status(400).json({ error: "Invalid id" }); return; }
   const updated = await db.transaction(async tx => {
@@ -373,7 +374,7 @@ router.post("/tasks/restore/:id", requireAuth, requireRole(...ADMIN_ROLES), asyn
   res.json(updated);
 });
 
-router.post("/tasks/:id/notes", requireAuth, requireRole(...STAFF_ROLES, "agent_staff"), requireAgentStaffPermission("tasks"), async (req, res): Promise<void> => {
+router.post("/tasks/:id/notes", crmAction("dashboard.view"), requireAuth, requireRole(...STAFF_ROLES, "agent_staff"), requireAgentStaffPermission("tasks"), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (!Number.isFinite(id)) { res.status(400).json({ error: "Invalid id" }); return; }
   const text = typeof req.body?.text === "string" ? req.body.text.trim() : "";
@@ -461,7 +462,7 @@ router.post("/tasks/:id/notes", requireAuth, requireRole(...STAFF_ROLES, "agent_
   res.status(201).json(updated);
 });
 
-router.delete("/tasks/:id/notes/:noteId", requireAuth, requireRole(...ADMIN_ROLES), async (req, res): Promise<void> => {
+router.delete("/tasks/:id/notes/:noteId", crmAction("dashboard.view"), requireAuth, requireRole(...ADMIN_ROLES), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   const noteId = req.params.noteId;
   if (!Number.isFinite(id) || !noteId) { res.status(400).json({ error: "Invalid id" }); return; }

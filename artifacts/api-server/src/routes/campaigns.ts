@@ -1,3 +1,4 @@
+import { crmAction } from "../lib/auth";
 import { Router, type IRouter, type Request } from "express";
 import { db, campaignsTable, universitiesTable, agentsTable, auditLogsTable } from "@workspace/db";
 import { eq, and, desc, isNull, isNotNull, inArray, sql } from "drizzle-orm";
@@ -70,7 +71,7 @@ async function writeCampaignAudit(
   });
 }
 
-router.get("/campaigns", requireAuth, requireRole(...ADMIN_ROLES), async (req, res): Promise<void> => {
+router.get("/campaigns", crmAction("dashboard.view"), requireAuth, requireRole(...ADMIN_ROLES), async (req, res): Promise<void> => {
   const showArchived = String(req.query.archived || "") === "true";
   const rows = await db
     .select()
@@ -81,7 +82,7 @@ router.get("/campaigns", requireAuth, requireRole(...ADMIN_ROLES), async (req, r
   res.json({ data });
 });
 
-router.get("/campaigns/agent-countries", requireAuth, requireRole(...ADMIN_ROLES), async (_req, res): Promise<void> => {
+router.get("/campaigns/agent-countries", crmAction("dashboard.view"), requireAuth, requireRole(...ADMIN_ROLES), async (_req, res): Promise<void> => {
   const rows = await db
     .selectDistinct({ country: agentsTable.country })
     .from(agentsTable)
@@ -90,7 +91,7 @@ router.get("/campaigns/agent-countries", requireAuth, requireRole(...ADMIN_ROLES
   res.json({ data: countries });
 });
 
-router.get("/campaigns/universities", requireAuth, requireRole(...ADMIN_ROLES), async (_req, res): Promise<void> => {
+router.get("/campaigns/universities", crmAction("dashboard.view"), requireAuth, requireRole(...ADMIN_ROLES), async (_req, res): Promise<void> => {
   const rows = await db
     .select({
       id: universitiesTable.id,
@@ -102,7 +103,7 @@ router.get("/campaigns/universities", requireAuth, requireRole(...ADMIN_ROLES), 
   res.json({ data: rows });
 });
 
-router.post("/campaigns", requireAuth, requireRole(...ADMIN_ROLES), async (req, res): Promise<void> => {
+router.post("/campaigns", crmAction("settings.edit"), requireAuth, requireRole(...ADMIN_ROLES), async (req, res): Promise<void> => {
   const { name, description, changeType, changePercent, startDate, endDate, universityIds, agentCountries, isActive } = req.body || {};
 
   if (typeof name !== "string" || !name.trim()) { res.status(400).json({ error: "Name is required" }); return; }
@@ -139,7 +140,7 @@ router.post("/campaigns", requireAuth, requireRole(...ADMIN_ROLES), async (req, 
   res.status(201).json({ ...created, status: statusOf(created) });
 });
 
-router.put("/campaigns/:id", requireAuth, requireRole(...ADMIN_ROLES), async (req, res): Promise<void> => {
+router.put("/campaigns/:id", crmAction("settings.edit"), requireAuth, requireRole(...ADMIN_ROLES), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
   const [existing] = await db.select().from(campaignsTable).where(eq(campaignsTable.id, id));
@@ -196,7 +197,7 @@ router.put("/campaigns/:id", requireAuth, requireRole(...ADMIN_ROLES), async (re
   res.json({ ...updated, status: statusOf(updated) });
 });
 
-router.delete("/campaigns/:id", requireAuth, requireRole(...ADMIN_ROLES), async (req, res): Promise<void> => {
+router.delete("/campaigns/:id", crmAction("settings.edit"), requireAuth, requireRole(...ADMIN_ROLES), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
   const updated = await db.transaction(async tx => {
@@ -212,7 +213,7 @@ router.delete("/campaigns/:id", requireAuth, requireRole(...ADMIN_ROLES), async 
   res.json({ ok: true });
 });
 
-router.post("/campaigns/:id/restore", requireAuth, requireRole(...ADMIN_ROLES), async (req, res): Promise<void> => {
+router.post("/campaigns/:id/restore", crmAction("settings.edit"), requireAuth, requireRole(...ADMIN_ROLES), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
   const updated = await db.transaction(async tx => {

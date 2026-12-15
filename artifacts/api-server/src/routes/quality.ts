@@ -1,3 +1,4 @@
+import { crmAction } from "../lib/auth";
 // Sohbet Kalite Puanlama — API routes (Faz 1).
 //
 // Visibility model: admin/manager roles see everything. Other staff see ONLY
@@ -37,7 +38,7 @@ async function resolveScope(req: Request): Promise<"all" | number | null> {
 
 // ── Settings ────────────────────────────────────────────────────────────────
 
-router.get("/quality/settings", requireAuth, requireRole(...STAFF_ROLES), async (req: Request, res: Response): Promise<void> => {
+router.get("/quality/settings", crmAction("reporting.workforce"), requireAuth, requireRole(...STAFF_ROLES), async (req: Request, res: Response): Promise<void> => {
   const cfg = (await getAiAgentConfig()).quality;
   const user = (req as any).user;
   if (isAdminRole(user.role)) {
@@ -71,7 +72,7 @@ router.patch("/quality/settings", requireAuth, requireRole(...ADMIN_ROLES), requ
 
 // ── Staff summary (ranking + trend + dim breakdown) ─────────────────────────
 
-router.get("/quality/staff-summary", requireAuth, requireRole(...STAFF_ROLES), async (req: Request, res: Response): Promise<void> => {
+router.get("/quality/staff-summary", crmAction("reporting.workforce"), requireAuth, requireRole(...STAFF_ROLES), async (req: Request, res: Response): Promise<void> => {
   const scope = await resolveScope(req);
   if (scope === null) { res.status(403).json({ error: "QUALITY_NOT_VISIBLE" }); return; }
   const days = parseDays(req.query.days);
@@ -138,7 +139,7 @@ router.get("/quality/staff-summary", requireAuth, requireRole(...STAFF_ROLES), a
 
 // ── Scored conversations (source list + coaching queue) ─────────────────────
 
-router.get("/quality/conversations", requireAuth, requireRole(...STAFF_ROLES), async (req: Request, res: Response): Promise<void> => {
+router.get("/quality/conversations", crmAction("reporting.workforce"), requireAuth, requireRole(...STAFF_ROLES), async (req: Request, res: Response): Promise<void> => {
   const scope = await resolveScope(req);
   if (scope === null) { res.status(403).json({ error: "QUALITY_NOT_VISIBLE" }); return; }
   const days = parseDays(req.query.days);
@@ -212,7 +213,7 @@ router.get("/quality/conversations", requireAuth, requireRole(...STAFF_ROLES), a
 
 // ── Topic analysis ───────────────────────────────────────────────────────────
 
-router.get("/quality/topics", requireAuth, requireRole(...ADMIN_ROLES), async (req: Request, res: Response): Promise<void> => {
+router.get("/quality/topics", crmAction("reporting.workforce"), requireAuth, requireRole(...ADMIN_ROLES), async (req: Request, res: Response): Promise<void> => {
   const days = parseDays(req.query.days);
   const params: unknown[] = [String(days)];
   let langFilter = "";
@@ -246,7 +247,7 @@ router.get("/quality/topics", requireAuth, requireRole(...ADMIN_ROLES), async (r
 
 // ── Team trend (daily averages) ──────────────────────────────────────────────
 
-router.get("/quality/team-trend", requireAuth, requireRole(...ADMIN_ROLES), async (req: Request, res: Response): Promise<void> => {
+router.get("/quality/team-trend", crmAction("reporting.workforce"), requireAuth, requireRole(...ADMIN_ROLES), async (req: Request, res: Response): Promise<void> => {
   const days = parseDays(req.query.days);
   const { rows } = await pool.query(
     `
@@ -265,7 +266,7 @@ router.get("/quality/team-trend", requireAuth, requireRole(...ADMIN_ROLES), asyn
 
 // ── Excel export ─────────────────────────────────────────────────────────────
 
-router.get("/quality/export.xlsx", requireAuth, requireRole(...ADMIN_ROLES), async (req: Request, res: Response): Promise<void> => {
+router.get("/quality/export.xlsx", crmAction("reporting.workforce"), requireAuth, requireRole(...ADMIN_ROLES), async (req: Request, res: Response): Promise<void> => {
   const days = parseDays(req.query.days);
   const { rows } = await pool.query(
     `
@@ -329,7 +330,7 @@ router.get("/quality/export.xlsx", requireAuth, requireRole(...ADMIN_ROLES), asy
 
 // ── Manual batch trigger (admin) ─────────────────────────────────────────────
 
-router.post("/quality/run-batch", requireAuth, requireRole(...ADMIN_ROLES), async (req: Request, res: Response): Promise<void> => {
+router.post("/quality/run-batch", crmAction("settings.edit"), requireAuth, requireRole(...ADMIN_ROLES), async (req: Request, res: Response): Promise<void> => {
   const limitRaw = Number(req.body?.limit);
   const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(Math.floor(limitRaw), 200) : undefined;
   try {

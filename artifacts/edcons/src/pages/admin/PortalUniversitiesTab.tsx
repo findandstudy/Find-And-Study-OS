@@ -14,6 +14,8 @@ import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { customFetch } from "@workspace/api-client-react";
 import { useI18n } from "@/hooks/use-i18n";
+import { useQuery } from "@tanstack/react-query";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { useAuth } from "@/hooks/use-auth";
 import { useToast } from "@/hooks/use-toast";
 import { runPortalTestLoginJob } from "@/lib/portalWorkerJobs";
@@ -118,6 +120,8 @@ interface PortalUniversity {
   isMultiPortal: boolean;
   routesVia: string | null;
   crmUniversityId: number | null;
+  verificationGeneration: number;
+  portalAlias?: string;
   crmUniversityName: string | null;
   programCount: number;
   linkStatus: "linked" | "stale" | "unlinked";
@@ -190,18 +194,34 @@ interface AddDialogProps {
   onCreated: (uni: PortalUniversity) => void;
 }
 
+type CatalogChoice = { id: number; name: string; city: string | null; country: string };
+function usePortalCatalog(enabled: boolean) {
+  const { user } = useAuth();
+  const { data, isLoading, isError } = useQuery({
+    queryKey: ["portal-catalog-options", user?.id],
+    queryFn: () => customFetch<{ data: CatalogChoice[] }>("/api/universities/options?portal=1"),
+    enabled: enabled && !!user,
+  });
+  const choices = useMemo(() => (data?.data ?? []).map(item => ({
+    value: String(item.id), label: [item.name, item.city, item.country].filter(Boolean).join(" · "), name: item.name,
+  })), [data]);
+  return { choices, isLoading, isError };
+}
+
 function AddUniversityDialog({ open, onClose, onCreated }: AddDialogProps) {
   const { lang: uiLanguage } = useUiLanguage();
   const { t } = useI18n();
   const { toast } = useToast();
-  const [name, setName] = useState("");
+  const { choices, isLoading, isError } = usePortalCatalog(open);
+  const [catalogId, setCatalogId] = useState("");
+  const name = choices.find(option => option.value === catalogId)?.name ?? "";
   const [key, setKey]   = useState("");
   const [saving, setSaving]     = useState(false);
   const [keyEdited, setKeyEdited] = useState(false);
 
   // Reset on open
   useEffect(() => {
-    if (open) { setName(""); setKey(""); setKeyEdited(false); }
+    if (open) { setCatalogId(""); setKey(""); setKeyEdited(false); }
   }, [open]);
 
   // Auto-slug key from name unless user edited it manually
@@ -216,14 +236,14 @@ function AddUniversityDialog({ open, onClose, onCreated }: AddDialogProps) {
       const uni = await customFetch<PortalUniversity>("/api/portal-universities", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ universityName: name.trim(), universityKey: key.trim(), isActive: false }),
+        body: JSON.stringify({ crmUniversityId: Number(catalogId), universityKey: key.trim(), isActive: false }),
       });
       toast({ title: t("portalAutomation.unis.addDialog.saveSuccess") });
       onCreated(uni);
       onClose();
     } catch (err: unknown) {
       const body = (err as any)?.body;
-      if (body?.error === "DUPLICATE_KEY") {
+      if (body?.error === "DUPLICATE_KEY" || body?.error === "DUPLICATE_CATALOG_LINK") {
         toast({ title: t("portalAutomation.unis.addDialog.duplicateKey"), variant: "destructive" });
       } else if (body?.error === "NO_MATCHING_ADAPTER" || body?.error === "ADAPTER_NOT_FOUND") {
         toast({
@@ -252,13 +272,10 @@ function AddUniversityDialog({ open, onClose, onCreated }: AddDialogProps) {
           {/* University name */}
           <div className="space-y-1.5">
             <Label htmlFor="uni-name">{t("portalAutomation.unis.addDialog.nameLabel")}</Label>
-            <Input
-              id="uni-name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder={translateUi(uiLanguage, "İstanbul Üniversitesi")}
-              autoFocus
-            />
+            <SearchableSelect value={catalogId} onChange={setCatalogId} options={choices}
+              disabled={isLoading || saving} wrapItems searchPlaceholder={t("common.search")}
+              placeholder={isLoading ? t("common.loading") : t("programs.filterUniversity")} />
+            {isError && <p role="alert" className="text-sm text-destructive">{t("common.error")}</p>}
           </div>
 
           {/* University key */}
@@ -330,7 +347,13 @@ function EditDefaultsDialog({ uni, onClose, onSaved, registryAdapters }: EditDef
   const { toast } = useToast();
   const defaults = (uni?.defaults ?? {}) as UniversityDefaults;
 
-  const [name,        setName]        = useState(uni?.universityName ?? "");
+  const { user } = useAuth();
+  const canLink = user?.role === "super_admin" && !!uni && !uni.isMultiPortal;
+  const { choices, isLoading, isError } = usePortalCatalog(canLink);
+  const [catalogId, setCatalogId] = useState("");
+  const [approved, setApproved] = useState(false);
+  const name = uni?.universityName ?? "";
+  const changingLink = canLink && !!catalogId && Number(catalogId) !== uni?.crmUniversityId;
   const [adapterKey,  setAdapterKey]  = useState(uni?.adapterKey     ?? "");
   const [intakeType,  setIntakeType]  = useState(defaults.intakeType  ?? "");
   const [semester,    setSemester]    = useState(defaults.semester     ?? "");
@@ -341,7 +364,8 @@ function EditDefaultsDialog({ uni, onClose, onSaved, registryAdapters }: EditDef
   // Sync when uni changes
   useEffect(() => {
     const d = (uni?.defaults ?? {}) as UniversityDefaults;
-    setName(uni?.universityName ?? "");
+    setCatalogId(uni?.crmUniversityId ? String(uni.crmUniversityId) : "");
+    setApproved(false);
     setAdapterKey(uni?.adapterKey ?? "");
     setIntakeType(d.intakeType ?? "");
     setSemester(d.semester ?? "");
@@ -360,7 +384,7 @@ function EditDefaultsDialog({ uni, onClose, onSaved, registryAdapters }: EditDef
   }, [registryAdapters, adapterKey]);
 
   const save = async () => {
-    if (!uni || !name.trim() || !adapterKey) return;
+    if (!uni || !name.trim() || !adapterKey || (changingLink && (!approved || isMultiPortal))) return;
     setSaving(true);
     const newDefaults: UniversityDefaults = {};
     if (intakeType)  newDefaults.intakeType  = intakeType;
@@ -372,7 +396,7 @@ function EditDefaultsDialog({ uni, onClose, onSaved, registryAdapters }: EditDef
         method: "PATCH",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          universityName: name.trim(),
+          ...(changingLink ? { crmUniversityId: Number(catalogId), approveLink: true, expectedGeneration: uni.verificationGeneration } : {}),
           adapterKey,
           defaults: Object.keys(newDefaults).length ? newDefaults : null,
           isMultiPortal,
@@ -425,12 +449,17 @@ function EditDefaultsDialog({ uni, onClose, onSaved, registryAdapters }: EditDef
           {/* University name */}
           <div className="space-y-1.5">
             <Label htmlFor="edit-uni-name">{t("portalAutomation.unis.defaultsDialog.nameLabel")}</Label>
-            <Input
-              id="edit-uni-name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder={translateUi(uiLanguage, "İstanbul Üniversitesi")}
-            />
+            <Input id="edit-uni-name" value={uni?.portalAlias ?? name} readOnly />
+            {canLink && !isMultiPortal && <>
+              <SearchableSelect value={catalogId} options={choices} wrapItems disabled={saving || isLoading}
+                placeholder={t("programs.filterUniversity")} searchPlaceholder={t("common.search")}
+                onChange={value => { setCatalogId(value); setApproved(false); }} />
+              {isError && <p role="alert" className="text-sm text-destructive">{t("common.error")}</p>}
+              {changingLink && <label className="flex items-start gap-2 rounded-md bg-muted p-3 text-sm">
+                <input type="checkbox" checked={approved} onChange={e => setApproved(e.target.checked)} />
+                {t("common.confirm")} · {uni?.portalAlias ?? name} → {choices.find(option => option.value === catalogId)?.label}
+              </label>}
+            </>}
           </div>
 
           {/* Adapter */}
@@ -557,7 +586,7 @@ function EditDefaultsDialog({ uni, onClose, onSaved, registryAdapters }: EditDef
           <Button variant="outline" onClick={onClose} disabled={saving}>
             {t("common.cancel")}
           </Button>
-          <Button onClick={save} disabled={saving || !name.trim() || !adapterKey}>
+          <Button onClick={save} disabled={saving || !name.trim() || !adapterKey || (changingLink && (!approved || isMultiPortal))}>
             {saving && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
             {saving
               ? t("portalAutomation.unis.defaultsDialog.saving")

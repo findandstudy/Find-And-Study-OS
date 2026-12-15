@@ -1,3 +1,4 @@
+import { crmAction } from "../lib/auth";
 import { Router, type IRouter } from "express";
 import { db, popupsTable, popupDismissalsTable } from "@workspace/db";
 import { eq, and, or, isNull, lte, gte, desc } from "drizzle-orm";
@@ -6,7 +7,7 @@ import { ADMIN_ROLES, AGENT_ROLES } from "../lib/roles";
 
 const router: IRouter = Router();
 
-router.get("/popups", requireAuth, requireRole(...ADMIN_ROLES), async (_req, res): Promise<void> => {
+router.get("/popups", crmAction("settings.view"), requireAuth, requireRole(...ADMIN_ROLES), async (_req, res): Promise<void> => {
   const rows = await db
     .select()
     .from(popupsTable)
@@ -14,7 +15,7 @@ router.get("/popups", requireAuth, requireRole(...ADMIN_ROLES), async (_req, res
   res.json({ data: rows });
 });
 
-router.get("/popups/active", requireAuth, async (req, res): Promise<void> => {
+router.get("/popups/active", crmAction("session.self"), requireAuth, async (req, res): Promise<void> => {
   const user = req.user!;
   const isAgent = (AGENT_ROLES as readonly string[]).includes(user.role);
   if (!isAgent) {
@@ -70,7 +71,7 @@ router.get("/popups/active", requireAuth, async (req, res): Promise<void> => {
   res.json({ data: eligible });
 });
 
-router.get("/popups/:id", requireAuth, requireRole(...ADMIN_ROLES), async (req, res): Promise<void> => {
+router.get("/popups/:id", crmAction("settings.view"), requireAuth, requireRole(...ADMIN_ROLES), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
   const [row] = await db.select().from(popupsTable).where(eq(popupsTable.id, id));
@@ -78,7 +79,7 @@ router.get("/popups/:id", requireAuth, requireRole(...ADMIN_ROLES), async (req, 
   res.json(row);
 });
 
-router.post("/popups", requireAuth, requireRole(...ADMIN_ROLES), async (req, res): Promise<void> => {
+router.post("/popups", crmAction("settings.edit"), requireAuth, requireRole(...ADMIN_ROLES), async (req, res): Promise<void> => {
   const {
     title, content, imageUrl, linkUrl, linkText,
     targetAudience, targetAgentIds, frequency, status,
@@ -135,7 +136,7 @@ router.post("/popups", requireAuth, requireRole(...ADMIN_ROLES), async (req, res
   res.status(201).json(created);
 });
 
-router.put("/popups/:id", requireAuth, requireRole(...ADMIN_ROLES), async (req, res): Promise<void> => {
+router.put("/popups/:id", crmAction("settings.edit"), requireAuth, requireRole(...ADMIN_ROLES), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
 
@@ -208,7 +209,7 @@ router.put("/popups/:id", requireAuth, requireRole(...ADMIN_ROLES), async (req, 
   res.json(updated);
 });
 
-router.delete("/popups/:id", requireAuth, requireRole(...ADMIN_ROLES), async (req, res): Promise<void> => {
+router.delete("/popups/:id", crmAction("settings.edit"), requireAuth, requireRole(...ADMIN_ROLES), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
   const [deleted] = await db
@@ -219,7 +220,7 @@ router.delete("/popups/:id", requireAuth, requireRole(...ADMIN_ROLES), async (re
   res.json({ ok: true });
 });
 
-router.post("/popups/:id/dismiss", requireAuth, async (req, res): Promise<void> => {
+router.post("/popups/:id/dismiss", crmAction("session.self"), requireAuth, async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
 

@@ -1,3 +1,6 @@
+import { adoptConvertedLeadDocuments } from "../lib/leadDocAdoption";
+import { eligibleIntakeDocument } from "../lib/inbox/inboundDocumentPersistence";
+import { crmAction } from "../lib/auth";
 import { lockDocumentSubjects } from "../lib/documentWriteScope";
 import { lockActorGrants, WriteAuthorityChanged, lockIntakeActor, handleWriteAuthorityError } from "../lib/writeAuthority";
 import { requireActiveBranch, requireBranchLinks } from "../lib/branchAssignment";
@@ -126,7 +129,7 @@ function addDateRangeCondition(conditions: any[], column: any, range?: string): 
   }
 }
 
-router.get("/leads/distinct-sources", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("leads"), async (req, res): Promise<void> => {
+router.get("/leads/distinct-sources", crmAction("leads.view"), requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("leads"), async (req, res): Promise<void> => {
   const agentSide = isAgentRole(req.user!.role);
   const visibleAgentIds = agentSide ? await getAgentVisibleIds(req.user!.id, req.user!.role) : [];
   const leadScope = agentSide
@@ -210,7 +213,7 @@ router.get("/leads/distinct-sources", requireAuth, requireRole(...STAFF_ROLES, .
   res.json({ data });
 });
 
-router.get("/leads/distinct-cities", requireAuth, requireRole(...STAFF_ROLES), async (_req, res): Promise<void> => {
+router.get("/leads/distinct-cities", crmAction("leads.view"), requireAuth, requireRole(...STAFF_ROLES), async (_req, res): Promise<void> => {
   const ur = await db
     .selectDistinct({ v: universitiesTable.city })
     .from(universitiesTable)
@@ -219,7 +222,7 @@ router.get("/leads/distinct-cities", requireAuth, requireRole(...STAFF_ROLES), a
   res.json({ data: [...all].sort() });
 });
 
-router.get("/nationalities", requireAuth, requireRole(...STAFF_ROLES), async (_req, res): Promise<void> => {
+router.get("/nationalities", crmAction("leads.view", "students.view"), requireAuth, requireRole(...STAFF_ROLES), async (_req, res): Promise<void> => {
   const leadNats = db
     .selectDistinct({ nationality: leadsTable.nationality })
     .from(leadsTable)
@@ -360,7 +363,7 @@ router.post("/public/lead/:token", publicLeadLimiter, async (req, res): Promise<
   }
 });
 
-router.get("/leads", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("leads"), (req, res) => listLeads(req, res));
+router.get("/leads", crmAction("leads.view"), requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("leads"), (req, res) => listLeads(req, res));
 
 export async function listLeads(req: Request, res: Response, exportIds?: number[]): Promise<void> {
   const user = req.user!;
@@ -691,7 +694,7 @@ async function lockLeadIntake(tx: LeadConversionTx, req: Request, branchId: numb
   }
 }
 
-router.post("/leads", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("leads"), async (req, res): Promise<void> => {
+router.post("/leads", crmAction("leads.create"), requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("leads"), async (req, res): Promise<void> => {
   if (await rejectInvalidExamScores(res, req.body)) return;
   const user = req.user!;
   const { firstName, lastName, status = "new", email, phone, nationality, interestedProgram, interestedUniversity, interestedCountry, source, notes, assignedTo, season, agentId, interestedLevel, educationData } = req.body;
@@ -771,7 +774,7 @@ router.post("/leads", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), 
   res.status(201).json(leadForViewer(lead, user.role));
 });
 
-router.post("/leads/bulk", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("leads"), async (req, res): Promise<void> => {
+router.post("/leads/bulk", crmAction("leads.import"), requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("leads"), async (req, res): Promise<void> => {
   const user = req.user!;
   const { leads } = req.body as { leads: any[] };
   if (!Array.isArray(leads) || leads.length === 0) {
@@ -913,7 +916,7 @@ router.post("/leads/bulk", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROL
   res.status(201).json({ inserted, errors, total: leads.length, success: inserted.length });
 });
 
-router.get("/leads/:id", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("leads"), async (req, res): Promise<void> => {
+router.get("/leads/:id", crmAction("leads.view"), requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("leads"), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
   const [lead] = await db.select().from(leadsTable).where(and(eq(leadsTable.id, id), isNull(leadsTable.deletedAt)));
@@ -987,7 +990,7 @@ async function lockLeadDocuments(tx: LeadConversionTx, req: Request, before: Lea
     ? leadDocumentFiles : leadDocumentMetadata;
 }
 
-router.get("/leads/:id/documents", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("leads", "documents"), async (req, res): Promise<void> => {
+router.get("/leads/:id/documents", crmAction("documents.view"), requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("leads", "documents"), async (req, res): Promise<void> => {
   res.setHeader("Cache-Control", "private, no-store");
   const id = Number(req.params.id);
   if (!Number.isSafeInteger(id) || id < 1) { res.status(400).json({ error: "Invalid id" }); return; }
@@ -1013,7 +1016,7 @@ router.get("/leads/:id/documents", requireAuth, requireRole(...STAFF_ROLES, ...A
 // carries over (see /leads/:id/convert) and counts toward the program's
 // document-requirements checklist. Uses the same fileKey object-storage flow
 // and validation as POST /documents.
-router.post("/leads/:id/documents", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("leads", "documents"), async (req, res): Promise<void> => {
+router.post("/leads/:id/documents", crmAction("documents.upload"), requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("leads", "documents"), async (req, res): Promise<void> => {
   res.setHeader("Cache-Control", "private, no-store");
   const id = Number(req.params.id);
   if (!Number.isSafeInteger(id) || id < 1) { res.status(400).json({ error: "Invalid id" }); return; }
@@ -1209,7 +1212,7 @@ const AGENT_LEAD_PATCH_FIELDS = [
   "educationData",
 ];
 
-router.patch("/leads/:id", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("leads"), async (req, res): Promise<void> => {
+router.patch("/leads/:id", crmAction("leads.edit", "leads.change_stage", "records.change_assigned"), requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("leads"), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
 
@@ -1506,7 +1509,7 @@ router.patch("/leads/:id", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROL
   res.json(leadForViewer(lead, user.role));
 });
 
-router.delete("/leads/:id", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("leads"), async (req, res): Promise<void> => {
+router.delete("/leads/:id", crmAction("leads.delete"), requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("leads"), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
   const [existing] = await db.select().from(leadsTable).where(and(eq(leadsTable.id, id), isNull(leadsTable.deletedAt)));
@@ -1550,7 +1553,7 @@ router.delete("/leads/:id", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_RO
 });
 
 // Hard-delete (purge) — super_admin only. Permanently removes the row.
-router.post("/leads/:id/purge", requireAuth, requireRole("super_admin"), async (req, res): Promise<void> => {
+router.post("/leads/:id/purge", crmAction("leads.delete"), requireAuth, requireRole("super_admin"), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
   const purgeResult = await db.transaction(async tx => {
@@ -1589,7 +1592,7 @@ router.post("/leads/:id/purge", requireAuth, requireRole("super_admin"), async (
   res.json({ success: true, deleted: 1 });
 });
 
-router.post("/leads/bulk-action", requireAuth, requireRole(...STAFF_ROLES), async (req, res): Promise<void> => {
+router.post("/leads/bulk-action", crmAction("leads.edit", "leads.change_stage", "records.change_assigned"), requireAuth, requireRole(...STAFF_ROLES), async (req, res): Promise<void> => {
   const user = req.user!;
   const isAdmin = (ADMIN_ROLES as readonly string[]).includes(user.role);
   const { ids, action, assignedToId, status } = req.body;
@@ -1708,7 +1711,7 @@ router.post("/leads/bulk-action", requireAuth, requireRole(...STAFF_ROLES), asyn
   res.json({ success: true, updated, skipped: numericIds.length - updated });
 });
 
-router.post("/leads/:id/convert", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), async (req, res): Promise<void> => {
+router.post("/leads/:id/convert", crmAction("students.create"), requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), async (req, res): Promise<void> => {
   const user = req.user!;
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
@@ -1786,8 +1789,8 @@ router.post("/leads/:id/convert", requireAuth, requireRole(...STAFF_ROLES, ...AG
       .from(documentsTable)
       .where(and(
         eq(documentsTable.leadId, lead.id),
-        isNull(documentsTable.deletedAt),
-        or(isNull(documentsTable.status), ne(documentsTable.status, "rejected")),
+        isNull(documentsTable.studentId), isNull(documentsTable.applicationId),
+        eligibleIntakeDocument(),
       ));
     const docStatus = await checkMandatoryDocs(
       submission.programId,
@@ -1975,8 +1978,7 @@ router.post("/leads/:id/convert", requireAuth, requireRole(...STAFF_ROLES, ...AG
       }
       if (!student) throw new Error("Student could not be resolved during conversion");
 
-      await tx.update(documentsTable).set({ studentId: student.id })
-        .where(and(eq(documentsTable.leadId, lockedLead.id), isNull(documentsTable.studentId)));
+      await adoptConvertedLeadDocuments(tx, lockedLead.id, student.id);
       const appResult = submission?.programId
         ? await createApplicationFromSubmission(student.id, lockedLead.id, submission, season, tx)
         : { app: null, created: false };
@@ -2095,7 +2097,7 @@ async function createApplicationFromSubmission(
     return { app: app ?? null, created: true };
 }
 
-router.get("/leads/:id/notes", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("leads"), async (req, res): Promise<void> => {
+router.get("/leads/:id/notes", crmAction("leads.view"), requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("leads"), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
   const { page = "1", limit = "50", internal } = req.query as Record<string, string>;
@@ -2144,7 +2146,7 @@ router.get("/leads/:id/notes", requireAuth, requireRole(...STAFF_ROLES, ...AGENT
   res.json(notes);
 });
 
-router.post("/leads/:id/notes", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("leads"), async (req, res): Promise<void> => {
+router.post("/leads/:id/notes", crmAction("leads.edit"), requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("leads"), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
   const { content, isInternal } = req.body;
@@ -2195,7 +2197,7 @@ router.post("/leads/:id/notes", requireAuth, requireRole(...STAFF_ROLES, ...AGEN
   res.status(201).json({ ...note, authorName: `${req.user!.firstName || ""} ${req.user!.lastName || ""}`.trim() });
 });
 
-router.delete("/leads/:id/notes/:noteId", requireAuth, requireRole(...STAFF_ROLES), async (req, res): Promise<void> => {
+router.delete("/leads/:id/notes/:noteId", crmAction("leads.edit"), requireAuth, requireRole(...STAFF_ROLES), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   const noteId = parseInt(String(req.params.noteId), 10);
   if (isNaN(id) || isNaN(noteId)) { res.status(400).json({ error: "Invalid id" }); return; }
@@ -2226,7 +2228,7 @@ router.delete("/leads/:id/notes/:noteId", requireAuth, requireRole(...STAFF_ROLE
   res.status(204).end();
 });
 
-router.get("/leads/:id/follow-ups", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("leads"), async (req, res): Promise<void> => {
+router.get("/leads/:id/follow-ups", crmAction("leads.view"), requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("leads"), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
   const [lead] = await db.select().from(leadsTable).where(and(eq(leadsTable.id, id), isNull(leadsTable.deletedAt)));
@@ -2269,7 +2271,7 @@ router.get("/leads/:id/follow-ups", requireAuth, requireRole(...STAFF_ROLES, ...
   res.json(data);
 });
 
-router.post("/leads/:id/follow-ups", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("leads"), async (req, res): Promise<void> => {
+router.post("/leads/:id/follow-ups", crmAction("leads.edit"), requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), requireAgentStaffPermission("leads"), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
   const [lead] = await db.select().from(leadsTable).where(and(eq(leadsTable.id, id), isNull(leadsTable.deletedAt)));
@@ -2316,7 +2318,7 @@ router.post("/leads/:id/follow-ups", requireAuth, requireRole(...STAFF_ROLES, ..
   res.status(201).json(followUp);
 });
 
-router.patch("/follow-ups/:id", requireAuth, requireRole(...STAFF_ROLES, "agent_staff"), requireAgentStaffPermission("tasks"), async (req, res): Promise<void> => {
+router.patch("/follow-ups/:id", crmAction("leads.edit", "students.edit"), requireAuth, requireRole(...STAFF_ROLES, "agent_staff"), requireAgentStaffPermission("tasks"), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
   const [existingFu] = await db.select().from(followUpsTable).where(eq(followUpsTable.id, id));
@@ -2488,7 +2490,7 @@ router.patch("/follow-ups/:id", requireAuth, requireRole(...STAFF_ROLES, "agent_
   res.json(enriched || followUp);
 });
 
-router.get("/follow-ups/upcoming", requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), async (req, res): Promise<void> => {
+router.get("/follow-ups/upcoming", crmAction("leads.view", "students.view"), requireAuth, requireRole(...STAFF_ROLES, ...AGENT_ROLES), async (req, res): Promise<void> => {
   res.setHeader("Cache-Control", "private, no-store");
   const userId = req.user!.id;
   const userRole = req.user!.role;
@@ -2589,7 +2591,7 @@ router.get("/follow-ups/upcoming", requireAuth, requireRole(...STAFF_ROLES, ...A
   res.json(mergeUpcomingFollowUps([...data, ...pipelineFollowUps]));
 });
 
-router.patch("/leads/:id/origin", requireAuth, requireRole("super_admin", "admin"), async (req, res): Promise<void> => {
+router.patch("/leads/:id/origin", crmAction("leads.edit"), requireAuth, requireRole("super_admin", "admin"), async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
   const { originType, originEntityType, originEntityId, originDisplayName } = req.body;

@@ -1,3 +1,4 @@
+import { crmAction } from "../lib/auth";
 import { getSession, getSessionId } from "../lib/replitAuth";
 import { actorCurrent, createWorkMessageCampaign } from "../lib/workMessageCampaigns";
 import { listCampaignChannels } from "../lib/inbox/campaignChannels";
@@ -32,6 +33,7 @@ import {
   canManageAllWorkBranches,
   canUseWorkBoard,
   validateWorkMembers,
+  workBoardBranch,
   assertWorkRevision,
   event,
   WP_UUID,
@@ -84,11 +86,11 @@ const requireWorkCampaignSession = async (req: Request) => {
     throw new WorkError(403, "Internal non-impersonated session required");
   }
 };
-router.post("/work-pipelines/:id/message-campaigns", wrap(async (req: any, res: any) => {
+router.post("/work-pipelines/:id/message-campaigns", crmAction("dashboard.view"), wrap(async (req: any, res: any) => {
   await requireWorkCampaignSession(req);
   res.status(201).json(await createWorkMessageCampaign(req.user, req.params.id, req.body));
 }));
-router.get("/work-pipelines/:id/campaign-channels", wrap(async (req: Request<{ id: string }>, res: Response) => {
+router.get("/work-pipelines/:id/campaign-channels", crmAction("dashboard.view"), wrap(async (req: Request<{ id: string }>, res: Response) => {
   res.setHeader("Cache-Control", "private, no-store");
   await requireWorkCampaignSession(req);
   await workTx(async (c, tenant) => {
@@ -98,44 +100,51 @@ router.get("/work-pipelines/:id/campaign-channels", wrap(async (req: Request<{ i
   });
   res.json({ channels: await listCampaignChannels() });
 }));
-router.get("/work-pipelines/:id/email-campaign-options",wrap(async(req:any,res:any)=>{
+router.get("/work-pipelines/:id/email-campaign-options",crmAction("dashboard.view"),wrap(async(req:any,res:any)=>{
   await requireWorkCampaignSession(req);res.json(await workEmailOptions(req.user,req.params.id));
 }));
-router.post("/work-pipelines/:id/email-campaigns",wrap(async(req:any,res:any)=>{
+router.post("/work-pipelines/:id/email-campaigns",crmAction("dashboard.view"),wrap(async(req:any,res:any)=>{
   await requireWorkCampaignSession(req);res.status(201).json(await createWorkEmailCampaign(req.user,req.params.id,req.body));
 }));
 router.get(
   "/work-pipelines/feature",
+  crmAction("dashboard.view"),
   wrap(async (_req: any, res: any) =>
     res.json({ enabled: Boolean(workPipelineTenant()) }),
   ),
 );
 router.get(
   "/work-pipelines/options",
+  crmAction("dashboard.view"),
   wrap(async (req: any, res: any) =>
     res.json(
       await workTx(async (c, tenant) => {
         const people = await c.query(
-          "SELECT id,trim(coalesce(first_name,'')||' '||coalesce(last_name,'')) AS name,role FROM users WHERE is_active=true AND deleted_at IS NULL AND role=ANY($1::text[]) AND ($2::boolean OR branch_id=$3) ORDER BY first_name,id LIMIT 500",
+          "SELECT id,trim(coalesce(first_name,'')||' '||coalesce(last_name,'')) AS name,role,branch_id AS \"branchId\" FROM users WHERE is_active=true AND deleted_at IS NULL AND role=ANY($1::text[]) AND ($2::boolean OR branch_id=$3) ORDER BY first_name,id LIMIT 500",
           [STAFF_ROLES, canManageAllWorkBranches(req.user!), req.user.branchId],
         );
         if (!isWorkAdmin(req.user))
           return { people: people.rows, sources: [], canManage: false };
+        const branches = await c.query(
+          "SELECT id,name FROM branches WHERE archived_at IS NULL AND ($1::boolean OR id=$2) ORDER BY name",
+          [canManageAllWorkBranches(req.user!), req.user.branchId],
+        );
         const channels = await c.query(
-          "SELECT id,display_name AS name,channel FROM channel_accounts WHERE is_active=true ORDER BY id LIMIT 500",
+          "SELECT id,display_name AS name,channel FROM channel_accounts WHERE is_active=true AND $1::boolean ORDER BY id LIMIT 500", [canManageAllWorkBranches(req.user!)],
         );
         const embeds = await c.query(
-          "SELECT id,name,slug FROM embed_widgets WHERE is_active=true AND mode='lead_form' ORDER BY id LIMIT 500",
+          "SELECT id,name,slug FROM embed_widgets WHERE is_active=true AND mode='lead_form' AND $1::boolean ORDER BY id LIMIT 500", [canManageAllWorkBranches(req.user!)],
         );
         const forms = await c.query(
           "SELECT id,company_name,plan_tier,feature_overrides FROM agents g WHERE status='active' AND deleted_at IS NULL AND embed_token IS NOT NULL AND ($1::boolean OR EXISTS (SELECT 1 FROM agent_branches ab WHERE ab.agent_id=g.id AND ab.branch_id=$2)) ORDER BY id LIMIT 500",
           [canManageAllWorkBranches(req.user!), req.user.branchId],
         );
         const bindings = await c.query(
-          "SELECT s.kind,s.source_key,s.board_id,b.document->>'name' AS board_name FROM local_work_pipelines.sources s JOIN local_work_pipelines.boards b ON b.tenant_id=s.tenant_id AND b.id=s.board_id WHERE s.tenant_id=$1 AND ($2::boolean OR s.kind<>'web' OR EXISTS (SELECT 1 FROM agent_branches ab JOIN agents g ON g.id=ab.agent_id AND g.deleted_at IS NULL AND g.status='active' WHERE ab.agent_id::text=s.source_key AND ab.branch_id=$3))",
+          "SELECT s.kind,s.source_key,s.board_id,b.document->>'name' AS board_name FROM local_work_pipelines.sources s JOIN local_work_pipelines.boards b ON b.tenant_id=s.tenant_id AND b.id=s.board_id WHERE s.tenant_id=$1 AND ($2::boolean OR (b.document->'branchId'=to_jsonb($3::int) AND s.kind='web' AND EXISTS (SELECT 1 FROM agent_branches ab JOIN agents g ON g.id=ab.agent_id AND g.deleted_at IS NULL AND g.status='active' WHERE ab.agent_id::text=s.source_key AND ab.branch_id=$3)))",
           [tenant, canManageAllWorkBranches(req.user!), req.user.branchId],
         );
         return {
+          branches: branches.rows,
           bindings: bindings.rows,
           people: people.rows,
           canManage: true,
@@ -169,6 +178,7 @@ router.get(
 );
 router.get(
   "/work-pipelines",
+  crmAction("dashboard.view"),
   wrap(async (req: any, res: any) =>
     res.json(
       await workTx(async (c, t) => {
@@ -196,6 +206,7 @@ router.get(
           `SELECT document,revision FROM local_work_pipelines.boards
            WHERE tenant_id=$1
              AND ($2::boolean OR document->>'createdBy'=$3 OR document->'memberIds' @> $4::jsonb)
+             AND ($10::boolean OR document->'branchId'=to_jsonb($11::int))
              AND ($6='' OR document->>'name' ILIKE $7)
              AND ($8::uuid[] IS NULL OR id=ANY($8::uuid[]))
            ORDER BY (document->>'archived' IS NOT DISTINCT FROM 'true'), document->>'createdAt', id
@@ -210,6 +221,7 @@ router.get(
             `%${q}%`,
             ids,
             pageSize + 1,
+            canManageAllWorkBranches(req.user), req.user.branchId ?? null,
           ],
         );
         return {
@@ -220,15 +232,17 @@ router.get(
     ),
   ),
 );
-async function sourceExists(c: any, req: Request, s: { kind: string; key: string }) {
+async function sourceExists(c: any, req: Request, s: { kind: string; key: string }, branchId: number) {
+  if (s.kind !== "web" && !canManageAllWorkBranches(req.user!))
+    throw new WorkError(403, "Only central administrators can link shared sources");
   if (!/^[1-9]\d*$/.test(s.key) || !Number.isSafeInteger(Number(s.key)) || Number(s.key) > 2147483647) throw new WorkError(400, "Invalid source");
   const r = await c.query(
     s.kind === "channel"
       ? "SELECT id FROM channel_accounts WHERE id=$1 AND is_active=true FOR SHARE"
       : s.kind === "web"
-        ? "SELECT id FROM agents g WHERE id=$1 AND status='active' AND deleted_at IS NULL AND embed_token IS NOT NULL AND ($2::boolean OR EXISTS (SELECT 1 FROM agent_branches ab WHERE ab.agent_id=g.id AND ab.branch_id=$3 FOR SHARE)) FOR SHARE"
+        ? "SELECT id FROM agents g WHERE id=$1 AND status='active' AND deleted_at IS NULL AND embed_token IS NOT NULL AND EXISTS (SELECT 1 FROM agent_branches ab WHERE ab.agent_id=g.id AND ab.branch_id=$2 FOR SHARE) AND NOT EXISTS (SELECT 1 FROM agent_branches other WHERE other.agent_id=g.id AND other.branch_id<>$2) FOR SHARE"
         : "SELECT id FROM embed_widgets WHERE id=$1 AND mode='lead_form' AND is_active=true FOR SHARE",
-    s.kind === "web" ? [Number(s.key), canManageAllWorkBranches(req.user!), req.user!.branchId] : [Number(s.key)],
+    s.kind === "web" ? [Number(s.key), branchId] : [Number(s.key)],
   );
   if (!r.rowCount)
     throw new WorkError(
@@ -236,7 +250,7 @@ async function sourceExists(c: any, req: Request, s: { kind: string; key: string
       "Source is not an active message account or lead form",
     );
 }
-router.get("/work-pipelines/:id/cards/:cardId/delivery-history", wrap(async (req: any, res: any) => {
+router.get("/work-pipelines/:id/cards/:cardId/delivery-history", crmAction("dashboard.view"), wrap(async (req: any, res: any) => {
   const cardId = WP_UUID.parse(req.params.cardId);
   const items = await workTx(async (client, tenantId) => {
     const board = await readWorkBoard(client, tenantId, req.params.id, req.user);
@@ -253,14 +267,16 @@ router.get("/work-pipelines/:id/cards/:cardId/delivery-history", wrap(async (req
 
 router.post(
   "/work-pipelines",
+  crmAction("dashboard.view"),
   wrap(async (req: any, res: any) => {
     if (!isWorkAdmin(req.user))
       throw new WorkError(403, "Only admins create pipelines");
     const input = workBoardInput.parse(req.body.data);
     for(const stage of input.stages)for(const channel of ['email','whatsapp'] as const){const key=channel==='email'?'automaticEmail':'automaticMessage';try{stage[key]=await configurePipelineNotice(req,'work',channel,stage[key],null);}catch{throw new WorkError(400,'Invalid stage notification configuration');}}
     const result = await workTx(async (c, t) => {
-      await validateWorkMembers(c, input.memberIds);
-      for (const s of input.sources) await sourceExists(c, req, s);
+      input.branchId = await workBoardBranch(c, req.user, input.branchId);
+      await validateWorkMembers(c, input.memberIds, input.branchId);
+      for (const s of input.sources) await sourceExists(c, req, s, input.branchId);
       const b: WorkBoard = {
         ...input,
         id: randomUUID(),
@@ -285,6 +301,7 @@ router.post(
 );
 router.put(
   "/work-pipelines/:id",
+  crmAction("dashboard.view"),
   wrap(async (req: any, res: any) => {
     if (!isWorkAdmin(req.user))
       throw new WorkError(403, "Only admins manage pipelines");
@@ -295,8 +312,9 @@ router.put(
         assertWorkRevision(old.revision, req.body.revision);
         for(const stage of input.stages)for(const channel of ['email','whatsapp'] as const){const key=channel==='email'?'automaticEmail':'automaticMessage';try{const previous=old.document.stages.find(x=>x.id===stage.id)?.[key];stage[key]=await configurePipelineNotice(req,'work',channel,stage[key]===undefined?previous:stage[key],previous);}catch{throw new WorkError(400,'Invalid stage notification configuration');}}
         if(old.document.stages.some(s=>!input.stages.some(x=>x.id===s.id)&&(s.automaticEmail?.enabled||s.automaticMessage?.enabled))&&!await emailAutomationHumanAllowed(req))throw new WorkError(403,'Human administrator required');
-        await validateWorkMembers(c, input.memberIds);
-        for (const s of input.sources) await sourceExists(c, req, s);
+        input.branchId = await workBoardBranch(c, req.user, input.branchId, old.document);
+        await validateWorkMembers(c, input.memberIds, input.branchId);
+        for (const s of input.sources) await sourceExists(c, req, s, input.branchId);
         const invalid = await c.query(
           "SELECT id FROM local_work_pipelines.cards WHERE tenant_id=$1 AND board_id=$2 AND document->>'removedAt' IS NULL AND NOT(document->>'stageId'=ANY($3::text[])) LIMIT 1",
           [t, req.params.id, input.stages.map((s) => s.id)],
@@ -339,6 +357,7 @@ router.put(
 );
 router.get(
   "/work-pipelines/:id/cards",
+  crmAction("dashboard.view"),
   wrap(async (req: any, res: any) =>
     res.json(
       await workTx(async (c, t) => {
@@ -368,6 +387,7 @@ router.get(
 );
 router.post(
   "/work-pipelines/:id/cards",
+  crmAction("dashboard.view"),
   wrap(async (req: any, res: any) => {
     const input = workCardInput.parse(req.body.data);
     res.status(201).json(
@@ -383,7 +403,7 @@ router.post(
         if (!b.stages.some((s) => s.id === input.stageId))
           throw new WorkError(400, "Invalid stage");
         if (input.assigneeId !== null) {
-          await validateWorkMembers(c, [input.assigneeId]);
+          await validateWorkMembers(c, [input.assigneeId], b.branchId);
           if (
             input.assigneeId !== b.createdBy &&
             !b.memberIds.includes(input.assigneeId)
@@ -409,6 +429,7 @@ router.post(
 );
 router.put(
   "/work-pipelines/:id/cards/:cardId",
+  crmAction("dashboard.view"),
   wrap(async (req: any, res: any) => {
     WP_UUID.parse(req.params.cardId);
     const note = z.string().trim().max(5000).parse(req.body.note || "");
@@ -418,27 +439,30 @@ router.put(
 );
 router.post(
   "/work-pipelines/:id/cards/bulk",
+  crmAction("dashboard.view"),
   wrap(async (req: any, res: any) => {
     res.json(await bulkUpdateWorkCards(req.user, req.params.id, req.body));
   }),
 );
-router.get("/work-pipelines/conversation/:conversationId", wrap(async (req: any, res: any) => {
+router.get("/work-pipelines/conversation/:conversationId", crmAction("dashboard.view"), wrap(async (req: any, res: any) => {
   const id = z.coerce.number().int().positive().parse(req.params.conversationId);
   res.json(await workConversationState(req.user, id));
 }));
-router.patch("/work-pipelines/:id/cards/:cardId", wrap(async (req: any, res: any) => {
+router.patch("/work-pipelines/:id/cards/:cardId", crmAction("dashboard.view"), wrap(async (req: any, res: any) => {
   WP_UUID.parse(req.params.cardId);
   res.json(await updateWorkCard(req.user, req.params.id, req.params.cardId,
     req.body.revision, req.body.patch, "", true));
 }));
 router.get(
   "/work-pipelines/dashboard",
+  crmAction("dashboard.view"),
   wrap(async (req: any, res: any) =>
     res.json(await workActivityDashboard(req.user)),
   ),
 );
 router.post(
   "/work-pipelines/:id/cards/:cardId/activity",
+  crmAction("dashboard.view"),
   wrap(async (req: any, res: any) =>
     res.json(
       await changeWorkActivity(
@@ -453,6 +477,7 @@ router.post(
 );
 router.get(
   "/work-pipelines/:id/cards/:cardId",
+  crmAction("dashboard.view"),
   wrap(async (req: any, res: any) => {
     WP_UUID.parse(req.params.cardId);
     res.json(
@@ -470,18 +495,21 @@ router.get(
 );
 router.get(
   "/work-pipelines/:id/transfer/export",
+  crmAction("dashboard.view"),
   wrap(async (req: any, res: any) =>
     res.json(await exportWorkRecords(req.user, req.params.id, req.query)),
   ),
 );
 router.post(
   "/work-pipelines/:id/transfer/preview",
+  crmAction("dashboard.view"),
   wrap(async (req: any, res: any) =>
     res.json(await importWorkRecords(req.user, req.params.id, req.body)),
   ),
 );
 router.post(
   "/work-pipelines/:id/transfer/import",
+  crmAction("dashboard.view"),
   wrap(async (req: any, res: any) =>
     res.json(await importWorkRecords(req.user, req.params.id, req.body, true)),
   ),

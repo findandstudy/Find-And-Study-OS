@@ -29,6 +29,7 @@ type Event = {
   text: string;
 };
 export type Board = {
+  branchId?: number;
   id: string;
   name: string;
   description: string;
@@ -79,6 +80,7 @@ export const request = <T>(url: string, method = "GET", body?: unknown) =>
       : {}),
   });
 const boardData = (b: Board) => ({
+  branchId: b.branchId,
   name: b.name,
   description: b.description,
   stages: b.stages,
@@ -157,7 +159,8 @@ export function useWorkPipelines() {
     queryKey: ["work-pipeline-options", user?.id],
     queryFn: () =>
       request<{
-        people: { id: number; name: string; role: string }[];
+        branches?: {id: number; name: string}[];
+        people: { id: number; name: string; role: string; branchId?: number | null }[];
         sources: (Source & { label: string })[];
         bindings?: {
           kind: string;
@@ -257,6 +260,7 @@ export function useWorkPipelines() {
             result: "won",
           },
         ],
+        branchId: options.data?.branches?.length === 1 ? options.data.branches[0].id : undefined,
         memberIds: [],
         sources: [],
         archived: false,

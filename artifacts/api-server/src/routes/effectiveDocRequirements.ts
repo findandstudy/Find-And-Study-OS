@@ -1,13 +1,12 @@
+import { crmAction } from "../lib/auth";
 import { Router, type IRouter } from "express";
-import { db, documentsTable } from "@workspace/db";
-import { and, eq, isNull } from "drizzle-orm";
 import { findMissingMandatoryTypes } from "@workspace/doc-equivalence";
 import { requireAuth } from "../lib/auth";
 import {
   getEffectiveDocRequirements,
   mandatoryDocTypes,
 } from "../lib/effectiveDocRequirements";
-import { getAdoptableLeadDocTypes } from "../lib/leadDocAdoption";
+import { studentIntakeTypes } from "../lib/leadDocAdoption";
 import { getDocLabel } from "../lib/docNaming";
 import { assertCanAccessStudent } from "../lib/studentAccess";
 
@@ -21,6 +20,7 @@ const router: IRouter = Router();
  */
 router.get(
   "/document-requirements/effective",
+  crmAction("documents.view", "applications.view", "course_finder.access"),
   requireAuth,
   async (req, res): Promise<void> => {
     const programIdRaw = req.query.programId ? String(req.query.programId) : "";
@@ -56,6 +56,7 @@ router.get(
  */
 router.get(
   "/students/:id/application-doc-preflight",
+  crmAction("documents.view", "applications.view", "course_finder.access"),
   requireAuth,
   async (req, res): Promise<void> => {
     const studentId = parseInt(String(req.params.id), 10);
@@ -86,20 +87,7 @@ router.get(
       return;
     }
 
-    const [studentDocs, adoptableTypes] = await Promise.all([
-      db
-        .select({ type: documentsTable.type })
-        .from(documentsTable)
-        .where(and(
-          eq(documentsTable.studentId, studentId),
-          isNull(documentsTable.deletedAt),
-        )),
-      getAdoptableLeadDocTypes(studentId),
-    ]);
-    const uploadedTypes = new Set<string>([
-      ...studentDocs.map((d) => (d.type || "").toLowerCase()),
-      ...adoptableTypes.map((t) => t.toLowerCase()),
-    ]);
+    const uploadedTypes = new Set((await studentIntakeTypes(studentId)).map(t => t.toLowerCase()));
     uploadedTypes.delete("");
 
     const missingDocTypes = findMissingMandatoryTypes(allMandatoryTypes, uploadedTypes);

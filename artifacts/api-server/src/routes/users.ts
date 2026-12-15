@@ -1,3 +1,4 @@
+import { crmAction } from "../lib/auth";
 import { handleWriteAuthorityError, lockWriteActor, WriteAuthorityChanged } from "../lib/writeAuthority";
 import { writeAuditInTransaction } from "../lib/transactionAudit";
 import { adminMfaRequired } from "../lib/adminMfaPolicy";
@@ -234,7 +235,7 @@ async function auditLegacyUserManagementDenied(
   });
 }
 
-router.get("/users", requireAuth, requireRole(...STAFF_ROLES), async (req, res): Promise<void> => {
+router.get("/users", crmAction("users.view"), requireAuth, requireRole(...STAFF_ROLES), async (req, res): Promise<void> => {
   const asStr = (v: unknown): string => (Array.isArray(v) ? v.join(",") : v == null ? "" : String(v));
   const role = asStr(req.query.role);
   const roles = asStr(req.query.roles);
@@ -453,7 +454,7 @@ router.get("/users/:id", requireAuth, requireRole(...MANAGER_ROLES), requirePerm
   res.json(userProfile(user));
 });
 
-router.patch("/users/:id", requireAuth, async (req, res): Promise<void> => {
+router.patch("/users/:id", crmAction("users.edit"), requireAuth, async (req, res): Promise<void> => {
   const id = recordId(req.params.id);
   if (id === null) { res.status(400).json({ error: "Invalid user ID" }); return; }
   const isAdmin = await userHasPermission(req.user!, "users.edit");
@@ -813,7 +814,7 @@ router.delete("/users/:id", requireAuth, requirePermission("users.delete"), asyn
 
 // Hard-delete (purge) — super_admin only. Drops the row entirely; only run
 // after audit / commission references have been re-attributed.
-router.post("/users/:id/purge", requireAuth, requireRole("super_admin"), async (req, res): Promise<void> => {
+router.post("/users/:id/purge", crmAction("users.delete"), requireAuth, requireRole("super_admin"), async (req, res): Promise<void> => {
   const id = recordId(req.params.id);
   if (id === null) { res.status(400).json({ error: "Invalid user ID" }); return; }
   if (req.user!.id === id) {
@@ -871,13 +872,13 @@ router.post("/users/:id/set-password", requireAuth, requirePermission("users.edi
   res.json({ success: true });
 });
 
-router.get("/users/me/profile", requireAuth, async (req, res): Promise<void> => {
+router.get("/users/me/profile", crmAction("session.self"), requireAuth, async (req, res): Promise<void> => {
   const [user] = await db.select().from(usersTable).where(eq(usersTable.id, req.user!.id));
   if (!user) { res.status(404).json({ error: "User not found" }); return; }
   res.json(userProfile(user));
 });
 
-router.post("/users/me/change-password", requireAuth, async (req, res): Promise<void> => {
+router.post("/users/me/change-password", crmAction("session.self"), requireAuth, async (req, res): Promise<void> => {
   const { currentPassword, newPassword } = req.body;
   if (!currentPassword || !newPassword) {
     res.status(400).json({ error: "Current and new password are required" });
