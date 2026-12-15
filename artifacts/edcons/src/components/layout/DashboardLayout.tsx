@@ -7,6 +7,7 @@ import { ReactNode, useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { DashboardDialogContext } from "@/components/ui/dashboard-dialog-layout";
 import { useAuth } from "@/hooks/use-auth";
+import { StudentPortalAvatar } from "@/components/StudentPortalAvatar";
 import { useI18n } from "@/hooks/use-i18n";
 import { useSeo } from "@/hooks/use-seo";
 import { useSeason } from "@/contexts/SeasonContext";
@@ -943,13 +944,16 @@ export function DashboardLayout({ children }: { children: ReactNode }) {
                     className="w-full flex items-center gap-3 p-3 rounded-xl hover:bg-secondary/50 transition-colors cursor-pointer text-left group-data-[collapsible=icon]:w-10 group-data-[collapsible=icon]:h-10 group-data-[collapsible=icon]:p-0 group-data-[collapsible=icon]:justify-center"
                     title={`${user.firstName} ${user.lastName}`}
                   >
-                    {user.avatarUrl ? (
-                      <img src={user.avatarUrl} alt="" className="w-9 h-9 rounded-full object-cover ring-2 ring-primary/20 shrink-0" />
-                    ) : (
+                    <StudentPortalAvatar
+                      userId={user.id}
+                      avatarUrl={user.avatarUrl}
+                      canReadPhoto={isStudent && hasPermission("documents.view") && hasPermission("documents.download")}
+                      className="w-9 h-9 rounded-full object-cover ring-2 ring-primary/20 shrink-0"
+                    >
                       <div className="w-9 h-9 rounded-full bg-gradient-to-tr from-primary/30 to-accent/30 flex items-center justify-center font-bold text-sm text-primary ring-2 ring-primary/20 shrink-0">
                         {initials}
                       </div>
-                    )}
+                    </StudentPortalAvatar>
                     <div className="flex-1 min-w-0 group-data-[collapsible=icon]:hidden">
                       <p className="text-sm font-semibold text-foreground truncate">{user.firstName} {user.lastName}</p>
                       <p className="text-xs text-muted-foreground truncate">{user.email || translateUi(uiLanguage, "ID #{value0}", undefined, { value0: String(user.id) })}</p>

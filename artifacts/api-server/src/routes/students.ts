@@ -112,14 +112,32 @@ function addDateRangeCondition(conditions: any[], column: any, range?: string): 
 
 const selfProfileVersion = sql<string>`to_char(${studentsTable.updatedAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
 
+function mayReadOwnPhoto(actor: NonNullable<Request["user"]>) {
+  return !!crmStudentTarget(actor) && crmActionAllowed(actor, ["documents.view"]) &&
+    crmActionAllowed(actor, ["documents.download"]);
+}
+
 router.get("/students/me", crmAction("student.self"), requireAuth, async (req, res): Promise<void> => {
   const userId = req.user!.id;
   const target = crmStudentTarget(req.user!);
+  res.setHeader("Cache-Control", "private, no-store");
+  if (req.query.view === "avatar") {
+    // The sidebar needs neither the profile nor document metadata. Resolve the
+    // owner from this request only. The thumbnail rechecks access on every read.
+    if (!target || !mayReadOwnPhoto(req.user!)) {
+      res.json({ userId, thumbnail: null });
+      return;
+    }
+    const [owner] = await db.select({ id: studentsTable.id, hasPhoto: studentHasServablePhotoSql() })
+      .from(studentsTable).where(and(eq(studentsTable.userId, userId), eq(studentsTable.id, target.id),
+        eq(studentsTable.branchId, target.branch), isNull(studentsTable.deletedAt)));
+    res.json({ userId, thumbnail: owner?.hasPhoto ? studentThumbnailPath(owner.id) : null });
+    return;
+  }
   const [student] = await db.select({ ...getTableColumns(studentsTable), profileVersion: selfProfileVersion })
     .from(studentsTable).where(and(eq(studentsTable.userId, userId), isNull(studentsTable.deletedAt),
       target ? eq(studentsTable.id, target.id) : undefined, target ? eq(studentsTable.branchId, target.branch) : undefined));
   if (!student) { res.status(404).json({ error: "Student profile not found" }); return; }
-  res.setHeader("Cache-Control", "private, no-store");
   const sat = req.user!.role === "student" ? await readVerifiedStudentSat(db, student.id) : null;
   res.json({ ...student, verifiedSat: sat && { total: sat.total, verifiedAt: sat.verifiedAt } });
 });
@@ -400,8 +418,7 @@ const photoAccessGuard = [
         return;
       }
     }
-    if (crmStudentTarget(req.user!) &&
-        (!crmActionAllowed(req.user!, ["documents.view"]) || !crmActionAllowed(req.user!, ["documents.download"]))) {
+    if (crmStudentTarget(req.user!) && !mayReadOwnPhoto(req.user!)) {
       res.status(403).json({ error: "Access denied" }); return;
     }
     res.locals.photoBranchId = access.student.branchId;

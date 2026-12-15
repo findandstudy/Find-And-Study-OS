@@ -1,4 +1,5 @@
 import { AccountPasswordForm } from "@/components/AccountPasswordForm";
+import { StudentPortalAvatar } from "@/components/StudentPortalAvatar";
 import { GpaInput } from "@/components/GpaInput";
 import { ExamScoreInput } from "@/components/ExamScoreInput";
 import { StudentDocumentIntake } from "@/components/StudentDocumentIntake";
@@ -62,7 +63,7 @@ export default function StudentAccount() {
 }
 
 function StudentAccountPage({ section }: { section: "profile" | "documents" | "settings" }) {
-  const { user } = useAuth(true);
+  const { user, hasPermission } = useAuth(true);
   const { t, lang, dir, setLang } = useI18n();
   const { toast } = useToast();
   const qc = useQueryClient();
@@ -298,15 +299,19 @@ function StudentAccountPage({ section }: { section: "profile" | "documents" | "s
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
                   disabled={uploadingAvatar}
+                  aria-label={t("docTypes.photograph")}
                   className="relative w-20 h-20 rounded-2xl overflow-hidden shrink-0 group cursor-pointer"
                 >
-                  {user?.avatarUrl ? (
-                    <img src={user.avatarUrl} alt="" className="w-full h-full object-cover" />
-                  ) : (
+                  {user && <StudentPortalAvatar
+                    userId={user.id}
+                    avatarUrl={user.avatarUrl}
+                    canReadPhoto={user.role === "student" && hasPermission("documents.view") && hasPermission("documents.download")}
+                    className="w-full h-full object-cover"
+                  >
                     <div className="w-full h-full bg-gradient-to-tr from-primary to-accent flex items-center justify-center text-white font-display font-bold text-2xl shadow-lg">
                       {initials}
                     </div>
-                  )}
+                  </StudentPortalAvatar>}
                   <div className="absolute inset-0 bg-black/40 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity rounded-2xl">
                     {uploadingAvatar ? (
                       <Loader2 className="w-6 h-6 text-white animate-spin" />
