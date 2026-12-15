@@ -1,13 +1,14 @@
 import { z } from "zod";
 import {
+  DOCUMENT_AI_MAX_FILE_BYTES as MAX_FILE_BYTES, DOCUMENT_AI_MAX_FILES, DOCUMENT_AI_MAX_TOTAL_BYTES,
+} from "@workspace/api-zod/student-registration";
+export { DOCUMENT_AI_MAX_FILES, DOCUMENT_AI_MAX_TOTAL_BYTES };
+import {
   consentedDocumentAiTargets, documentAiTargetSchema, DocumentAiFailure,
   mayTryApprovedDocumentAiFallback, type DocumentAiTarget, type documentAiPlan,
 } from "./documentAiPolicy";
 
 const MAX_RESPONSE_BYTES = 262_144;
-const MAX_FILE_BYTES = 5 * 1024 * 1024;
-export const DOCUMENT_AI_MAX_FILES = 5;
-export const DOCUMENT_AI_MAX_TOTAL_BYTES = 10 * 1024 * 1024;
 const DEFAULT_ATTEMPT_TIMEOUT_MS = 40_000;
 const MAX_ATTEMPT_TIMEOUT_MS = 90_000;
 const mime = z.enum(["application/pdf", "image/png", "image/jpeg", "image/gif", "image/webp"]);

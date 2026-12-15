@@ -52,6 +52,7 @@ let disabledOnTransport = false;
 let loseClaimOnTransport = false;
 let insertHook: (() => Promise<unknown>) | undefined;
 let diagnostics: unknown[][] = [];
+let linkActive = true;
 let senderRecord: Row | undefined;
 
 mock.method(console, "error", (...args: unknown[]) => { diagnostics.push(args); });
@@ -72,6 +73,12 @@ mock.method(nodemailer, "createTransport", (options: unknown) => {
 });
 mock.method(pool, "query", async (sql: string, args: any[] = []) => {
   queries.push(sql);
+  if (sql.startsWith("SELECT 1 FROM email_verification_codes")) {
+    assert.equal(args[0],recipient);
+    assert.match(args[1],/^[a-f0-9]{64}$/);
+    assert.match(sql,/NOT used AND expires_at>clock_timestamp/);
+    return {rows:linkActive?[{ok:1}]:[]};
+  }
   if (sql.startsWith("SELECT id, signer_email, signed_at, delivery_requested_at")) {
     assert.equal(args[0],41);assert.match(sql,/ss.revoked_at IS NULL/);
     return {rows:revoked ? [] : [{id:41,signer_email:recipient,signed_at:new Date(),delivery_requested_at:new Date(),
@@ -118,6 +125,7 @@ mock.method(pool, "query", async (sql: string, args: any[] = []) => {
 });
 
 beforeEach(() => {
+  linkActive = true;
   mismatchedPdf=false;revoked=false;
   delete process.env.SIGNED_CONTRACT_DELIVERY_MODE;
   email.invalidateSmtpCache(); rows = []; sends = []; queries = []; diagnostics = [];
@@ -131,6 +139,40 @@ beforeEach(() => {
   process.env.EMAIL_DELIVERY_DISABLED = "false";
 });
 after(async () => { email.invalidateSmtpCache(); await pool.end(); mock.restoreAll(); syncBuiltinESMExports(); });
+
+test("verification has one recipient, text fallback, distinct resend ID and header-only failure reports",async()=>{
+  const first="a".repeat(43),second="b".repeat(43);
+  assert.equal(await email.sendRegistrationVerification(recipient,first),true);
+  assert.equal(await email.sendRegistrationVerification(recipient,second,true),true);
+  assert.equal(sends.length,2);
+  for(const [index,message] of sends.entries()){
+    assert.equal(message.to,recipient);
+    assert.equal(message.bcc,undefined);
+    assert.equal(message.cc,undefined);
+    assert.equal(message.dsn.ret,"HDRS");
+    assert.deepEqual(message.dsn.notify,["FAILURE","DELAY"]);
+    assert.ok(message.text.includes("/api/auth/verify-email-token/"+[first,second][index]));
+    assert.ok(!message.messageId.includes([first,second][index]));
+  }
+  assert.ok(sends[0].html.includes(first));
+  assert.doesNotMatch(sends[0].html,/<img/i);
+  assert.equal(sends[1].html,undefined);
+  assert.ok(!sends[1].text.includes(first));
+  assert.notEqual(sends[0].messageId,sends[1].messageId);
+  assert.ok(queries.some(q=>q.includes("html_body=CASE") && q.includes("text_body=CASE")));
+});
+test("resend refuses an expired, replaced or consumed proof at handoff",async()=>{
+  linkActive=false;
+  assert.equal(await email.sendRegistrationVerification(recipient,"c".repeat(43),true),false);
+  assert.equal(sends.length,0);
+  assert.equal(rows[0].delivery_error_code,"VERIFICATION_LINK_INACTIVE");
+});
+test("a relay rejection does not confirm a verification email",async()=>{
+  smtpFailure=Object.assign(new Error("rejected"),{code:"EENVELOPE",responseCode:550});
+  assert.equal(await email.sendRegistrationVerification(recipient,"d".repeat(43),true),false);
+  assert.equal(sends.length,1);
+  assert.notEqual(rows[0].status,"sent");
+});
 
 test("staging verification uses the durable SMTP path, excluding test recipients and honoring the stop switch", async () => {
   const env = { ...process.env };

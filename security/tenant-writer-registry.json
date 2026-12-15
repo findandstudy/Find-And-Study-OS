@@ -250,7 +250,7 @@
       "owner": "Student Documents",
       "externalPilot": "quarantine",
       "note": "Only the approved plan can reach the bounded document transport. File count and byte caps precede dispatch. See document AI transport tests. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
-      "reviewSha256": "a2b2567a58059f030edc4abd2380ffd9339f0702a58ffa049daf8d885077a141"
+      "reviewSha256": "34ff329a34147b77e3277fa9e9cef00ccb87af5c5e3f2dc54f4ecf206e2cb39c"
     },
     {
       "path": "artifacts/api-server/src/lib/documentProfileReview.ts",
@@ -280,7 +280,7 @@
       "owner": "AI Platform",
       "externalPilot": "quarantine",
       "note": "Delivery policy and tenant SMTP destination validation precede transport. Test domains and disabled delivery apply independently of CRM login. See email delivery policy. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
-      "reviewSha256": "09a43f686a5c1ea7115368e292deaa4a9de3e03e7f23ea0ce7be625ca6a548ac"
+      "reviewSha256": "ba3d83099658de428e61d3e754bfdcd7123635c8b7e7469e46071070f458fe27"
     },
     {
       "path": "artifacts/api-server/src/lib/emailVerificationToken.ts",
@@ -1750,7 +1750,7 @@
       "owner": "Platform Security",
       "externalPilot": "quarantine",
       "note": "Account ingress and recovery bind a verified subject to one current, locked identity and live branch before provisioning. One-use hash/code claim at the database clock, transactional session and grant retirement on password change, MFA before administrative sessions. test-student-intake-roles-postgres covers concurrent proof consumption, stale code after a link, and foreign archived profiles. Staging MFA checks deny stale and replayed proofs. No legacy role migration or real delivery approval. Student intake: the first step saves only a branch-bound lead. A short-lived HttpOnly sealed continuation with a per-tab nonce or a verified prior candidate session allows a single conversion under lock. Documents, applicant and application commit together. A new account cannot enter the portal before verification.",
-      "reviewSha256": "bcfa2e7dee18d9342b886443dadb28829ea494c9dcdf695b0be9347e90ce9006"
+      "reviewSha256": "3585fd3fb206ab384725e0e7ab932ec9ba7b710e8f7d6eac1f1a762309596cbb"
     },
     {
       "path": "artifacts/api-server/src/routes/blogCategories.ts",

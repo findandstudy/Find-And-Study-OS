@@ -12060,6 +12060,12 @@
     "visaProcess": "签证流程"
   },
   "studentIntake": {
+    "reviewDetails": "请核对个人信息并更正错误。",
+    "conflictingFields": "部分文件的信息不一致。请核对并填写空白字段。",
+    "analysisFailed": "文件分析失败。请重试或手动填写信息。",
+    "checkLink": "请检查收件箱和垃圾邮件。只有最新的链接有效，有效期为 24 小时。如未收到，请联系支持团队。",
+    "mailUnconfirmed": "无法确认链接是否已发送。申请已保存。请稍后重试或联系支持团队。",
+    "resendLink": "重新发送验证链接",
     "hint": "文件会保存在您的文档中。修改个人资料前请检查并选择信息。AI 读取不代表文件已验证。",
     "readConsent": "我允许已配置的 AI 服务读取这些文件。",
     "approveConsent": "我已检查所选信息，并同意更新个人资料。",

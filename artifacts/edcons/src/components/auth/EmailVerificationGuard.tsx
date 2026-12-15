@@ -32,8 +32,8 @@ export function EmailVerificationGuard({ children }: Props) {
         credentials: "include",
       });
       const data = await res.json();
-      if (!res.ok) {
-        setError(data.error || "Failed to send verification email");
+      if (!res.ok || data.verificationSent !== true) {
+        setError(translateUi(uiLanguage,"A new link was created, but email delivery failed."));
         return;
       }
       setSent(true);
@@ -60,7 +60,7 @@ export function EmailVerificationGuard({ children }: Props) {
 
           {sent && (
             <div className="flex items-center gap-2 p-3 rounded-xl bg-green-50 dark:bg-green-950/30 border border-green-200 dark:border-green-800 text-green-700 dark:text-green-300 text-sm mb-4">
-              <CheckCircle2 className="w-4 h-4 shrink-0" /> {translateUi(uiLanguage, "Verification email sent! Check your inbox.")} </div>
+              <CheckCircle2 className="w-4 h-4 shrink-0" /> {translateUi(uiLanguage, "Check your inbox (and spam folder) for the verification link.")} </div>
           )}
 
           {error && (

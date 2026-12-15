@@ -12060,6 +12060,12 @@
     "visaProcess": "Viza jarayoni"
   },
   "studentIntake": {
+    "reviewDetails": "Ma’lumotlaringizni tekshirib, xatolarni tuzating.",
+    "conflictingFields": "Ayrim hujjatlardagi ma’lumotlar farq qiladi. Bo‘sh maydonlarga to‘g‘ri qiymatlarni kiriting.",
+    "analysisFailed": "Hujjatlarni tahlil qilib bo‘lmadi. Qayta urining yoki ma’lumotlarni qo‘lda kiriting.",
+    "checkLink": "Kiruvchi xatlar va spamni tekshiring. Faqat so‘nggi havola 24 soat amal qiladi. Xat kelmasa, yordam xizmatiga murojaat qiling.",
+    "mailUnconfirmed": "Havola yuborilgani tasdiqlanmadi. Arizangiz saqlandi. Keyinroq urining yoki yordam xizmatiga murojaat qiling.",
+    "resendLink": "Tasdiqlash havolasini qayta yuborish",
     "hint": "Fayllar hujjatlaringizda saqlanadi. Profilni o‘zgartirishdan oldin ma’lumotlarni tekshirib tanlang. AI o‘qishi hujjat tasdig‘i emas.",
     "readConsent": "Sozlangan AI xizmatiga ushbu fayllarni o‘qishga ruxsat beraman.",
     "approveConsent": "Tanlangan ma’lumotlarni tekshirdim va profilni yangilashni tasdiqlayman.",

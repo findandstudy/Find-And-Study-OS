@@ -12060,6 +12060,12 @@
     "visaProcess": "Procédure de visa"
   },
   "studentIntake": {
+    "reviewDetails": "Vérifiez vos informations et corrigez les erreurs.",
+    "conflictingFields": "Certaines pièces se contredisent. Vérifiez et complétez les champs vides.",
+    "analysisFailed": "Échec de l’analyse des documents. Réessayez ou saisissez vos informations manuellement.",
+    "checkLink": "Vérifiez votre boîte de réception et les spams. Seul le dernier lien est valide pendant 24 h. Contactez le support si vous ne le recevez pas.",
+    "mailUnconfirmed": "L’envoi du lien n’a pas pu être confirmé. Votre demande est enregistrée. Réessayez plus tard ou contactez le support.",
+    "resendLink": "Renvoyer le lien de vérification",
     "hint": "Les fichiers sont conservés dans vos documents. Vérifiez et sélectionnez les informations avant de modifier votre profil. La lecture IA ne valide pas le document.",
     "readConsent": "J’autorise le service IA configuré à lire ces fichiers.",
     "approveConsent": "J’ai vérifié les informations sélectionnées et j’approuve la mise à jour de mon profil.",

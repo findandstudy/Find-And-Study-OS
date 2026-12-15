@@ -12060,6 +12060,12 @@
     "visaProcess": "Visa Process"
   },
   "studentIntake": {
+    "reviewDetails": "Check your details and correct any errors.",
+    "conflictingFields": "Some documents disagree. Check the missing fields and enter the correct values.",
+    "analysisFailed": "Document analysis failed. Retry or enter your details manually.",
+    "checkLink": "Check your inbox and spam folder. Only the latest link works, for 24 hours. If it doesn’t arrive, contact support.",
+    "mailUnconfirmed": "We couldn’t confirm that the link was sent. Your application is saved. Try again later or contact support.",
+    "resendLink": "Resend verification link",
     "hint": "Files are saved to your document library. Review and select information before changing your profile. AI reading is not document verification.",
     "readConsent": "I allow these files to be read by the configured AI service.",
     "approveConsent": "I checked the selected information and approve updating my profile.",

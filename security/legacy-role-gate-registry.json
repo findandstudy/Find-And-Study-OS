@@ -275,7 +275,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/auth.ts",
-      "sha256": "bcfa2e7dee18d9342b886443dadb28829ea494c9dcdf695b0be9347e90ce9006",
+      "sha256": "3585fd3fb206ab384725e0e7ab932ec9ba7b710e8f7d6eac1f1a762309596cbb",
       "routeRegistrations": 12,
       "requireAuth": 0,
       "requireRole": 0,

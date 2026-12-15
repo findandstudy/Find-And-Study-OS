@@ -12060,6 +12060,12 @@
     "visaProcess": "Quy trình thị thực"
   },
   "studentIntake": {
+    "reviewDetails": "Kiểm tra thông tin và sửa các lỗi.",
+    "conflictingFields": "Thông tin giữa các tài liệu không khớp. Hãy điền thông tin đúng vào các ô trống.",
+    "analysisFailed": "Không thể phân tích tài liệu. Hãy thử lại hoặc nhập thủ công.",
+    "checkLink": "Kiểm tra hộp thư đến và thư rác. Chỉ liên kết mới nhất có hiệu lực trong 24 giờ. Nếu không nhận được, hãy liên hệ hỗ trợ.",
+    "mailUnconfirmed": "Chưa thể xác nhận việc gửi liên kết. Đơn đã được lưu. Hãy thử lại sau hoặc liên hệ hỗ trợ.",
+    "resendLink": "Gửi lại liên kết xác minh",
     "hint": "Tệp được lưu trong tài liệu của bạn. Kiểm tra và chọn thông tin trước khi đổi hồ sơ. AI đọc không có nghĩa là tài liệu đã được xác minh.",
     "readConsent": "Tôi cho phép dịch vụ AI đã cấu hình đọc các tệp này.",
     "approveConsent": "Tôi đã kiểm tra thông tin đã chọn và đồng ý cập nhật hồ sơ.",

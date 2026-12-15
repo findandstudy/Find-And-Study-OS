@@ -12061,6 +12061,12 @@
     "visaProcess": "Proses Visa"
   },
   "studentIntake": {
+    "reviewDetails": "Periksa data Anda dan perbaiki kesalahan.",
+    "conflictingFields": "Beberapa dokumen berbeda. Periksa kolom kosong dan isi dengan data yang benar.",
+    "analysisFailed": "Dokumen gagal dianalisis. Coba lagi atau masukkan data secara manual.",
+    "checkLink": "Periksa kotak masuk dan spam. Hanya tautan terbaru yang berlaku selama 24 jam. Hubungi dukungan jika belum diterima.",
+    "mailUnconfirmed": "Pengiriman tautan belum terkonfirmasi. Pendaftaran tersimpan. Coba lagi nanti atau hubungi dukungan.",
+    "resendLink": "Kirim ulang tautan verifikasi",
     "hint": "Berkas disimpan di dokumen Anda. Periksa dan pilih informasi sebelum mengubah profil. Pembacaan AI bukan verifikasi dokumen.",
     "readConsent": "Saya mengizinkan layanan AI yang dikonfigurasi membaca berkas ini.",
     "approveConsent": "Saya telah memeriksa informasi terpilih dan menyetujui pembaruan profil.",

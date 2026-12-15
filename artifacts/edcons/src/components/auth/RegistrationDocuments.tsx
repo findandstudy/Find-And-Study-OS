@@ -8,10 +8,13 @@ import { applicationAnalysisDocuments, applicationDocumentFields } from "@/lib/a
 import { DropZone, type UploadedDoc } from "@/pages/public/PublicProgramApplicationDialog";
 import { toLatinUpper } from "@/lib/textTransform";
 import { detailKeys, type Details, type RegistrationDraft, type SuggestedIdentity } from "./registrationDraft";
+import { analysisBatches, mergeAnalysis } from "./registrationAnalysis";
+import type { SchoolField } from "@workspace/api-zod/student-registration";
 
 const BASE_URL = import.meta.env.BASE_URL?.replace(/\/$/, "") || "";
 
-export default function RegistrationDocuments({ programId, initial, onContinue, disabled = false }: {
+export default function RegistrationDocuments({ programId, school, initial, onContinue, disabled = false }: {
+  school:SchoolField;
   programId: number; initial?:RegistrationDraft|null; disabled?:boolean;
   onContinue:(draft:RegistrationDraft, identity:SuggestedIdentity)=>void;
 }) {
@@ -23,6 +26,7 @@ export default function RegistrationDocuments({ programId, initial, onContinue, 
   const resolve = useResolveDocMeta();
   const [processing,setProcessing] = useState(0);
   const [analyzing,setAnalyzing] = useState(false);
+  const [progress,setProgress] = useState("");
   const [error,setError] = useState("");
   const pending = useRef<AbortController|null>(null);
   useEffect(()=>()=>{pending.current?.abort();pending.current=null;},[]);
@@ -40,10 +44,10 @@ export default function RegistrationDocuments({ programId, initial, onContinue, 
   const tooLarge = files.reduce((sum,item)=>sum+item.base64.length,0)>Math.ceil(20*1024*1024*4/3)+64;
   const blocked = !files.length || !!missing.length || tooLarge || !!processing || disabled || analyzing || requirements.isFetching;
 
-  function proceed(extracted?:unknown) {
-    const values = applicationDocumentFields(extracted);
+  function proceed(extracted?:unknown, hasConflicts=false) {
+    const values = applicationDocumentFields(extracted,true);
     const details:Details = {};
-    for (const key of detailKeys) {
+    for (const key of detailKeys(school)) {
       const value = values[key];
       if (value && (!["dateOfBirth","passportExpiry","passportIssueDate"].includes(key) || /^\d{4}-\d{2}-\d{2}$/.test(value))) details[key]=value;
     }
@@ -51,38 +55,55 @@ export default function RegistrationDocuments({ programId, initial, onContinue, 
     if (values.firstName) identity.firstName=toLatinUpper(values.firstName);
     if (values.lastName) identity.lastName=toLatinUpper(values.lastName);
     if (extracted && !Object.keys(details).length && !Object.keys(identity).length) {
-      setError(t("studentIntake.noFields")); return;
+      setError(t("studentIntake.analysisFailed")); return;
+    }
+    const sameDraft = initial?.programId===programId && initial.docs===docs;
+    if (sameDraft) {
+      for (const key of detailKeys(school)) {
+        if (Object.hasOwn(initial.details,key)) details[key]=initial.details[key];
+      }
     }
     onContinue({programId,docs:files.length===Object.keys(docs).length ? docs : Object.fromEntries(files.map(doc=>[doc.key,doc])),
-      details:initial?.programId===programId && initial.docs===docs ? {...details,...initial.details} : details},identity);
+      details,hasConflicts:hasConflicts || (sameDraft && !!initial.hasConflicts)},identity);
   }
 
   async function analyze() {
-    if (blocked || !disclosure.accepted || !analyzable.length) return;
+    if (blocked || pending.current || !disclosure.accepted || !analyzable.length) return;
+    const groups = analysisBatches(analyzable);
+    if (!groups) {setError(t("studentIntake.fileLimit")); return;}
     const controller = new AbortController();
-    const timeout = window.setTimeout(()=>controller.abort(),125000);
     pending.current=controller;
     setAnalyzing(true); setError("");
+    const results: unknown[] = [];
     try {
-      const response=await fetch(BASE_URL+"/api/public/ai/extract-document",{
-        method:"POST",signal:controller.signal,
-        headers:{"Content-Type":"application/json","X-Application-Session":session},
-        body:JSON.stringify({documents:analyzable.map(doc=>({label:doc.label,type:doc.isImage?"image":"pdf",
-          data:doc.base64,mediaType:doc.mediaType})),...disclosure.consent}),
-      });
-      const payload=await response.json();
-      if (pending.current!==controller) return;
-      if (!response.ok || !payload.extracted) {
-        setError(["AI_PROVIDER_POLICY_REFRESH_REQUIRED","AI_PROVIDER_CONSENT_REQUIRED"].includes(payload.error)
-          ? disclosure.refreshMessage : t("apply.fillManually"));
-        return;
+      for (const [index,group] of groups.entries()) {
+        if (pending.current!==controller || controller.signal.aborted) return;
+        setProgress(groups.length>1 ? (index+1)+" / "+groups.length : "");
+        const timeout = window.setTimeout(()=>controller.abort(),125000);
+        try {
+          const response=await fetch(BASE_URL+"/api/public/ai/extract-document",{
+            method:"POST",signal:controller.signal,
+            headers:{"Content-Type":"application/json","X-Application-Session":session},
+            body:JSON.stringify({documents:group.map(doc=>({label:doc.label,type:doc.isImage?"image":"pdf",
+              data:doc.base64,mediaType:doc.mediaType})),...disclosure.consent}),
+          });
+          const payload=await response.json().catch(()=>null);
+          if (pending.current!==controller) return;
+          if (!response.ok || !payload?.extracted) {
+            setError(["AI_PROVIDER_POLICY_REFRESH_REQUIRED","AI_PROVIDER_CONSENT_REQUIRED"].includes(payload?.error)
+              ? disclosure.refreshMessage : response.status===413 ? t("studentIntake.fileLimit")
+              : t("studentIntake.analysisFailed"));
+            return;
+          }
+          results.push(payload.extracted);
+        } finally {window.clearTimeout(timeout);}
       }
-      proceed(payload.extracted);
+      const {values,conflicts}=mergeAnalysis(results);
+      proceed(values,conflicts.size>0);
     } catch {
-      if (pending.current===controller) setError(t("apply.fillManually"));
+      if (pending.current===controller) setError(t("studentIntake.analysisFailed"));
     } finally {
-      window.clearTimeout(timeout);
-      if (pending.current===controller) {pending.current=null;setAnalyzing(false);}
+      if (pending.current===controller) {pending.current=null;setAnalyzing(false);setProgress("");}
     }
   }
 
@@ -114,7 +135,7 @@ export default function RegistrationDocuments({ programId, initial, onContinue, 
       <fieldset disabled={analyzing || disabled}>{disclosure.disclosure}</fieldset>
       <Button type="button" disabled={blocked || !disclosure.accepted} className="h-auto min-h-11 w-full whitespace-normal gap-2"
         onClick={()=>void analyze()}>{analyzing?<Loader2 className="size-4 animate-spin"/>:<Sparkles className="size-4"/>}
-        {analyzing?t("apply.aiAnalyzing"):t("apply.analyzeWithAi")}</Button>
+        <span aria-live="polite">{analyzing?t("apply.aiAnalyzing")+" "+progress:t("apply.analyzeWithAi")}</span></Button>
     </>}
     <Button type="button" variant={analyzable.length?"outline":"default"} disabled={blocked}
       onClick={()=>proceed()} className="h-auto min-h-11 w-full whitespace-normal gap-2">

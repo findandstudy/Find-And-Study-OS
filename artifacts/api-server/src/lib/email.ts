@@ -255,7 +255,11 @@ async function sendViaSmtp(item: ClaimedEmail, attachments?: EmailAttachment[]):
       } catch { return { status: "blocked", code: "EMAIL_SENDER_POLICY_UNAVAILABLE" }; }
     }
     if (!emailDeliveryAllowed()) return { status: "pending", code: "EMAIL_DELIVERY_DISABLED" };
-    const messageId = `<fas-email-${item.id}@${smtp.fromEmail.split("@")[1].toLowerCase()}>`;
+    const proof = /^verify-link:(text|html):([a-f0-9]{64})$/.exec(item.idempotency_key ?? "");
+    // A queue number can also exist on another installation of this sender.
+    // Keep retries stable, while giving each new verification a distinct ID.
+    const mailId = proof ? "fas-verify-"+item.id+"-"+crypto.createHash("sha256").update(proof[0]).digest("hex").slice(0,24) : "fas-email-"+item.id;
+    const messageId = `<${mailId}@${smtp.fromEmail.split("@")[1].toLowerCase()}>`;
     // Recheck module scope after DNS/credential resolution, immediately before DATA.
     if (!await contractQueuePayloadAllowed(item.idempotency_key, item.to_email, attachments)) {
       return { status: "pending", code: "SIGNED_CONTRACT_ROLLOUT_BLOCKED" };
@@ -272,10 +276,21 @@ async function sendViaSmtp(item: ClaimedEmail, attachments?: EmailAttachment[]):
         if (!await validateCrmEmailQueueItem(item.id)) return { status: "blocked", code: "CRM_EMAIL_SCOPE_CHANGED" };
       } catch { return { status: "blocked", code: "CRM_EMAIL_POLICY_UNAVAILABLE" }; }
     }
+    if (proof) {
+      // A queued retry must not send a superseded, consumed or expired link.
+      const current = await pool.query(
+        `SELECT 1 FROM email_verification_codes WHERE email=$1 AND token=$2
+         AND NOT used AND expires_at>clock_timestamp() LIMIT 1`, [item.to_email,proof[2]]);
+      if (!current.rows.length) return {status:"blocked",code:"VERIFICATION_LINK_INACTIVE"};
+    }
     try {
       const result = await smtp.transporter.sendMail({
         from: { name: smtp.fromName, address: smtp.fromEmail },
-        to: item.to_email, subject: item.subject, html: item.html_body, text: item.text_body,
+        to: item.to_email, subject: item.subject, text: item.text_body,
+        ...(proof?.[1]==="text" ? {} : {html:item.html_body}),
+        // If the relay supports DSN, ask for delay/failure reports without
+        // returning the body (it contains a single-use URL).
+        ...(proof ? {dsn:{envid:mailId,ret:"HDRS" as const,notify:["FAILURE","DELAY"] as ("FAILURE"|"DELAY")[]}} : {}),
         messageId,
         ...(smtp.replyTo ? { replyTo: smtp.replyTo } : {}),
         ...(attachments?.length ? { attachments } : {}),
@@ -802,6 +817,20 @@ Please verify your email by visiting: ${verifyEmailUrl}`;
   return { subject, html, text };
 }
 
+/** Keep a resend independent of image loading, link buttons and HTML rendering. */
+export async function sendRegistrationVerification(email:string, token:string, resend=false):Promise<boolean> {
+  if (!emailDeliveryAllowed() || !/^[a-zA-Z0-9_-]{43}$/.test(token)) return false;
+  const url = getAppBaseUrl()+"/api/auth/verify-email-token/"+token;
+  const subject = resend ? "Find & Study — New verification link" : "Find & Study — Verify your email";
+  const intro = resend ? "Use this new link to verify your email. It replaces your previous link." :
+    "Your application has been saved. Verify your email to access your student portal.";
+  const footer = "This link expires in 24 hours. If you did not request this, ignore this email.";
+  const text = [intro,url,footer].join("\n\n");
+  const html = resend ? "" : `<p>${intro}</p><p><a href="${escapeNotifText(url)}">Verify email</a></p><p>${footer}</p>`;
+  const hash = crypto.createHash("sha256").update(token).digest("hex");
+  return sendEmail(email,{subject,html,text},{idempotencyKey:"verify-link:"+(resend?"text:":"html:")+hash});
+}
+
 export async function buildPasswordResetEmail(params: {
   firstName: string;
   resetUrl: string;
@@ -1138,6 +1167,8 @@ async function deliverClaimed(item: ClaimedEmail): Promise<boolean> {
       const saved = await pool.query(
         `UPDATE email_queue SET status=$3, retry_count=$4, delivery_error_code=$5,
            provider_message_id=coalesce($6,provider_message_id),
+           html_body=CASE WHEN $3<>'pending' AND idempotency_key LIKE 'verify-link:%' THEN '' ELSE html_body END,
+           text_body=CASE WHEN $3<>'pending' AND idempotency_key LIKE 'verify-link:%' THEN '' ELSE text_body END,
            sent_at=CASE WHEN $3='sent' THEN NOW() ELSE sent_at END,
            next_retry_at=CASE WHEN $7::integer IS NULL THEN NULL ELSE NOW()+($7 * INTERVAL '1 second') END,
            claim_token=NULL, claimed_at=NULL

@@ -3,6 +3,7 @@ import { GradeValueInput } from "@/components/GpaInput";
 import { ExamPairInput } from "@/components/ExamScoreInput";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import type { RegistrationDraft, SuggestedIdentity } from "./registrationDraft";
+import { registrationSchoolField } from "@workspace/api-zod/student-registration";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, CheckCircle2, Loader2, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -292,7 +293,7 @@ export function StudentMatchingOnboarding({ language, onComplete, draft, onChang
     </Button>}
     <div hidden={!showDocuments}>
     {documentsOpened && <Suspense fallback={<p role="status">{t("common.loading")}</p>}>
-      <RegistrationDocuments key={preview.selected.id} programId={preview.selected.id} initial={draft}
+      <RegistrationDocuments key={preview.selected.id} programId={preview.selected.id} initial={draft} school={registrationSchoolField(profile)}
         disabled={loading} onContinue={(next,identity)=>onComplete(profile,next,identity,preview.selected)} />
     </Suspense>}</div></>}
   </div>;

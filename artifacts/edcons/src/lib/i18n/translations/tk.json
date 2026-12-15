@@ -12060,6 +12060,12 @@
     "visaProcess": "Wiza prosesi"
   },
   "studentIntake": {
+    "reviewDetails": "Maglumatlaryňyzy barlaň we ýalňyşlary düzediň.",
+    "conflictingFields": "Käbir resminamalardaky maglumatlar tapawutlanýar. Boş öýjüklere dogry maglumat giriziň.",
+    "analysisFailed": "Resminamalary seljerip bolmady. Gaýtadan synanyşyň ýa-da maglumatlary el bilen giriziň.",
+    "checkLink": "Gelen hatlary we spamy barlaň. Diňe soňky baglanyşyk 24 sagat güýjünde. Gelmese, goldaw gullugyna ýüz tutuň.",
+    "mailUnconfirmed": "Baglanyşygyň iberilendigi tassyklanmady. Arzaňyz ýatda saklandy. Soňrak synanyşyň ýa-da goldaw gullugyna ýüz tutuň.",
+    "resendLink": "Tassyklama baglanyşygyny gaýtadan iber",
     "hint": "Faýllar resminamalaryňyzda saklanýar. Profili üýtgetmezden öň maglumatlary barlap saýlaň. AI okamagy resminamanyň tassyklanmagy däldir.",
     "readConsent": "Sazlanan AI hyzmatyna bu faýllary okamaga rugsat berýärin.",
     "approveConsent": "Saýlanan maglumatlary barladym we profilimi täzelemegi tassyklaýaryn.",

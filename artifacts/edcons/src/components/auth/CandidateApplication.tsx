@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toLatinUpper } from "@/lib/textTransform";
 import type { Candidate, RegistrationDraft } from "./registrationDraft";
+import { registrationSchoolField } from "@workspace/api-zod/student-registration";
 import { RegistrationDetails } from "./RegistrationDetails";
 import { StudentMatchingOnboarding, type StudentMatchingProfile, type ProgramMatch } from "./StudentMatchingOnboarding";
 
@@ -28,6 +29,12 @@ export default function CandidateApplication({candidate,intent,onSignIn}:{
   const [submitted,setSubmitted]=useState(false);
   const [sent,setSent]=useState(false);
   const [retryNotice,setRetryNotice]=useState("");
+  const [cooldown,setCooldown]=useState(0);
+  useEffect(()=>{
+    if (cooldown<=0) return;
+    const timer=window.setTimeout(()=>setCooldown(n=>Math.max(0,n-1)),1000);
+    return ()=>window.clearTimeout(timer);
+  },[cooldown]);
   const [confirmed,setConfirmed]=useState(false);
   useEffect(()=>{
     if(profile || submitted) {heading.current?.focus({preventScroll:true});heading.current?.scrollIntoView({block:"start"});}
@@ -42,14 +49,17 @@ export default function CandidateApplication({candidate,intent,onSignIn}:{
   }
 
   async function resend() {
-    if (saving || !submitted || !intent) return;
-    setSaving(true);
+    if (saving || !submitted || !intent || cooldown) return;
+    setSaving(true);setRetryNotice("");
     try {
-      await customFetch("/api/auth/resend-verification-email",{method:"POST",headers:{"Content-Type":"application/json"},
+      const result=await customFetch<{verificationSent?:boolean}>("/api/auth/resend-verification-email",{
+        method:"POST",credentials:"include",headers:{"Content-Type":"application/json","X-Registration-Intent":intent},
         body:JSON.stringify({email:candidate.email})});
-      setRetryNotice(tr?"Bağlantı isteğin alındı. Gelen kutunu kontrol et.":"Request received. Check your inbox for a new link.");
+      setSent(result.verificationSent===true);
+      setRetryNotice(result.verificationSent===false ? t("studentIntake.mailUnconfirmed") : t("studentIntake.checkLink"));
+      setCooldown(60);
     } catch {
-      setRetryNotice(tr?"Şu anda yeni bağlantı gönderilemiyor. Başvurunu tekrar göndermene gerek yok.":"A new link isn’t available right now. You don’t need to submit again.");
+      setRetryNotice(t("studentIntake.mailUnconfirmed"));
     } finally {setSaving(false);}
   }
 
@@ -68,6 +78,7 @@ export default function CandidateApplication({candidate,intent,onSignIn}:{
       });
       if (!receipt.submitted || (intent ? !receipt.requiresVerification : !receipt.applicationId)) throw new Error();
       setSent(receipt.verificationSent===true);
+      if (receipt.verificationSent===true) setCooldown(60);
       setDraft(null);setSubmitted(true);
     } catch (error) {
       const problem=error as {status?:number;data?:{error?:string}};
@@ -115,11 +126,13 @@ export default function CandidateApplication({candidate,intent,onSignIn}:{
         {intent?<div className="space-y-3">
           <div className="rounded-xl border bg-muted/40 p-4 text-sm [overflow-wrap:anywhere]">
             <p className="font-medium">{candidate.email}</p>
-            <p className="mt-1">{sent?(tr?"Portala giriş için e-postana gönderdiğimiz bağlantıyı aç.":"Open the link we sent you to verify your email and sign in.")
-              :(tr?"Doğrulama bağlantısı gönderilemedi. Başvurun alındı. Portal erişimi için e-postanı doğrulaman gerekiyor.":"We couldn’t send your verification link. Your application is saved. Verify your email to access the portal.")}</p>
+            <p className="mt-1">{retryNotice || t(sent?"studentIntake.checkLink":"studentIntake.mailUnconfirmed")}</p>
           </div>
-          <Button className="w-full" disabled={saving} variant="outline" onClick={()=>void resend()}>{tr?"Bağlantıyı tekrar gönder":"Resend verification link"}</Button>
-          {retryNotice&&<p className="text-sm">{retryNotice}</p>}
+          <Button className="w-full h-auto min-h-11 whitespace-normal" disabled={saving || cooldown>0} variant="outline" onClick={()=>void resend()}>
+            {saving&&<Loader2 className="size-4 animate-spin me-2"/>}
+            {t("studentIntake.resendLink")}
+            {cooldown>0&&<span aria-live="off" className="ms-2 tabular-nums" dir="ltr">0{cooldown===60?1:0}:{String(cooldown%60).padStart(2,"0")}</span>}
+          </Button>
           <Button className="w-full" onClick={onSignIn}>{t("login.signIn")}</Button>
         </div>:<Button className="w-full" onClick={refresh}>{tr?"Profilime git":"Go to my profile"}</Button>}
       </div> : profile && draft &&
@@ -131,7 +144,8 @@ export default function CandidateApplication({candidate,intent,onSignIn}:{
               <ArrowLeft className="size-4 me-2"/>{t("apply.stepDocuments")}</Button>
             <div className="space-y-2">
               <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{candidate.email}</p>
-              <p className="text-sm">{tr?"Belgeden okunan bilgileri kontrol et ve varsa hataları düzelt.":"Check the details read from your documents and correct any errors."}</p>
+              <p className="text-sm">{t("studentIntake.reviewDetails")}</p>
+              {draft.hasConflicts && <p role="alert" className="text-sm font-medium text-amber-800 dark:text-amber-300">{t("studentIntake.conflictingFields")}</p>}
               <div className="grid gap-3 sm:grid-cols-2">
                 {(["firstName","lastName"] as const).map(key=><div key={key} className="min-w-0 space-y-1.5">
                   <Label htmlFor={"review-"+key}>{t("login."+key)}</Label>
@@ -140,7 +154,7 @@ export default function CandidateApplication({candidate,intent,onSignIn}:{
                 </div>)}
               </div>
             </div>
-            <RegistrationDetails value={draft.details} onChange={details=>{setConfirmed(false);setDraft({...draft,details});}}/>
+            <RegistrationDetails school={registrationSchoolField(profile)} value={draft.details} onChange={details=>{setConfirmed(false);setDraft({...draft,details});}}/>
             <label className="flex items-start gap-3 rounded-xl border p-3 text-sm">
               <input required className="mt-0.5 size-4 shrink-0" type="checkbox" checked={confirmed}
                 onChange={e=>setConfirmed(e.target.checked)}/>

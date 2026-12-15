@@ -12060,6 +12060,12 @@
     "visaProcess": "Vize Süreci"
   },
   "studentIntake": {
+    "reviewDetails": "Bilgilerini kontrol et ve varsa hataları düzelt.",
+    "conflictingFields": "Bazı belgelerde bilgiler farklı. Boş kalan alanları kontrol edip doğru bilgileri gir.",
+    "analysisFailed": "Belgeler analiz edilemedi. Tekrar dene veya bilgilerini elle gir.",
+    "checkLink": "Gelen kutunu ve spam klasörünü kontrol et. Yalnızca son bağlantı 24 saat geçerli. E-posta ulaşmazsa destek ekibine başvur.",
+    "mailUnconfirmed": "Bağlantının gönderildiği doğrulanamadı. Başvurun kayıtlı. Daha sonra tekrar dene veya destek ekibine başvur.",
+    "resendLink": "Doğrulama bağlantısını tekrar gönder",
     "hint": "Dosyalar belge arşivinize kaydedilir. Profilinizi değiştirmeden önce bilgileri inceleyip seçin. AI okuması belge doğrulaması değildir.",
     "readConsent": "Bu dosyaların yapılandırılmış AI hizmeti tarafından okunmasına izin veriyorum.",
     "approveConsent": "Seçtiğim bilgileri kontrol ettim ve profilime işlenmesini onaylıyorum.",

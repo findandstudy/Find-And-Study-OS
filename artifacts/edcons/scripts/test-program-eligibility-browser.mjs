@@ -13,7 +13,12 @@ const base=`http://127.0.0.1:${server.address().port}`,browser=await chromium.la
 await mkdir("/tmp/program-eligibility-browser",{recursive:true});
 const selected={id:101,name:"TEST Computer Engineering",universityName:"TEST University",country:"Türkiye",countryCode:"TR",language:"English",field:"Engineering",academicStatus:"not_met",status:"review_required",reasons:[{code:"grade_not_met",outcome:"fail"}]};
 const alternative={...selected,id:102,universityName:"TEST Alternative",academicStatus:"met",status:"compatible",city:"Istanbul",fee:10100,currency:"USD",feeType:"Per Year",reasons:[]};
-try{for(const locale of ["en","tr"])for(const width of [1440,768,390]){
+try{for(const locale of ["en","tr"])for(const width of [1440,768,390,414]){
+ const graduate=width===768 || width===414,manualOnly=width===414;
+ const schoolKey=graduate?"universityBachelor":"highSchool";
+ const labels=graduate?["bachelor_certificate","bachelor_transcript","passport","photograph","cv","recommendation_letter","language_score"]:["cv"];
+ const groupSizes=[];
+ let resendCount=0;
  let reads=0,begun=0,submitted=0;const page=await browser.newPage({viewport:{width,height:950}}),errors=[],requests=[];
  page.setDefaultTimeout(12000);page.on("pageerror",error=>errors.push(error.message));await page.addInitScript(lang=>localStorage.setItem("edcons_lang",lang),locale);
  let failNext=false;
@@ -28,19 +33,27 @@ try{for(const locale of ["en","tr"])for(const width of [1440,768,390]){
  else if(url.pathname==="/api/auth/registration/submit"){
    const request=route.request(),payload=request.postDataJSON();submitted++;
    assert.equal(request.headers()["x-registration-intent"],"a".repeat(64));
-   assert.equal(payload.details.firstName,"EDITED");assert.equal(payload.details.highSchool,"Corrected school");
+   assert.equal(payload.details.firstName,"EDITED");assert.equal(payload.details[schoolKey],"Corrected school");
+   if(graduate)assert.equal(payload.details.highSchool,undefined);
    assert.equal(payload.matchingProfile.selectedProgramId,102);assert.equal(payload.programId,102);
-   assert.equal(payload.confirmed,true);assert.equal(payload.documents.length,1);assert.equal(payload.documents[0].label,"cv");
+   assert.equal(payload.confirmed,true);assert.deepEqual(payload.documents.map(doc=>doc.label).sort(),[...labels].sort());
    assert(!("leadId" in payload));assert(!("email" in payload.details));
    status=201;body={submitted:true,requiresVerification:true,verificationSent:width!==390};
  }
+ else if(url.pathname==="/api/auth/resend-verification-email"){
+   assert.equal(route.request().headers()["x-registration-intent"],"a".repeat(64));
+   assert.equal(++resendCount,1);
+   body={verificationSent:true};
+ }
  else if(url.pathname==="/api/public/countries")body={data:[{code:"TR",name:"Türkiye",dialCode:"+90"}]};
  else if(url.pathname==="/api/catalog-options")body={grouped:{grading_systems:[],exams:[]}};
- else if(url.pathname==="/api/public/programs/102/document-requirements")body=[{documentType:"cv",mandatory:true}];
+ else if(url.pathname==="/api/public/programs/102/document-requirements")body=labels.map((documentType,sortOrder)=>({documentType,mandatory:true,sortOrder}));
  else if(url.pathname==="/api/public/ai/document-provider-policy")body={hash:"d".repeat(64),providers:[{provider:"openai",model:"Test"}]};
  else if(url.pathname==="/api/public/ai/extract-document"){
    const command=route.request().postDataJSON();assert.equal(command.providerConsent,true);reads++;
-   body={extracted:{firstName:"Test",lastName:"Example",highSchool:"Synthetic school"}};
+   groupSizes.push(command.documents.length);
+   assert.ok(command.documents.length<=5);
+   body={extracted:reads===1?{firstName:"Test",lastName:"Example",highSchool:"Synthetic school"}:{universityBachelor:"Synthetic university"}};
  }
  else if(url.pathname==="/api/public/student-registration/matches"){
   const input=route.request().postDataJSON();requests.push(input);assert.equal(input.nationalityCode,"TR");
@@ -68,7 +81,7 @@ try{for(const locale of ["en","tr"])for(const width of [1440,768,390]){
  assert.equal(begun,1);assert.equal(submitted,0);
  const find=page.getByRole("button",{name:locale==="tr"?"Uygun seçenekleri bul":"Find matching options",exact:true});assert.equal(await find.isDisabled(),true);
  await page.locator("#study-nationality").click();await page.getByRole("option",{name:"Türkiye",exact:true}).click();
- await page.locator("#study-education").click();await page.getByRole("option").first().click();await page.locator("#study-target").click();await page.getByRole("option").first().click();
+ await page.locator("#study-education").click();await page.getByRole("option").nth(graduate?1:0).click();await page.locator("#study-target").click();await page.getByRole("option").nth(graduate?1:0).click();
  const exam=page.locator('select').filter({has:page.locator('option[value="__none__"]')});
  await exam.selectOption({label:locale==="tr"?"Henüz girmedim":"Not taken yet"});
  await find.click();
@@ -105,16 +118,27 @@ try{for(const locale of ["en","tr"])for(const width of [1440,768,390]){
  assert.equal(await page.locator("#register-first-name").count(),0);
  const manual=page.getByRole("button",{name:/Enter my details manually|Bilgilerimi elle gireceğim/i});
  assert.equal(await manual.isDisabled(),true);
- await page.locator("input[type=file]").first().setInputFiles({name:"sample.pdf",mimeType:"application/pdf",buffer:Buffer.from("%PDF-1.7 synthetic")});
+ for(const [index,label] of labels.entries()){
+   await page.locator("input[type=file]").nth(index).setInputFiles({name:label+".pdf",mimeType:"application/pdf",buffer:Buffer.from("%PDF-1.7 synthetic "+index)});
+   await page.getByText(label+".pdf",{exact:true}).first().waitFor();
+ }
  const analyze=page.getByRole("button",{name:copy.apply.analyzeWithAi,exact:true});
  await analyze.waitFor();assert.equal(await analyze.isDisabled(),true);assert.equal(reads,0);
- const consent=page.getByTestId("document-ai-disclosure").getByRole("checkbox");await consent.check();
- await analyze.click();
+ if(manualOnly)await manual.click();
+ else {
+   const consent=page.getByTestId("document-ai-disclosure").getByRole("checkbox");await consent.check();
+   await analyze.click();
+ }
  await page.getByRole("heading",{name:copy.apply.stepReview,exact:true}).waitFor();
- assert.equal(reads,1);assert.equal(await page.locator("#review-firstName").inputValue(),"TEST");
+ assert.deepEqual(groupSizes,manualOnly?[]:graduate?[5,1]:[1]);
+ if(!manualOnly)assert.equal(await page.locator("#review-firstName").inputValue(),"TEST");
  await page.locator("#review-firstName").fill("Edited");
- assert.equal(await page.locator("#registration-highSchool").inputValue(),"Synthetic school");
- await page.locator("#registration-highSchool").fill("Corrected school");
+ assert.equal(await page.locator("#registration-"+schoolKey).inputValue(),manualOnly?"":graduate?"Synthetic university":"Synthetic school");
+ if(graduate){
+   assert.equal(await page.locator("#registration-highSchool").count(),0);
+   assert.equal(await page.locator('label[for="registration-universityBachelor"]').innerText(),copy.account.universityBachelor);
+ }
+ await page.locator("#registration-"+schoolKey).fill("Corrected school");
  assert.equal(submitted,0);
  const submit=page.getByRole("button",{name:copy.apply.submitApplication,exact:true});
  assert.equal(await submit.isDisabled(),true);
@@ -122,7 +146,14 @@ try{for(const locale of ["en","tr"])for(const width of [1440,768,390]){
  await submit.click();
  await page.getByRole("heading",{name:copy.apply.appSubmitted,exact:true}).waitFor();
  assert.equal(submitted,1);assert.equal(begun,1);
- if(width===390)assert.match(await page.locator("body").innerText(),/gönderilemedi|couldn’t send/i);
+ const resend=page.getByRole("button").filter({hasText:copy.studentIntake.resendLink});
+ if(width===390){
+   await page.getByText(copy.studentIntake.mailUnconfirmed,{exact:true}).waitFor();
+   await resend.click();
+ }
+ await page.getByText(copy.studentIntake.checkLink,{exact:true}).waitFor();
+ assert.equal(resendCount,width===390?1:0);
+ assert.equal(await resend.isDisabled(),true);
  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1));
  assert.deepEqual(errors,[]);assert.equal(requests.filter(r=>r.selectedProgramId===102).length,2);console.log(JSON.stringify({locale,width,mandatoryNationality:true,academicReviewPreview:true,comparableAndSeparateFees:true,errorPreservesPreview:true,mockedRegistration:true,submissionCount:submitted,errors}));await page.close();
 }}catch(error){for(const context of browser.contexts())for(const page of context.pages()){await page.screenshot({path:"/tmp/program-eligibility-browser/failure.png",fullPage:true});console.error("OVERFLOW",await page.evaluate(()=>Array.from(document.querySelectorAll("body *")).filter(node=>{const r=node.getBoundingClientRect();return r.right>innerWidth+1||r.left< -1;}).slice(0,12).map(node=>({tag:node.tagName,text:node.textContent?.slice(0,100),width:node.getBoundingClientRect().width,right:node.getBoundingClientRect().right,classes:node.className}))));}throw error;}finally{await browser.close();await new Promise(resolve=>server.close(resolve));}

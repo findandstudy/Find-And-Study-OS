@@ -156,6 +156,7 @@ test("student intake through real HTTP and disposable accounts", async t => {
     assert.equal((await submit({...payload,documents:[]})).status,422);
     assert.equal((await submit({...payload,documents:[{...doc,label:"other"}]})).status,422);
     assert.equal((await submit({...payload,programId:prog.id+1})).status,409);
+    assert.equal((await submit({...payload,details:{universityBachelor:"Wrong school"}})).status,422);
     assert.equal((await accounts()).length,0);
     assert.equal((await db.select().from(applicationsTable).where(eq(applicationsTable.leadId,lead.id))).length,0);
     const results=await Promise.all([submit(payload),submit(payload)]);
@@ -202,6 +203,24 @@ test("student intake through real HTTP and disposable accounts", async t => {
     assert.equal((await db.select().from(leadsTable).where(eq(leadsTable.email,form.email))).length,2);
     assert.equal((await db.select().from(applicationsTable).where(eq(applicationsTable.leadId,lead.id))).length,1);
     assert.equal((await db.select().from(studentsTable).where(eq(studentsTable.userId,account.id))).length,1);
+
+    const [masters]=await db.insert(programsTable).values({universityId:uni.id,name:"TEST Master",degree:"Master",
+      language:"English",currency:"USD",tuitionFee:1000}).returning();
+    await db.insert(programDocumentRequirementsTable).values({programId:masters.id,documentType:"cv",mandatory:true});
+    const graduateForm={...form,...person(),phone:"+12025550147"};
+    const grad=await post("/auth/register",graduateForm);
+    assert.equal(grad.status,201,grad.data.error);
+    const ctx={draft:grad.draft,intent:grad.data.registrationIntent};
+    const graduatePayload={...payload,programId:masters.id,matchingProfile:{...matchingProfile,targetEducationLevel:"master",
+      completedEducationLevel:"bachelor",selectedProgramId:masters.id}};
+    assert.equal((await post("/auth/registration/submit",graduatePayload,ctx)).status,422);
+    const graduateResult=await post("/auth/registration/submit",{...graduatePayload,details:{universityBachelor:"TEST UNIVERSITY"}},ctx);
+    assert.equal(graduateResult.status,201,graduateResult.data.error);
+    const students=await db.select().from(studentsTable).where(eq(studentsTable.email,graduateForm.email));
+    assert.equal(students.length,1);
+    assert.equal(students[0].universityBachelor,"TEST UNIVERSITY");
+    assert.equal(students[0].highSchool,null);
+    assert.equal((await db.select().from(applicationsTable).where(eq(applicationsTable.studentId,students[0].id))).length,1);
   });
 
   await t.test("a new registration cannot pick an archived profile from another branch",async()=>{

@@ -8,6 +8,7 @@
     "./student-services": "./src/studentServices.ts",
     "./exams": "./src/exams.ts",
     "./grades": "./src/grades.ts",
+    "./student-registration": "./src/studentRegistration.ts",
     "./nationalities": "./src/nationalities.ts",
     "./currencies": "./src/currencies.ts",
     "./university-partner-intake": "./src/universityPartnerIntake.ts",

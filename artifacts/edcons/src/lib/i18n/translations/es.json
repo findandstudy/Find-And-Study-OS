@@ -12060,6 +12060,12 @@
     "visaProcess": "Proceso de visado"
   },
   "studentIntake": {
+    "reviewDetails": "Revisa tus datos y corrige los errores.",
+    "conflictingFields": "Hay datos contradictorios en los documentos. Revisa y completa los campos vacíos.",
+    "analysisFailed": "No se pudieron analizar los documentos. Inténtalo de nuevo o introduce tus datos manualmente.",
+    "checkLink": "Revisa tu bandeja de entrada y el correo no deseado. Solo el último enlace es válido durante 24 horas. Si no llega, contacta con soporte.",
+    "mailUnconfirmed": "No se pudo confirmar el envío del enlace. Tu solicitud está guardada. Inténtalo más tarde o contacta con soporte.",
+    "resendLink": "Reenviar enlace de verificación",
     "hint": "Los archivos se guardan en tus documentos. Revisa y selecciona la información antes de cambiar tu perfil. La lectura con IA no verifica el documento.",
     "readConsent": "Autorizo al servicio de IA configurado a leer estos archivos.",
     "approveConsent": "He revisado los datos seleccionados y apruebo actualizar mi perfil.",

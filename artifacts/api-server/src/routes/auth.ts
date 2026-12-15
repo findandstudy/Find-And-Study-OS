@@ -1,4 +1,5 @@
 import { json } from "express";
+import { registrationSchoolField, schoolFields } from "@workspace/api-zod/student-registration";
 import { encryptString, decryptString, isEncrypted, isEncryptionKeyConfigured } from "../lib/encryption";
 import { isAbsoluteSessionExpired } from "../lib/sessionLifetime";
 import { createApplicationForStudent } from "./public-apply";
@@ -422,6 +423,22 @@ router.post("/auth/login", validate({ body: loginBodySchema }), async (req: Requ
 const DRAFT_COOKIE = "student_intake";
 const DRAFT_PATH = "/api/auth/registration";
 const DRAFT_TTL = 2 * 60 * 60 * 1000;
+const RECEIPT_COOKIE = "registration_mail_receipt";
+const RECEIPT_TTL = 30 * 60 * 1000;
+const RESEND_PATH = "/api/auth/resend-verification-email";
+
+// Only the submitting tab may learn its transport result. A public email
+// lookup retains the same response whether or not an account exists.
+function ownsRegistrationReceipt(req: Request, email: string) {
+  const sealed = req.cookies?.[RECEIPT_COOKIE];
+  if (typeof sealed!=="string" || sealed.length>2048 || !isEncrypted(sealed)) return false;
+  try {
+    const receipt=JSON.parse(decryptString(sealed));
+    return receipt.kind==="registration-mail-v1" && receipt.email===email &&
+      receipt.expires>Date.now() && typeof receipt.nonce==="string" &&
+      receipt.nonce===req.get("x-registration-intent");
+  } catch { return false; }
+}
 const intentSchema = z.object({
   kind:z.literal("student-intake-v1"), nonce:z.string().length(64), expires:z.number().int(),
   leadId:z.number().int().positive(), branchId:z.number().int().positive(),
@@ -801,6 +818,8 @@ const registrationSubmission = z.object({
     dateOfBirth:optionalDate, passportIssueDate:optionalDate, passportExpiry:optionalDate,
     gender:z.enum(["male","female"]).optional(),
     highSchool:z.string().trim().min(1).max(200).optional(),
+    universityBachelor:z.string().trim().min(1).max(200).optional(),
+    universityMaster:z.string().trim().min(1).max(200).optional(),
     graduationYear:z.number().int().min(1900).max(2100).optional(),
     address:z.string().trim().min(1).max(300).optional(),
     motherName:z.string().trim().min(1).max(100).optional(),
@@ -878,6 +897,10 @@ router.post("/auth/registration/submit", async (req,res,next) => {
   const intent = readIntakeIntent(req);
   if (!intent && !req.user) {res.status(403).json({error:"REGISTRATION_REQUIRED"});return;}
   const { programId, details, documents, matchingProfile } = parsed.data;
+  const institution = registrationSchoolField(matchingProfile);
+  if (schoolFields.some(key => key !== institution && details[key] !== undefined)) {
+    res.status(422).json({error:"REGISTRATION_EDUCATION_MISMATCH"}); return;
+  }
   if (matchingProfile.selectedProgramId !== programId) {
     res.status(409).json({error:"REGISTRATION_CHANGED"}); return;
   }
@@ -968,9 +991,9 @@ router.post("/auth/registration/submit", async (req,res,next) => {
       await tx.insert(auditLogsTable).values({userId,action:"registration.submitted",resource:"application",resourceId:applicationId,
         changes:JSON.stringify({branchId,leadId,studentId:student.id,programId,documentCount:manifest.length})});
       const verificationToken = intent ? await issueEmailVerificationToken(intent.email,tx) : null;
-      return {verificationToken,firstName:student.firstName,submitted:true,applicationId,reviewRequired:!!reason || created.eligibilityReceipt?.decision !== "compatible"};
+      return {verificationToken,submitted:true,applicationId,reviewRequired:!!reason || created.eligibilityReceipt?.decision !== "compatible"};
     },{isolationLevel:"repeatable read"});
-    const {verificationToken,firstName,...result} = receipt;
+    const {verificationToken,...result} = receipt;
     if (intent && verificationToken) {
       // Delivery is deliberately after commit. A mail outage cannot lose a
       // submitted application or trigger another conversion on a retry.
@@ -978,9 +1001,12 @@ router.post("/auth/registration/submit", async (req,res,next) => {
       let verificationSent=false;
       if (emailDeliveryAllowed()) {
         try {
-          const {buildVerificationEmail,getAppBaseUrl}=await import("../lib/email");
-          const content=await buildVerificationEmail({firstName,verifyEmailUrl:getAppBaseUrl()+"/api/auth/verify-email-token/"+verificationToken});
-          verificationSent=await sendEmail(intent.email,content);
+          res.cookie(RECEIPT_COOKIE,encryptString(JSON.stringify({kind:"registration-mail-v1",email:intent.email,
+            nonce:intent.nonce,expires:Date.now()+RECEIPT_TTL})),{
+            ...getSessionCookieOptions(req,RECEIPT_TTL),path:RESEND_PATH,sameSite:"strict",
+          });
+          const {sendRegistrationVerification}=await import("../lib/email");
+          verificationSent=await sendRegistrationVerification(intent.email,verificationToken);
         } catch { console.error("[registration] Verification link could not be sent"); }
       }
       res.status(201).json({submitted:true,requiresVerification:true,verificationSent});
@@ -1264,6 +1290,8 @@ router.get("/auth/verify-email-token/:token", async (req: Request, res: Response
 });
 
 router.post("/auth/resend-verification-email", async (req: Request, res: Response) => {
+  res.set("Cache-Control","private, no-store");
+  const acceptedRequest = {message:"If verification is pending, check your inbox and spam folder for the latest link."};
   const input = req.body?.email;
   const emailParam = typeof input === "string" && input.length <= 320 ? input.trim().toLowerCase() : undefined;
 
@@ -1289,11 +1317,11 @@ router.post("/auth/resend-verification-email", async (req: Request, res: Respons
   }
   const [user] = await db.select().from(usersTable).where(accountFilter);
   if (!user || user.emailVerified || user.deletedAt || (!user.isActive && !user.activationPending)) {
-    res.json({ message: "If the email is registered and unverified, a verification link has been sent." });
+    res.json(acceptedRequest);
     return;
   }
 
-  const { buildVerificationEmail, sendEmail, getAppBaseUrl } = await import("../lib/email");
+  const { sendRegistrationVerification } = await import("../lib/email");
 
   const verificationToken = await db.transaction(async tx => {
     const [current] = await tx.select().from(usersTable).where(eq(usersTable.id, user.id)).for("update");
@@ -1304,20 +1332,18 @@ router.post("/auth/resend-verification-email", async (req: Request, res: Respons
     return token;
   });
   if (!verificationToken) {
-    res.json({ message: "If the email is registered and unverified, a verification link has been sent." });
+    res.json(acceptedRequest);
     return;
   }
 
-  const baseUrl = getAppBaseUrl();
-  const verifyEmailUrl = `${baseUrl}/api/auth/verify-email-token/${verificationToken}`;
-
-  const emailContent = await buildVerificationEmail({
-    firstName: user.firstName || "Student",
-    verifyEmailUrl,
-  });
-  await sendEmail(user.email || "", emailContent);
-
-  res.json({ message: "If the email is registered and unverified, a verification link has been sent." });
+  const email=user.email || "";
+  const sent=await sendRegistrationVerification(email,verificationToken,true).catch(()=>false);
+  if (!sent) console.warn("[registration] Verification resend not confirmed by relay");
+  if (req.user?.id===user.id || ownsRegistrationReceipt(req,email)) {
+    res.json({verificationSent:sent});
+    return;
+  }
+  res.json(acceptedRequest);
 });
 
 async function handleLogout(req: Request, res: Response) {
