@@ -7,6 +7,7 @@ import { once } from "node:events";
 
 process.env.DATABASE_URL = "postgres://fixture:fixture@127.0.0.1:5433/fasos_apply_local";
 process.env.NODE_ENV = "test";
+import { mutationSelect } from "./mutationSessionFixture";
 const schema = await import("@workspace/db");
 const { db, pool } = schema;
 mock.method(pool, "connect", () => { throw new Error("REAL_DATABASE_FORBIDDEN"); });
@@ -28,7 +29,7 @@ mock.method(db, "selectDistinct", () => ({ from: () => {
   const index = distinctCall++;
   return chain(() => index % 2 === 0 ? [{ value: "Turkey" }] : [{ value: "Private" }]);
 } }));
-mock.method(db, "select", (projection?: Record<string, unknown>) => ({ from: (table: unknown) => chain(() => {
+mock.method(db, "select", mutationSelect(schema, (table, projection) => {
   if (table === schema.countriesTable) return [{ value: "Turkey" }];
   if (table === schema.catalogOptionsTable) return [{ value: "Private", metadata: { aliases: ["Foundation"] } }];
   if (table !== schema.settingsTable || !setting) return [];
@@ -40,7 +41,7 @@ mock.method(db, "select", (projection?: Record<string, unknown>) => ({ from: (ta
     }];
   }
   return [setting];
-}) }));
+}));
 mock.method(db, "update", () => ({ set: (values: Row) => ({ where: () => ({ returning: async () => {
   if (conflict || !setting) return [];
   setting = { ...setting, ...values };
@@ -66,7 +67,7 @@ const { clearPublicCatalogPolicyCache } = await import("../src/lib/publicCatalog
 const router = (await import("../src/routes/course-finder")).default;
 const app = express();
 app.use(express.json());
-app.use((req, _res, next) => { req.user = { id: 7, role: "super_admin", isActive: true } as any; next(); });
+app.use((req, _res, next) => { req.cookies = { sid: "audit-fixture" }; req.user = { id: 7, role: "super_admin", isActive: true } as any; next(); });
 app.use("/api", router);
 app.use((_error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => res.status(500).json({ error: "fixture_failure" }));
 const server = app.listen(0, "127.0.0.1");

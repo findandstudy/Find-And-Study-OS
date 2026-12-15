@@ -11,7 +11,7 @@ assert.ok(fixture && process.env.DATABASE_URL === localDb && process.env.STORAGE
   && process.env.ALLOW_LIVE_INTEGRATIONS === "false", "A disposable loopback database and storage fixture are required");
 assert.equal(resolve(process.env.STORAGE_LOCAL_DIR ?? ""), resolve(fixture, "storage"));
 
-const { db, pool, agentsTable, usersTable } = await import("@workspace/db");
+const { db, pool, agentsTable, usersTable, branchesTable, agentBranchesTable } = await import("@workspace/db");
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
 
 test("Application routes let the admin upload a popup image and the targeted agent read it", async () => {
@@ -32,28 +32,36 @@ test("Application routes let the admin upload a popup image and the targeted age
       const origin = `http://127.0.0.1:${address.port}`;
       const csrf = randomUUID();
 
-      async function session(role: "admin" | "agent") {
+      const [local, away] = await db.insert(branchesTable).values([
+        { name: "Popup " + randomUUID() }, { name: "Popup " + randomUUID() },
+      ]).returning();
+      async function session(role: "admin" | "agent", branchId = local.id) {
         const [row] = await db.insert(usersTable).values({
           email: `${randomUUID()}@popup-qa.test`, role, firstName: "Popup", lastName: "QA",
-          isActive: true, emailVerified: true,
+          isActive: true, emailVerified: true, branchId,
         }).returning();
+        let agencyId: number | undefined;
         if (role === "agent") {
-          await db.insert(agentsTable).values({ userId: row.id, firstName: "Popup", lastName: "QA", status: "active", country: "Türkiye" });
+          const [agency] = await db.insert(agentsTable).values({ userId: row.id, firstName: "Popup", lastName: "QA", status: "active", country: "Türkiye" }).returning();
+          agencyId = agency.id;
+          await db.insert(agentBranchesTable).values({agentId: agency.id, branchId});
         }
         const sid = await createSession({
           access_token: "popup-qa",
           user: {
             id: row.id, replitId: `local-${row.id}`, email: row.email, language: row.language || "en",
             firstName: row.firstName, lastName: row.lastName, role: row.role, avatarUrl: row.avatarUrl,
-            isActive: row.isActive, emailVerified: row.emailVerified,
+            isActive: row.isActive, emailVerified: row.emailVerified, branchId: row.branchId,
           },
         }, row.id);
-        return { id: row.id, cookie: `sid=${sid}; csrf_token=${csrf}` };
+        return { id: row.id, agencyId, cookie: `sid=${sid}; csrf_token=${csrf}` };
       }
 
       const admin = await session("admin");
       const agent = await session("agent");
       const otherAgent = await session("agent");
+      const remote = await session("agent", away.id);
+      const remoteAdmin = await session("admin", away.id);
       const reservePath = "/api/storage/uploads/request-url";
       const reserveBody = { prefix: "branding/popups", name: "test.png", size: png.length, contentType: "image/png" };
       const post = (url: string, cookie: string, body: unknown, withCsrf = true) => fetch(origin + url, {
@@ -83,6 +91,9 @@ test("Application routes let the admin upload a popup image and the targeted age
       assert.equal(finalized.status, 200, await finalized.clone().text());
 
       const imageUrl = `/api/storage/objects${objectPath.slice("/objects".length)}`;
+      const base = {title:"Notice", content:"Fixture", targetAudience:"specific_agents"};
+      assert.equal((await post("/api/popups", admin.cookie, { ...base, targetAudience:"all_agents" })).status,403);
+      assert.equal((await post("/api/popups", admin.cookie, { ...base, targetAgentIds:[agent.id, remote.id] })).status,403);
       const create = await post("/api/popups", admin.cookie, {
         title: "TEST — popup image", content: "Synthetic data", imageUrl,
         targetAudience: "specific_agents", targetAgentIds: [agent.id],
@@ -102,6 +113,19 @@ test("Application routes let the admin upload a popup image and the targeted age
       assert.equal(image.headers.get("content-type"), "image/png");
       assert.deepEqual(Buffer.from(await image.arrayBuffer()), png);
       assert.equal((await fetch(origin + imageUrl)).status, 401);
+      const read = (path: string, cookie: string) => fetch(origin + path, { headers: { cookie } });
+      assert.equal((await read(imageUrl, otherAgent.cookie)).status, 403);
+      assert.equal((await read(imageUrl, remoteAdmin.cookie)).status, 403);
+      assert.equal((await read("/api/popups/" + created.id, remoteAdmin.cookie)).status, 404);
+      assert.equal((await read("/api/popups/" + created.id, admin.cookie)).status, 200);
+      assert.ok(!("targetAgentIds" in agentPopups.find(p => p.id === created.id)!));
+      const dismiss = "/api/popups/" + created.id + "/dismiss";
+      assert.equal((await post(dismiss, otherAgent.cookie, {})).status, 404);
+      assert.equal((await post(dismiss, agent.cookie, {})).status, 200);
+      await pool.query("UPDATE agent_branches SET branch_id=$1 WHERE agent_id=$2", [away.id, agent.agencyId]);
+      assert.equal((await read(imageUrl, agent.cookie)).status, 403);
+      assert.equal((await post(dismiss, agent.cookie, {})).status, 404);
+      assert.equal((await read("/api/popups/" + created.id, admin.cookie)).status, 404);
     } finally {
       server.closeAllConnections();
       await new Promise<void>((done) => server.close(() => done()));

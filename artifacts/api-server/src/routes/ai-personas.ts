@@ -38,7 +38,7 @@ router.get(
   "/ai-personas/status",
   crmAction("settings.view"),
   requireAuth,
-  requireRole("super_admin"),
+  requireRole(...ADMIN_ROLES),
   (_req, res): void => {
     res.setHeader("Cache-Control", "private, no-store");
     res.json({

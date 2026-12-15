@@ -269,7 +269,7 @@ test("backup directory entry budget fails closed instead of returning a truncate
 
 test("route remains admin-only, no-store, read-only and preserves deployment probe contracts", async () => {
   const source = await readFile(new URL("../src/routes/health.ts", import.meta.url), "utf8");
-  assert.match(source, /"\/admin\/system-health",\s*requireAuth,\s*requireRole\(\.\.\.ADMIN_ROLES\)/);
+  assert.match(source, /"\/admin\/system-health",\s*crmAction\("settings\.view"\),\s*requireAuth,\s*requireRole\(\.\.\.ADMIN_ROLES\)/);
   assert.match(source, /"Cache-Control", "private, no-store"/);
   assert.match(source, /router\.get\("\/healthz"/);
   assert.match(source, /res\.json\(\{ status: "ok", uptime: Math\.floor\(process\.uptime\(\)\) \}\)/);

@@ -153,12 +153,12 @@ test("translations cannot override canonical catalogue facts and use the same me
 });
 test("authoring wiring preserves admin authorization, public read projection and atomic draft writes", () => {
   const routes = readFileSync(new URL("../src/routes/website.ts", import.meta.url), "utf8");
-  assert.match(routes, /router.get\("\/website\/catalog-preview", \.\.\.adminOnly/);
+  assert.match(routes, /router.get\("\/website\/catalog-preview", crmAction\("catalog\.view"\), \.\.\.adminOnly/);
   assert.match(routes, /Cache-Control", "private, no-store/);
   assert.match(routes, /readPublicCatalogBlockItems\(preview.config, preview.locale\)/);
   assert.match(routes, /db.transaction\(async tx/);
   assert.match(routes, /status\(409\)/);
-  assert.match(routes, /router.post\("\/website\/pages\/drafts", \.\.\.adminOnly, createPageDraft\)/);
+  assert.match(routes, /router.post\("\/website\/pages\/drafts", crmAction\("catalog\.edit"\), \.\.\.adminOnly, createPageDraft\)/);
   assert.match(routes, /typeof expectedUpdatedAt !== "string"/);
   assert.match(routes, /\.for\("update"\)/);
   assert.match(routes, /current\.updatedAt\.toISOString\(\) !== expectedUpdatedAt/);

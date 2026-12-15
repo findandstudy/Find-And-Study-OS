@@ -7,6 +7,7 @@ import { once } from "node:events";
 
 process.env.DATABASE_URL = "postgres://fixture:fixture@127.0.0.1:5433/fasos_apply_local";
 process.env.NODE_ENV = "test";
+import { mutationSelect } from "./mutationSessionFixture";
 const schema = await import("@workspace/db");
 const { db, pool } = schema;
 mock.method(pool, "connect", () => { throw new Error("REAL_DATABASE_FORBIDDEN"); });
@@ -20,12 +21,7 @@ let failAudit = false;
 let writes = 0;
 let nextId = 50;
 
-const chain = (read: () => Row[]) => {
-  const result: any = { then: (resolve: any, reject: any) => Promise.resolve().then(read).then(resolve, reject) };
-  for (const method of ["where", "orderBy", "limit", "innerJoin", "for"]) result[method] = () => result;
-  return result;
-};
-mock.method(db, "select", () => ({ from: () => chain(() => rows) }));
+mock.method(db, "select", mutationSelect(schema, () => rows));
 mock.method(db, "delete", () => ({ where: async () => { writes++; rows = []; } }));
 mock.method(db, "insert", (table: unknown) => ({ values: (values: Row | Row[]) => {
   if (table === schema.auditLogsTable) {
@@ -51,7 +47,7 @@ mock.method(db, "transaction", async (callback: (tx: typeof db) => Promise<unkno
 
 const app = express();
 app.use(express.json({ limit: "256kb" }));
-app.use((req, _res, next) => { req.user = { id: 7, role: "super_admin", isActive: true } as any; next(); });
+app.use((req, _res, next) => { req.cookies = { sid: "audit-fixture" }; req.user = { id: 7, role: "super_admin", isActive: true } as any; next(); });
 const router = (await import("../src/routes/pipeline")).default;
 app.use("/api", router);
 app.use((_error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => res.status(500).json({ error: "fixture_failure" }));

@@ -1699,7 +1699,7 @@
       "risk": "medium",
       "owner": "AI Platform",
       "externalPilot": "quarantine",
-      "reviewSha256": "f946452fbe257b9a15be6c677d4b31cac4169f0c864e504fac5981884704b2af",
+      "reviewSha256": "0fc6bfaee08186646fd95a5c5d9d1142e5aa8068029a665d372a6f60820b10ce",
       "note": "Global AI settings, queue and unscoped results are restricted to central reviewers. Mutations recheck grants and pending status. Rejection updates share the transaction. Staging only."
     },
     {
@@ -2079,8 +2079,8 @@
       "risk": "medium",
       "owner": "Catalog & Content",
       "externalPilot": "quarantine",
-      "reviewSha256": "004c9de840971d703392f809f80572a40e993a1b5e724bf05eebbddefab30f3a",
-      "note": "Popup changes validate URL schemes and permissions. Dismissal rechecks the current audience and dates under a per-user lock. Staging only."
+      "reviewSha256": "18abdfc5204f1cf387a3dd8b80a53f275132e1c670335293ad55dddf8141e585",
+      "note": "Scoped notices lock active recipients. Admin scope, dismissal and direct image access check current audience and branch. Only central authority may broadcast. Covered by test-popup-storage-flow.ts. Staging only."
     },
     {
       "path": "artifacts/api-server/src/routes/portalAutomation.ts",
@@ -2248,8 +2248,8 @@
       "risk": "critical",
       "owner": "Evidence & Storage",
       "externalPilot": "quarantine",
-      "reviewSha256": "e920c5e4a934decf033be86b9a70c3f256af68da8dca784c39ffdd3c0f4b8a93",
-      "note": "Mutating paths bind issuance, owner and grant in one transaction, reauthorize before finalization and publish immutable local bytes only after the grant claim. test-upload-boundaries-postgres.ts covers other actor, expired, wrong size, revoked session, replay and disk conflict rollback. Read surfaces remain in the separate legacy role review. Authenticated publication requires an eligible grant plus ownership, path validation, processing and exclusive file creation. Public paths are restricted to published assets."
+      "reviewSha256": "da990be0d72873930887d4edd941a45c97466aebcab872152640c3141c9c0c25",
+      "note": "Upload issuance, ownership and finalization revalidate grants under lock. Popup uploads require settings.edit and private reads check current audience or editor scope. test-upload-boundaries-postgres.ts and test-popup-storage-flow.ts cover grant loss, other users, changed links and replay. Staging only."
     },
     {
       "path": "artifacts/api-server/src/routes/student-document-intake.ts",

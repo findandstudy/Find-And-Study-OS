@@ -5,6 +5,7 @@ import { Table } from "@/components/ui/table";
 import { AdminPageActions, AdminPageDescription, AdminPageHeader, AdminPageTitle } from "@/components/layout/AdminPage";
 import { translateUi, useUiLanguage, UiText } from "@/lib/ui-localization";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useAuth } from "@/hooks/use-auth";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { customFetch, ApiError } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
@@ -343,7 +344,9 @@ function PopupDialog({
   const [imageUrl, setImageUrl] = useState(existing?.imageUrl || "");
   const [linkUrl, setLinkUrl] = useState(existing?.linkUrl || "");
   const [linkText, setLinkText] = useState(existing?.linkText || "");
-  const [targetAudience, setTargetAudience] = useState(existing?.targetAudience || "all_agents");
+  const { user } = useAuth();
+  const canBroadcast = user?.role === "super_admin";
+  const [targetAudience, setTargetAudience] = useState(existing?.targetAudience || (canBroadcast ? "all_agents" : "specific_agents"));
   const [targetAgentIds, setTargetAgentIds] = useState<Set<number>>(new Set(existing?.targetAgentIds || []));
   const [frequency, setFrequency] = useState(existing?.frequency || "every_session");
   const [status, setStatus] = useState(existing?.status || "active");
@@ -533,8 +536,8 @@ function PopupDialog({
             <Select value={targetAudience} onValueChange={setTargetAudience}>
               <SelectTrigger data-testid="select-audience"><SelectValue /></SelectTrigger>
               <SelectContent>
-                <SelectItem value="all_users">{t("popups.audience.all_users")}</SelectItem>
-                <SelectItem value="all_agents">{t("popups.audience.all_agents")}</SelectItem>
+                {canBroadcast && <SelectItem value="all_users">{t("popups.audience.all_users")}</SelectItem>}
+                {canBroadcast && <SelectItem value="all_agents">{t("popups.audience.all_agents")}</SelectItem>}
                 <SelectItem value="specific_agents">{t("popups.audience.specific_agents")}</SelectItem>
               </SelectContent>
             </Select>

@@ -26,8 +26,10 @@ import {
   socialMediaSyntheticFileName,
   validateSocialMediaBuffer,
 } from "../lib/socialMediaAssets";
-import { agentsTable, db } from "@workspace/db";
-import { eq } from "drizzle-orm";
+import { managedPopup, visiblePopup } from "../lib/popupScope";
+import { getEffectivePermissionSet } from "../lib/permissions";
+import { agentsTable, db, popupsTable } from "@workspace/db";
+import { eq, and } from "drizzle-orm";
 import { finalizeUploadGrant, issueUploadGrant } from "../lib/uploadGrant";
 import { detectUploadedFileType } from "@workspace/file-upload-validation";
 import { isAdminRole } from "@workspace/roles";
@@ -237,7 +239,7 @@ router.post("/storage/uploads/request-url", crmAction("documents.upload", "catal
     // Bind the object to its uploader so the generic download endpoint can
     // authorize access without trusting self-writable reference fields.
     await db.transaction(async tx => {
-      await lockWriteActor(tx, req, []);
+      await lockWriteActor(tx, req, isPopupImage ? ["settings.edit"] : []);
       const ownerRecorded = await recordObjectOwner(objectPath, userId, tx);
       if (!ownerRecorded) throw new UploadBindingFailed();
       if (!await issueUploadGrant({
@@ -294,7 +296,7 @@ router.post("/storage/uploads/finalize", crmAction("documents.upload", "catalog.
       return;
     }
     const finalized = await db.transaction(async tx => {
-      await lockWriteActor(tx, req, []);
+      await lockWriteActor(tx, req, isPopupImagePath(canonicalizeKey(objectPath)) ? ["settings.edit"] : []);
       return finalizeUploadGrant({
         objectPath, uploadedBy: req.user!.id, declaredSize: size, declaredContentType: contentType, bytes, contentType,
       }, tx);
@@ -464,7 +466,7 @@ router.put("/storage/local-upload/:encoded", crmAction("documents.upload", "cata
     // A failed publication rolls the claim back. A lost COMMIT response can
     // be retried with the same bytes without replacing a different object.
     const finalized = await db.transaction(async tx => {
-      await lockWriteActor(tx, req, []);
+      await lockWriteActor(tx, req, popupImage ? ["settings.edit"] : []);
       const grant = await finalizeUploadGrant({
         objectPath: relPath, uploadedBy: userId, declaredSize: rawBody.length,
         declaredContentType: contentType, bytes: body, contentType: finalContentType,
@@ -520,6 +522,9 @@ router.get("/storage/public-objects/*filePath", crmAction("session.self"), requi
       return;
     }
 
+    if (isPopupImagePath(objectKey)) {
+      res.status(403).json({ error: "Use the scoped notification image URL" }); return;
+    }
     const allowed = await canAccessGenericObject(
       { ...req.user!, indirect: !!(req.apiTokenAuth || req.impersonatedSession) },
       objectKey,
@@ -625,11 +630,27 @@ router.get("/storage/objects/*path", crmAction("session.self"), requireAuth, asy
       return;
     }
 
-    // Branding assets (branding/ prefix) are tenant-wide shared objects written
-    // only by admins. Any authenticated user may access them without a per-object
-    // IDOR check. All other objects still go through the full IDOR guard.
+    // Targeted announcements share a storage prefix with branding but have
+    // a narrower audience. Resolve it again for every private image read.
     const isBrandingAsset = wildcardPath.startsWith("branding/") || wildcardPath.startsWith("logo/");
-    if (!isBrandingAsset) {
+    const key = nodePath.posix.normalize(canonicalizeKey(wildcardPath));
+    if (isPopupImagePath(key)) {
+      const user = req.user!;
+      if (key !== wildcardPath || req.apiTokenAuth || req.impersonatedSession) {
+        res.status(403).json({ error: "Access denied" }); return;
+      }
+      const admin = isAdminRole(user.role);
+      const grants = admin ? await getEffectivePermissionSet(user) : null;
+      const canPreview = grants?.has("settings.edit") && await callerOwnsObject(user.id, key);
+      if (!canPreview) {
+        const [allowed] = !admin || grants?.has("settings.view") ?
+          await db.select({ id: popupsTable.id }).from(popupsTable).where(and(
+            eq(popupsTable.imageUrl, "/api/storage/objects/" + key),
+            admin ? managedPopup(user) : visiblePopup(user),
+          )).limit(1) : [];
+        if (!allowed) { res.status(403).json({ error: "Access denied" }); return; }
+      }
+    } else if (!isBrandingAsset) {
       const allowed = await canAccessGenericObject(
         { ...req.user!, indirect: !!(req.apiTokenAuth || req.impersonatedSession) },
         wildcardPath,

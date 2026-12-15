@@ -3,8 +3,8 @@
 type Schema = typeof import("@workspace/db");
 type FixtureRow = Record<string, unknown>;
 
-export function mutationSelect(schema: Schema, read: (table: unknown) => FixtureRow[]) {
-  return (projection?: unknown) => ({
+export function mutationSelect(schema: Schema, read: (table: unknown, projection?: Record<string, unknown>) => FixtureRow[]) {
+  return (projection?: Record<string, unknown>) => ({
     from: (table: unknown) => {
       const actor = { id: 7, role: "super_admin", isActive: true, deletedAt: null,
         branchId: null, managingAgentId: null, email: "admin@example.test" };
@@ -16,7 +16,7 @@ export function mutationSelect(schema: Schema, read: (table: unknown) => Fixture
           sess: { user: actor, issued_at: Date.now() - 100 },
         }];
         if (table === schema.branchesTable && lock === "share") return [{ id: 1 }];
-        return read(table);
+        return read(table, projection);
       };
       const query = {
         where: () => query, innerJoin: () => query, orderBy: () => query, limit: () => query, groupBy: () => query,
