@@ -49,7 +49,7 @@ try {
       localStorage.setItem("edcons_lang", lang);
       localStorage.setItem("course-finder-view-mode", "grid");
     }, {version,lang});
-    let incomplete = false, staff = false;
+    let incomplete = false, viewer = user;
     await page.route("**/*", async route => {
       const req = route.request(), url = new URL(req.url()), p = url.pathname;
       if (url.origin !== origin) return route.abort();
@@ -63,8 +63,9 @@ try {
       if (p.endsWith("/events")) return route.fulfill({contentType:"text/event-stream",body:": fixture\n\n"});
       if (req.method() !== "GET" && !p.startsWith("/api/activity/")) writes.push(p);
       const api = {
-        "/api/auth/me": {...user,language:lang,...(staff?{id:82,role:"staff",permissions:["applications.view","documents.view"]}:{})},
+        "/api/auth/me": {...viewer,language:lang},
         "/api/students/me/application-stages": stages,
+        "/api/students/me/missing-docs": [],
         "/api/pipeline-stages/application": stages,
         "/api/applications": {data:[application],meta:{page:1,total:1,totalPages:1}},
         "/api/applications/777": application,
@@ -153,10 +154,16 @@ try {
       for (const width of [1440,768,390,320]) await checkGrid(width);
       assert.ok(await review.isDisabled());
       assert.doesNotMatch(await dialog.innerText(),/apply\.docLabel_|docTypes\.|programDocTypes\./);
-      for (const role of ["student","staff"]) {
-        staff = role === "staff";
+      for (const role of ["student","staff","agent"]) {
+        viewer = {
+          student: user,
+          staff: {...user,id:82,role:"staff",permissions:["applications.view","documents.view"]},
+          agent: {...user,id:83,role:"agent",permissions:["applications","documents"]},
+        }[role];
+        // Keep each synthetic viewer's cached identity out of the next session.
+        await page.evaluate(()=>{localStorage.clear();sessionStorage.clear()});
         await page.setViewportSize({width:1440,height:920});
-        await page.goto(origin+(staff?"/staff/applications/777":"/student/applications"));
+        await page.goto(origin+(role==="student"?"/student/applications":`/${role}/applications/777`));
         const panel = page.getByRole("heading",{name:dict.apply.applicationDocuments,exact:true}).locator("..");
         await panel.getByText("Awaiting Payment",{exact:true}).waitFor();
         await panel.getByText(dict.apply.appDocLabel_app_fee_paid,{exact:true}).waitFor();
@@ -165,7 +172,8 @@ try {
         const toggle = panel.getByRole("button",{name:"Awaiting Payment",exact:true});
         await toggle.click();
         assert.equal(await toggle.getAttribute("aria-expanded"),"true");
-        if (staff) await panel.getByText("Example".repeat(15), {exact:true}).waitFor();
+        if (role==="staff") await panel.getByText("Example".repeat(15), {exact:true}).waitFor();
+        else assert.equal(await panel.getByText("Example".repeat(15), {exact:true}).count(),0);
         for (const width of [1440,390]) {
           await page.setViewportSize({width,height:920});
           assert.equal(await panel.evaluate(node=>node.scrollWidth-node.clientWidth),0);
