@@ -89,7 +89,7 @@ async function encodeAsset(value:string) {
   }catch{throw new WorkError(400,"Invalid or oversized image");}
 }
 async function one({c,t,v}:Context,id:string,write=false) {
-  const row=(await c.query<Row>(`SELECT settings,revision,updated_by FROM local_work_pipelines.events WHERE tenant_id=$1 AND id=$2 `+(write?"FOR UPDATE":""),[t,WP_UUID.parse(id)])).rows[0];
+  const row=(await c.query<Row>(`SELECT settings,revision,updated_by FROM local_work_pipelines.events WHERE tenant_id=$1 AND id=$2 `+(write?"FOR UPDATE":"FOR SHARE"),[t,WP_UUID.parse(id)])).rows[0];
   if(!row||!visible(v,row.settings))throw new WorkError(404,"Event unavailable");
   return row;
 }

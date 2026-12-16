@@ -53,7 +53,7 @@ function Editor({s,t,done,close}:{s?:Item;t:Txt;done:(id:string)=>void;close:()=
     const start=eventISO(wall,d.zone);
     if(!start)return fail(t("Choose an unambiguous local time. Check daylight saving.","Bu saat geçersiz veya iki kez yaşanıyor. Başka bir saat seçin."));
     lock(true);fail("");
-    try{await send("",{...d,start});done(d.id);}
+    try{await send("",{...d,start,venue:d.mode==="online"?"":d.venue,meeting:d.mode==="onsite"?"":d.meeting});done(d.id);}
     catch{fail(t("Event could not be saved. Check the form, schedule, template and latest revision.","Kaydedilemedi. Formu, tarihi, şablonu ve güncel sürümü kontrol edin."));}
     finally{lock(false);}
   }

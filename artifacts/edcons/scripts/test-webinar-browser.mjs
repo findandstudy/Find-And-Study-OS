@@ -10,7 +10,7 @@ for(const [role,area] of [["super_admin","admin"],["student","student"],["agent"
  page.setDefaultTimeout(6500);
  const errors=[];page.on("pageerror",e=>errors.push(e.message));
  const admin=role==="super_admin";
- const event={id:crypto.randomUUID(),title:"Exploring new programmes",description:"Welcome",slots:[],kind:"webinar",mode:"online",zone:"Europe/Istanbul",duration:60,start:new Date(Date.now()+86400000).toISOString(),status:"published",channels:["email"],revision:1,audiences:["agent"],replies:[],jobs:[],yes:3,no:2,attended:0};
+ const event={id:crypto.randomUUID(),title:"Exploring new programmes",description:"Welcome",slots:[],venue:"",meeting:"",kind:"webinar",mode:"online",zone:"Europe/Istanbul",duration:60,start:new Date(Date.now()+86400000).toISOString(),status:"published",channels:["email"],revision:1,audiences:["agent"],replies:[],jobs:[],yes:3,no:2,attended:0};
  let votes=0;
  await page.route("**/*",async route=>{
    const url=new URL(route.request().url()),p=url.pathname;

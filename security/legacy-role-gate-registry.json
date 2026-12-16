@@ -680,7 +680,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/index.ts",
-      "sha256": "ebe68c659ff01ac33556597cb0595c33c70283b71e777883b2be4978efff2b7a",
+      "sha256": "36d2f3d417d48ff20bce8adb3141f3e3ee27d29ec0229d805965b1ed0ace6be7",
       "routeRegistrations": 0,
       "requireAuth": 0,
       "requireRole": 0,
