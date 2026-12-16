@@ -1,5 +1,7 @@
 import { formatProposalMoney, getProposalServiceFee } from "./proposalFeeAdjustment";
 import type { jsPDF } from "jspdf";
+import {drawVectorLogo,readVectorLogo,type VectorLogo} from "./proposalVectorLogo";
+type ProposalLogo = string | VectorLogo | null;
 import { normalizeCourseFinderCurrency as normalizeCurrency } from "./courseFinderCurrency";
 
 export type ProposalProgramData = {
@@ -223,7 +225,11 @@ function dataUrlAsBlob(dataUrl: string): Blob | null {
   }
 }
 
-async function compressLogoBlob(blob: Blob, maxSide: number, quality: number): Promise<string | null> {
+async function compressLogoBlob(blob: Blob, maxSide: number, quality: number): Promise<ProposalLogo> {
+  if (blob.type.startsWith("image/svg+xml") && blob.size < 180000 && typeof DOMParser !== "undefined") {
+    const vector = readVectorLogo(await blob.text());
+    if (vector) return vector;
+  }
   if (typeof document === "undefined") {
     return blobAsDataUrl(blob);
   }
@@ -276,6 +282,8 @@ async function compressLogoBlob(blob: Blob, maxSide: number, quality: number): P
       return null;
     }
 
+    context.imageSmoothingEnabled = true;
+    context.imageSmoothingQuality = "high";
     context.fillStyle = "#ffffff";
     context.fillRect(0, 0, maxSide, maxSide);
     const scale = Math.min((maxSide * 0.88) / drawableWidth, (maxSide * 0.88) / drawableHeight);
@@ -283,6 +291,9 @@ async function compressLogoBlob(blob: Blob, maxSide: number, quality: number): P
     const drawH = Math.max(1, Math.round(drawableHeight * scale));
     context.drawImage(drawable, (maxSide - drawW) / 2, (maxSide - drawH) / 2, drawW, drawH);
     releaseDrawable();
+    // Prefer lossless line art. Bound the cost of photographic/complex marks.
+    const png = canvas.toDataURL("image/png");
+    if (png.length < (maxSide >= 384 ? 42000 : 24000)) return png;
     return canvas.toDataURL("image/jpeg", quality);
   } catch {
     releaseDrawable();
@@ -300,7 +311,7 @@ async function loadCompressedLogo(
   source: string | null | undefined,
   maxSide: number,
   quality: number,
-): Promise<string | null> {
+): Promise<ProposalLogo> {
   const normalizedSource = normalizeProposalLogoUrl(source);
   if (!normalizedSource) return null;
   try {
@@ -411,8 +422,9 @@ export async function buildProposalPdf(options: ProposalOptions): Promise<jsPDF>
   const footerLineY = pageH - 10.5;
   const { date: dateStr, time: timeStr } = getProposalDateTime(generatedAt);
 
-  const companyLogo = await loadCompressedLogo(logoDataUrl, 160, 0.78);
-  const universityLogos = new Map<string, string | null>();
+  const companyLogo = await loadCompressedLogo(logoDataUrl, 448, 0.96);
+  const universityLogos = new Map<string, ProposalLogo>();
+  const renderedLogos = new Set<string>();
   const uniqueLogoUrls = [
     ...new Set(programs.map((program) => program.universityLogoUrl).filter(Boolean) as string[]),
   ];
@@ -423,7 +435,7 @@ export async function buildProposalPdf(options: ProposalOptions): Promise<jsPDF>
   // them sequentially to avoid a short-lived memory spike that made every
   // logo fall back to initials for larger selections.
   for (const url of uniqueLogoUrls) {
-    universityLogos.set(url, await loadCompressedLogo(url, 72, 0.7));
+    universityLogos.set(url, await loadCompressedLogo(url, 288, 0.94));
   }
 
   function setText(color: Rgb) {
@@ -479,7 +491,7 @@ export async function buildProposalPdf(options: ProposalOptions): Promise<jsPDF>
   }
 
   function drawLogo(
-    dataUrl: string | null,
+    dataUrl: ProposalLogo,
     x: number,
     y: number,
     size: number,
@@ -496,6 +508,10 @@ export async function buildProposalPdf(options: ProposalOptions): Promise<jsPDF>
     doc.setLineWidth(0.25);
     doc.roundedRect(x, y, size, size, 2, 2, "FD");
     try {
+      if (typeof dataUrl !== "string") {
+        drawVectorLogo(doc, dataUrl, alias, renderedLogos, x + 0.7, y + 0.7, size - 1.4);
+        return;
+      }
       doc.addImage(
         dataUrl,
         dataUrlFormat(dataUrl),
