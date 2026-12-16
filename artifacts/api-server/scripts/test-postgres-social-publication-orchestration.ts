@@ -126,7 +126,7 @@ await admin.query(
      (id,tenant_id,organization_id,title,objective,audience,content_kind,locales,channels,caption,tracking_key,status,created_by_legacy_user_id,reviewed_by_legacy_user_id,reviewed_at)
    VALUES
      ($1,$2,$3,'Approved test','Safety','Test','POST',ARRAY['tr'],ARRAY['facebook','linkedin'],'Test copy',$4,'APPROVED',$5,$6,now()),
-     ($7,$2,$3,'Second approved test','Safety','Test','POST',ARRAY['tr'],ARRAY['instagram'],'Second copy',$8,'APPROVED',$5,$6,now()),
+     ($7,$2,$3,'Second approved test','Safety','Test','POST',ARRAY['tr'],ARRAY['facebook','linkedin'],'Second copy',$8,'APPROVED',$5,$6,now()),
      ($9,$2,$3,'Creative draft','Safety','Test','POST',ARRAY['tr'],ARRAY['instagram'],'Draft copy',$10,'DRAFT',$5,NULL,NULL)`,
   [
     briefId,
@@ -1151,8 +1151,9 @@ test("authenticated social routes, 101+ jobs, scoped drafts, approvals, replay a
   await api("overview");await api("ad-campaigns");await api("catalog?kind=destination");
   const draft=await api("briefs",{requestKey:nextSocialId(),title:"Video idea",objective:"Test",audience:"Test",contentKind:"VIDEO",channels:["youtube"],locales:["en"]},201);
   await api("briefs/"+draft.id+"/submit",{requestKey:nextSocialId()},400);
-  const plan={requestKey:nextSocialId(),briefId,targets:[{accountId,channel:"facebook"},{accountId:accountBId,channel:"linkedin"}],scheduledFor:"2032-02-10T21:10:00Z",timeZone:"Europe/Istanbul"};
-  const create=await api("publications",plan,201);
+  const plan={requestKey:nextSocialId(),briefId:secondBriefId,targets:[{accountId,channel:"facebook"},{accountId:accountBId,channel:"linkedin"}],scheduledFor:"2032-02-10T21:10:00Z",timeZone:"Europe/Istanbul"};
+  await api("publications",{...plan,briefId,requestKey:nextSocialId()},409);
+    const create=await api("publications",plan,201);
   assert.equal(create.targets.length,2);assert.notEqual(create.targets[0].tracking_key,create.targets[1].tracking_key);
   assert.equal((await api("publications",plan,201)).id,create.id);
   await api("publications",{...plan,requestKey:nextSocialId()},409);

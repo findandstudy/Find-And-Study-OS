@@ -33,6 +33,9 @@ await page.route("**/*",async route=>{
   calls.push(p);
   const offset=Number(url.searchParams.get("offset")??0);
   json={data:[]};
+    if(p.endsWith("/creative-requests"))json={data:[],creativeGate:{enabled:false}};
+    if(p.endsWith("/performance"))json={data:[],providerConnectionGate:{enabled:false},totals:{}};
+    if(p.endsWith("/attribution"))json={period:{from:"2026-12-01",to:"2026-12-16"},summary:{},providerMetrics:{},spendByCurrency:[],briefs:[],applicationStages:[],groups:[]};
   if(p.endsWith("/context"))json={enabled:ready,mode:"manage",tenantId:"test",organizationId:"test",workerScopeReady:false};
   if(p.endsWith("/overview"))json={briefCounts:[{status:"APPROVED",count:1}],accountCounts:[],publicationCounts:[],briefs:[brief],workerHealth:[]};
   if(p.endsWith("/accounts"))json={data:accounts};
@@ -69,7 +72,7 @@ await page.route("**/*",async route=>{
    await page.getByText("No ad campaigns yet.").waitFor();
  }
  assert.deepEqual(errors,[]);console.log("SOCIAL_BROWSER_OK",ready,writes.length);
- }catch(e){console.error("ui",errors.slice(0,1),(await page.locator("body").innerText()).slice(-350));throw e}
+ }catch(e){console.error("ui",calls.slice(-14),await page.locator("details").allTextContents(),errors.slice(0,1),(await page.locator("body").innerText()).slice(-350));throw e}
  await page.close();
 }
 }finally{await browser.close()}
