@@ -820,12 +820,12 @@ export default function SocialOperations() {
     mutationFn: ({id,...data}:{id:string;expectedVersion:string;caption?:string;alternativeId?:string;restoreVersion?:string})=>
       customFetch("/api/social/briefs/"+id+"/revise",{method:"POST",body:JSON.stringify({...data,requestKey:requestKey("social-revision")})}),
     onSuccess: invalidate,
-    onError:()=>{void invalidate();toast({variant:"destructive",title:tr?"Sürümü ve taslak yetkisini kontrol edin.":"Check the latest version and draft permissions."})}
+    onError:()=>{void invalidate();toast({variant:"destructive",title:translateUi(uiLanguage, "Check the latest version and draft permissions.", "Sürümü ve taslak yetkisini kontrol edin.")})}
   });
   const reconcile = useMutation({
     mutationFn:({id,...data}:{id:string;outcome:string;evidence:string})=>customFetch("/api/social/publications/"+id+"/reconcile",
       {method:"POST",body:JSON.stringify({...data,requestKey:requestKey("social-reconcile")})}),onSuccess:invalidate,
-    onError:()=>toast({variant:"destructive",title:tr?"Teslim kontrolü kaydedilemedi":"Delivery check failed"})
+    onError:()=>toast({variant:"destructive",title:translateUi(uiLanguage, "Delivery check failed", "Teslim kontrolü kaydedilemedi")})
   });
   const reviewBrief = useMutation({
     mutationFn: ({
@@ -971,8 +971,8 @@ export default function SocialOperations() {
   }, [briefForm.contentKind, briefMediaAssets]);
 
   if (context.isError || (!context.isPending && !enabled))return <Card><CardContent role="alert" className="p-6">
-    {context.isError?(tr?"Sosyal medya kapsamı doğrulanamadı.":"Could not verify workspace access."):(tr?"Organizasyon kapsamı hazır değil.":"Organization not ready.")}
-    <Button variant="link" onClick={()=>void context.refetch()}>{tr?"Tekrar dene":"Retry"}</Button>
+    {context.isError?(translateUi(uiLanguage, "Could not verify workspace access.", "Sosyal medya kapsamı doğrulanamadı.")):(translateUi(uiLanguage, "Organization not ready.", "Organizasyon kapsamı hazır değil."))}
+    <Button variant="link" onClick={()=>void context.refetch()}>{translateUi(uiLanguage, "Retry", "Tekrar dene")}</Button>
   </CardContent></Card>;
   if (context.isPending)
     return (
@@ -1010,27 +1010,27 @@ export default function SocialOperations() {
       </AdminPageHeader>
 
       {context.data?.workerScopeReady===false && <div role="status" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-950">
-        {tr?"Planlama açık. Otomatik işlemler için çalışan servis ile CRM kapsamı eşleşmeli.":"Planning is available. Automation requires the worker and CRM scopes to match."}</div>}
-      {overview.isError&&<Button variant="outline" onClick={()=>void overview.refetch()}>{tr?"İçerikleri yeniden yükle":"Retry loading content"}</Button>}
+        {translateUi(uiLanguage, "Planning is available. Automation requires the worker and CRM scopes to match.", "Planlama açık. Otomatik işlemler için çalışan servis ile CRM kapsamı eşleşmeli.")}</div>}
+      {overview.isError&&<Button variant="outline" onClick={()=>void overview.refetch()}>{translateUi(uiLanguage, "Retry loading content", "İçerikleri yeniden yükle")}</Button>}
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
         {[
           {
-            label: tr ? "Taslak" : "Draft",
+            label: translateUi(uiLanguage, "Draft", "Taslak"),
             value: briefCounts.DRAFT ?? 0,
             icon: FileText,
           },
           {
-            label: tr ? "Onay bekliyor" : "In review",
+            label: translateUi(uiLanguage, "In review", "Onay bekliyor"),
             value: briefCounts.IN_REVIEW ?? 0,
             icon: Clock3,
           },
           {
-            label: tr ? "Onaylandı" : "Approved",
+            label: translateUi(uiLanguage, "Approved", "Onaylandı"),
             value: briefCounts.APPROVED ?? 0,
             icon: CheckCircle2,
           },
           {
-            label: tr ? "Bağlı hesap" : "Registered accounts",
+            label: translateUi(uiLanguage, "Registered accounts", "Bağlı hesap"),
             value: Object.values(accountCounts).reduce(
               (sum, value) => sum + value,
               0,
@@ -1038,7 +1038,7 @@ export default function SocialOperations() {
             icon: Users,
           },
           {
-            label: tr ? "Yayın kuyruğu" : "Publishing queue",
+            label: translateUi(uiLanguage, "Publishing queue", "Yayın kuyruğu"),
             value:
               (publicationCounts.APPROVED ?? 0) +
               (publicationCounts.QUEUED ?? 0) +
@@ -1260,7 +1260,7 @@ export default function SocialOperations() {
 
                           </p>
                         <p className="text-sm text-primary">{[brief.destination_name,brief.university_name,brief.program_name].filter(Boolean).join(" · ")}</p>
-                        {brief.heygen_plan&&<details className="text-sm"><summary>HeyGen · {tr?"Yalnız plan":"Plan only"}</summary>
+                        {brief.heygen_plan&&<details className="text-sm"><summary>HeyGen · {translateUi(uiLanguage, "Plan only", "Yalnız plan")}</summary>
                          <p>{brief.heygen_plan.body.avatar_id} · {brief.heygen_plan.body.voice_id}</p><p>{brief.heygen_plan.body.script}</p></details>}
                         <p className="mt-1 text-xs">{brief.objective} · {brief.audience} · v{brief.version}</p>
                         {brief.last_comment&&<p className="my-2 break-words text-sm text-amber-700">{brief.last_comment}</p>}
@@ -1268,10 +1268,10 @@ export default function SocialOperations() {
                         <SocialPreview item={brief} label={brief.channels.join(" · ")} tr={tr} when={brief.scheduled_for} open={brief.status==="IN_REVIEW"}/>
                         {canManage && brief.created_by_legacy_user_id===user?.id && ["DRAFT","REJECTED"].includes(brief.status)&&
                         <form className="mt-3 space-y-2" key={brief.version} onSubmit={e=>{e.preventDefault();revise.mutate({id:brief.id,expectedVersion:brief.version,caption:String(new FormData(e.currentTarget).get("copy"))})}}>
-                          <textarea className="w-full rounded-lg border bg-background p-2 text-sm" aria-label={tr?"Yayın metni":"Caption"} name="copy" maxLength={10000} required defaultValue={brief.caption??""}/>
-                          <Button size="sm" variant="outline" disabled={revise.isPending}>{tr?"Yeni sürümü kaydet":"Save new version"}</Button>
+                          <textarea className="w-full rounded-lg border bg-background p-2 text-sm" aria-label={translateUi(uiLanguage, "Caption", "Yayın metni")} name="copy" maxLength={10000} required defaultValue={brief.caption??""}/>
+                          <Button size="sm" variant="outline" disabled={revise.isPending}>{translateUi(uiLanguage, "Save new version", "Yeni sürümü kaydet")}</Button>
                           {Number(brief.version)>1&&<Button type="button" size="sm" variant="link" disabled={revise.isPending}
-                            onClick={()=>revise.mutate({id:brief.id,expectedVersion:brief.version,restoreVersion:String(Number(brief.version)-1)})}>{tr?"Önceki sürümü geri al":"Restore previous version"}</Button>}
+                            onClick={()=>revise.mutate({id:brief.id,expectedVersion:brief.version,restoreVersion:String(Number(brief.version)-1)})}>{translateUi(uiLanguage, "Restore previous version", "Önceki sürümü geri al")}</Button>}
                         </form>}
 
                         </div>
@@ -1294,7 +1294,7 @@ export default function SocialOperations() {
                                   size="sm"
                                   variant="outline"
                                   disabled={reviewBrief.isPending}
-                                  onClick={async()=>{const reason=await requestText(tr?"Revizyon notu":"Revision notes");
+                                  onClick={async()=>{const reason=await requestText(translateUi(uiLanguage, "Revision notes", "Revizyon notu"));
                                     if(reason?.trim())reviewBrief.mutate({id:brief.id,decision:"REJECT",reason:reason.trim()})}}
                                 >
                                   {tr ? translateUi(uiLanguage, "Reddet") : translateUi(uiLanguage, "Reject")}
@@ -1391,9 +1391,9 @@ export default function SocialOperations() {
                               : creative.model
                                 ? ` · ${creative.model}`
                                 : ""}
-                            {` · ${tr ? "çağrı" : "calls"} ${creative.attempt_count}/120`}
-                            {` · ${tr ? "hata" : "failures"} ${creative.failure_count}/${creative.max_attempts}`}
-                            {` · ${tr ? "tavan" : "cap"} ${creative.max_cost_minor} ${creative.currency_code}`}
+                            {` · ${translateUi(uiLanguage, "calls", "çağrı")} ${creative.attempt_count}/120`}
+                            {` · ${translateUi(uiLanguage, "failures", "hata")} ${creative.failure_count}/${creative.max_attempts}`}
+                            {` · ${translateUi(uiLanguage, "cap", "tavan")} ${creative.max_cost_minor} ${creative.currency_code}`}
                           </p>
                           {creative.usage?.estimatedCostMinor !== undefined && (
                             <p className="mt-1 text-xs text-muted-foreground">
@@ -1419,11 +1419,11 @@ export default function SocialOperations() {
                             </Button>
                           )}
                           {creative.status==="GENERATED"&&<div className="mt-2 flex items-center gap-2 text-xs">
-                          <span>{tr?"Kaynak":"Source"} v{creative.source_version??"—"} → v{creative.current_version}</span>
+                          <span>{translateUi(uiLanguage, "Source", "Kaynak")} v{creative.source_version??"—"} → v{creative.current_version}</span>
                           {canManage&&briefs.some(b=>b.id===creative.brief_id&&b.created_by_legacy_user_id===user?.id&&["DRAFT","REJECTED"].includes(b.status))&&
                             <Button size="sm" variant="outline" disabled={revise.isPending}
                               onClick={()=>revise.mutate({id:creative.brief_id,expectedVersion:creative.current_version,alternativeId:creative.id})}>
-                              {creative.output_kind==="CAPTION"?(tr?"Bu metni seç":"Use this caption"):(tr?"Medyayı bu sürümle değiştir":"Replace media with this version")}</Button>}
+                              {creative.output_kind==="CAPTION"?(translateUi(uiLanguage, "Use this caption", "Bu metni seç")):(translateUi(uiLanguage, "Replace media with this version", "Medyayı bu sürümle değiştir"))}</Button>}
                         </div>}
                         {creative.last_error_code && (
                             <p className="mt-2 text-xs text-red-600">
@@ -1657,17 +1657,17 @@ export default function SocialOperations() {
                             {publication.attempt_count}/
                             {publication.max_attempts}
                           </p>
-                          <p className="text-xs">{publication.channel} · {new Date(publication.scheduled_for).toLocaleString(tr?"tr-TR":"en-GB",{timeZone:publication.time_zone})} {publication.time_zone}</p>
+                          <p className="text-xs">{publication.channel} · {new Date(publication.scheduled_for).toLocaleString(uiLanguage,{timeZone:publication.time_zone})} {publication.time_zone}</p>
                         {publication.tracking_key&&<code className="break-all text-xs">utm_content={publication.tracking_key}</code>}
-                        {canManage&&publication.created_by_legacy_user_id===user?.id&&publication.attempt_count===0&&["DRAFT","PENDING_APPROVAL","APPROVED","QUEUED"].includes(publication.status)&&<Button variant="link" size="sm" onClick={()=>startPlan(publication)}>{tr?"Yeniden planla":"Reschedule"}</Button>}
-                        {publication.reconciliation?<p className="font-semibold">{tr?"Manuel kontrol":"Manual evidence"} · {publication.reconciliation.outcome}</p>:
+                        {canManage&&publication.created_by_legacy_user_id===user?.id&&publication.attempt_count===0&&["DRAFT","PENDING_APPROVAL","APPROVED","QUEUED"].includes(publication.status)&&<Button variant="link" size="sm" onClick={()=>startPlan(publication)}>{translateUi(uiLanguage, "Reschedule", "Yeniden planla")}</Button>}
+                        {publication.reconciliation?<p className="font-semibold">{translateUi(uiLanguage, "Manual evidence", "Manuel kontrol")} · {publication.reconciliation.outcome}</p>:
                           publication.status==="DEAD_LETTER"&&/^(RECONCILE|WORKER_LEASE_EXPIRED)/.test(publication.last_error_code??"")&&
                           <div className="my-3 rounded-lg border border-amber-300 p-2 text-sm">
-                          <p>{tr?"Sağlayıcı kaydını kontrol edin. Otomatik tekrar durdu.":"Check the provider record. Automatic retries stopped."}</p>
+                          <p>{translateUi(uiLanguage, "Check the provider record. Automatic retries stopped.", "Sağlayıcı kaydını kontrol edin. Otomatik tekrar durdu.")}</p>
                           <code>{publication.id}</code>
                           {canApprove&&publication.created_by_legacy_user_id!==user?.id&&["DELIVERED","NOT_DELIVERED"].map(outcome=>
                             <Button size="sm" variant="outline" key={outcome} disabled={reconcile.isPending} onClick={async()=>{
-                              const evidence=await requestText((tr?"Sağlayıcı kanıt referansı":"Provider evidence reference")+" · "+outcome);
+                              const evidence=await requestText((translateUi(uiLanguage, "Provider evidence reference", "Sağlayıcı kanıt referansı"))+" · "+outcome);
                               if(evidence?.trim())reconcile.mutate({id:publication.id,outcome,evidence});
                             }}>{outcome}</Button>)}</div>}
                         <SocialPreview item={publication} label={publication.account_name+" · "+(publication.channel??publication.provider)} tr={tr} when={publication.scheduled_for} open={publication.status==="PENDING_APPROVAL"}/>
@@ -1757,8 +1757,8 @@ export default function SocialOperations() {
         </TabsContent>
 
         <TabsContent value="performance">{periodFields}
-          {performance.isError&&<p role="alert">{tr?"Rapor alınamadı. Tarihleri kontrol edin.":"Report unavailable. Check the date range."}</p>}
-          <p className="mb-3 text-sm">{tr?"Dönemde yayımlanan içeriklerin dönem sonundaki son ölçümü. Erişim, yayınların toplamıdır.":"Latest readings by period end for posts published in this range. Reach is summed across posts."} · {performanceTotals.observed??"—"}/{performanceTotals.total??"—"}</p>
+          {performance.isError&&<p role="alert">{translateUi(uiLanguage, "Report unavailable. Check the date range.", "Rapor alınamadı. Tarihleri kontrol edin.")}</p>}
+          <p className="mb-3 text-sm">{translateUi(uiLanguage, "Latest readings by period end for posts published in this range. Reach is summed across posts.", "Dönemde yayımlanan içeriklerin dönem sonundaki son ölçümü. Erişim, yayınların toplamıdır.")} · {performanceTotals.observed??"—"}/{performanceTotals.total??"—"}</p>
           <Pager tr={tr} page={perfPage} set={perfSet} more={performance.data?.more}/>
           <Card>
             <CardHeader>
@@ -1796,20 +1796,20 @@ export default function SocialOperations() {
               <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-6">
                 {[
                   [
-                    tr ? "Gösterim" : "Impressions",
+                    translateUi(uiLanguage, "Impressions", "Gösterim"),
                     performanceTotals.impressions,
                   ],
-                  [tr ? "Erişim" : "Reach", performanceTotals.reach],
+                  [translateUi(uiLanguage, "Reach", "Erişim"), performanceTotals.reach],
                   [
-                    tr ? "Etkileşim" : "Engagements",
+                    translateUi(uiLanguage, "Engagements", "Etkileşim"),
                     performanceTotals.engagements,
                   ],
-                  [tr ? "Tıklama" : "Clicks", performanceTotals.clicks],
+                  [translateUi(uiLanguage, "Clicks", "Tıklama"), performanceTotals.clicks],
                   [
-                    tr ? "Dönüşüm" : "Conversions",
+                    translateUi(uiLanguage, "Conversions", "Dönüşüm"),
                     performanceTotals.conversions,
                   ],
-                  [tr ? "Lead" : "Leads", performanceTotals.leads],
+                  [translateUi(uiLanguage, "Leads", "Lead"), performanceTotals.leads],
                 ].map(([label, value]) => (
                   <div key={String(label)} className="rounded-xl border p-4">
                     <p className="text-xs text-muted-foreground">{label}</p>
@@ -1936,19 +1936,19 @@ export default function SocialOperations() {
                     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-6">
                       {[
                         [
-                          tr ? "Takipli lead" : "Tracked leads",
+                          translateUi(uiLanguage, "Tracked leads", "Takipli lead"),
                           attribution.data?.summary.tracked_leads ?? 0,
                         ],
                         [
-                          tr ? "Öğrenciye dönüşen" : "Converted students",
+                          translateUi(uiLanguage, "Converted students", "Öğrenciye dönüşen"),
                           attribution.data?.summary.converted_students ?? 0,
                         ],
                         [
-                          tr ? "CRM başvurusu" : "CRM applications",
+                          translateUi(uiLanguage, "CRM applications", "CRM başvurusu"),
                           attribution.data?.summary.applications ?? 0,
                         ],
                         [
-                          tr ? "Lead dönüşümü" : "Lead conversion",
+                          translateUi(uiLanguage, "Lead conversion", "Lead dönüşümü"),
                           `${
                             attribution.data?.summary.tracked_leads
                               ? Math.round(
@@ -1960,11 +1960,11 @@ export default function SocialOperations() {
                           }%`,
                         ],
                         [
-                          tr ? "Provider tıklaması" : "Provider clicks",
+                          translateUi(uiLanguage, "Provider clicks", "Provider tıklaması"),
                           metric(attribution.data?.providerMetrics.provider_clicks),
                         ],
                         [
-                          tr ? "Provider lead" : "Provider leads",
+                          translateUi(uiLanguage, "Provider leads", "Provider lead"),
                           metric(attribution.data?.providerMetrics.provider_leads),
                         ],
                       ].map(([label, value]) => (
@@ -2394,14 +2394,14 @@ export default function SocialOperations() {
             <div>
               <Label>{tr ? translateUi(uiLanguage, "Onaylı içerik") : translateUi(uiLanguage, "Approved content")}</Label>
 
-                {replacement?<p>{replacement.title} · {replacement.account_name} · {tr?"Eski plan iptal edilip yeni onay istenecek.":"This replaces the schedule and requires fresh approval."}</p>:<>
+                {replacement?<p>{replacement.title} · {replacement.account_name} · {translateUi(uiLanguage, "This replaces the schedule and requires fresh approval.", "Eski plan iptal edilip yeni onay istenecek.")}</p>:<>
                 <Pager page={briefPage} set={n=>{choose({});setPublicationForm({...publicationForm,briefId:""});setBriefPage(n)}} more={overview.data?.moreBriefs} tr={tr}/>
-                <select className="mt-1 h-9 w-full rounded-lg border bg-background px-2" aria-label={tr?"Onaylı içerik":"Approved content"} value={publicationForm.briefId} onChange={e=>{choose({});setPublicationForm({...publicationForm,briefId:e.target.value})}}>
+                <select className="mt-1 h-9 w-full rounded-lg border bg-background px-2" aria-label={translateUi(uiLanguage, "Approved content", "Onaylı içerik")} value={publicationForm.briefId} onChange={e=>{choose({});setPublicationForm({...publicationForm,briefId:e.target.value})}}>
                   <option value="">—</option>{briefs.filter(b=>b.status==="APPROVED"&&b.content_kind!=="AD_CREATIVE").map(b=><option key={b.id} value={b.id}>{b.title}</option>)}
                 </select></>}
               </div>
-              {publicationForm.briefId&&<fieldset className="space-y-2"><legend className="text-sm font-semibold">{tr?"Hesaplar":"Accounts"} · {Object.keys(targets).length}/20</legend>
-                {eligible.isError?<Button variant="link" onClick={()=>void eligible.refetch()}>{tr?"Tekrar dene":"Retry"}</Button>:eligible.isPending?"…":!eligible.data.data.length?<p>{tr?"Uygun hesap yok":"No eligible accounts"}</p>:null}
+              {publicationForm.briefId&&<fieldset className="space-y-2"><legend className="text-sm font-semibold">{translateUi(uiLanguage, "Accounts", "Hesaplar")} · {Object.keys(targets).length}/20</legend>
+                {eligible.isError?<Button variant="link" onClick={()=>void eligible.refetch()}>{translateUi(uiLanguage, "Retry", "Tekrar dene")}</Button>:eligible.isPending?"…":!eligible.data.data.length?<p>{translateUi(uiLanguage, "No eligible accounts", "Uygun hesap yok")}</p>:null}
                 {eligible.data?.data.filter(a=>!replacement||replacement.account_id===a.accountId).map(a=>
                 <label className="block rounded-lg border p-3 text-sm" key={a.accountId+a.channel}>
                   <input type="checkbox" className="me-2" checked={targets[a.accountId]===a.channel}
@@ -2412,7 +2412,7 @@ export default function SocialOperations() {
                 </label>)}
               </fieldset>}
               <Zone tr={tr} zone={zone} change={setZone}/>
-              {publicationForm.scheduledFor&&!scheduled&&<p role="alert">{tr?"Bu saat belirsiz veya geçersiz. Başka bir saat seçin.":"Ambiguous or invalid local time. Choose a different time."}</p>}
+              {publicationForm.scheduledFor&&!scheduled&&<p role="alert">{translateUi(uiLanguage, "Ambiguous or invalid local time. Choose a different time.", "Bu saat belirsiz veya geçersiz. Başka bir saat seçin.")}</p>}
               <div>
               <Label>
                 {tr ? translateUi(uiLanguage, "Planlanan yayın zamanı") : translateUi(uiLanguage, "Scheduled publication time")}
@@ -2480,12 +2480,12 @@ export default function SocialOperations() {
           <div className="grid gap-4 py-2 sm:grid-cols-2">
             <SocialCatalogPlan v={catalog} set={setCatalog} scope={scope} tr={tr} fill={(locales,title,caption)=>setBriefForm({...briefForm,locales,title,caption})}/>
             {["VIDEO","REEL"].includes(briefForm.contentKind)&&<details className="sm:col-span-2 rounded-lg border p-3">
-             <summary className="cursor-pointer font-semibold">HeyGen · {tr?"Video planı":"Video plan"}</summary>
-             <p className="my-2 text-sm">{tr?"Bağlantı kapalı. Bu plan üretim başlatmaz.":"Integration unavailable. This plan will not generate video."}</p>
+             <summary className="cursor-pointer font-semibold">HeyGen · {translateUi(uiLanguage, "Video plan", "Video planı")}</summary>
+             <p className="my-2 text-sm">{translateUi(uiLanguage, "Integration unavailable. This plan will not generate video.", "Bağlantı kapalı. Bu plan üretim başlatmaz.")}</p>
              <div className="grid gap-2 sm:grid-cols-2">
               <Input placeholder="Avatar ID" value={avatar.avatarId} onChange={e=>setAvatar({...avatar,avatarId:e.target.value})}/>
               <Input placeholder="Voice ID" value={avatar.voiceId} onChange={e=>setAvatar({...avatar,voiceId:e.target.value})}/>
-              <textarea className="rounded-md border p-2 sm:col-span-2" maxLength={5000} placeholder={tr?"Senaryo":"Script"} value={avatar.script} onChange={e=>setAvatar({...avatar,script:e.target.value})}/>
+              <textarea className="rounded-md border p-2 sm:col-span-2" maxLength={5000} placeholder={translateUi(uiLanguage, "Script", "Senaryo")} value={avatar.script} onChange={e=>setAvatar({...avatar,script:e.target.value})}/>
               <select value={avatar.aspectRatio} onChange={e=>setAvatar({...avatar,aspectRatio:e.target.value})}><option>9:16</option><option>16:9</option></select>
              </div></details>}
             <div className="sm:col-span-2">
@@ -2624,7 +2624,7 @@ export default function SocialOperations() {
                           type="button"
                           size="icon"
                           variant="ghost"
-                          aria-label={tr ? "Medyayı kaldır" : "Remove media"}
+                          aria-label={translateUi(uiLanguage, "Remove media", "Medyayı kaldır")}
                           onClick={() =>
                             setBriefMediaAssets((current) =>
                               current.filter((item) => item.id !== asset.id),
@@ -2640,7 +2640,7 @@ export default function SocialOperations() {
               </div>
             </div>
             <details className="sm:col-span-2">
-                <summary className="cursor-pointer text-sm font-semibold">{tr?"Kanala özel metinler":"Channel versions"}</summary>
+                <summary className="cursor-pointer text-sm font-semibold">{translateUi(uiLanguage, "Channel versions", "Kanala özel metinler")}</summary>
                 {briefForm.channels.map(ch=><label key={ch} className="mt-2 block text-sm">{ch}
                   <Textarea value={variants[ch]??""} maxLength={1500} placeholder={briefForm.caption}
                   onChange={e=>setVariants({...variants,[ch]:e.target.value})}/></label>)}

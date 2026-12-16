@@ -130,7 +130,7 @@ function getMenuForRole(
   language = "en",
 ): { groups: { id?: string; label: string; items: MenuItem[] }[] } {
   const eventItem = (area:string):MenuItem[] => (origin === "https://staging.findandstudy.com" || import.meta.env.DEV) && role !== "agent_staff"
-    ? [{title:language==="tr"?"Webinar ve etkinlikler":"Webinars & Events",icon:Megaphone,url:"/"+area+"/events"}] : [];
+    ? [{title:translateUi(language, "Webinars & Events", "Webinar ve etkinlikler"),icon:Megaphone,url:"/"+area+"/events"}] : [];
   const showFinance = (FINANCE_ROLES as readonly string[]).includes(role);
 
   if (role === "institution_user") {

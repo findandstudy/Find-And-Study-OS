@@ -320,7 +320,7 @@ export default function SocialAdvertisingPanel({
   return (
     <div className="space-y-4">
       <Pager tr={tr} set={setPage} page={page} more={campaigns.data?.more}/>
-      <p role="status" className="rounded-lg border bg-muted/40 p-3 text-sm">{tr?"Kreatif teslimi kapalı. Yeni kampanya, reklam seti ve reklam duraklatılmış olarak planlanır. Harcama için ayrıca etkinleştirme onayı gerekir.":"Creative delivery is unavailable. Campaigns, ad sets and ads are planned as paused. Resuming requires separate approval."}</p>
+      <p role="status" className="rounded-lg border bg-muted/40 p-3 text-sm">{translateUi(uiLanguage, "Creative delivery is unavailable. Campaigns, ad sets and ads are planned as paused. Resuming requires separate approval.", "Kreatif teslimi kapalı. Yeni kampanya, reklam seti ve reklam duraklatılmış olarak planlanır. Harcama için ayrıca etkinleştirme onayı gerekir.")}</p>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <h2 className="text-lg font-semibold">
@@ -379,14 +379,14 @@ export default function SocialAdvertisingPanel({
       )}
 
       {campaigns.isLoading ? (
-        <div role="status" className="p-6">{tr?"Kampanyalar yükleniyor…":"Loading campaigns…"}</div>
+        <div role="status" className="p-6">{translateUi(uiLanguage, "Loading campaigns…", "Kampanyalar yükleniyor…")}</div>
       ) : campaigns.isError ? (
         <Card>
           <CardContent className="p-5 text-sm text-destructive">
             {tr
               ? translateUi(uiLanguage, "Reklam kampanyaları yüklenemedi.")
               : translateUi(uiLanguage, "Ad campaigns could not be loaded.")}
-             <Button variant="link" onClick={()=>void campaigns.refetch()}>{tr?"Tekrar dene":"Retry"}</Button>
+             <Button variant="link" onClick={()=>void campaigns.refetch()}>{translateUi(uiLanguage, "Retry", "Tekrar dene")}</Button>
           </CardContent>
         </Card>
       ) : (campaigns.data?.data ?? []).length === 0 ? (
@@ -424,13 +424,13 @@ export default function SocialAdvertisingPanel({
                 </CardHeader>
                 <CardContent className="space-y-3 text-sm">
                     {campaign.variants?.map(v=><div key={v.channel} className="space-y-1 rounded-lg border p-3">
-                    <div className="text-xs font-medium text-muted-foreground">{campaign.name} → {tr?"Reklam seti":"Ad set"} · {v.channel} → {tr?"Reklam":"Ad"} · PAUSED</div>
+                    <div className="text-xs font-medium text-muted-foreground">{campaign.name} → {translateUi(uiLanguage, "Ad set", "Reklam seti")} · {v.channel} → {translateUi(uiLanguage, "Ad", "Reklam")} · PAUSED</div>
                     <p className="break-words whitespace-pre-wrap">{v.text}</p>
                   </div>)}
                   {campaign.can_reconcile&&<SocialSpend tr={tr} scope={scope} id={campaign.id} currency={campaign.currency_code} userId={userId}
                     canManage={canManage} canApprove={canApprove} reported={campaign.reported_minor}/>}
                   {campaign.latest_operation_type==="UPDATE_BUDGET"&&pendingReview&&<div className="rounded-lg border p-3 text-sm">
-                    {tr?"Önerilen günlük ve toplam sınır":"Proposed daily and lifetime caps"} · {money(campaign.requested_daily_budget_minor!,campaign.currency_code)} / {money(campaign.requested_lifetime_budget_minor!,campaign.currency_code)}
+                    {translateUi(uiLanguage, "Proposed daily and lifetime caps", "Önerilen günlük ve toplam sınır")} · {money(campaign.requested_daily_budget_minor!,campaign.currency_code)} / {money(campaign.requested_lifetime_budget_minor!,campaign.currency_code)}
                   </div>}
                   <SocialPreview item={campaign} label={campaign.creative_title+" · "+campaign.account_name} when={campaign.starts_at} open={pendingReview} tr={tr}/>
                     <div className="break-all text-xs">{campaign.tracked_destination??campaign.destination_url} · {campaign.language_codes?.join(", ")} · {campaign.age_min}–{campaign.age_max}</div>
