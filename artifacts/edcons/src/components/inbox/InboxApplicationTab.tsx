@@ -7,6 +7,7 @@ import { SearchableSelect } from "@/components/ui/searchable-select";
 import { useI18n } from "@/hooks/use-i18n";
 import { useToast } from "@/hooks/use-toast";
 import { usePipelineStages } from "@/hooks/use-pipeline-stages";
+import { applicationStageTitle } from "@/lib/pipelineStageLabel";
 import { applicationCreationErrorToast } from "@/components/ApplicationCreationErrorToast";
 import type { InboxConversationDetailResponse } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
@@ -129,7 +130,7 @@ function ApplicationStageDocuments({
     <div className="space-y-2 border-t border-border/60 pt-2.5">
       <p className="text-xs font-medium text-muted-foreground">{t("common.applicationDocuments")}</p>
       {documents.map((document) => {
-        const stageLabel = pipelineStages.find((stage) => stage.key === document.stage)?.label || document.stage;
+        const stageLabel = applicationStageTitle(t, document.stage, pipelineStages.find(stage => stage.key === document.stage)?.label, "document");
         return (
           <div key={document.id} className="flex min-w-0 items-center gap-1.5">
             <FileText className="h-3.5 w-3.5 shrink-0 text-primary/70" />
@@ -186,7 +187,7 @@ function ApplicationStageDocuments({
         onClose={() => setUploadOpen(false)}
         applicationId={application.id}
         targetStage={application.stage || "inquiry"}
-        targetStageLabel={currentStageMeta?.label || application.stage || "inquiry"}
+        targetStageLabel={applicationStageTitle(t, application.stage, currentStageMeta?.label)}
         uploadStage={uploadStage}
         uploadStageOptions={uploadableStages}
         moveAfterUpload={false}

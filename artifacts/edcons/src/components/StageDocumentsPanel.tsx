@@ -5,6 +5,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { customFetch } from "@workspace/api-client-react";
 import { formatDate } from "@workspace/i18n";
 import { usePipelineStages } from "@/hooks/use-pipeline-stages";
+import { applicationStageTitle } from "@/lib/pipelineStageLabel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -120,7 +121,7 @@ export function StageDocumentsPanel({ applicationId, currentStage, userRole, use
               key={stage}
               applicationId={applicationId}
               stage={stage}
-              stageLabel={stageMeta?.label || stage}
+              stageLabel={applicationStageTitle(t, stage, stageMeta?.label, "document")}
               uploadPermissionLevel={(stageMeta?.uploadPermissionLevel ?? "everyone") as string}
               tracksOfferExpiry={stageMeta?.tracksOfferExpiry === true}
               requiresValidUntilFlag={stageMeta?.requiresValidUntil === true}
@@ -308,11 +309,12 @@ function StageSection({
     <div className="border rounded-xl overflow-hidden">
       <button
         onClick={() => setExpanded(!expanded)}
-        className="w-full flex items-center justify-between p-3 hover:bg-secondary/50 transition-colors text-left"
+        className="w-full flex items-center justify-between p-3 hover:bg-secondary/50 transition-colors text-start"
+        aria-expanded={expanded}
       >
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           {expanded ? <ChevronDown className="w-4 h-4 text-muted-foreground" /> : <ChevronRight className="w-4 h-4 text-muted-foreground" />}
-          <span className="text-sm font-medium">{stageLabel}</span>
+          <span className="min-w-0 text-sm font-medium [overflow-wrap:anywhere]" dir="auto">{stageLabel}</span>
           {docs.length > 0 && (
             <Badge variant="secondary" className="text-xs px-1.5 py-0">{docs.length}</Badge>
           )}

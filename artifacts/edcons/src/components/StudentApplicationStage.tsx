@@ -8,19 +8,14 @@ import {
   type PipelineStage,
 } from "@/hooks/use-pipeline-stages";
 import { useI18n } from "@/hooks/use-i18n";
+import { applicationStageTitle } from "@/lib/pipelineStageLabel";
 
 export function studentApplicationStageLabel(
   key: string,
   stages: PipelineStage[],
   t: (key: string) => string,
 ) {
-  const builtIn = `apply.appDocLabel_${key}`;
-  const translated = t(builtIn);
-  if (translated !== builtIn) return translated;
-  return (
-    stages.find((stage) => stage.key === key)?.label ||
-    key.replace(/_/g, " ").replace(/^./, (letter) => letter.toUpperCase())
-  );
+  return applicationStageTitle(t, key, stages.find(stage => stage.key === key)?.label, "student");
 }
 
 /** Seven public journey milestones. The current recorded stage determines the

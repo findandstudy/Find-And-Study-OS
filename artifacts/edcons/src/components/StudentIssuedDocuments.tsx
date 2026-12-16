@@ -100,7 +100,8 @@ export function StudentIssuedDocuments({
             </span>
             <div className="min-w-0 flex-1 basis-[180px]">
               <p
-                className="text-sm font-semibold leading-5"
+                className="text-sm font-semibold leading-5 [overflow-wrap:anywhere]"
+                dir="auto"
                 title={doc.fileName}
               >
                 {label(doc.stage)}

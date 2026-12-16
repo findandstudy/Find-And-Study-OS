@@ -54,7 +54,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { useStudyLevels } from "@/hooks/useStudyLevels";
 import { requiredEducationLevels, academicFieldsForLevel, academicGroupForLevel, type EducationLevel } from "@/lib/academicLevels";
 import { usePipelineStages } from "@/hooks/use-pipeline-stages";
-import { humanizePipelineStageKey } from "@/lib/pipelineStageLabel";
+import { applicationStageTitle, humanizePipelineStageKey } from "@/lib/pipelineStageLabel";
 import { invalidateAssignmentWorkspaceQueries, invalidateFollowUpWorkspaceQueries } from "@/lib/workspaceQueryInvalidation";
 import { applicationCreationErrorToast } from "@/components/ApplicationCreationErrorToast";
 
@@ -347,7 +347,7 @@ export default function StudentDetail({ id, basePath = "/staff" }: Props) {
   const getStudentStageLabel = (key?: string | null) =>
     key ? (studentStageLabelByKey.get(key) ?? humanizePipelineStageKey(key)) : "";
   const getApplicationStageLabel = (key?: string | null) =>
-    key ? (applicationStageLabelByKey.get(key) ?? humanizePipelineStageKey(key)) : "";
+    key ? applicationStageTitle(t, key, applicationStageLabelByKey.get(key)) : "";
   const dateFormat = useDateFormat();
   const [, setLocation] = useLocation();
   const qc = useQueryClient();
@@ -2610,6 +2610,7 @@ function StudentDocumentsSection({ studentId, student, documents, applications, 
 function ApplicationStageDocumentsSection({ studentId, basePath }: { studentId: number; basePath: string }) {
   const { lang: uiLanguage } = useUiLanguage();
   const { t } = useI18n();
+  const { stages } = usePipelineStages("application");
   const [, setLocation] = useLocation();
   const { data: docs = [], isLoading } = useQuery<any[]>({
     queryKey: [`/api/students/${studentId}/application-documents`],
@@ -2689,7 +2690,7 @@ function ApplicationStageDocumentsSection({ studentId, basePath }: { studentId: 
                       <p className="text-sm font-medium truncate">{d.fileName}</p>
                       <p className="text-xs text-muted-foreground">
                         <span className="inline-block px-1.5 py-0 rounded-full bg-secondary text-foreground/80 mr-1.5">
-                          {d.stageLabel || humanizePipelineStageKey(d.stage) || "—"}
+                          {applicationStageTitle(t, d.stage, stages.find(stage => stage.key === d.stage)?.label || d.stageLabel, "document")}
                         </span>
                         {new Date(d.createdAt).toLocaleString()}
                         {d.uploadedByName && <> · {d.uploadedByName}</>}

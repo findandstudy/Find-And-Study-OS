@@ -14,23 +14,10 @@
   flex-shrink: 0;
 }
 
-/* A card needs space for the full title, file name and a separate action.
-   Use the width of the dialog, even on a very wide screen. */
-.application-documents {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
-}
-
-.application-documents section,
-.application-documents h4,
-.application-documents button {
+/* Keep the original card grid. Wrap even uninterrupted file and exam names. */
+.application-documents :is(h4, bdi, span, button) {
   min-width: 0;
   max-width: 100%;
-}
-
-.application-documents button {
-  min-height: 2.25rem;
-  height: auto;
-  padding-block: .375rem;
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -38,9 +25,5 @@
 @media (max-width: 639px) {
   .application-dialog[role="dialog"] {
     padding: 1rem;
-  }
-
-  .application-documents button {
-    min-height: 2.75rem;
   }
 }

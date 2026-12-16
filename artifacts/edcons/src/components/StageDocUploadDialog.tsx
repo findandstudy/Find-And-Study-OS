@@ -8,6 +8,7 @@ import { Upload, FileCheck, Loader2, AlertTriangle, X, Camera } from "lucide-rea
 import { useToast } from "@/hooks/use-toast";
 import { useI18n } from "@/hooks/use-i18n";
 import { usePipelineStages, type PipelineStage } from "@/hooks/use-pipeline-stages";
+import { applicationStageTitle } from "@/lib/pipelineStageLabel";
 import { DocumentScanner } from "@/components/DocumentScanner";
 
 const BASE_URL = import.meta.env.BASE_URL?.replace(/\/$/, "") || "";
@@ -228,7 +229,7 @@ export function StageDocUploadDialog({ open, onClose, applicationId, targetStage
                 <SelectContent align="start" className="w-[var(--radix-select-trigger-width)]">
                   {uploadStageOptions.map(stage => (
                     <SelectItem key={stage.key} value={stage.key} className="whitespace-normal [overflow-wrap:anywhere]">
-                      {stage.label || stage.key}
+                      {applicationStageTitle(t, stage.key, stage.label)}
                     </SelectItem>
                   ))}
                 </SelectContent>

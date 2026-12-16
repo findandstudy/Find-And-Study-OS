@@ -53,6 +53,7 @@ import {
 import { useDroppable } from "@dnd-kit/core";
 import { CSS } from "@dnd-kit/utilities";
 import { useI18n } from "@/hooks/use-i18n";
+import { applicationStageTitle } from "@/lib/pipelineStageLabel";
 import {
   APPLICATION_CREATION_ERROR_TOAST_DURATION_MS,
   applicationCreationErrorToast,
@@ -1051,7 +1052,7 @@ export default function AgentAppsPage() {
                   ) : pagedApps.map((app: any) => {
                     const sm = stageMap[app.stage];
                     const stageColor = sm ? getStageColor(sm, sm._index) : "bg-gray-100 text-gray-700 border-gray-200";
-                    const stageLabel = sm?.label || app.stage;
+                    const stageLabel = applicationStageTitle(t, app.stage, sm?.label);
                     const levelLabel = studyLabelOf(app.level) || app.level || "-";
                     return (
                       <TableRow key={app.id} className="hover:bg-muted/30 transition-colors cursor-pointer" onClick={() => setLocation(`/agent/applications/${app.id}`)}>

@@ -19,6 +19,16 @@ const program = {
   currency: "CAD", tuitionFee: 20000, intakes: ["Sep"],
 };
 const requirements = ["diploma_certificate", "diploma_transcript", "passport", "photo", "cv", "other_certificates_documents"];
+const graduateRequirements = ["bachelors_certificate","bachelors_transcript","passport","photo","diploma_recognition",
+  "cv","lor","ielts_pte_gre_gmat_toefl_duolingo","other_certificates_documents"];
+const stageKey = "stage_1700000000001";
+const stages = [
+  {key:"app_fee_paid",label:"Fee paid",uploadPermissionLevel:"everyone"},
+  {key:stageKey,label:"Awaiting Payment",uploadPermissionLevel:"everyone"},
+  {key:"stage_1700000000002",label:"Example".repeat(15),uploadPermissionLevel:"admin_only"},
+].map((stage, index) => ({...stage, entityType:"application",id:index+1,sortOrder:index,variant:"open"}));
+const application = {id:777,studentId:101,programId:728,stage:stageKey,universityName:program.universityName,
+  programName:program.name,createdAt:"2026-01-01T00:00:00Z"};
 const user = { id: 72, firstName: "Sample", lastName: "Candidate", role: "student", isActive: true, emailVerified: true,
   email: "student@example.invalid", permissions: [], createdAt: "2026-01-01T00:00:00Z" };
 const sampleFiles = requirements.slice(0, 4).map((type, index) => ({
@@ -39,7 +49,7 @@ try {
       localStorage.setItem("edcons_lang", lang);
       localStorage.setItem("course-finder-view-mode", "grid");
     }, {version,lang});
-    let incomplete = false;
+    let incomplete = false, staff = false;
     await page.route("**/*", async route => {
       const req = route.request(), url = new URL(req.url()), p = url.pathname;
       if (url.origin !== origin) return route.abort();
@@ -53,7 +63,17 @@ try {
       if (p.endsWith("/events")) return route.fulfill({contentType:"text/event-stream",body:": fixture\n\n"});
       if (req.method() !== "GET" && !p.startsWith("/api/activity/")) writes.push(p);
       const api = {
-        "/api/auth/me": {...user,language:lang},
+        "/api/auth/me": {...user,language:lang,...(staff?{id:82,role:"staff",permissions:["applications.view","documents.view"]}:{})},
+        "/api/students/me/application-stages": stages,
+        "/api/pipeline-stages/application": stages,
+        "/api/applications": {data:[application],meta:{page:1,total:1,totalPages:1}},
+        "/api/applications/777": application,
+        "/api/applications/777/alternatives": {offers:[],decisions:[],canPrepare:false},
+        "/api/students/101/follow-ups": [],
+        "/api/programs/728/document-requirements": [],
+        "/api/applications/777/stage-documents": [{id:7,stage:"stage_1700000000003",fileName:"sample.pdf",createdAt:user.createdAt}],
+        "/api/applications/777/missing-doc-notes": [],
+        "/api/applications/777/notes": [],
         "/api/students/me": {...user,id:101,userId:user.id,nationality:"Turkey",updatedAt:user.createdAt},
         "/api/students/me/document-intake/provider-policy": lang === "tr" ? {} : {
           hash: "synthetic", providers: [{provider:"Sample",model:"Offline"}], fallbackCount:0,
@@ -65,7 +85,7 @@ try {
         "/api/course-finder/filters": {countries:["Canada"],cities:[],degrees:["Bachelor"],universities:[],languages:["English"],fields:["Sciences"]},
         "/api/catalog-options": {grouped:{documents:[]}},
         "/api/countries": {data:[{name:"Turkey",code:"TR"}]},
-        "/api/public/programs/728/document-requirements": requirements.map((documentType, i)=>({documentType,mandatory:i<4,sortOrder:i})),
+        "/api/public/programs/728/document-requirements": (incomplete ? graduateRequirements : requirements).map((documentType, i)=>({documentType,mandatory:i<4,sortOrder:i})),
         "/api/notification-preferences": {preferences:{popup:false}},
         "/api/wishlists": [],
       };
@@ -88,22 +108,24 @@ try {
       assert.ok(text.includes(dict.docTypes.other_certificates_documents));
       const review = dialog.getByRole("button",{name:dict.apply.continueToReview});
       assert.ok(await review.isEnabled());
-      for (const width of [1440,768,390,320]) {
+      const checkGrid = async width => {
         await page.setViewportSize({width,height:width === 320 ? 640 : 920});
         await page.evaluate(async()=>{await document.fonts.ready;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));});
         const layout = await dialog.evaluate(el => {
           const grid=el.querySelector(".application-documents");
-          const over = [...el.querySelectorAll(".application-documents section, h4, bdi, button, h2")].filter(node=>
+          const over = [...el.querySelectorAll(".application-documents section, .application-documents span, h4, bdi, button, h2")].filter(node=>
             node.scrollWidth > node.clientWidth+1 || node.scrollHeight > node.clientHeight+1);
-          const outside=[...grid.querySelectorAll("h4, bdi, button")].filter(node=>{
+          const outside=[...grid.querySelectorAll("h4, bdi, button, span")].filter(node=>{
             const b=node.getBoundingClientRect(),c=node.closest("section").getBoundingClientRect();
             return b.left<c.left-1 || b.right>c.right+1 || b.top<c.top-1 || b.bottom>c.bottom+1;
           });
-          return {columns:getComputedStyle(grid).gridTemplateColumns.split(" ").length, overflow:el.scrollWidth-el.clientWidth,
+          const green = grid.querySelectorAll("section.bg-emerald-50:has(bdi)").length;
+          return {green, columns:getComputedStyle(grid).gridTemplateColumns.split(" ").length, overflow:el.scrollWidth-el.clientWidth,
             clipped:over.map(node=>node.tagName+":"+node.innerText.slice(0,30)), outside:outside.length, dir:getComputedStyle(el).direction};
         });
-        assert.deepEqual(layout,{columns:width<640?1:2,overflow:0,clipped:[],outside:0,dir:lang==="ar"?"rtl":"ltr"});
-      }
+        assert.deepEqual(layout,{green:incomplete?2:4,columns:width<640?2:4,overflow:0,clipped:[],outside:0,dir:lang==="ar"?"rtl":"ltr"});
+      };
+      for (const width of [1440,768,390,320]) await checkGrid(width);
       await cards.first().getByRole("button").click();
       const intake = page.getByRole("dialog").last();
       await intake.getByText(dict.docTypes.diploma_certificate, {exact:true}).waitFor();
@@ -127,8 +149,29 @@ try {
       await page.goto(origin+"/student/course-finder");
       await page.getByRole("button",{name:dict.courseFinderPage.apply}).first().click();
       await cards.nth(2).locator("bdi").waitFor();
+      assert.equal(await cards.count(),9);
+      for (const width of [1440,768,390,320]) await checkGrid(width);
       assert.ok(await review.isDisabled());
       assert.doesNotMatch(await dialog.innerText(),/apply\.docLabel_|docTypes\.|programDocTypes\./);
+      for (const role of ["student","staff"]) {
+        staff = role === "staff";
+        await page.setViewportSize({width:1440,height:920});
+        await page.goto(origin+(staff?"/staff/applications/777":"/student/applications"));
+        const panel = page.getByRole("heading",{name:dict.apply.applicationDocuments,exact:true}).locator("..");
+        await panel.getByText("Awaiting Payment",{exact:true}).waitFor();
+        await panel.getByText(dict.apply.appDocLabel_app_fee_paid,{exact:true}).waitFor();
+        await panel.getByText(dict.stageDocs.title,{exact:true}).waitFor();
+        assert.doesNotMatch(await panel.innerText(),/stage[_ ]\d+|apply\.appDocLabel_/i);
+        const toggle = panel.getByRole("button",{name:"Awaiting Payment",exact:true});
+        await toggle.click();
+        assert.equal(await toggle.getAttribute("aria-expanded"),"true");
+        if (staff) await panel.getByText("Example".repeat(15), {exact:true}).waitFor();
+        for (const width of [1440,390]) {
+          await page.setViewportSize({width,height:920});
+          assert.equal(await panel.evaluate(node=>node.scrollWidth-node.clientWidth),0);
+        }
+        console.log("PIPELINE_PASS",lang,role);
+      }
       assert.deepEqual(errors,[]);
       assert.deepEqual(writes,[]);
       console.log("PASS",lang,"four widths, reuse, cancel, upload type, required guard");

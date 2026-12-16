@@ -30,7 +30,7 @@ import { PhoneCodePicker } from "@/components/ui/phone-code-picker";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import {
   GraduationCap, Users, ChevronRight, X, CheckCircle2, Loader2, Sparkles,
-  AlertTriangle, FileText, Camera, Upload,
+  AlertTriangle, FileText, Camera,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { MAX_DOCUMENT_PARTS, isSingleImageDocumentType, mergeDocumentParts } from "@/lib/documentPartMerge";
@@ -1005,13 +1005,13 @@ export default function PublicProgramApplicationDialog({ open, onClose, program,
               </p>
             </div>
 
-            <div className="space-y-1">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="font-semibold text-sm text-foreground">{t("apply.stepDocuments")}</h3>
-                {totalCount > 0 && <span role="status" className="text-xs text-muted-foreground">{t("apply.uploaded", { count: uploadedCount, total: totalCount })}</span>}
-              </div>
-              <p className="text-xs text-muted-foreground">{translateUi(uiLanguage, "PDF, JPG, JPEG, PNG — max 5 MB")}</p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-semibold text-sm text-foreground">{t("apply.stepDocuments")}</h3>
+              {totalCount > 0 && <span role="status" className="text-xs text-muted-foreground">{t("apply.uploaded", { count: uploadedCount, total: totalCount })}</span>}
             </div>
+            <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/20 dark:text-amber-200">
+              {translateUi(uiLanguage, "PDF, JPG, JPEG, PNG — max 5 MB")}
+            </p>
             {programReqsError && (
               <div className="bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 rounded-xl p-3 text-xs text-rose-700 dark:text-rose-300"> {translateUi(uiLanguage, "Document requirements could not be verified. Please retry.")} </div>
             )}
@@ -1026,34 +1026,38 @@ export default function PublicProgramApplicationDialog({ open, onClose, program,
               <StudentDocumentIntake open={studentIntakeType!==null} initialType={studentIntakeType||"other"} initialLabel={intakeDoc && displayLabel(t, intakeDoc)} onClose={()=>setStudentIntakeType(null)} onSaved={ids=>{setStudentIntakeDocumentIds(old=>[...new Set([...old,...ids])]);setStudentIntakeRevision(v=>v+1);}}/>
               {uploadDocTypes.length===0&&<Button variant="outline" onClick={()=>setStudentIntakeType("other")}>{t("studentIntake.title")}</Button>}
             </>}
-            <div className={isLoggedInStudent ? "application-documents grid gap-3" : "grid grid-cols-2 sm:grid-cols-4 gap-3"}>
+            <div className={`grid grid-cols-2 sm:grid-cols-4 gap-3 ${isLoggedInStudent ? "application-documents" : ""}`}>
               {uploadDocTypes.map((dt) => {
                 if (isLoggedInStudent) {
                   const reused = reusableForProgram[dt.key];
                   const title = displayLabel(t, dt);
-                  const action = t(reused ? "apply.replace" : "account.uploadBtn");
+                  const openPicker = () => setStudentIntakeType(dt.key);
+                  if (reused) {
+                    return (
+                      <section key={dt.key} aria-label={title}
+                        className="flex min-w-0 flex-col items-center gap-1.5 p-3 border-2 border-emerald-300 bg-emerald-50 dark:bg-emerald-950/30 rounded-2xl text-center min-h-[110px] justify-center">
+                        <button type="button" onClick={openPicker}
+                          className="self-end text-[10px] text-emerald-700 dark:text-emerald-300 hover:underline font-medium px-1 min-h-11 sm:min-h-6 -mt-2 -me-1"
+                          aria-label={`${t("apply.replace")} — ${title}`} title={t("apply.replaceDoc")}>
+                          {t("apply.replace")}
+                        </button>
+                        <CheckCircle2 aria-hidden="true" className="w-5 h-5 text-emerald-500" />
+                        <h4 className="text-xs font-semibold text-foreground">{title}</h4>
+                        <bdi dir="auto" className="text-[10px] text-muted-foreground">{reused.name}</bdi>
+                        <span className="text-[10px] bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300 px-1.5 py-0.5 rounded-full font-semibold">{t("apply.alreadyOnFile")}</span>
+                      </section>
+                    );
+                  }
                   return (
-                    <section key={dt.key} aria-label={title}
-                      className={`flex flex-col gap-2 rounded-xl border p-3 ${reused ? "bg-card" : "border-dashed bg-muted/30"}`}>
-                      <div className="flex items-start gap-2">
-                        {reused
-                          ? <CheckCircle2 aria-hidden="true" className="w-5 h-5 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                          : <FileText aria-hidden="true" className="w-5 h-5 shrink-0 text-muted-foreground" />}
-                        <h4 className="text-sm font-semibold">{title}</h4>
-                      </div>
-                      {reused && <bdi className="text-xs text-muted-foreground" dir="auto">{reused.name}</bdi>}
-                      <div className="mt-auto flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex flex-col items-start gap-1 text-xs">
-                          {reused && <span className="font-medium text-emerald-700 dark:text-emerald-300">{t("apply.alreadyOnFile")}</span>}
-                          <span className="text-muted-foreground">{t(dt.required ? "apply.required" : "apply.optional")}</span>
-                        </div>
-                        <Button type="button" size="sm" variant={reused ? "ghost" : "outline"}
-                          className="text-primary whitespace-normal" aria-label={`${action} — ${title}`}
-                          onClick={() => setStudentIntakeType(dt.key)}>
-                          {!reused && <Upload aria-hidden="true" />}
-                          {action}
-                        </Button>
-                      </div>
+                    <section key={dt.key} aria-label={title} className="flex min-w-0">
+                      <Button type="button" variant="outline" onClick={openPicker}
+                        aria-label={`${t("account.uploadBtn")} — ${title} · ${t(dt.required ? "apply.required" : "apply.optional")}`}
+                        className="w-full min-h-24 h-auto flex flex-col gap-2 p-2 text-center whitespace-normal">
+                        <span aria-hidden="true">{dt.icon}</span>
+                        <span className="font-semibold">{title}</span>
+                        <span className="text-[10px] text-muted-foreground">{t(dt.required ? "apply.required" : "apply.optional")}</span>
+                        <span className="text-xs">{t("studentIntake.title")}</span>
+                      </Button>
                     </section>
                   );
                 }

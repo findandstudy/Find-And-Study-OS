@@ -3,6 +3,7 @@ import { useState, useRef, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { customFetch } from "@workspace/api-client-react";
 import { usePipelineStages } from "@/hooks/use-pipeline-stages";
+import { applicationStageTitle } from "@/lib/pipelineStageLabel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -30,17 +31,6 @@ export const APPLICATION_DOC_STAGES = [
   "offer_received", "acceptance_letter", "final_acceptance",
   "student_card", "visa_approved", "visa_reject",
 ];
-
-const FALLBACK_LABELS: Record<string, string> = {
-  app_fee_paid: "Application Fee Receipt",
-  deposit_paid: "Deposit Paid Receipt",
-  offer_received: "Offer Letter",
-  acceptance_letter: "Acceptance Letter",
-  final_acceptance: "Final Acceptance Letter",
-  student_card: "Student Card Upload",
-  visa_approved: "Visa OK",
-  visa_reject: "Visa Reject",
-};
 
 import { ADMIN_ROLES as _A, STAFF_ROLES as _S, AGENT_ROLES as _AG } from "@workspace/roles";
 const ADMIN_ROLES = _A;
@@ -106,9 +96,7 @@ export function ApplicationDocumentsPanel({ applicationId, userRole, userId, cur
     .sort((a,b)=>userRole==='student' ? Number(b===currentStage)-Number(a===currentStage) : 0);
 
   function getCategoryLabel(category: string): string {
-    const translated = t(`apply.appDocLabel_${category}`);
-    if (translated !== `apply.appDocLabel_${category}`) return translated;
-    return FALLBACK_LABELS[category] || category;
+    return applicationStageTitle(t, category, stageByKey.get(category)?.label, "document");
   }
   const readonlyStudentDocuments = (allDocs as any[]).filter(doc => {
     const category = doc.stage === "upload_payment" ? "deposit_paid" : doc.stage;
@@ -300,11 +288,12 @@ function CategorySection({
     <div className="border rounded-xl overflow-hidden">
       <button
         onClick={() => setExpanded(!expanded)}
-        className="w-full flex items-center justify-between p-3 hover:bg-secondary/50 transition-colors text-left"
+        className="w-full flex items-center justify-between p-3 hover:bg-secondary/50 transition-colors text-start"
+        aria-expanded={expanded}
       >
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           {expanded ? <ChevronDown className="w-4 h-4 text-muted-foreground" /> : <ChevronRight className="w-4 h-4 text-muted-foreground" />}
-          <span className="text-sm font-medium">{label}</span>
+          <span className="min-w-0 text-sm font-medium [overflow-wrap:anywhere]" dir="auto">{label}</span>
           {docs.length > 0 && (
             <Badge variant="secondary" className="text-xs px-1.5 py-0">{docs.length}</Badge>
           )}

@@ -3,8 +3,32 @@ import { test } from "node:test";
 import { readFile } from "node:fs/promises";
 import { SUPPORTED_LANGUAGES } from "@workspace/i18n";
 import { applicationDocumentLabel } from "../src/lib/applicationDocumentLabel";
+import { applicationStageTitle } from "../src/lib/pipelineStageLabel";
 
 const courseFinderPath = new URL("../src/pages/staff/CourseFinder.tsx", import.meta.url);
+
+test("stage titles use visible pipeline names and localized document names without leaking IDs", async () => {
+  const custom = "stage_1700000000001";
+  for (const lang of SUPPORTED_LANGUAGES) {
+    const locale = JSON.parse(await readFile(new URL(`../src/lib/i18n/translations/${lang}.json`, import.meta.url), "utf8"));
+    const t = (path: string) => {
+      const [group, key] = path.split(".");
+      return locale[group]?.[key] ?? path;
+    };
+    for (const kind of ["stage", "document", "student"] as const) {
+      assert.equal(applicationStageTitle(t, custom, " Awaiting Payment ", kind), "Awaiting Payment");
+      assert.equal(applicationStageTitle(t, custom, "Updated label", kind), "Updated label");
+      for (const name of [null, " ", custom, "Stage 1700000000001", "apply.appDocLabel_" + custom]) {
+        const fallback = applicationStageTitle(t, custom, name, kind);
+        assert.ok(fallback && fallback !== "common.stage" && fallback !== "stageDocs.title");
+        assert.equal(fallback, kind === "document" ? locale.stageDocs.title : locale.common.stage);
+      }
+    }
+    assert.equal(applicationStageTitle(t, "app_fee_paid", "Fee paid", "document"), locale.apply.appDocLabel_app_fee_paid);
+    assert.equal(applicationStageTitle(t, "app_fee_paid", "Fee paid"), "Fee paid");
+    assert.equal(applicationStageTitle(t, "eligibility_review", "Review", "student"), locale.apply.appDocLabel_eligibility_review);
+  }
+});
 
 test("new application uses translated library and upload titles across all portal languages", async () => {
   for (const lang of SUPPORTED_LANGUAGES) {

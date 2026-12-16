@@ -14,6 +14,7 @@ import { formatDate } from "@workspace/i18n";
 import { useI18n } from "@/hooks/use-i18n";
 import { apiFetch } from "@/lib/apiFetch";
 import { usePipelineStages } from "@/hooks/use-pipeline-stages";
+import { applicationStageTitle } from "@/lib/pipelineStageLabel";
 import { StageDocUploadDialog } from "@/components/StageDocUploadDialog";
 import { StageDocRequestDialog } from "@/components/StageDocRequestDialog";
 import { StageDocsIncompleteDialog } from "@/components/StageDocsIncompleteDialog";
@@ -127,12 +128,12 @@ export default function ApplicationDetail({ id, basePath = "/staff" }: Props) {
     ? (noteTab === "internal" ? internalNotes : generalNotes)
     : [];
   const { stages: pipelineStages } = usePipelineStages("application");
+  const stageLabelOf = (key: string) => applicationStageTitle(t, key, pipelineStages.find(s => s.key === key)?.label);
   const updateApp = useUpdateApplication();
   // Task #269 — routes the centralized PATCH's document-gating 422 responses to
   // the matching modal (doc-request on entry, incomplete-docs on forward move,
   // file upload, student docs). Returns true once the move completes.
   async function handleStageChange(stage: string): Promise<boolean> {
-    const stageLabelOf = (key: string) => pipelineStages.find(s => s.key === key)?.label ?? key;
     const result = await requestStageChange(Number(id), stage, app?.updatedAt ?? null);
     switch (result.kind) {
       case "ok":
@@ -287,7 +288,7 @@ export default function ApplicationDetail({ id, basePath = "/staff" }: Props) {
     return new Date(scheduledAt) < new Date();
   }
 
-  const stageLabel = pipelineStages.find(s => s.key === app?.stage)?.label || app?.stage?.replace(/_/g, " ") || "—";
+  const stageLabel = app?.stage ? stageLabelOf(app.stage) : "—";
   const levelLabel = studyLabelOf(app?.level) || app?.level || "—";
 
   return (
@@ -357,7 +358,7 @@ export default function ApplicationDetail({ id, basePath = "/staff" }: Props) {
                       return currentIdx >= 0 ? pipelineStages.slice(0, currentIdx + 1) : pipelineStages;
                     })().map((s) => (
                       <SelectItem key={s.key} value={s.key}>
-                        <span className="capitalize">{s.label}</span>
+                        <span className="capitalize">{applicationStageTitle(t, s.key, s.label)}</span>
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -365,7 +366,7 @@ export default function ApplicationDetail({ id, basePath = "/staff" }: Props) {
                 ) : (
                   app?.stage && (
                     <span className="capitalize px-3 py-1 rounded-full text-xs font-medium bg-muted text-muted-foreground">
-                      {pipelineStages.find(s => s.key === app.stage)?.label ?? app.stage.replace(/_/g, " ")}
+                      {stageLabel}
                     </span>
                   )
                 )}
@@ -655,7 +656,7 @@ export default function ApplicationDetail({ id, basePath = "/staff" }: Props) {
                       <span
                         className={`w-2 h-2 rounded-full ${app?.stage === stage.key ? "bg-primary" : "bg-border"}`}
                       />
-                      <span className="capitalize">{stage.label}</span>
+                      <span className="capitalize [overflow-wrap:anywhere]">{applicationStageTitle(t, stage.key, stage.label)}</span>
                     </div>
                   ))}
                 </div>
@@ -929,7 +930,7 @@ function EditApplicationInlineDialog({ open, onClose, app, stages, onSaved }: {
       }
       const body: { code?: string; error?: string; message?: string } =
         await res.json().catch(() => ({}));
-      const stageLabelOf = (key: string) => stages.find((s: any) => s.key === key)?.label ?? key;
+      const stageLabelOf = (key: string) => applicationStageTitle(t, key, stages.find((s: any) => s.key === key)?.label);
       if (res.status === 422 && (body as any).code === "DOC_SELECTION_REQUIRED") {
         const stage = (body as any).requiredStage || data.stage;
         setDocRequestDialog({

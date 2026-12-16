@@ -72,6 +72,7 @@ import {
 import { useDroppable } from "@dnd-kit/core";
 import { CSS } from "@dnd-kit/utilities";
 import { useI18n } from "@/hooks/use-i18n";
+import { applicationStageTitle } from "@/lib/pipelineStageLabel";
 import {
   APPLICATION_CREATION_ERROR_TOAST_DURATION_MS,
   applicationCreationErrorToast,
@@ -990,7 +991,7 @@ function EditApplicationDialog({ open, onClose, app, stages }: { open: boolean; 
         return;
       }
       const body = await res.json().catch(() => ({}));
-      const stageLabelOf = (key: string) => stages.find(s => s.key === key)?.label ?? key;
+      const stageLabelOf = (key: string) => applicationStageTitle(t, key, stages.find(s => s.key === key)?.label);
       if (res.status === 422 && body.code === "DOC_SELECTION_REQUIRED") {
         const stage = body.requiredStage || form.stage;
         setDocRequestDialog({
@@ -1938,7 +1939,7 @@ export default function ApplicationsPage() {
     void performStageMove(appId, targetStage);
   };
 
-  const stageLabelOf = (key: string) => pipelineStages.find((s) => s.key === key)?.label ?? key;
+  const stageLabelOf = (key: string) => applicationStageTitle(t, key, pipelineStages.find(s => s.key === key)?.label);
 
   // Task #269 — single source of truth for every stage transition (kanban drag,
   // list/detail action buttons). Calls the centralized PATCH and routes the
@@ -2010,9 +2011,6 @@ export default function ApplicationsPage() {
       ?? (isDepositReceiptUpload && pipelineStages.some((stage) => stage.key === "upload_payment")
         ? "upload_payment"
         : null);
-    const targetLabel = targetKey
-      ? (pipelineStages.find((s) => s.key === targetKey)?.label ?? targetKey)
-      : "";
     const buttonLabel = action.label || (action.type === "upload" ? "Upload" : action.type === "download" ? "Download" : "Missing Docs");
     if (action.type === "upload") {
       // Task #167 — when the action moves to a different stage, attach the
@@ -2025,7 +2023,7 @@ export default function ApplicationsPage() {
         appId: app.id,
         uploadStage: uploadStageKey,
         targetStage: targetKey ?? app.stage,
-        targetStageLabel: targetLabel || (pipelineStages.find((s) => s.key === app.stage)?.label ?? app.stage),
+        targetStageLabel: stageLabelOf(targetKey || app.stage),
         documentNameOverride: action.documentName ?? null,
         moveAfterUpload: !!targetKey,
         quickMode: true,
@@ -2083,7 +2081,7 @@ export default function ApplicationsPage() {
       setDocRequestDialog({
         appId: app.id,
         stage: app.stage,
-        stageLabel: pipelineStages.find((s) => s.key === app.stage)?.label ?? app.stage,
+        stageLabel: stageLabelOf(app.stage),
         suggestedDocTypes: required,
         title: buttonLabel,
         retryTarget: null,
@@ -2631,7 +2629,7 @@ export default function ApplicationsPage() {
                       ) : pagedApps.map((app: any) => {
                         const sm = stageMap[app.stage];
                         const stageColor = sm ? getStageColor(sm, sm._index) : "bg-gray-100 text-gray-700 border-gray-200";
-                        const stageLabel = sm?.label || app.stage;
+                        const stageLabel = applicationStageTitle(t, app.stage, sm?.label);
                         const levelLabel = studyLabelOf(app.level) || app.level || "-";
                         return (
                           <TableRow
