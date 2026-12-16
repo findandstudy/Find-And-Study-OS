@@ -375,6 +375,23 @@ router.get("/course-finder", crmAction("optional.catalog"), async (req, res): Pr
           eq(programTranslationsTable.status, "published"),
         ))
         .where(where);
+      // The catalogue can contain large inline SVGs. PostgreSQL can evaluate
+      // trim(logo_url) below a parallel sort, once per matching program. Pick
+      // only IDs before projecting any assets or other wide fields. LIMIT is
+      // part of the same statement and preserves the full access predicate.
+      const pageIds = db.select({ programId: programsTable.id })
+        .from(programsTable)
+        .innerJoin(universitiesTable, eq(programsTable.universityId, universitiesTable.id))
+        .leftJoin(programTranslationsTable, and(
+          eq(programTranslationsTable.programId, programsTable.id),
+          eq(programTranslationsTable.locale, contentLocale),
+          eq(programTranslationsTable.status, "published"),
+        ))
+        .where(where)
+        .orderBy(...orderBy)
+        .limit(limitNum)
+        .offset(offset)
+        .as("course_page");
       const rowsQuery = db
         .select({
           id: programsTable.id,
@@ -424,17 +441,16 @@ router.get("/course-finder", crmAction("optional.catalog"), async (req, res): Pr
           universityContactPhone: universitiesTable.contactPersonPhone,
           universityContactEmail: universitiesTable.contactPersonEmail,
         })
-        .from(programsTable)
+        .from(pageIds)
+        .innerJoin(programsTable, eq(programsTable.id, pageIds.programId))
         .innerJoin(universitiesTable, eq(programsTable.universityId, universitiesTable.id))
         .leftJoin(programTranslationsTable, and(
           eq(programTranslationsTable.programId, programsTable.id),
           eq(programTranslationsTable.locale, contentLocale),
           eq(programTranslationsTable.status, "published"),
         ))
-        .where(where)
-        .orderBy(...orderBy)
-        .limit(limitNum)
-        .offset(offset);
+        // SQL does not guarantee that a join preserves subquery order.
+        .orderBy(...orderBy);
 
       // The total and current page are independent read-only queries. Running
       // them concurrently removes one full DB round trip from every listing load.
