@@ -81,7 +81,9 @@ export function readVectorLogo(source: string): VectorLogo | null {
 }
 
 export function drawVectorLogo(doc:jsPDF,logo:VectorLogo,alias:string,used:Set<string>,x:number,y:number,size:number){
-  doc.setPrecision(6);
+  // jsPDF exposes setPrecision at runtime but omits it from its published types.
+  const precise = doc as jsPDF & { setPrecision(digits: number): void };
+  precise.setPrecision(6);
   try{
     doc.advancedAPI(pdf=>{
       if(!used.has(alias)){
@@ -96,5 +98,5 @@ export function drawVectorLogo(doc:jsPDF,logo:VectorLogo,alias:string,used:Set<s
       }
       pdf.doFormObject(alias,pdf.Matrix(size/1000,0,0,size/1000,x,y));
     });
-  }finally{ doc.setPrecision(2) }
+  }finally{ precise.setPrecision(2) }
 }
