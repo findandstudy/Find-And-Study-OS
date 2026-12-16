@@ -772,10 +772,10 @@ test("creative requests enforce maker-checker, isolate provider lanes and safely
       attempts: 2,
       failures: 0,
       result: "Generated safe caption",
-      applied: true,
+      applied: false,
       jobRefHashed: true,
-      caption: "Generated safe caption",
-      briefVersion: 2,
+      caption: "Draft copy",
+      briefVersion: 1,
     },
   );
   assert.equal(

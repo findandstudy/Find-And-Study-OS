@@ -1,3 +1,4 @@
+import { SocialPreview, type PreviewData } from "./SocialPreview";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -37,7 +38,8 @@ type AdvertisingGate = {
   reason: string | null;
 };
 
-type AdCampaign = {
+type AdCampaign = PreviewData & {
+  creative_title:string;
   id: string;
   account_id: string;
   brief_id: string;
@@ -123,6 +125,7 @@ function tone(status: string): string {
 }
 
 export default function SocialAdvertisingPanel({
+  scope,
   tr,
   canManage,
   canApprove,
@@ -130,6 +133,7 @@ export default function SocialAdvertisingPanel({
   accounts,
   briefs,
 }: {
+  scope:string;
   tr: boolean;
   canManage: boolean;
   canApprove: boolean;
@@ -186,7 +190,8 @@ export default function SocialAdvertisingPanel({
     data: AdCampaign[];
     advertisingGate: AdvertisingGate;
   }>({
-    queryKey: ["social-operations", "ad-campaigns"],
+    queryKey: ["social-operations", "ad-campaigns", scope],
+    enabled: !!scope && userId>0,
     queryFn: () => customFetch("/api/social/ad-campaigns?limit=100"),
     retry: false,
   });
@@ -386,13 +391,14 @@ export default function SocialAdvertisingPanel({
       )}
 
       {campaigns.isLoading ? (
-        <div className="h-48 animate-pulse rounded-xl bg-muted" />
+        <div role="status" className="p-6">{tr?"Kampanyalar yükleniyor…":"Loading campaigns…"}</div>
       ) : campaigns.isError ? (
         <Card>
           <CardContent className="p-5 text-sm text-destructive">
             {tr
               ? translateUi(uiLanguage, "Reklam kampanyaları yüklenemedi.")
               : translateUi(uiLanguage, "Ad campaigns could not be loaded.")}
+             <Button variant="link" onClick={()=>void campaigns.refetch()}>{tr?"Tekrar dene":"Retry"}</Button>
           </CardContent>
         </Card>
       ) : (campaigns.data?.data ?? []).length === 0 ? (
@@ -429,6 +435,8 @@ export default function SocialAdvertisingPanel({
                   </div>
                 </CardHeader>
                 <CardContent className="space-y-3 text-sm">
+                    <SocialPreview item={campaign} label={campaign.creative_title+" · "+campaign.account_name} when={campaign.starts_at} open={pendingReview} tr={tr}/>
+                    <div className="break-all text-xs">{campaign.destination_url} · {campaign.language_codes?.join(", ")} · {campaign.age_min}–{campaign.age_max}</div>
                   <div className="grid grid-cols-2 gap-2 rounded-lg bg-muted/50 p-3">
                     <div>
                       <p className="text-xs text-muted-foreground">

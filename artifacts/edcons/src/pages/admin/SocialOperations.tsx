@@ -1,3 +1,4 @@
+import { SocialPreview, type PreviewData } from "./SocialPreview";
 import { AdminPageActions, AdminPageDescription, AdminPageHeader, AdminPageTitle } from "@/components/layout/AdminPage";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import { useMemo, useState } from "react";
@@ -51,6 +52,7 @@ import {
 import SocialAdvertisingPanel from "./SocialAdvertisingPanel";
 
 type SocialContext = {
+  workerScopeReady?:boolean;
   enabled: boolean;
   mode: "off" | "read" | "manage";
   reason?: string | null;
@@ -87,7 +89,8 @@ type SocialContext = {
   organizationId?: string;
 };
 
-type SocialBrief = {
+type SocialBrief = PreviewData & {
+  version:string; objective:string; audience:string; last_comment:string|null;
   id: string;
   title: string;
   content_kind: string;
@@ -215,6 +218,7 @@ type SocialAttributionResponse = {
 };
 
 type SocialCreativeRequest = {
+  source_version:string|null;current_version:string;
   id: string;
   brief_id: string;
   brief_title: string;
@@ -255,7 +259,7 @@ type SocialCreativeResponse = {
   creativeGate: NonNullable<SocialContext["creativeGate"]>;
 };
 
-type SocialPublication = {
+type SocialPublication = PreviewData & {
   id: string;
   brief_id: string;
   account_id: string;
@@ -406,55 +410,57 @@ export default function SocialOperations() {
   });
 
   const context = useQuery<SocialContext>({
-    queryKey: ["social-operations", "context"],
+    queryKey: ["social-operations", "context",user?.id],
+    enabled:!!user?.id, gcTime:0,
     queryFn: () => customFetch("/api/social/context"),
     retry: false,
   });
-  const enabled = context.data?.enabled === true;
+  const enabled = !!user?.id && !context.isError && context.data?.enabled === true && !!context.data.tenantId && !!context.data.organizationId;
+  const scope=enabled?[user?.id,context.data?.tenantId,context.data?.organizationId].join("/"):"";
   const overview = useQuery<SocialOverview>({
-    queryKey: ["social-operations", "overview"],
+    queryKey: ["social-operations", "overview",scope],
     queryFn: () => customFetch("/api/social/overview"),
     enabled,
     retry: false,
   });
   const accounts = useQuery<{ data: SocialAccount[] }>({
-    queryKey: ["social-operations", "accounts"],
+    queryKey: ["social-operations", "accounts",scope],
     queryFn: () => customFetch("/api/social/accounts"),
     enabled,
     retry: false,
   });
   const publications = useQuery<{ data: SocialPublication[] }>({
-    queryKey: ["social-operations", "publications"],
+    queryKey: ["social-operations", "publications",scope],
     queryFn: () => customFetch("/api/social/publications?limit=100"),
     enabled,
     retry: false,
   });
   const performance = useQuery<SocialPerformanceResponse>({
-    queryKey: ["social-operations", "performance"],
+    queryKey: ["social-operations", "performance",scope],
     queryFn: () => customFetch("/api/social/performance?limit=100"),
     enabled,
     retry: false,
   });
   const attribution = useQuery<SocialAttributionResponse>({
-    queryKey: ["social-operations", "attribution"],
+    queryKey: ["social-operations", "attribution",scope],
     queryFn: () => customFetch("/api/social/attribution?limit=100"),
     enabled,
     retry: false,
   });
   const creatives = useQuery<SocialCreativeResponse>({
-    queryKey: ["social-operations", "creative-requests"],
+    queryKey: ["social-operations", "creative-requests",scope],
     queryFn: () => customFetch("/api/social/creative-requests?limit=100"),
     enabled,
     retry: false,
   });
   const creativeIntegrations = useQuery<{ data: Integration[] }>({
-    queryKey: ["social-operations", "creative-integrations"],
+    queryKey: ["social-operations", "creative-integrations",scope],
     queryFn: () => customFetch("/api/social/creative-integrations"),
     enabled,
     retry: false,
   });
   const accountIntegrations = useQuery<{ data: Integration[] }>({
-    queryKey: ["social-operations", "account-integrations"],
+    queryKey: ["social-operations", "account-integrations",scope],
     queryFn: () => customFetch("/api/social/account-integrations"),
     enabled,
     retry: false,
@@ -784,11 +790,17 @@ export default function SocialOperations() {
       }),
   });
 
+  const revise = useMutation({
+    mutationFn: ({id,...data}:{id:string;expectedVersion:string;caption?:string;alternativeId?:string;restoreVersion?:string})=>
+      customFetch("/api/social/briefs/"+id+"/revise",{method:"POST",body:JSON.stringify({...data,requestKey:requestKey("social-revision")})}),
+    onSuccess: invalidate,
+    onError:()=>{void invalidate();toast({variant:"destructive",title:tr?"Sürümü ve taslak yetkisini kontrol edin.":"Check the latest version and draft permissions."})}
+  });
   const reviewBrief = useMutation({
     mutationFn: ({
       id,
-      decision,
-    }: {
+      decision, reason,
+    }: { reason?:string;
       id: string;
       decision: "APPROVE" | "REJECT";
     }) =>
@@ -796,7 +808,7 @@ export default function SocialOperations() {
         method: "POST",
         body: JSON.stringify({
           decision,
-          requestKey: requestKey("social-review"),
+          reason, requestKey: requestKey("social-review"),
         }),
       }),
     onSuccess: invalidate,
@@ -933,7 +945,7 @@ export default function SocialOperations() {
     ).length;
     const images = briefMediaAssets.length - videos;
     if (["REEL", "VIDEO"].includes(briefForm.contentKind))
-      return videos === 1 && images === 0;
+      return briefMediaAssets.length===0 || (videos === 1 && images === 0);
     if (briefForm.contentKind === "STORY")
       return (
         briefMediaAssets.length > 0 &&
@@ -944,7 +956,11 @@ export default function SocialOperations() {
     return true;
   }, [briefForm.contentKind, briefMediaAssets]);
 
-  if (context.isLoading)
+  if (context.isError || (!context.isPending && !enabled))return <Card><CardContent role="alert" className="p-6">
+    {context.isError?(tr?"Sosyal medya kapsamı doğrulanamadı.":"Could not verify workspace access."):(tr?"Organizasyon kapsamı hazır değil.":"Organization not ready.")}
+    <Button variant="link" onClick={()=>void context.refetch()}>{tr?"Tekrar dene":"Retry"}</Button>
+  </CardContent></Card>;
+  if (context.isPending)
     return (
       <div className="space-y-4">
         <div className="h-16 animate-pulse rounded-xl bg-muted" />
@@ -979,30 +995,9 @@ export default function SocialOperations() {
         </AdminPageActions>
       </AdminPageHeader>
 
-      {!enabled && (
-        <Card className="border-amber-300 bg-amber-50/60 dark:border-amber-900 dark:bg-amber-950/30">
-          <CardContent className="flex items-start gap-3 p-5">
-            <AlertTriangle className="mt-0.5 size-5 shrink-0 text-amber-600" />
-            <div>
-              <p className="font-semibold">
-                {tr
-                  ? translateUi(uiLanguage, "Tenant kapsamı henüz bağlanmadı")
-                  : translateUi(uiLanguage, "Tenant scope is not configured")}
-              </p>
-              <p className="mt-1 text-sm text-muted-foreground">
-                {tr
-                  ? translateUi(uiLanguage, "Güvensiz tek-tenant varsayımı yapılmadı. Yerel ortamda SOCIAL_OPERATIONS_TENANT_ID ve SOCIAL_OPERATIONS_ORGANIZATION_ID açıkça tanımlanınca planlama ve onay akışları açılır.")
-                  : translateUi(uiLanguage, "No unsafe single-tenant assumption was made. Planning and approvals become available after explicitly setting SOCIAL_OPERATIONS_TENANT_ID and SOCIAL_OPERATIONS_ORGANIZATION_ID locally.")}
-              </p>
-              <Badge variant="outline" className="mt-3">
-                {context.data?.reason ??
-                  "SOCIAL_OPERATIONS_CONFIGURATION_REQUIRED"}
-              </Badge>
-            </div>
-          </CardContent>
-        </Card>
-      )}
-
+      {context.data?.workerScopeReady===false && <div role="status" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-950">
+        {tr?"Planlama açık. Otomatik işlemler için çalışan servis ile CRM kapsamı eşleşmeli.":"Planning is available. Automation requires the worker and CRM scopes to match."}</div>}
+      {overview.isError&&<Button variant="outline" onClick={()=>void overview.refetch()}>{tr?"İçerikleri yeniden yükle":"Retry loading content"}</Button>}
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
         {[
           {
@@ -1291,6 +1286,17 @@ export default function SocialOperations() {
                             {brief.locales.join(" · ")} ·{" "}
                             {date(brief.scheduled_for)}
                           </p>
+                        <p className="mt-1 text-xs">{brief.objective} · {brief.audience} · v{brief.version}</p>
+                        {brief.last_comment&&<p className="my-2 break-words text-sm text-amber-700">{brief.last_comment}</p>}
+                        <SocialPreview item={brief} label={brief.channels.join(" · ")} tr={tr} when={brief.scheduled_for} open={brief.status==="IN_REVIEW"}/>
+                        {canManage && brief.created_by_legacy_user_id===user?.id && ["DRAFT","REJECTED"].includes(brief.status)&&
+                        <form className="mt-3 space-y-2" key={brief.version} onSubmit={e=>{e.preventDefault();revise.mutate({id:brief.id,expectedVersion:brief.version,caption:String(new FormData(e.currentTarget).get("copy"))})}}>
+                          <textarea className="w-full rounded-lg border bg-background p-2 text-sm" aria-label={tr?"Yayın metni":"Caption"} name="copy" maxLength={10000} required defaultValue={brief.caption??""}/>
+                          <Button size="sm" variant="outline" disabled={revise.isPending}>{tr?"Yeni sürümü kaydet":"Save new version"}</Button>
+                          {Number(brief.version)>1&&<Button type="button" size="sm" variant="link" disabled={revise.isPending}
+                            onClick={()=>revise.mutate({id:brief.id,expectedVersion:brief.version,restoreVersion:String(Number(brief.version)-1)})}>{tr?"Önceki sürümü geri al":"Restore previous version"}</Button>}
+                        </form>}
+
                         </div>
                         <div className="flex gap-2">
                           {brief.status === "DRAFT" && (
@@ -1311,12 +1317,8 @@ export default function SocialOperations() {
                                   size="sm"
                                   variant="outline"
                                   disabled={reviewBrief.isPending}
-                                  onClick={() =>
-                                    reviewBrief.mutate({
-                                      id: brief.id,
-                                      decision: "REJECT",
-                                    })
-                                  }
+                                  onClick={async()=>{const reason=await requestText(tr?"Revizyon notu":"Revision notes");
+                                    if(reason?.trim())reviewBrief.mutate({id:brief.id,decision:"REJECT",reason:reason.trim()})}}
                                 >
                                   {tr ? translateUi(uiLanguage, "Reddet") : translateUi(uiLanguage, "Reject")}
                                 </Button>
@@ -1439,14 +1441,14 @@ export default function SocialOperations() {
                               </a>
                             </Button>
                           )}
-                          {creative.status === "GENERATED" && !creative.applied_at && (
-                            <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">
-                              {tr
-                                ? translateUi(uiLanguage, "Çıktı üretildi fakat brief üretim sırasında taslak olmadığı veya medya kuralıyla çakıştığı için otomatik eklenmedi.")
-                                : translateUi(uiLanguage, "Output was generated but not auto-applied because the brief was no longer a draft or its media contract had changed.")}
-                            </p>
-                          )}
-                          {creative.last_error_code && (
+                          {creative.status==="GENERATED"&&<div className="mt-2 flex items-center gap-2 text-xs">
+                          <span>{tr?"Kaynak":"Source"} v{creative.source_version??"—"} → v{creative.current_version}</span>
+                          {canManage&&briefs.some(b=>b.id===creative.brief_id&&b.created_by_legacy_user_id===user?.id&&["DRAFT","REJECTED"].includes(b.status))&&
+                            <Button size="sm" variant="outline" disabled={revise.isPending}
+                              onClick={()=>revise.mutate({id:creative.brief_id,expectedVersion:creative.current_version,alternativeId:creative.id})}>
+                              {creative.output_kind==="CAPTION"?(tr?"Bu metni seç":"Use this caption"):(tr?"Medyayı bu sürümle değiştir":"Replace media with this version")}</Button>}
+                        </div>}
+                        {creative.last_error_code && (
                             <p className="mt-2 text-xs text-red-600">
                               {creative.last_error_code}
                             </p>
@@ -1574,7 +1576,7 @@ export default function SocialOperations() {
                             disabled={
                               !canManage ||
                               verifyAccount.isPending ||
-                              context.data?.providerConnectionGate?.enabled !==
+                              context.data?.workerScopeReady===false || context.data?.providerConnectionGate?.enabled !==
                                 true
                             }
                             onClick={() => verifyAccount.mutate(account.id)}
@@ -1678,7 +1680,8 @@ export default function SocialOperations() {
                             {publication.attempt_count}/
                             {publication.max_attempts}
                           </p>
-                          {publication.last_error_code && (
+                          <SocialPreview item={publication} label={publication.account_name+" · "+publication.provider} tr={tr} when={publication.scheduled_for} open={publication.status==="PENDING_APPROVAL"}/>
+                        {publication.last_error_code && (
                             <p className="mt-1 text-xs text-red-600">
                               {publication.last_error_code}
                             </p>
@@ -2099,7 +2102,7 @@ export default function SocialOperations() {
         </TabsContent>
 
         <TabsContent value="advertising">
-          <SocialAdvertisingPanel
+          <SocialAdvertisingPanel key={scope} scope={scope}
             tr={tr}
             canManage={canManage}
             canApprove={canApprove}

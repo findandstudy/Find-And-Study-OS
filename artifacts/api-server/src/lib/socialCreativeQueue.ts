@@ -1,7 +1,6 @@
 import crypto from "node:crypto";
 import type { PoolClient } from "pg";
 import {
-  assertSocialCreativeOutputCompatible,
   nextSocialId,
   normalizeSocialErrorCode,
   normalizeSocialRuntimeId,
@@ -15,9 +14,7 @@ import type {
   SocialCreativeUsage,
 } from "./socialCreativeAdapter";
 import {
-  assertSocialContentMedia,
   validateSocialMediaBuffer,
-  type SocialMediaRef,
 } from "./socialMediaAssets";
 import { ObjectStorageService } from "./objectStorage";
 
@@ -376,28 +373,11 @@ export async function completeSocialCreative(
     let resultCaption: string | null = null;
     let assetId: string | null = null;
     let assetSha256: string | null = null;
-    let applied = false;
-    const brief = await client.query<{
-      content_kind: string;
-      media_refs: SocialMediaRef[];
-      status: string;
-    }>(
-      `SELECT content_kind,media_refs,status FROM social_content_briefs
-       WHERE tenant_id=$1 AND organization_id=$2 AND id=$3 FOR UPDATE`,
-      [context.tenantId, context.organizationId, locked.rows[0].brief_id],
-    );
-    if (result.output.kind === "CAPTION") {
-      resultCaption = result.output.text;
-      if (brief.rows[0]?.status === "DRAFT") {
-        await client.query(
-          `UPDATE social_content_briefs SET caption=$4,version=version+1,updated_at=now()
-           WHERE tenant_id=$1 AND organization_id=$2 AND id=$3 AND status='DRAFT'`,
-          [context.tenantId, context.organizationId, claim.briefId, resultCaption],
-        );
-        applied = true;
-      }
-    } else {
-      assetSha256 = result.output.sha256;
+    // Outputs are candidates. Only an explicit, version-checked edit may change the brief.
+      if (result.output.kind === "CAPTION") {
+        resultCaption = result.output.text;
+      } else {
+        assetSha256 = result.output.sha256;
       const inserted = await client.query<{ id: string }>(
         `WITH created AS (
            INSERT INTO social_media_assets
@@ -423,39 +403,9 @@ export async function completeSocialCreative(
       if (inserted.rowCount !== 1)
         throw new Error("SOCIAL_CREATIVE_ASSET_REGISTRATION_FAILED");
       assetId = inserted.rows[0].id;
-      if (brief.rows[0]?.status === "DRAFT") {
-        const nextRefs = [
-          ...brief.rows[0].media_refs,
-          {
-            kind: result.output.kind.toLowerCase() as "image" | "video",
-            ref: result.output.objectPath,
-          },
-        ];
-        try {
-          assertSocialCreativeOutputCompatible(
-            brief.rows[0].content_kind,
-            result.output.kind,
-          );
-          assertSocialContentMedia(brief.rows[0].content_kind, nextRefs);
-          await client.query(
-            `UPDATE social_content_briefs
-             SET media_refs=$4::jsonb,version=version+1,updated_at=now()
-             WHERE tenant_id=$1 AND organization_id=$2 AND id=$3 AND status='DRAFT'`,
-            [
-              context.tenantId,
-              context.organizationId,
-              claim.briefId,
-              JSON.stringify(nextRefs),
-            ],
-          );
-          applied = true;
-        } catch {
-          applied = false;
-        }
       }
-    }
-    await client.query(
-      `INSERT INTO social_creative_attempts
+      await client.query(
+        `INSERT INTO social_creative_attempts
          (id,tenant_id,organization_id,creative_request_id,attempt_number,worker_id,
           runtime_release_id,outcome,provider_request_hash,provider_receipt_hash,
           generated_asset_sha256,resolved_model,usage,started_at,completed_at)
@@ -479,7 +429,7 @@ export async function completeSocialCreative(
       [
         context.tenantId, context.organizationId, claim.id, workerId, leaseTokenHash,
         requestHash, receiptHash, resultCaption, assetId, result.resolvedModel,
-        JSON.stringify(result.usage), applied ? completedAt : null,
+        JSON.stringify(result.usage), null,
       ],
     );
     return "GENERATED";

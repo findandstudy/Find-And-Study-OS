@@ -218,6 +218,10 @@ router.get(
             await client.query(
               `SELECT campaign.id,campaign.account_id,campaign.brief_id,
                       account.display_name AS account_name,campaign.provider,
+        brief.caption,brief.title AS creative_title,(SELECT coalesce(jsonb_agg(jsonb_build_object('id',ma.id,'kind',ma.media_kind,'name',ma.original_file_name) ORDER BY item.pos),'[]'::jsonb)
+ FROM jsonb_array_elements(brief.media_refs) WITH ORDINALITY item(ref,pos)
+ LEFT JOIN social_media_assets ma ON ma.tenant_id=brief.tenant_id AND ma.organization_id=brief.organization_id
+ AND ma.object_path=item.ref->>'ref' AND ma.media_kind=item.ref->>'kind') AS preview_assets,
                       campaign.name,campaign.objective,campaign.destination_url,
                       campaign.country_codes,campaign.language_codes,campaign.age_min,
                       campaign.age_max,campaign.currency_code,
@@ -232,7 +236,8 @@ router.get(
                       latest.status AS latest_operation_status,
                       latest.created_by_legacy_user_id AS latest_operation_creator
                FROM social_ad_campaigns campaign
-               JOIN social_accounts account
+        JOIN social_content_briefs brief ON brief.tenant_id=campaign.tenant_id AND brief.organization_id=campaign.organization_id AND brief.id=campaign.brief_id
+        JOIN social_accounts account
                  ON account.tenant_id=campaign.tenant_id AND account.organization_id=campaign.organization_id AND account.id=campaign.account_id
                LEFT JOIN LATERAL (
                  SELECT operation.id,operation.operation_type,operation.status,

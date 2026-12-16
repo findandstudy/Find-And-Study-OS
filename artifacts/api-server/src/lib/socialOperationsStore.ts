@@ -109,7 +109,7 @@ export async function withSocialRequest<T>(req: Request, permission: SocialPermi
     throw new Error("SOCIAL_ACCESS_DENIED");
   const { lockInteractiveActor, WriteAuthorityChanged } = await import("./writeAuthority");
   const { crmRequired, tenant, organization } = await import("./crmCeiling");
-  return withSocialOperationsContext(user.id, permission === "social.view" ? "read" : "manage", async (client, context) => {
+  return retrySocialContext(true, user.id, permission === "social.view" ? "read" : "manage", async (client, context) => {
     const check = async () => {
       if (req.aborted || req.user !== user || context.legacyUserId !== user.id ||
           (crmRequired() && (context.tenantId !== tenant || context.organizationId !== organization)))
@@ -160,7 +160,13 @@ export async function requireSocialMaker(client: PoolClient, context: SocialOper
   }
 }
 
+export function socialWorkerScopeMatches(context: Pick<SocialOperationsContext, "tenantId"|"organizationId">) {
+  return context.tenantId === process.env.SOCIAL_OPERATIONS_TENANT_ID?.toLowerCase()
+    && context.organizationId === process.env.SOCIAL_OPERATIONS_ORGANIZATION_ID?.toLowerCase();
+}
+
 async function runSocialOperationsContext<T>(
+  interactive: boolean,
   legacyUserId: number,
   requiredMode: "read" | "manage",
   operation: (
@@ -175,9 +181,12 @@ async function runSocialOperationsContext<T>(
     throw new Error(state.reason ?? "SOCIAL_OPERATIONS_DISABLED");
   if (requiredMode === "manage" && state.mode !== "manage")
     throw new Error("SOCIAL_OPERATIONS_READ_ONLY");
-  const tenantId = process.env.SOCIAL_OPERATIONS_TENANT_ID!.toLowerCase();
-  const organizationId =
-    process.env.SOCIAL_OPERATIONS_ORGANIZATION_ID!.toLowerCase();
+  const { crmRequired, tenant, organization } = await import("./crmCeiling");
+  const enforced = crmRequired();
+  const tenantId = enforced ? tenant : process.env.SOCIAL_OPERATIONS_TENANT_ID!.toLowerCase();
+  const organizationId = enforced ? organization : process.env.SOCIAL_OPERATIONS_ORGANIZATION_ID!.toLowerCase();
+  if (!interactive && !socialWorkerScopeMatches({ tenantId, organizationId }))
+    throw new Error("SOCIAL_WORKER_SCOPE_MISMATCH");
   const client = await pool.connect();
   let discard = false;
   try {
@@ -269,7 +278,12 @@ function retryableTransactionError(error: unknown): boolean {
   return code === "40001" || code === "40P01";
 }
 
-export async function withSocialOperationsContext<T>(
+export function withSocialOperationsContext<T>(userId: number, mode: "read"|"manage",
+  operation: (client: PoolClient, context: SocialOperationsContext) => Promise<T>) {
+  return retrySocialContext(false, userId, mode, operation);
+}
+async function retrySocialContext<T>(
+  interactive: boolean,
   legacyUserId: number,
   requiredMode: "read" | "manage",
   operation: (
@@ -280,6 +294,7 @@ export async function withSocialOperationsContext<T>(
   for (let attempt = 1; attempt <= 3; attempt += 1) {
     try {
       return await runSocialOperationsContext(
+        interactive,
         legacyUserId,
         requiredMode,
         operation,

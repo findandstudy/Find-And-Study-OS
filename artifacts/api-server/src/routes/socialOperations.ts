@@ -18,6 +18,7 @@ import {
   nextSocialId,
   socialHash,
   socialOperationsConfiguration,
+  socialWorkerScopeMatches,
   withSocialRequest,
   requireSocialMaker,
 } from "../lib/socialOperationsStore";
@@ -397,12 +398,14 @@ router.get(
       const context = await withSocialRequest(req, "social.view",
         async (_client, value) => value,
       );
+      const workerScopeReady = socialWorkerScopeMatches(context);
       res.json({
+        workerScopeReady,
         enabled: true,
         mode: context.mode,
         tenantId: context.tenantId,
         organizationId: context.organizationId,
-        publishingEnabled: publicationGate().enabled,
+        publishingEnabled: workerScopeReady && publicationGate().enabled,
         publicationGate: publicationGate(),
         performanceGate: performanceGate(),
         creativeGate: creativeGate(),
@@ -438,7 +441,13 @@ router.get(
                 [context.tenantId, context.organizationId],
               ),
               client.query(
-                `SELECT id,title,content_kind,channels,locales,media_refs,tracking_key,status,scheduled_for,created_by_legacy_user_id,reviewed_by_legacy_user_id,created_at,updated_at FROM social_content_briefs WHERE tenant_id=$1 AND organization_id=$2 ORDER BY scheduled_for ASC NULLS LAST, created_at DESC LIMIT 100`,
+                `SELECT id,title,content_kind,channels,locales,media_refs,tracking_key,status,scheduled_for,created_by_legacy_user_id,reviewed_by_legacy_user_id,created_at,updated_at, version::text,caption,objective,audience,campaign_key,
+  (SELECT reason FROM social_content_reviews r WHERE r.tenant_id=brief.tenant_id AND r.organization_id=brief.organization_id AND r.brief_id=brief.id ORDER BY r.brief_version DESC LIMIT 1) AS last_comment,
+  (SELECT coalesce(jsonb_agg(jsonb_build_object('id',ma.id,'kind',ma.media_kind,'name',ma.original_file_name) ORDER BY item.pos),'[]'::jsonb)
+ FROM jsonb_array_elements(brief.media_refs) WITH ORDINALITY item(ref,pos)
+ LEFT JOIN social_media_assets ma ON ma.tenant_id=brief.tenant_id AND ma.organization_id=brief.organization_id
+ AND ma.object_path=item.ref->>'ref' AND ma.media_kind=item.ref->>'kind') AS preview_assets
+  FROM social_content_briefs brief WHERE tenant_id=$1 AND organization_id=$2 ORDER BY scheduled_for ASC NULLS LAST, created_at DESC LIMIT 100`,
                 [context.tenantId, context.organizationId],
               ),
               client.query<{
@@ -602,7 +611,7 @@ router.get(
                       request.aspect_ratio,request.duration_seconds,request.status,
                       request.max_cost_minor,request.currency_code,
                       request.attempt_count,request.failure_count,request.max_attempts,
-                      request.next_attempt_at,request.result_caption,
+                      request.next_attempt_at,request.result_caption,request.source_version::text,brief.version::text AS current_version,
                       request.generated_asset_id,asset.object_path AS generated_asset_path,
                       asset.media_kind AS generated_asset_kind,request.resolved_model,
                       request.usage,request.applied_at,request.last_error_code,
@@ -655,9 +664,9 @@ router.post(
           const brief = await client.query<{
             content_kind: string;
             status: string;
-            locales: string[];
+            locales: string[]; version: string;
           }>(
-            `SELECT content_kind,status,locales FROM social_content_briefs
+            `SELECT content_kind,status,locales,version FROM social_content_briefs
              WHERE tenant_id=$1 AND organization_id=$2 AND id=$3 FOR UPDATE`,
             [context.tenantId, context.organizationId, body.data.briefId],
           );
@@ -689,9 +698,9 @@ router.post(
                  (id,tenant_id,organization_id,brief_id,output_kind,provider,
                   integration_key,model,locale,prompt,negative_prompt,aspect_ratio,
                   duration_seconds,max_cost_minor,currency_code,status,request_key,max_attempts,
-                  created_by_legacy_user_id)
-               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,
-                       'PENDING_APPROVAL',$16,$17,$18)
+                  created_by_legacy_user_id,source_version)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,
+                'PENDING_APPROVAL',$16,$17,$18,$19)
                RETURNING id,brief_id,output_kind,provider,integration_key,model,
                          locale,prompt,negative_prompt,aspect_ratio,duration_seconds,
                          max_cost_minor,currency_code,
@@ -715,7 +724,7 @@ router.post(
                 body.data.currencyCode,
                 body.data.requestKey,
                 body.data.maxAttempts,
-                context.legacyUserId,
+                context.legacyUserId, brief.rows[0].version,
               ],
             )
           ).rows[0];
@@ -1069,6 +1078,7 @@ router.post(
     try {
       const source = await withSocialRequest(req, "social.manage",
         async (client, context) => {
+            if (!socialWorkerScopeMatches(context)) throw new Error("SOCIAL_WORKER_SCOPE_CONFLICT");
           const replay = await findSocialOperationReplay(
             client,
             context,
@@ -1668,7 +1678,8 @@ router.post(
             const asset = assetById.get(assetId)!;
             return { kind: asset.media_kind, ref: asset.object_path };
           });
-          assertSocialContentMedia(parsed.data.contentKind, mediaRefs);
+          if(mediaRefs.length || !["VIDEO","REEL"].includes(parsed.data.contentKind))
+            assertSocialContentMedia(parsed.data.contentKind, mediaRefs);
           const id = nextSocialId();
           const trackingKey = socialTrackingKey(id);
           const created = (
@@ -1941,7 +1952,10 @@ router.get(
                       intent.status,intent.attempt_count,intent.max_attempts,intent.next_attempt_at,
                       intent.last_error_code,intent.published_at,intent.created_by_legacy_user_id,
                       intent.approved_by_legacy_user_id,intent.created_at,intent.updated_at,
-                      brief.title,brief.content_kind,account.provider,account.display_name AS account_name
+                      brief.title,brief.content_kind,brief.caption,brief.campaign_key,(SELECT coalesce(jsonb_agg(jsonb_build_object('id',ma.id,'kind',ma.media_kind,'name',ma.original_file_name) ORDER BY item.pos),'[]'::jsonb)
+ FROM jsonb_array_elements(brief.media_refs) WITH ORDINALITY item(ref,pos)
+ LEFT JOIN social_media_assets ma ON ma.tenant_id=brief.tenant_id AND ma.organization_id=brief.organization_id
+ AND ma.object_path=item.ref->>'ref' AND ma.media_kind=item.ref->>'kind') AS preview_assets,account.provider,account.display_name AS account_name
                FROM social_publication_intents intent
                JOIN social_content_briefs brief ON brief.tenant_id=intent.tenant_id AND brief.organization_id=intent.organization_id AND brief.id=intent.brief_id
                JOIN social_accounts account ON account.tenant_id=intent.tenant_id AND account.organization_id=intent.organization_id AND account.id=intent.account_id
@@ -2484,4 +2498,57 @@ router.post(
   },
 );
 
+const editBriefSchema = z.object({
+  expectedVersion: z.string().regex(/^[1-9][0-9]{0,17}$/),
+  caption: z.string().trim().min(1).max(10000).optional(),
+  alternativeId: uuidSchema.optional(),
+  restoreVersion: z.string().regex(/^[1-9][0-9]{0,17}$/).optional(),
+  requestKey: requestKeySchema,
+}).strict().refine(v=>[v.caption,v.alternativeId,v.restoreVersion].filter(Boolean).length===1);
+
+router.post("/social/briefs/:id/revise", requireAuth, requirePermission("social.manage"), async (req,res)=>{
+  const id=uuidSchema.safeParse(req.params.id), body=editBriefSchema.safeParse(req.body);
+  if(!id.success || !body.success){ res.status(400).json({error:"SOCIAL_REVISION_INVALID"}); return; }
+  const edit=body.data, payload={...edit,briefId:id.data};
+  try {
+    const result=await withSocialRequest(req,"social.manage",async(client,ctx)=>{
+      const replay=await findSocialOperationReplay(client,ctx,edit.requestKey,"REVISE_SOCIAL_BRIEF",payload);
+      if(replay)return replay;
+      const key=[ctx.tenantId,ctx.organizationId,id.data];
+      const brief=(await client.query(`SELECT content_kind,caption,media_refs FROM social_content_briefs
+        WHERE tenant_id=$1 AND organization_id=$2 AND id=$3 AND created_by_legacy_user_id=$4
+        AND status IN ('DRAFT','REJECTED') AND version=$5 FOR UPDATE`,[...key,ctx.legacyUserId,edit.expectedVersion])).rows[0];
+      if(!brief)throw new Error("SOCIAL_REVISION_CONFLICT");
+      let caption=edit.caption??brief.caption, refs=brief.media_refs;
+      if(edit.restoreVersion){
+        const prior=(await client.query(`SELECT item FROM social_content_briefs b CROSS JOIN LATERAL jsonb_array_elements(b.previous_versions) item
+          WHERE b.tenant_id=$1 AND b.organization_id=$2 AND b.id=$3 AND item->>'version'=$4`,[...key,edit.restoreVersion])).rows[0]?.item;
+        if(!prior) throw new Error("SOCIAL_REVISION_NOT_FOUND");
+        caption=prior.caption;refs=prior.media;
+      }
+      if(edit.alternativeId){
+        const option=(await client.query(`SELECT c.output_kind,c.result_caption,a.media_kind,a.object_path FROM social_creative_requests c
+          LEFT JOIN social_media_assets a ON a.tenant_id=c.tenant_id AND a.organization_id=c.organization_id AND a.id=c.generated_asset_id
+          WHERE c.tenant_id=$1 AND c.organization_id=$2 AND c.brief_id=$3 AND c.id=$4 AND c.status='GENERATED'`,
+          [...key,edit.alternativeId])).rows[0];
+        if(!option)throw new Error("SOCIAL_ALTERNATIVE_NOT_FOUND");
+        assertSocialCreativeOutputCompatible(brief.content_kind,option.output_kind);
+        if(option.output_kind==="CAPTION" && option.result_caption?.trim() && option.result_caption.length<=10000) caption=option.result_caption;
+        else if(option.object_path && option.media_kind.toUpperCase()===option.output_kind) refs=[{kind:option.media_kind,ref:option.object_path}];
+        else throw new Error("SOCIAL_ALTERNATIVE_CONFLICT");
+        await client.query(`UPDATE social_creative_requests SET applied_at=now() WHERE tenant_id=$1 AND organization_id=$2 AND brief_id=$3 AND id=$4`,[...key,edit.alternativeId]);
+      }
+      if(refs.length)assertSocialContentMedia(brief.content_kind,refs);
+      const changed=await client.query(`UPDATE social_content_briefs SET caption=$4,media_refs=$5::jsonb,status='DRAFT',
+        reviewed_by_legacy_user_id=NULL,reviewed_at=NULL,version=version+1,updated_at=now()
+        WHERE tenant_id=$1 AND organization_id=$2 AND id=$3 AND version=$6 RETURNING id,version`,
+        [...key,caption,JSON.stringify(refs),edit.expectedVersion]);
+      if(changed.rowCount!==1) throw new Error("SOCIAL_REVISION_CONFLICT");
+      await appendSocialOperationReceipt(client,ctx,{operation:"REVISE_SOCIAL_BRIEF",entityType:"social_content_brief",
+        entityId:id.data,requestKey:edit.requestKey,payload,result:changed.rows[0]});
+      return changed.rows[0];
+    });
+    res.json(result);
+  }catch(error){sendFailure(res,error)}
+});
 export default router;

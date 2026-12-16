@@ -1294,7 +1294,7 @@
     },
     {
       "path": "artifacts/api-server/src/lib/socialCreativeQueue.ts",
-      "reviewSha256": "33ad49db367e43d8d2bdaa32fba2bbfe17e0e9d3757e169cc446fcca2b5530d5",
+      "reviewSha256": "3e25f21fd24d791225959844693a6aec021f56ae4a7d315f7d637a00fe57ad5f",
       "ownership": "external_integration",
       "enforcement": "receipt_guarded",
       "risk": "critical",
@@ -1304,7 +1304,7 @@
     },
     {
       "path": "artifacts/api-server/src/lib/socialOperationsStore.ts",
-      "reviewSha256": "02254fe09d147819cbcb9ec55471280843587a780545769599946ea97c25f0d4",
+      "reviewSha256": "fe86fabe2321539241d954fa1174dbe2bd6091410ed12df85f7f67c387b55257",
       "ownership": "tenant_owned",
       "enforcement": "db_enforced",
       "risk": "high",
@@ -2209,7 +2209,7 @@
       "owner": "Growth & Social",
       "externalPilot": "quarantine",
       "note": "Six handlers bind the current direct actor and permission at transaction boundaries. Approval revalidates the independent maker. Isolated staging advertising tests cover tenant RLS, separate spend approval, budget and provider guards, append-only evidence. No live spend.",
-      "reviewSha256": "84dea8515e7233e3e2c423c6e04583b2b983d0645b51cb4f5275deda3d927240"
+      "reviewSha256": "dbc321d3fb1720777df42bc90b58d54e7d44a42d49ad52dc69b90736c98403c8"
     },
     {
       "path": "artifacts/api-server/src/routes/socialOperations.ts",
@@ -2219,7 +2219,7 @@
       "owner": "Growth & Social",
       "externalPilot": "quarantine",
       "note": "Interactive transactions check the live direct user, scope and grant before and after work. Approval rechecks a distinct active creator. Media ownership, receipt replay and provider separation tested using isolated staging DB. No live provider enabled.",
-      "reviewSha256": "8e5252ee7b7749f82a309b14ead5f32eb6ce36ed8a7ca6373144ba593e628659"
+      "reviewSha256": "60329b380c72da82d84ca3a7c662efe3518f52aacf517b43b35b85ac131f3549"
     },
     {
       "path": "artifacts/api-server/src/routes/staffCards.ts",

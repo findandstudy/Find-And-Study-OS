@@ -8,10 +8,10 @@
     "defaultEnforcement": "legacy_quarantine"
   },
   "totals": {
-    "routeRegistrations": 1138,
-    "requireAuth": 868,
+    "routeRegistrations": 1139,
+    "requireAuth": 869,
     "requireRole": 551,
-    "requirePermission": 194,
+    "requirePermission": 195,
     "requireScope": 0,
     "directRoleChecks": 69,
     "authOnlyRouteCandidates": 151,
@@ -1145,7 +1145,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/socialAdvertising.ts",
-      "sha256": "84dea8515e7233e3e2c423c6e04583b2b983d0645b51cb4f5275deda3d927240",
+      "sha256": "dbc321d3fb1720777df42bc90b58d54e7d44a42d49ad52dc69b90736c98403c8",
       "routeRegistrations": 6,
       "requireAuth": 7,
       "requireRole": 0,
@@ -1160,11 +1160,11 @@
     },
     {
       "path": "artifacts/api-server/src/routes/socialOperations.ts",
-      "sha256": "8e5252ee7b7749f82a309b14ead5f32eb6ce36ed8a7ca6373144ba593e628659",
-      "routeRegistrations": 25,
-      "requireAuth": 26,
+      "sha256": "60329b380c72da82d84ca3a7c662efe3518f52aacf517b43b35b85ac131f3549",
+      "routeRegistrations": 26,
+      "requireAuth": 27,
       "requireRole": 0,
-      "requirePermission": 25,
+      "requirePermission": 26,
       "requireScope": 0,
       "directRoleChecks": 0,
       "authOnlyRouteCandidates": 0,
