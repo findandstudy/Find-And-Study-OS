@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import type { Request, Response } from "express";
 import { test } from "node:test";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import {
@@ -31,6 +33,8 @@ test("pool events only expose fixed counters, trace and route group", async () =
     assert.deepEqual(rows[1], { event: "db.read_retry", attempt: 1, traceId: id, area: "webinars" });
     assert.equal(rows[2].component, "csrf");
     assert.equal(rows[2].area, undefined);
+    runWithOperationalTrace(() => console.warn("db.pool_pressure", data), "/assets/" + privateText);
+    assert.equal(rows[3].area, "assets");
     assert.equal(JSON.stringify(rows).includes("SECRET"), false);
   });
 });
@@ -47,6 +51,40 @@ test("disposable pg-pool distinguishes idle handoff, real exhaustion and retries
   process.env.DB_RETRY_BASE_MS = "1";
   const { pool, runWithDbRequestMetrics, getDbRequestMetricsSnapshot } = await import("@workspace/db");
   t.after(() => pool.end());
+  await t.test("only public hashed bundle reads avoid session queries and never set a user", async () => {
+    const { authMiddleware } = await import("../src/middlewares/authMiddleware");
+    const sid = randomBytes(32).toString("hex");
+    const check = (method: string, path: string, authorization?: string) => runWithDbRequestMetrics(async () => {
+      const req = { method, path, headers: { authorization }, cookies: { sid } } as unknown as Request;
+      let status = 0;
+      let cleared = false;
+      const res = {
+        clearCookie() { cleared = true; },
+        status(value: number) { status = value; return this; },
+        json() {},
+      } as unknown as Response;
+      await authMiddleware(req, res, () => { status = 204; });
+      assert.equal(req.isAuthenticated(), false);
+      assert.equal(req.user, undefined);
+      return { status, cleared, queries: getDbRequestMetricsSnapshot()!.queryCount };
+    });
+    const bundle = "/assets/CourseFinder-CBpK8WTS.js";
+    const reads = await Promise.all(Array.from({ length: 36 }, (_, i) =>
+      i % 2 ? check("HEAD", bundle) : check("GET", "/assets/index-Dn_x6-2b.css")));
+    for (const result of reads) assert.deepEqual(result, { status: 204, cleared: false, queries: 0 });
+    for (const [method, path] of [
+      ["POST", bundle], ["GET", "/api" + bundle], ["GET", "/api/documents/1"],
+      ["GET", "/assets/portrait-CBpK8WTS.jpg"], ["GET", "/assets/script.js"],
+      ["GET", "/assets/nested/index-Dn_x6-2b.css"], ["GET", "/assets/%2Findex-Dn_x6-2b.css"],
+      ["GET", "/admin/agent-team-preview"], ["GET", "/api/auth/me"],
+    ] as const) {
+      const result = await check(method, path);
+      assert.ok(result.queries > 0 && result.cleared, method + " " + path);
+    }
+    const invalid = await check("GET", bundle, "Bearer fas_live_" + randomBytes(32).toString("hex"));
+    assert.equal(invalid.status, 401);
+    assert.ok(invalid.queries > 0 && !invalid.cleared);
+  });
   const warm = await Promise.all(Array.from({ length: max }, () => pool.connect()));
   warm.forEach(client => client.release());
   await capture(async rows => {

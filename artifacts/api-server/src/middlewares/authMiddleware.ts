@@ -172,6 +172,16 @@ export async function authMiddleware(
     return;
   }
 
+  // These top-level Vite bundles are already public, immutable and identical
+  // for every session. Avoid a session/role lookup for every parallel import.
+  // The existing static handler still owns file resolution and missing-file 404s.
+  if (req.headers.authorization === undefined &&
+      (req.method === "GET" || req.method === "HEAD") &&
+      /^\/assets\/[A-Za-z0-9_-][A-Za-z0-9._-]{0,220}-[A-Za-z0-9_-]{8}\.(?:js|css)$/.test(req.path)) {
+    next();
+    return;
+  }
+
   // Profile photos use the same revocable session and scope as other private files.
   const sid = getSessionId(req);
   if (!sid) {
