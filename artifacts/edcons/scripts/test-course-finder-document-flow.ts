@@ -1,8 +1,35 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFile } from "node:fs/promises";
+import { SUPPORTED_LANGUAGES } from "@workspace/i18n";
+import { applicationDocumentLabel } from "../src/lib/applicationDocumentLabel";
 
 const courseFinderPath = new URL("../src/pages/staff/CourseFinder.tsx", import.meta.url);
+
+test("new application uses translated library and upload titles across all portal languages", async () => {
+  for (const lang of SUPPORTED_LANGUAGES) {
+    const locale = JSON.parse(await readFile(new URL(`../src/lib/i18n/translations/${lang}.json`, import.meta.url), "utf8"));
+    const t = (key: string) => {
+      const [group, name] = key.split(".");
+      return locale[group]?.[name] || key;
+    };
+    for (const type of ["diploma_certificate", "diploma_transcript", "passport", "photo", "cv", "other_certificates_documents", "bachelors_transcript_all_semesters", "hs_diploma"]) {
+      const label = applicationDocumentLabel(t, type, "Untranslated catalogue name", `apply.docLabel_${type}`);
+      assert.ok(label && !/^(apply\.|docTypes\.|programDocTypes\.|Untranslated)/.test(label), `${lang} · ${type} · ${label}`);
+    }
+    if (lang === "en" || lang === "tr") {
+      assert.equal(applicationDocumentLabel(t, "diploma_transcript"), lang === "en" ? "Diploma Transcript" : "Diploma Transkripti");
+      assert.equal(applicationDocumentLabel(t, "other", undefined, "docTypes.other_certificates_documents"), locale.docTypes.other_certificates_documents);
+    }
+  }
+});
+
+test("custom requirements use the catalogue display name or a readable title without exposing lookup keys", () => {
+  const missing = (key: string) => key;
+  assert.equal(applicationDocumentLabel(missing, "sample_evidence", "Proof of placement"), "Proof of placement");
+  assert.equal(applicationDocumentLabel(missing, "sample_evidence", "apply.docLabel_sample_evidence"), "Sample Evidence");
+  assert.equal(applicationDocumentLabel(missing, "custom-letter"), "Custom Letter");
+});
 
 test("signed-in students enter documents directly and cannot enter new-student registration", async () => {
   const source = await readFile(courseFinderPath, "utf8");

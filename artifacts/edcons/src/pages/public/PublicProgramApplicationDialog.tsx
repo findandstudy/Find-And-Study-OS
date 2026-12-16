@@ -5,6 +5,8 @@ import { GpaInput } from "@/components/GpaInput";
 import { applicationAnalysisDocuments, applicationDocumentFields, type ApplicationDocumentResponse } from "@/lib/applicationDocumentReview";
 import { ExamScoreInput } from "@/components/ExamScoreInput";
 import { StudentDocumentIntake } from "@/components/StudentDocumentIntake";
+import { applicationDocumentLabel } from "@/lib/applicationDocumentLabel";
+import "./applicationDocuments.css";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import { lazy, Suspense, useState, useEffect, useRef, useMemo } from "react";
 import { useProgramDocRequirements, useResolveDocMeta } from "@/lib/programDocTypes";
@@ -13,7 +15,6 @@ import { useLocation } from "wouter";
 import { useI18n } from "@/hooks/use-i18n";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
@@ -21,7 +22,6 @@ import { customFetch } from "@workspace/api-client-react";
 import { findEquivalentDoc, getDocEquivalenceGroup } from "@workspace/doc-equivalence";
 import { useAuth } from "@/hooks/use-auth";
 import {
-  APPLICATION_DOCUMENT_HELP_TEXT,
   sanitizeFileName,
   validateApplicationDocumentFileObj as validateFile,
 } from "@/lib/fileUploadValidation";
@@ -30,7 +30,7 @@ import { PhoneCodePicker } from "@/components/ui/phone-code-picker";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import {
   GraduationCap, Users, ChevronRight, X, CheckCircle2, Loader2, Sparkles,
-  AlertTriangle, FileText, Camera,
+  AlertTriangle, FileText, Camera, Upload,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { MAX_DOCUMENT_PARTS, isSingleImageDocumentType, mergeDocumentParts } from "@/lib/documentPartMerge";
@@ -54,6 +54,10 @@ const BASE_URL = import.meta.env.BASE_URL?.replace(/\/$/, '') || '';
 type DocKey = string;
 
 interface DocType { key: DocKey; labelKey: string; icon: string; accept: string; required: boolean; subtitleKey?: string; label?: string }
+
+function displayLabel(t: (key: string) => string, doc: DocType) {
+  return applicationDocumentLabel(t, doc.key, doc.label, doc.labelKey);
+}
 
 const DEGREE_DOC_MAP: Record<string, DocType[]> = {
   associate: [
@@ -177,6 +181,7 @@ export function DropZone({ docType, uploaded, onUpload, onRemove, applicationSes
   const [scannerOpen, setScannerOpen] = useState(false);
   const [merging, setMerging] = useState(false);
   const { toast } = useToast();
+  const title = displayLabel(t, docType);
 
   async function handleFiles(files: File[]) {
     if (merging || files.length === 0) return;
@@ -242,13 +247,13 @@ export function DropZone({ docType, uploaded, onUpload, onRemove, applicationSes
   if (uploaded) {
     return (
       <div className="relative flex flex-col items-center gap-1.5 p-3 border-2 border-green-300 bg-green-50 dark:bg-green-950/30 rounded-2xl text-center min-h-[110px] justify-center">
-        <button type="button" aria-label={t("common.remove")+" "+(docType.label ?? t(docType.labelKey))} disabled={merging} onClick={onRemove} className="absolute top-2 right-2 w-5 h-5 bg-destructive/10 hover:bg-destructive/20 text-destructive rounded-full flex items-center justify-center">
+        <button type="button" aria-label={t("common.remove")+" "+title} disabled={merging} onClick={onRemove} className="absolute top-2 right-2 w-5 h-5 bg-destructive/10 hover:bg-destructive/20 text-destructive rounded-full flex items-center justify-center">
           <X className="w-3 h-3" />
         </button>
         <CheckCircle2 className="w-5 h-5 text-green-500" />
         <p className="text-xs font-semibold text-foreground truncate max-w-[90px]">{uploaded.file.name}</p>
         {(uploaded.partCount || 1) > 1 && <p className="text-[10px] font-medium text-green-700">{uploaded.partCount} {translateUi(uiLanguage, "parts combined")}</p>}
-        <span className="text-xs bg-primary/10 text-primary px-2 py-0.5 rounded-full font-medium">{docType.label ?? t(docType.labelKey)}</span>
+        <span className="text-xs bg-primary/10 text-primary px-2 py-0.5 rounded-full font-medium">{title}</span>
         {!isSingleImageDocumentType(docType.key) && (
           <div className="flex items-center gap-2">
             <button type="button" disabled={merging} onClick={() => inputRef.current?.click()} className="text-[10px] font-semibold text-primary hover:underline disabled:opacity-50">
@@ -277,7 +282,7 @@ export function DropZone({ docType, uploaded, onUpload, onRemove, applicationSes
       onDrop={(e) => { e.preventDefault(); setDragging(false); void handleFiles(Array.from(e.dataTransfer.files)); }}
     >
       <span className="text-2xl">{docType.icon}</span>
-      <button type="button" disabled={merging} className="text-xs font-semibold text-foreground whitespace-normal break-words max-w-full hover:underline">{docType.label ?? t(docType.labelKey)}</button>
+      <button type="button" disabled={merging} className="text-xs font-semibold text-foreground whitespace-normal break-words max-w-full hover:underline">{title}</button>
       {docType.subtitleKey && <span className="text-[10px] text-muted-foreground">{t(docType.subtitleKey)}</span>}
       {docType.required
         ? <span className="text-[10px] bg-rose-100 text-rose-600 px-1.5 py-0.5 rounded-full font-semibold dark:bg-rose-900/40 dark:text-rose-300">{t("apply.required")}</span>
@@ -329,15 +334,15 @@ const EMPTY_FORM = {
 
 function StepIndicator({ current, steps }: { current: number; steps: string[] }) {
   return (
-    <div className="flex items-center justify-center gap-2 mb-2">
+    <div className="application-steps flex items-center justify-center gap-2 mb-2">
       {steps.map((label, i) => (
         <div key={i} className="flex items-center gap-2">
-          <div className={`flex items-center gap-1.5 ${i <= current ? "text-primary" : "text-muted-foreground/50"}`}>
+          <div aria-current={i === current ? "step" : undefined} className={`flex items-center gap-1.5 ${i <= current ? "text-primary" : "text-muted-foreground"}`}>
             <div className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold border-2 transition-all
               ${i < current ? "bg-primary text-white border-primary" : i === current ? "border-primary text-primary bg-primary/10" : "border-muted-foreground/30 text-muted-foreground/50"}`}>
               {i < current ? <CheckCircle2 className="w-4 h-4" /> : i + 1}
             </div>
-            <span className="text-xs font-medium hidden sm:inline">{label}</span>
+            <span className="text-xs font-medium sr-only sm:not-sr-only">{label}</span>
           </div>
           {i < steps.length - 1 && (
             <div className={`w-8 h-0.5 rounded-full transition-all ${i < current ? "bg-primary" : "bg-muted-foreground/20"}`} />
@@ -394,7 +399,6 @@ export default function PublicProgramApplicationDialog({ open, onClose, program,
   const [emailError, setEmailError] = useState<string | null>(null);
   const [allCountries, setAllCountries] = useState<Array<{ id: number; name: string; code?: string; flagEmoji?: string | null }>>([]);
   const [existingDocs, setExistingDocs] = useState<ExistingDocInfo[]>([]);
-  const [replacedTypes, setReplacedTypes] = useState<Set<string>>(new Set());
   const [profileLoaded, setProfileLoaded] = useState(false);
   const [profileVersion, setProfileVersion] = useState<string | null | undefined>(undefined);
   const [studentIntakeType,setStudentIntakeType]=useState<string|null>(null);
@@ -473,7 +477,6 @@ export default function PublicProgramApplicationDialog({ open, onClose, program,
           });
         }
         setExistingDocs(all);
-        setReplacedTypes(new Set());
         setProfileLoaded(true);
       } catch (e) {
         console.error("[ApplyDialog] Failed to load student profile/docs:", e);
@@ -521,7 +524,7 @@ export default function PublicProgramApplicationDialog({ open, onClose, program,
   const requiredDocs = docTypes.filter(d => d.required);
   const reusableForProgram: Record<string, ExistingDocInfo> = {};
   for (const dt of docTypes) {
-    if (replacedTypes.has(dt.key) || docs[dt.key]) continue;
+    if (docs[dt.key]) continue;
     const ex = findEquivalentDoc(dt.key, existingDocs, (a, b) =>
       new Date(a.createdAt).getTime() >= new Date(b.createdAt).getTime() ? a : b,
     );
@@ -532,6 +535,8 @@ export default function PublicProgramApplicationDialog({ open, onClose, program,
   const uploadedCount = newUploadsCount + reusedCount;
   const totalCount = uploadDocTypes.length;
   const missingRequired = requiredDocs.filter(d => !docs[d.key] && !reusableForProgram[d.key]);
+  const missingLabels = missingRequired.map(doc => displayLabel(t, doc)).join(", ");
+  const intakeDoc = uploadDocTypes.find(doc => doc.key === studentIntakeType);
   const allRequiredOnFile =
     isLoggedInStudent &&
     profileLoaded &&
@@ -559,7 +564,6 @@ export default function PublicProgramApplicationDialog({ open, onClose, program,
     setCreatingLead(false);
     setEmailError(null);
     setExistingDocs([]);
-    setReplacedTypes(new Set());
     setProfileLoaded(false);
     setProfileVersion(undefined);
     onClose();
@@ -729,7 +733,7 @@ export default function PublicProgramApplicationDialog({ open, onClose, program,
       return;
     }
     if (missingRequired.length > 0) {
-      toast({ title: t("apply.uploadRequired", { docs: missingRequired.map(d => t(d.labelKey)).join(", ") }), variant: "destructive" });
+      toast({ title: t("apply.uploadRequired", { docs: missingLabels }), variant: "destructive" });
       return;
     }
     setAiError(null);
@@ -766,7 +770,7 @@ export default function PublicProgramApplicationDialog({ open, onClose, program,
         if (!isLoggedInStudent) throw new Error('Authentication required');
         if (!profileLoaded || profileVersion === undefined) throw new Error('Reload the student profile before applying');
         if (missingRequired.length) {
-          toast({ title: t('apply.missingRequired', { docs: missingRequired.map(d => d.label || t(d.labelKey)).join(', ') }), variant: 'destructive' });
+          toast({ title: t("apply.missingRequired", { docs: missingLabels }), variant: "destructive" });
           return;
         }
         const outcome = await submitOwnProgramApplication({
@@ -862,12 +866,10 @@ export default function PublicProgramApplicationDialog({ open, onClose, program,
 
   const hasPassportDoc =
     Object.values(docs).some(d => d.key === "passport") ||
-    Object.values(reusableForProgram).some(r => r.type === "passport") ||
-    existingDocs.some(d => d.type === "passport" && !replacedTypes.has("passport"));
+    existingDocs.some(d => d.type === "passport");
   const hasDiplomaDoc =
     Object.values(docs).some(d => d.key === "hs_diploma" || d.key === "hs_transcript") ||
-    Object.values(reusableForProgram).some(r => r.type === "hs_diploma" || r.type === "hs_transcript") ||
-    existingDocs.some(d => (d.type === "hs_diploma" || d.type === "hs_transcript") && !replacedTypes.has(d.type));
+    existingDocs.some(d => d.type === "hs_diploma" || d.type === "hs_transcript");
 
   const needsReview = (key: string): boolean => {
     const val = (form as any)[key];
@@ -891,11 +893,11 @@ export default function PublicProgramApplicationDialog({ open, onClose, program,
 
   return (
     <Dialog open={open} onOpenChange={(v) => { if (!v) reset(); }}>
-      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2 text-lg">
-            <GraduationCap className="w-5 h-5 text-primary" />
-            {t("apply.title", { name: program.name })}
+      <DialogContent className="application-dialog max-w-2xl max-h-[90vh] overflow-y-auto" closeLabel={t("common.close")}>
+        <DialogHeader className="text-start sm:text-start pe-7">
+          <DialogTitle className="flex items-start gap-2 text-lg">
+            <GraduationCap className="w-5 h-5 shrink-0 mt-1 text-primary" aria-hidden="true" />
+            <span>{t("apply.title", { name: program.name })}</span>
           </DialogTitle>
           <p className="text-sm text-muted-foreground">{program.universityName}</p>
         </DialogHeader>
@@ -991,7 +993,7 @@ export default function PublicProgramApplicationDialog({ open, onClose, program,
         )}
 
         {step === "documents" && (
-          <div className="space-y-5">
+          <div className="space-y-4">
             {aiError && <p role="alert" className="rounded-xl border border-destructive/30 p-3 text-sm text-destructive">{aiError}</p>}
             <div className="bg-primary/5 rounded-xl p-4 border border-primary/20">
               <div className="flex items-center gap-2 mb-2">
@@ -1003,14 +1005,12 @@ export default function PublicProgramApplicationDialog({ open, onClose, program,
               </p>
             </div>
 
-            <div className="flex items-center justify-between">
-              <h3 className="font-semibold text-sm text-foreground">{t(requiredDocs.length ? "apply.requiredDocuments" : "account.uploadDocument")}</h3>
-              <span className="text-xs text-muted-foreground">{t("apply.uploaded", { count: uploadedCount, total: totalCount })}</span>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 dark:border-amber-900/60 dark:bg-amber-950/20">
-              <p className="text-[11px] text-amber-900 dark:text-amber-200">{APPLICATION_DOCUMENT_HELP_TEXT}</p>
-              <Badge variant="outline" className="border-amber-500 bg-background text-[10px] font-bold text-amber-800 dark:text-amber-200">{translateUi(uiLanguage, "MAX 5 MB / FILE")}</Badge>
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-semibold text-sm text-foreground">{t("apply.stepDocuments")}</h3>
+                {totalCount > 0 && <span role="status" className="text-xs text-muted-foreground">{t("apply.uploaded", { count: uploadedCount, total: totalCount })}</span>}
+              </div>
+              <p className="text-xs text-muted-foreground">{translateUi(uiLanguage, "PDF, JPG, JPEG, PNG — max 5 MB")}</p>
             </div>
             {programReqsError && (
               <div className="bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 rounded-xl p-3 text-xs text-rose-700 dark:text-rose-300"> {translateUi(uiLanguage, "Document requirements could not be verified. Please retry.")} </div>
@@ -1023,31 +1023,40 @@ export default function PublicProgramApplicationDialog({ open, onClose, program,
             )}
 
             {isLoggedInStudent&&<>
-              <StudentDocumentIntake open={studentIntakeType!==null} initialType={studentIntakeType||"other"} onClose={()=>setStudentIntakeType(null)} onSaved={ids=>{setStudentIntakeDocumentIds(old=>[...new Set([...old,...ids])]);setStudentIntakeRevision(v=>v+1);}}/>
+              <StudentDocumentIntake open={studentIntakeType!==null} initialType={studentIntakeType||"other"} initialLabel={intakeDoc && displayLabel(t, intakeDoc)} onClose={()=>setStudentIntakeType(null)} onSaved={ids=>{setStudentIntakeDocumentIds(old=>[...new Set([...old,...ids])]);setStudentIntakeRevision(v=>v+1);}}/>
               {uploadDocTypes.length===0&&<Button variant="outline" onClick={()=>setStudentIntakeType("other")}>{t("studentIntake.title")}</Button>}
             </>}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className={isLoggedInStudent ? "application-documents grid gap-3" : "grid grid-cols-2 sm:grid-cols-4 gap-3"}>
               {uploadDocTypes.map((dt) => {
-                const reused = reusableForProgram[dt.key];
-                if (reused) {
+                if (isLoggedInStudent) {
+                  const reused = reusableForProgram[dt.key];
+                  const title = displayLabel(t, dt);
+                  const action = t(reused ? "apply.replace" : "account.uploadBtn");
                   return (
-                    <div key={dt.key} className="relative flex flex-col items-center gap-1.5 p-3 border-2 border-emerald-300 bg-emerald-50 dark:bg-emerald-950/30 rounded-2xl text-center min-h-[110px] justify-center">
-                      <button
-                        type="button"
-                        onClick={() => setReplacedTypes(prev => { const n = new Set(prev); n.add(dt.key); return n; })}
-                        className="absolute top-1.5 right-1.5 text-[10px] text-emerald-700 dark:text-emerald-300 hover:underline font-medium"
-                        title={t("apply.replaceDoc")}
-                      >
-                        {t("apply.replace")}
-                      </button>
-                      <CheckCircle2 className="w-5 h-5 text-emerald-500" />
-                      <p className="text-xs font-semibold text-foreground truncate max-w-[100px]">{t(dt.labelKey)}</p>
-                      <span className="text-[10px] text-muted-foreground truncate max-w-[100px]" title={reused.name}>{reused.name}</span>
-                      <span className="text-[10px] bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300 px-1.5 py-0.5 rounded-full font-semibold">{t("apply.alreadyOnFile")}</span>
-                    </div>
+                    <section key={dt.key} aria-label={title}
+                      className={`flex flex-col gap-2 rounded-xl border p-3 ${reused ? "bg-card" : "border-dashed bg-muted/30"}`}>
+                      <div className="flex items-start gap-2">
+                        {reused
+                          ? <CheckCircle2 aria-hidden="true" className="w-5 h-5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                          : <FileText aria-hidden="true" className="w-5 h-5 shrink-0 text-muted-foreground" />}
+                        <h4 className="text-sm font-semibold">{title}</h4>
+                      </div>
+                      {reused && <bdi className="text-xs text-muted-foreground" dir="auto">{reused.name}</bdi>}
+                      <div className="mt-auto flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-col items-start gap-1 text-xs">
+                          {reused && <span className="font-medium text-emerald-700 dark:text-emerald-300">{t("apply.alreadyOnFile")}</span>}
+                          <span className="text-muted-foreground">{t(dt.required ? "apply.required" : "apply.optional")}</span>
+                        </div>
+                        <Button type="button" size="sm" variant={reused ? "ghost" : "outline"}
+                          className="text-primary whitespace-normal" aria-label={`${action} — ${title}`}
+                          onClick={() => setStudentIntakeType(dt.key)}>
+                          {!reused && <Upload aria-hidden="true" />}
+                          {action}
+                        </Button>
+                      </div>
+                    </section>
                   );
                 }
-                if(isLoggedInStudent)return <Button key={dt.key} variant="outline" className="min-h-24 h-auto whitespace-normal flex flex-col gap-2" onClick={()=>setStudentIntakeType(dt.key)}><span>{dt.icon}</span><span>{t(dt.labelKey)}</span><span className="text-xs">{t("studentIntake.title")}</span></Button>;
                 return (
                   <DropZone
                     key={dt.key}
@@ -1055,13 +1064,9 @@ export default function PublicProgramApplicationDialog({ open, onClose, program,
                     uploaded={docs[dt.key]}
                     onUpload={(d) => {
                       setDocs((prev) => ({ ...prev, [dt.key]: d }));
-                      setReplacedTypes(prev => { const n = new Set(prev); n.add(dt.key); return n; });
                     }}
                     onRemove={() => {
                       setDocs((prev) => { const n = { ...prev }; delete n[dt.key]; return n; });
-                      if (findEquivalentDoc(dt.key, existingDocs)) {
-                        setReplacedTypes(prev => { const n = new Set(prev); n.delete(dt.key); return n; });
-                      }
                     }}
                     applicationSession={applicationSessionRef.current}
                   />
@@ -1071,7 +1076,7 @@ export default function PublicProgramApplicationDialog({ open, onClose, program,
 
             {missingRequired.length > 0 && uploadedCount > 0 && (
               <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 rounded-xl p-3 text-xs text-amber-700 dark:text-amber-300">
-                {t("apply.missingRequired", { docs: missingRequired.map(d => t(d.labelKey)).join(", ") })}
+                {t("apply.missingRequired", { docs: missingLabels })}
               </div>
             )}
 

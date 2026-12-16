@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { customFetch } from "@workspace/api-client-react";
 import { useAuth } from "@/hooks/use-auth";
 import { useI18n } from "@/hooks/use-i18n";
+import { applicationDocumentLabel } from "@/lib/applicationDocumentLabel";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -19,11 +20,13 @@ const FIELDS: Record<string,string> = { firstName:"firstName",lastName:"lastName
 type Item = { file: File; type: string };
 type Proposal = { proposalId: string; fields: Record<string,string|number>; current: Record<string,unknown>; mode: "ai"|"manual"; types?:Record<string,string> };
 
-export function StudentDocumentIntake({open,onClose,initialType="other",applicationId,noteId,onSaved,existingDocuments=[]}: {
-  open:boolean;onClose:()=>void;initialType?:string;applicationId?:number;noteId?:number;onSaved?:(documentIds:number[])=>void;
+export function StudentDocumentIntake({open,onClose,initialType="other",initialLabel,applicationId,noteId,onSaved,existingDocuments=[]}: {
+  open:boolean;onClose:()=>void;initialType?:string;initialLabel?:string;applicationId?:number;noteId?:number;onSaved?:(documentIds:number[])=>void;
   existingDocuments?:{id:number;name:string}[];
 }) {
   const {user}=useAuth(true); const {t}=useI18n(); const qc=useQueryClient();
+  const documentLabel = (type: string) => type === initialType && initialLabel
+    ? initialLabel : applicationDocumentLabel(t, type);
   const impersonating=(user as {isImpersonating?:boolean}|undefined)?.isImpersonating === true;
   const owner=useRef(user?.id); owner.current=user?.id;
   const alive=useRef(true);
@@ -89,7 +92,10 @@ export function StudentDocumentIntake({open,onClose,initialType="other",applicat
   return <>
     <Dialog open={open&&user?.role==="student"&&boundOwner===user.id} onOpenChange={v=>{if(!v&&!busy)onClose();}}>
       <DialogContent className="sm:max-w-2xl max-h-[90dvh] overflow-y-auto" onEscapeKeyDown={e=>{if(busy)e.preventDefault();}} onInteractOutside={e=>{if(busy)e.preventDefault();}}>
-        <DialogHeader><DialogTitle>{t("studentIntake.title")}</DialogTitle></DialogHeader>
+        <DialogHeader className="pe-7">
+          <DialogTitle>{t("studentIntake.title")}</DialogTitle>
+          {initialLabel && !done && !proposal && <p className="text-sm font-medium text-primary" style={{overflowWrap:"anywhere"}}>{initialLabel}</p>}
+        </DialogHeader>
         <p className="text-sm text-muted-foreground">{t("studentIntake.hint")}</p>
         {impersonating&&<p role="status" className="rounded-lg border p-3 text-sm">{t("studentIntake.directSessionRequired")}</p>}
         {done?<div role="status" className="space-y-4"><CheckCircle2 className="text-green-600"/><p>{t(proposal?"studentIntake.profileSaved":"studentIntake.filesSaved")}</p><Button onClick={onClose}>{t("common.close")}</Button></div>:<>
@@ -102,7 +108,7 @@ export function StudentDocumentIntake({open,onClose,initialType="other",applicat
             <p className="text-xs text-muted-foreground">{t("studentIntake.fileLimit")}</p>
             <Button variant="outline" disabled={busy||!!saved.length||!!Object.keys(pendingObjects.current).length} onClick={()=>setScanner(true)}><Camera className="h-4 w-4 mr-2"/>{t("scanner.scanWithCamera")}</Button>
             </>}
-            <ul className="space-y-2">{items.map((item,i)=><li key={i} className="flex flex-wrap items-center gap-2 rounded-lg border p-3 text-sm"><span className="min-w-0 flex-1 break-words">{item.file.name}</span>{saved[i]?<CheckCircle2 className="w-4 h-4 text-green-600"/>:<><select aria-label={`${t("account.documentType")}: ${item.file.name}`} value={item.type} disabled={busy||!!Object.keys(pendingObjects.current).length} className="max-w-full rounded-lg border p-2" onChange={e=>setItems(xs=>xs.map((x,n)=>n===i?{...x,type:e.target.value}:x))}>{[...new Set([initialType,...TYPES])].map(type=><option key={type} value={type}>{t(`docTypes.${type}`)===`docTypes.${type}`?type:t(`docTypes.${type}`)}</option>)}</select><Button variant="ghost" disabled={busy||!!Object.keys(pendingObjects.current).length} onClick={()=>setItems(xs=>xs.filter((_,n)=>n!==i))}>{t("common.remove")}</Button></>}</li>)}</ul>
+            <ul className="space-y-2">{items.map((item,i)=><li key={i} className="flex flex-wrap items-center gap-2 rounded-lg border p-3 text-sm"><span className="min-w-0 flex-1 break-words">{item.file.name}</span>{saved[i]?<CheckCircle2 className="w-4 h-4 text-green-600"/>:<><select aria-label={`${t("account.documentType")}: ${item.file.name}`} value={item.type} disabled={busy||!!Object.keys(pendingObjects.current).length} className="max-w-full rounded-lg border p-2" onChange={e=>setItems(xs=>xs.map((x,n)=>n===i?{...x,type:e.target.value}:x))}>{[...new Set([initialType,...TYPES])].map(type=><option key={type} value={type}>{documentLabel(type)}</option>)}</select><Button variant="ghost" disabled={busy||!!Object.keys(pendingObjects.current).length} onClick={()=>setItems(xs=>xs.filter((_,n)=>n!==i))}>{t("common.remove")}</Button></>}</li>)}</ul>
             {providerPolicy&&!impersonating&&<div className="rounded-lg border p-3 text-xs space-y-1"><p>{t("studentIntake.providers")}</p>{providerPolicy.providers.map((p,i)=><p key={i}>{i+1}. {p.provider} · {p.model}</p>)}</div>}
             {policyFailed&&!impersonating&&<div role="alert" className="space-y-2 rounded-lg border p-3 text-sm text-destructive"><p>{t("studentIntake.unavailable")}</p><Button variant="outline" size="sm" onClick={()=>void retryPolicy()} disabled={policyLoading}>{t("common.retry")}</Button></div>}
             <label className="flex gap-2 text-sm"><input type="checkbox" checked={readConsent&&readConsentHash===providerPolicy?.hash} disabled={busy||impersonating||!providerPolicy||policyLoading} onChange={e=>{setReadConsent(e.target.checked);setReadConsentHash(e.target.checked?providerPolicy!.hash:null);}}/><span>{t("studentIntake.readConsent")}</span></label>
@@ -112,7 +118,7 @@ export function StudentDocumentIntake({open,onClose,initialType="other",applicat
             <h3 className="font-semibold">{t("studentIntake.review")}</h3>
             {proposal.mode==="manual"&&<p className="text-xs text-muted-foreground">{t("studentIntake.manual")}</p>}
             <ul className="text-xs text-muted-foreground">{items.map((x,i)=><li key={i}>{x.file.name}</li>)}</ul>
-            {!existingDocuments.length&&!!Object.keys(proposal.types||{}).length&&<div className="rounded-xl border p-3 space-y-2"><h4 className="font-medium text-sm">{t("account.documentType")}</h4>{saved.map((id,i)=>proposal.types?.[id]&&<label key={id} className="flex flex-wrap gap-2 text-sm"><input type="checkbox" checked={!!approvedTypes[id]} onChange={e=>setApprovedTypes(old=>{const next={...old};if(e.target.checked)next[id]=proposal.types![id];else delete next[id];return next;})}/><span className="break-words">{items[i]?.file.name}: {t(`docTypes.${proposal.types![id]}`)}</span></label>)}</div>}
+            {!existingDocuments.length&&!!Object.keys(proposal.types||{}).length&&<div className="rounded-xl border p-3 space-y-2"><h4 className="font-medium text-sm">{t("account.documentType")}</h4>{saved.map((id,i)=>proposal.types?.[id]&&<label key={id} className="flex flex-wrap gap-2 text-sm"><input type="checkbox" checked={!!approvedTypes[id]} onChange={e=>setApprovedTypes(old=>{const next={...old};if(e.target.checked)next[id]=proposal.types![id];else delete next[id];return next;})}/><span className="break-words">{items[i]?.file.name}: {documentLabel(proposal.types![id])}</span></label>)}</div>}
             {!Object.keys(values).length&&<p>{t("studentIntake.noFields")}</p>}
             {proposal.mode==="ai"&&<Button variant="outline" disabled={busy} onClick={()=>void prepare("manual")}>{t("studentIntake.manual")}</Button>}
             {Object.entries(values).map(([key,value])=><div key={key} className="rounded-xl border p-3 space-y-2">
