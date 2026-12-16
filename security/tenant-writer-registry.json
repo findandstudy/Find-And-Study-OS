@@ -1284,7 +1284,7 @@
     },
     {
       "path": "artifacts/api-server/src/lib/socialAdvertisingQueue.ts",
-      "reviewSha256": "8efeeac28e1a602e0a198a1b606e01a9ed170e08f4b717d4366dbaff7a68baf1",
+      "reviewSha256": "608da452ceca2f5cad1eb318006a628c6b6ad2bd09acdce0f2c7127d29a42ae1",
       "ownership": "external_integration",
       "enforcement": "receipt_guarded",
       "risk": "critical",
@@ -1340,7 +1340,7 @@
       "owner": "Growth & Social",
       "externalPilot": "quarantine",
       "note": "Each provider request requires live connection and provider gates, exact configured scope and an idempotency key. Publication assets must belong to the claimed tenant and organisation. Ad mutation checks the operation, provider reference and allowed budget. HTTPS host pin, deny redirects and bound input and response. Isolated provider mocks and orchestration PostgreSQL fixture only.",
-      "reviewSha256": "5958f36500b0dbe377a899b8d4de22b355f07490c24283f89949d51ea757bf76"
+      "reviewSha256": "13feb027a2fa76a5f08b7f4a5eced3da1216e3f6bab1b6b54f477aac59921eb7"
     },
     {
       "path": "artifacts/api-server/src/lib/socialWorkerRuntime.ts",
@@ -2209,7 +2209,7 @@
       "owner": "Growth & Social",
       "externalPilot": "quarantine",
       "note": "Six handlers bind the current direct actor and permission at transaction boundaries. Approval revalidates the independent maker. Isolated staging advertising tests cover tenant RLS, separate spend approval, budget and provider guards, append-only evidence. No live spend.",
-      "reviewSha256": "6d31dda39f4384c7a93ea464936142944b606387b83b8a617431a22d981456c8"
+      "reviewSha256": "6d3d6a9d5984e2b1fb8495b9ae931dca4b78c30202948cdce84733c855c96d40"
     },
     {
       "path": "artifacts/api-server/src/routes/socialOperations.ts",

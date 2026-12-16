@@ -1,3 +1,4 @@
+import {approvedAdPlan} from "../lib/socialAdPlan";
 import { logOperationalError } from "../lib/operationalLog";
 import { Router, type IRouter, type Response } from "express";
 import { z } from "zod";
@@ -26,7 +27,7 @@ const requestKeySchema = z
   .max(160)
   .regex(/^[A-Za-z0-9._:-]+$/);
 const campaignListQuerySchema = z
-  .object({ limit: z.coerce.number().int().min(1).max(100).default(50) })
+  .object({ limit: z.coerce.number().int().min(1).max(100).default(50),offset:z.coerce.number().int().min(0).max(2147483600).default(0) })
   .strict();
 const campaignBodySchema = z
   .object({
@@ -61,6 +62,7 @@ const campaignBodySchema = z
       .regex(/^[A-Z]{3}$/),
     dailyBudgetMinor: z.number().int().min(1).max(1_000_000_000_000),
     lifetimeBudgetMinor: z.number().int().min(1).max(1_000_000_000_000),
+    timeZone:z.string().max(64).default("UTC"),
     startsAt: z.string().datetime({ offset: true }),
     endsAt: z.string().datetime({ offset: true }),
     maxAttempts: z.number().int().min(1).max(8).default(5),
@@ -218,7 +220,14 @@ router.get(
             await client.query(
               `SELECT campaign.id,campaign.account_id,campaign.brief_id,
                       account.display_name AS account_name,campaign.provider,
-        brief.caption,brief.title AS creative_title,(SELECT coalesce(jsonb_agg(jsonb_build_object('id',ma.id,'kind',ma.media_kind,'name',ma.original_file_name) ORDER BY item.pos),'[]'::jsonb)
+        brief.caption,brief.title AS creative_title,campaign.tracking_key,campaign.approved_plan_sha256,
+                     campaign.approved_plan->'creative' AS variants,campaign.approved_plan->'ad'->>'destination' AS tracked_destination,
+                     campaign.approved_plan->'adSet'->>'timeZone' AS time_zone,
+                     campaign.provider_campaign_ref_hash IS NOT NULL AS can_reconcile,
+                     latest.requested_daily_budget_minor,latest.requested_lifetime_budget_minor,
+                     (SELECT sum(st.amount_minor)::text FROM social_spend_statements st
+                      WHERE st.tenant_id=campaign.tenant_id AND st.organization_id=campaign.organization_id
+                        AND st.campaign_id=campaign.id AND st.decision='APPROVE') AS reported_minor,(SELECT coalesce(jsonb_agg(jsonb_build_object('id',ma.id,'kind',ma.media_kind,'name',ma.original_file_name) ORDER BY item.pos),'[]'::jsonb)
  FROM jsonb_array_elements(brief.media_refs) WITH ORDINALITY item(ref,pos)
  LEFT JOIN social_media_assets ma ON ma.tenant_id=brief.tenant_id AND ma.organization_id=brief.organization_id
  AND ma.object_path=item.ref->>'ref' AND ma.media_kind=item.ref->>'kind') AS preview_assets,
@@ -240,7 +249,7 @@ router.get(
         JOIN social_accounts account
                  ON account.tenant_id=campaign.tenant_id AND account.organization_id=campaign.organization_id AND account.id=campaign.account_id
                LEFT JOIN LATERAL (
-                 SELECT operation.id,operation.operation_type,operation.status,operation.last_error_code,operation.next_attempt_at,
+                 SELECT operation.id,operation.operation_type,operation.status,operation.requested_daily_budget_minor,operation.requested_lifetime_budget_minor,operation.last_error_code,operation.next_attempt_at,
                         operation.created_by_legacy_user_id
                  FROM social_ad_operations operation
                  WHERE operation.tenant_id=campaign.tenant_id
@@ -249,13 +258,13 @@ router.get(
                  ORDER BY operation.created_at DESC,operation.id DESC LIMIT 1
                ) latest ON true
                WHERE campaign.tenant_id=$1 AND campaign.organization_id=$2
-               ORDER BY campaign.created_at DESC,campaign.id DESC LIMIT $3`,
-              [context.tenantId, context.organizationId, query.data.limit],
+               ORDER BY campaign.created_at DESC,campaign.id DESC LIMIT $3 OFFSET $4`,
+              [context.tenantId, context.organizationId, query.data.limit+1,query.data.offset],
             )
           ).rows,
       );
       res.setHeader("Cache-Control", "private, no-store");
-      res.json({ data, advertisingGate: advertisingGate() });
+      res.json({ data:data.slice(0,query.data.limit),more:data.length>query.data.limit, creativeDeliveryAvailable:false, advertisingGate: advertisingGate() });
     } catch (error) {
       sendFailure(res, error);
     }
@@ -319,12 +328,13 @@ router.post(
           if (replay) return replay;
           const account = await client.query<{
             provider: string;
+            external_account_ref_hash:string|null;
             status: string;
             account_kind: string;
             currency_code: string | null;
             integration_key: string | null;
           }>(
-            `SELECT provider,status,account_kind,currency_code,integration_key
+            `SELECT provider,external_account_ref_hash,status,account_kind,currency_code,integration_key
              FROM social_accounts
              WHERE tenant_id=$1 AND organization_id=$2 AND id=$3 FOR SHARE`,
             [context.tenantId, context.organizationId, body.data.accountId],
@@ -348,12 +358,13 @@ router.post(
           );
           if (integration.rowCount !== 1)
             throw new Error("SOCIAL_AD_INTEGRATION_NOT_ENABLED");
-          const brief = await client.query<{
-            status: string;
-            content_kind: string;
-          }>(
-            `SELECT status,content_kind FROM social_content_briefs
-             WHERE tenant_id=$1 AND organization_id=$2 AND id=$3 FOR SHARE`,
+          const brief = await client.query<Parameters<typeof approvedAdPlan>[3]>(
+          `SELECT status,content_kind,caption,version::text,channels,channel_copy,media_refs,
+          (SELECT count(*)::int FROM jsonb_array_elements(b.media_refs) item
+           JOIN social_media_assets ma ON ma.tenant_id=b.tenant_id AND ma.organization_id=b.organization_id
+            AND ma.object_path=item->>'ref' AND ma.media_kind=item->>'kind') AS matched_assets
+           FROM social_content_briefs b
+           WHERE tenant_id=$1 AND organization_id=$2 AND id=$3 FOR SHARE`,
             [context.tenantId, context.organizationId, body.data.briefId],
           );
           if (brief.rowCount !== 1)
@@ -390,7 +401,8 @@ router.post(
             startsAt: body.data.startsAt,
             endsAt: body.data.endsAt,
           };
-          const created = (
+          const {plan,tracking,hash}=approvedAdPlan(campaignId,context,definition,brief.rows[0],selectedAccount.external_account_ref_hash,body.data.timeZone);
+        const created = (
             await client.query(
               `INSERT INTO social_ad_campaigns
                  (id,tenant_id,organization_id,account_id,brief_id,provider,name,
@@ -398,9 +410,9 @@ router.post(
                   currency_code,requested_daily_budget_minor,
                   requested_lifetime_budget_minor,current_daily_budget_minor,
                   current_lifetime_budget_minor,starts_at,ends_at,status,
-                  definition_sha256,created_by_legacy_user_id)
+                  definition_sha256,created_by_legacy_user_id,approved_plan,approved_plan_sha256,tracking_key)
                VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,
-                       $15,$16,$17,$18,'PENDING_APPROVAL',$19,$20)
+                       $15,$16,$17,$18,'PENDING_APPROVAL',$19,$20,$21::jsonb,$22,$23)
                RETURNING id,account_id,brief_id,provider,name,objective,destination_url,
                          country_codes,language_codes,age_min,age_max,currency_code,
                          current_daily_budget_minor,current_lifetime_budget_minor,
@@ -424,8 +436,8 @@ router.post(
                 body.data.lifetimeBudgetMinor,
                 startsAt,
                 endsAt,
-                socialHash(definition),
-                context.legacyUserId,
+                socialHash({definition,hash}),
+              context.legacyUserId,JSON.stringify(plan),hash,tracking,
               ],
             )
           ).rows[0];
@@ -624,10 +636,11 @@ router.post(
             status: string;
             created_by_legacy_user_id: number;
             campaign_status: string;
+          approved_plan:unknown;approved_plan_sha256:string|null;ends_at:Date;starts_at:Date;
           }>(
             `SELECT operation.campaign_id,operation.operation_type,operation.status,
                     operation.created_by_legacy_user_id,
-                    campaign.status AS campaign_status
+                    campaign.status AS campaign_status,campaign.approved_plan,campaign.approved_plan_sha256,campaign.ends_at,campaign.starts_at
              FROM social_ad_operations operation
              JOIN social_ad_campaigns campaign
                ON campaign.tenant_id=operation.tenant_id AND campaign.organization_id=operation.organization_id AND campaign.id=operation.campaign_id
@@ -642,6 +655,12 @@ router.post(
             throw new Error("SOCIAL_AD_REVIEW_STATE_CONFLICT");
           if (current.created_by_legacy_user_id === context.legacyUserId)
             throw new Error("SOCIAL_AD_MAKER_CHECKER_REQUIRED");
+          if(body.data.decision==="APPROVE"&&["CREATE","RESUME","UPDATE_BUDGET"].includes(current.operation_type)){
+            if(!current.approved_plan||socialHash(current.approved_plan)!==current.approved_plan_sha256)
+              throw new Error("SOCIAL_AD_CREATIVE_PLAN_REQUIRED");
+            if(new Date(current.ends_at).getTime()<=Date.now() || (current.operation_type==="CREATE"&&new Date(current.starts_at).getTime()<Date.now()))
+              throw new Error("SOCIAL_AD_SCHEDULE_INVALID");
+          }
           if (body.data.decision === "APPROVE")
             await requireSocialMaker(client, context, current.created_by_legacy_user_id);
           if (
@@ -854,5 +873,77 @@ router.get(
     }
   },
 );
+
+const statementSchema=z.object({
+ requestKey:requestKeySchema,day:z.string().date(),amountMinor:z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+ currency:z.string().regex(/^[A-Z]{3}$/),campaignReference:z.string().trim().min(1).max(512),
+ evidence:z.string().regex(/^[0-9a-f]{64}$/)
+}).strict();
+
+router.get("/social/ad-campaigns/:id/statements",requireAuth,requirePermission("social.view"),async(req,res)=>{
+ const id=uuidSchema.safeParse(req.params.id),page=campaignListQuerySchema.safeParse(req.query);
+ if(!id.success||!page.success){res.status(400).json({error:"SOCIAL_AD_QUERY_INVALID"});return}
+ try{
+  const rows=await withSocialRequest(req,"social.view",async(client,ctx)=>
+   (await client.query(`SELECT id,day::text,currency_code,amount_minor::text,decision,evidence_sha256,created_by
+    FROM social_spend_statements WHERE tenant_id=$1 AND organization_id=$2 AND campaign_id=$3
+    ORDER BY day DESC,created_at DESC,id DESC LIMIT $4 OFFSET $5`,[ctx.tenantId,ctx.organizationId,id.data,page.data.limit+1,page.data.offset])).rows);
+  res.setHeader("Cache-Control","private, no-store");
+  res.json({data:rows.slice(0,page.data.limit),more:rows.length>page.data.limit});
+ }catch(e){sendFailure(res,e)}
+});
+
+router.post("/social/ad-campaigns/:id/statements",requireAuth,requirePermission("social.manage"),async(req,res)=>{
+ const id=uuidSchema.safeParse(req.params.id),body=statementSchema.safeParse(req.body);
+ if(!id.success||!body.success){res.status(400).json({error:"SOCIAL_AD_STATEMENT_INVALID"});return}
+ if(!await allowSocialAdMutation(req.user!.id)){res.sendStatus(429);return}
+ try{
+  const out=await withSocialRequest(req,"social.manage",async(client,ctx)=>{
+   const {requestKey,campaignReference,...values}=body.data;
+   const operation="SUBMIT_SOCIAL_STATEMENT",refHash=socialHash(campaignReference);
+   const payload={...values,campaignId:id.data,refHash};
+   const replay=await findSocialOperationReplay(client,ctx,requestKey,operation,payload);
+   if(replay)return replay;
+   const row=await client.query(`INSERT INTO social_spend_statements
+    (id,tenant_id,organization_id,campaign_id,day,currency_code,amount_minor,provider_campaign_ref_hash,evidence_sha256,created_by)
+    SELECT $4,tenant_id,organization_id,id,$5::date,currency_code,$6,provider_campaign_ref_hash,$7,$8
+    FROM social_ad_campaigns WHERE tenant_id=$1 AND organization_id=$2 AND id=$3 AND provider_campaign_ref_hash=$9 AND currency_code=$10
+    AND $5::date BETWEEN (starts_at AT TIME ZONE 'UTC')::date AND ((ends_at-interval '1 microsecond') AT TIME ZONE 'UTC')::date
+    AND $5::date<(now() AT TIME ZONE 'UTC')::date RETURNING id,day::text,currency_code,amount_minor::text`,
+    [ctx.tenantId,ctx.organizationId,id.data,nextSocialId(),values.day,values.amountMinor,values.evidence,ctx.legacyUserId,refHash,values.currency]);
+   if(!row.rowCount)throw new Error("SOCIAL_AD_STATEMENT_INVALID");
+   const result=row.rows[0];
+   await appendSocialOperationReceipt(client,ctx,{requestKey,operation,payload,result,entityId:result.id,entityType:"social_spend_statement"});
+   return result;
+  });
+  res.status(201).json(out)
+ }catch(e:any){sendFailure(res,e.code==="23505"?new Error("SOCIAL_AD_STATEMENT_CONFLICT"):e)}
+});
+
+router.post("/social/ad-statements/:id/review",requireAuth,requirePermission("social.approve"),async(req,res)=>{
+ const id=uuidSchema.safeParse(req.params.id),body=reviewBodySchema.extend({evidence:z.string().regex(/^[0-9a-f]{64}$/)}).safeParse(req.body);
+ if(!id.success||!body.success){res.status(400).json({error:"SOCIAL_AD_REVIEW_INVALID"});return}
+ if(!await allowSocialAdMutation(req.user!.id)){res.sendStatus(429);return}
+ try{
+  const out=await withSocialRequest(req,"social.approve",async(client,ctx)=>{
+   const {requestKey,...values}=body.data,operation="REVIEW_SOCIAL_STATEMENT",payload={...values,id:id.data};
+   const replay=await findSocialOperationReplay(client,ctx,requestKey,operation,payload);
+   if(replay)return replay;
+   const args=[ctx.tenantId,ctx.organizationId,id.data];
+   const {rows:[pending]}=await client.query(`SELECT created_by,evidence_sha256 FROM social_spend_statements
+    WHERE tenant_id=$1 AND organization_id=$2 AND id=$3 AND decision IS NULL FOR UPDATE`,args);
+   if(!pending||pending.evidence_sha256!==values.evidence)throw new Error("SOCIAL_AD_EVIDENCE_CONFLICT");
+   if(pending.created_by===ctx.legacyUserId)throw new Error("SOCIAL_AD_MAKER_CHECKER_REQUIRED");
+   if(values.decision==="APPROVE")await requireSocialMaker(client,ctx,pending.created_by);
+   const {rows:[result]}=await client.query(`UPDATE social_spend_statements SET decision=$4,reviewed_by=$5,reviewed_at=now()
+    WHERE tenant_id=$1 AND organization_id=$2 AND id=$3 AND decision IS NULL RETURNING id,decision,campaign_id,amount_minor::text,currency_code,day::text`,
+    [...args,values.decision,ctx.legacyUserId]);
+   if(!result)throw new Error("SOCIAL_AD_STATEMENT_CONFLICT");
+   await appendSocialOperationReceipt(client,ctx,{requestKey,operation,payload,result,entityId:result.id,entityType:"social_spend_statement"});
+   return result;
+  });
+  res.json(out)
+ }catch(e){sendFailure(res,e)}
+});
 
 export default router;

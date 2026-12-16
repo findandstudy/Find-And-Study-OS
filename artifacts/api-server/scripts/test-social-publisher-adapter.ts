@@ -174,7 +174,9 @@ test("managed social provider adapter is allowlisted, bounded and schema-strict"
     startsAt: new Date(Date.now() + 3_600_000).toISOString(),
     endsAt: new Date(Date.now() + 86_400_000).toISOString(),
   };
-  const advertising = await executeSocialAdOperation(ad);
+  await assert.rejects(executeSocialAdOperation(ad),/CREATIVE_CONTRACT_NOT_ENABLED/);
+  assert.equal(calls.length,3);
+  const advertising = await executeSocialAdOperation({...ad,operationType:"PAUSE",expectedProviderCampaignRefHash:"a".repeat(64),dailyBudgetMinor:null,lifetimeBudgetMinor:null});
   assert.deepEqual(advertising, {
     ok: true,
     providerReceipt: "advertising-receipt-0001",
@@ -187,8 +189,8 @@ test("managed social provider adapter is allowlisted, bounded and schema-strict"
   assert.deepEqual(publicationBody.utm, { content: "tracking-key", source: "instagram" });
   assert.equal(publicationBody.title, "Test");
   const adBody = JSON.parse(String(calls[3].init?.body));
-  assert.equal(adBody.lifetimeBudgetMinor, 10000);
-  assert.equal(adBody.expectedProviderCampaignRefHash, null);
+  assert.equal(adBody.lifetimeBudgetMinor, null);
+  assert.equal(adBody.expectedProviderCampaignRefHash, "a".repeat(64));
   for (const call of [calls[1], calls[3]]) {
     const serialized = String(call.init?.body);
     assert.doesNotMatch(serialized, /internal-only/);

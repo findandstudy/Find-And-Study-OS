@@ -226,6 +226,7 @@ const {
 
 after(async () => {
   const tables = [
+    "social_spend_statements","social_ad_operation_reviews","social_ad_operations","social_ad_campaigns",
     "social_creative_attempts",
     "social_creative_requests",
     "social_attributed_applications",
@@ -277,12 +278,13 @@ after(async () => {
 
 test("all social tables force RLS and evidence tables expose no delete policy", async () => {
   const result = await admin.query(`SELECT c.relname,c.relforcerowsecurity,
-    count(p.policyname) FILTER(WHERE p.cmd='DELETE')::integer AS delete_policies
+    count(p.policyname) FILTER(WHERE p.cmd IN ('DELETE','ALL'))::integer AS delete_policies
     FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
     LEFT JOIN pg_policies p ON p.schemaname=n.nspname AND p.tablename=c.relname
     WHERE n.nspname='public' AND c.relname LIKE 'social_%' AND c.relkind='r'
     GROUP BY c.relname,c.relforcerowsecurity ORDER BY c.relname`);
-  assert.equal(result.rowCount, 21);
+  assert.equal(result.rowCount, 23);
+  for(const name of ["social_spend_statements","social_source_keys"])assert.ok(result.rows.some(r=>r.relname===name));
   assert.equal(
     result.rows.every(
       (row) => row.relforcerowsecurity === true && row.delete_policies === 0,
@@ -1168,5 +1170,64 @@ test("authenticated social routes, 101+ jobs, scoped drafts, approvals, replay a
   const pages=[];
   for(const offset of [0,50,100])pages.push(await api("publications?from=2032-03-02&to=2032-03-02&limit=50&zone=Europe%2FIstanbul&offset="+offset));
   assert.equal(new Set(pages.flatMap(p=>p.data.map((r:any)=>r.id))).size,101);assert.equal(pages[2].more,false);
+    // Create a plan against synthetic registry rows only. There is no provider transport in this fixture.
+    const adAccount=nextSocialId(),adBrief=nextSocialId(),legacyId=nextSocialId();
+    const {socialHash,socialTrackingKey}=await import("../src/lib/socialOperationsContract");
+    const {claimSocialAdOperation}=await import("../src/lib/socialAdvertisingQueue");
+    await admin.query("GRANT SELECT,UPDATE ON roles TO fas_social_executor");
+    await admin.query("GRANT SELECT,INSERT,UPDATE ON social_ad_operations,social_ad_campaigns,social_spend_statements,social_ad_operation_reviews TO fas_social_executor");
+    await admin.query("INSERT INTO integrations(key,name,category,is_enabled,config) VALUES('test_ads_qa','Test','social',true,'{}'::jsonb)");
+    await admin.query(`INSERT INTO social_accounts
+      (id,tenant_id,organization_id,provider,account_key,display_name,integration_key,external_account_ref_hash,verification_receipt_hash,
+       verified_at,last_verification_at,status,account_kind,currency_code,created_by_legacy_user_id)
+      VALUES($1,$2,$3,'meta','meta:test:ads','Synthetic','test_ads_qa',repeat('f',64),repeat('d',64),now(),now(),'VERIFIED','AD_ACCOUNT','USD',$4)`,
+      [adAccount,tenantId,organizationId,makerUserId]);
+    await admin.query(`INSERT INTO social_content_briefs
+     (id,tenant_id,organization_id,title,objective,audience,content_kind,locales,channels,caption,tracking_key,status,
+       created_by_legacy_user_id,reviewed_by_legacy_user_id,reviewed_at,media_refs)
+     VALUES ($1,$2,$3,'Test','Test','Test','AD_CREATIVE',ARRAY['en'],ARRAY['instagram'],'Test copy',$4,'APPROVED',$5,$6,now(),$7::jsonb)`,
+     [adBrief,tenantId,organizationId,socialTrackingKey(adBrief),makerUserId,checkerUserId,JSON.stringify([{kind:"video",ref:"/objects/social-media/assets/"+tenantId+"/"+organizationId+"/"+"f".repeat(64)+".mp4"}])]);
+    process.env.SOCIAL_AD_MAX_CAMPAIGN_BUDGET_MINOR="100000";
+    const campaignBody={accountId:adAccount,briefId:adBrief,requestKey:nextSocialId(),name:"QA",objective:"LEADS",destinationUrl:"https://example.org/form",countryCodes:["TR"],
+     languageCodes:["en"],ageMin:18,ageMax:40,dailyBudgetMinor:100,lifetimeBudgetMinor:5000,currencyCode:"USD",
+     startsAt:new Date(Date.now()+86400000).toISOString(),endsAt:new Date(Date.now()+86400000*10).toISOString()};
+    const campaign=await api("ad-campaigns",campaignBody,201);
+    const saved=(await api("ad-campaigns")).data.find((c:any)=>c.id===campaign.id);
+    assert.equal(saved.variants[0].text,"Test copy");assert.equal(saved.tracking_key,socialTrackingKey(campaign.id));
+    assert.equal(new URL(saved.tracked_destination).searchParams.get("utm_content"),saved.tracking_key);
+    await assert.rejects(admin.query("UPDATE social_ad_campaigns SET approved_plan_sha256=repeat('0',64) WHERE id=$1",[campaign.id]),/immutable/);
+    await admin.query(`INSERT INTO social_ad_campaigns
+     (id,tenant_id,organization_id,account_id,brief_id,provider,name,objective,destination_url,country_codes,language_codes,age_min,age_max,currency_code,
+     requested_daily_budget_minor,requested_lifetime_budget_minor,current_daily_budget_minor,current_lifetime_budget_minor,starts_at,ends_at,status,
+     definition_sha256,created_by_legacy_user_id,approved_by_legacy_user_id,approved_at,provider_campaign_ref_hash,provider_receipt_hash)
+     VALUES($1,$2,$3,$4,$5,'meta','Prior','LEADS','https://example.org/form',ARRAY['TR'],ARRAY['en'],18,40,'USD',100,5000,100,5000,
+     now()-interval '5 days',now()+interval '1 day','PAUSED',repeat('f',64),$6,$7,now(),$8,repeat('b',64))`,
+     [legacyId,tenantId,organizationId,adAccount,adBrief,makerUserId,checkerUserId,socialHash("synthetic-campaign")]);
+    const path="ad-campaigns/"+legacyId+"/statements";
+    const evidence="b".repeat(64),statementBody={requestKey:nextSocialId(),currency:"USD",amountMinor:100,day:new Date(Date.now()-86400000).toISOString().slice(0,10),campaignReference:"synthetic-campaign",evidence};
+    await api(path,{...statementBody,campaignReference:"another-campaign"},400);
+    const statement=await api(path,statementBody,201);
+    assert.equal((await api(path,statementBody,201)).id,statement.id);
+    await api(path,{...statementBody,requestKey:nextSocialId()},409);
+    const review="ad-statements/"+statement.id+"/review",decision={evidence,requestKey:nextSocialId(),decision:"APPROVE"};
+    await api(review,decision,409);
+    assert.equal((await api("attribution")).spendByCurrency.length,0);
+    const checkerSid=nextSocialId();
+    await admin.query("UPDATE users SET role='super_admin' WHERE id=$1",[checkerUserId]);
+    actor.id=checkerUserId;actor.email="checker@social.test";
+    await admin.query("INSERT INTO sessions(sid,sess,expire,user_id) VALUES($1,$2,now()+interval '1 hour',$3)",[checkerSid,{user:actor,issued_at:Date.now()},checkerUserId]);
+    current=checkerSid;
+    try{
+      await api(review,{...decision,evidence:"a".repeat(64)},409);
+      await api(review,decision);
+      const costs=await api("attribution?dimension=campaign");
+      assert.equal(costs.spendByCurrency[0].spend_minor,"100");assert.equal(costs.groups.find((g:any)=>g.id===legacyId).spend_minor,"100");
+      await api("ad-operations/"+saved.latest_operation_id+"/review",{decision:"APPROVE",requestKey:nextSocialId()});
+      assert.equal(await withSocialOperationsContext(makerUserId,"manage",(client,ctx)=>claimSocialAdOperation(client,ctx,"blocked-worker",100000)),null);
+      assert.equal((await admin.query("SELECT last_error_code FROM social_ad_operations WHERE id=$1",[saved.latest_operation_id])).rows[0].last_error_code,"SOCIAL_AD_CREATIVE_CONTRACT_NOT_ENABLED");
+    }finally{
+      await admin.query("DELETE FROM sessions WHERE sid=$1",[checkerSid]);
+      actor.id=makerUserId;current=sid;
+    }
  }finally{server.close();await admin.query("DELETE FROM sessions WHERE sid=$1",[sid]);}
 });

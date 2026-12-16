@@ -1,3 +1,6 @@
+import {Zone,Pager,currentZone,resolveSchedule} from "./SocialCalendar";
+import {SocialSpend} from "./SocialSpend";
+import {spendAmount} from "./SocialOutcomes";
 import { SocialPreview, type PreviewData } from "./SocialPreview";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import { useMemo, useState } from "react";
@@ -39,6 +42,9 @@ type AdvertisingGate = {
 };
 
 type AdCampaign = PreviewData & {
+  variants:Array<{channel:string;text:string}>|null;tracked_destination:string|null;
+  requested_daily_budget_minor:string|null;requested_lifetime_budget_minor:string|null;
+  can_reconcile:boolean;reported_minor:string|null;time_zone:string|null;approved_plan_sha256:string|null;
   creative_title:string; operation_error:string|null;next_attempt_at:string|null;
   id: string;
   account_id: string;
@@ -89,31 +95,10 @@ function requestKey(prefix: string): string {
   return `${prefix}:${globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`}`;
 }
 
-function isoFromLocal(value: string): string {
-  const date = new Date(value);
-  if (!Number.isFinite(date.getTime())) throw new Error("invalid date");
-  return date.toISOString();
+function formattedDate(value:string,zone:string|null){
+  return new Date(value).toLocaleString(undefined,{timeZone:zone??"UTC"});
 }
-
-function formattedDate(value: string): string {
-  const date = new Date(value);
-  return Number.isFinite(date.getTime()) ? date.toLocaleString() : "—";
-}
-
-function money(minor: string | number, currency: string): string {
-  const amount = Number(minor) / 100;
-  if (!Number.isFinite(amount)) return "—";
-  try {
-    return new Intl.NumberFormat(undefined, {
-      style: "currency",
-      currency,
-      maximumFractionDigits: 2,
-    }).format(amount);
-  } catch {
-    return `${amount.toFixed(2)} ${currency}`;
-  }
-}
-
+function money(minor:string|number,currency:string){return spendAmount(currency,String(minor))}
 function tone(status: string): string {
   if (["ACTIVE", "APPLIED"].includes(status))
     return "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300";
@@ -144,6 +129,7 @@ export default function SocialAdvertisingPanel({
   const { lang: uiLanguage } = useUiLanguage();
   const { toast } = useToast();
   const queryClient = useQueryClient();
+  const [page,setPage]=useState(0),[zone,setZone]=useState(currentZone);
   const [createOpen, setCreateOpen] = useState(false);
   const [budgetCampaign, setBudgetCampaign] = useState<AdCampaign | null>(null);
   const [rejectOperation, setRejectOperation] = useState<string | null>(null);
@@ -187,12 +173,12 @@ export default function SocialAdvertisingPanel({
     [briefs],
   );
   const campaigns = useQuery<{
-    data: AdCampaign[];
+    data: AdCampaign[];more:boolean;
     advertisingGate: AdvertisingGate;
   }>({
-    queryKey: ["social-operations", "ad-campaigns", scope],
+    queryKey: ["social-operations", "ad-campaigns", scope,page],
     enabled: !!scope && userId>0,
-    queryFn: () => customFetch("/api/social/ad-campaigns?limit=100"),
+    queryFn: () => customFetch("/api/social/ad-campaigns?limit=50&offset="+page*50),
     retry: false,
   });
 
@@ -233,8 +219,8 @@ export default function SocialAdvertisingPanel({
               ?.currency_code ?? "",
           dailyBudgetMinor: Number(form.dailyBudgetMinor),
           lifetimeBudgetMinor: Number(form.lifetimeBudgetMinor),
-          startsAt: isoFromLocal(form.startsAt),
-          endsAt: isoFromLocal(form.endsAt),
+          timeZone:zone,startsAt: resolveSchedule(form.startsAt,zone),
+          endsAt: resolveSchedule(form.endsAt,zone),
           maxAttempts: 5,
         }),
       }),
@@ -333,6 +319,8 @@ export default function SocialAdvertisingPanel({
 
   return (
     <div className="space-y-4">
+      <Pager tr={tr} set={setPage} page={page} more={campaigns.data?.more}/>
+      <p role="status" className="rounded-lg border bg-muted/40 p-3 text-sm">{tr?"Kreatif teslimi kapalı. Yeni kampanya, reklam seti ve reklam duraklatılmış olarak planlanır. Harcama için ayrıca etkinleştirme onayı gerekir.":"Creative delivery is unavailable. Campaigns, ad sets and ads are planned as paused. Resuming requires separate approval."}</p>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <h2 className="text-lg font-semibold">
@@ -369,8 +357,8 @@ export default function SocialAdvertisingPanel({
         <span>
           {gate?.enabled
             ? tr
-              ? translateUi(uiLanguage, "Dış reklam işlemleri açık. Kampanya başına hard üst sınır {value0} minor unit.", undefined, { value0: String(maximumBudget) })
-              : translateUi(uiLanguage, "External ad execution is enabled. Hard per-campaign cap: {value0} minor units.", undefined, { value0: String(maximumBudget) })
+              ? translateUi(uiLanguage, "Durdurma ve sonlandırma açık. Kampanya başına hard üst sınır {value0} minor unit.", undefined, { value0: String(maximumBudget) })
+              : translateUi(uiLanguage, "Pause and end are available. Hard per-campaign cap: {value0} minor units.", undefined, { value0: String(maximumBudget) })
             : tr
               ? translateUi(uiLanguage, "Dış reklam işlemleri kapalı ({value0}). Plan ve onay kayıtları oluşturulabilir; provider çağrısı yapılmaz.", undefined, { value0: String(gate?.reason ?? "SOCIAL_AD_WORKER_DISABLED") })
               : translateUi(uiLanguage, "External ad execution is disabled ({value0}). Plans and approvals can be recorded without provider calls.", undefined, { value0: String(gate?.reason ?? "SOCIAL_AD_WORKER_DISABLED") })}
@@ -435,8 +423,17 @@ export default function SocialAdvertisingPanel({
                   </div>
                 </CardHeader>
                 <CardContent className="space-y-3 text-sm">
-                    <SocialPreview item={campaign} label={campaign.creative_title+" · "+campaign.account_name} when={campaign.starts_at} open={pendingReview} tr={tr}/>
-                    <div className="break-all text-xs">{campaign.destination_url} · {campaign.language_codes?.join(", ")} · {campaign.age_min}–{campaign.age_max}</div>
+                    {campaign.variants?.map(v=><div key={v.channel} className="space-y-1 rounded-lg border p-3">
+                    <div className="text-xs font-medium text-muted-foreground">{campaign.name} → {tr?"Reklam seti":"Ad set"} · {v.channel} → {tr?"Reklam":"Ad"} · PAUSED</div>
+                    <p className="break-words whitespace-pre-wrap">{v.text}</p>
+                  </div>)}
+                  {campaign.can_reconcile&&<SocialSpend tr={tr} scope={scope} id={campaign.id} currency={campaign.currency_code} userId={userId}
+                    canManage={canManage} canApprove={canApprove} reported={campaign.reported_minor}/>}
+                  {campaign.latest_operation_type==="UPDATE_BUDGET"&&pendingReview&&<div className="rounded-lg border p-3 text-sm">
+                    {tr?"Önerilen günlük ve toplam sınır":"Proposed daily and lifetime caps"} · {money(campaign.requested_daily_budget_minor!,campaign.currency_code)} / {money(campaign.requested_lifetime_budget_minor!,campaign.currency_code)}
+                  </div>}
+                  <SocialPreview item={campaign} label={campaign.creative_title+" · "+campaign.account_name} when={campaign.starts_at} open={pendingReview} tr={tr}/>
+                    <div className="break-all text-xs">{campaign.tracked_destination??campaign.destination_url} · {campaign.language_codes?.join(", ")} · {campaign.age_min}–{campaign.age_max}</div>
                   <div className="grid grid-cols-2 gap-2 rounded-lg bg-muted/50 p-3">
                     <div>
                       <p className="text-xs text-muted-foreground">
@@ -463,8 +460,8 @@ export default function SocialAdvertisingPanel({
                   </div>
                   <p className="text-xs text-muted-foreground">
                     {campaign.country_codes.join(", ")} · {campaign.age_min}–
-                    {campaign.age_max} · {formattedDate(campaign.starts_at)} →{" "}
-                    {formattedDate(campaign.ends_at)}
+                    {campaign.age_max} · {formattedDate(campaign.starts_at,campaign.time_zone)} →{" "}
+                    {formattedDate(campaign.ends_at,campaign.time_zone)} · {campaign.time_zone??"UTC"}
                   </p>
                   <div className="flex flex-wrap items-center gap-2">
                     <Badge variant="outline">
@@ -751,6 +748,7 @@ export default function SocialAdvertisingPanel({
               />
             </div>
             <div>
+              <Zone zone={zone} change={setZone} tr={tr}/>
               <Label>{tr ? translateUi(uiLanguage, "Başlangıç") : translateUi(uiLanguage, "Starts at")}</Label>
               <Input
                 className="mt-1"
@@ -788,8 +786,8 @@ export default function SocialAdvertisingPanel({
                 !form.accountId ||
                 !form.briefId ||
                 !form.name ||
-                !form.startsAt ||
-                !form.endsAt
+                !resolveSchedule(form.startsAt,zone) ||
+                !resolveSchedule(form.endsAt,zone)
               }
               onClick={() => createCampaign.mutate()}
             >

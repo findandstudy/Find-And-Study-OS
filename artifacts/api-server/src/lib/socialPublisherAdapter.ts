@@ -458,6 +458,9 @@ export async function executeSocialAdOperation(
   if (!["CREATE", "UPDATE_BUDGET"].includes(job.operationType) &&
       (job.dailyBudgetMinor !== null || job.lifetimeBudgetMinor !== null))
     throw new Error("SOCIAL_AD_BUDGET_INVALID");
+  // A legacy campaign-only reply cannot attest creative delivery, placements or an ad set.
+  if(!["END","PAUSE"].includes(job.operationType))
+    throw new Error("SOCIAL_AD_CREATIVE_CONTRACT_NOT_ENABLED");
   const response = await providerPost({
     path: "v1/ads/campaigns/mutate",
     idempotencyKey: job.operationId,

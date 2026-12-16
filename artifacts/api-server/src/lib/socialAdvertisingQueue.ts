@@ -139,7 +139,7 @@ export async function claimSocialAdOperation(
     `SELECT operation.id,operation.campaign_id,campaign.account_id
      FROM social_ad_operations operation
      JOIN social_ad_campaigns campaign
-       ON campaign.tenant_id=operation.tenant_id AND campaign.id=operation.campaign_id
+       ON campaign.tenant_id=operation.tenant_id AND campaign.organization_id=operation.organization_id AND campaign.id=operation.campaign_id
      WHERE operation.tenant_id=$1 AND operation.organization_id=$2
        AND operation.status IN ('APPROVED','FAILED','QUEUED')
        AND operation.next_attempt_at<=now()
@@ -211,6 +211,10 @@ export async function claimSocialAdOperation(
     provider_campaign_ref_hash: string | null;
     starts_at: string;
     ends_at: string;
+    approved_plan:{accountFingerprint:string;briefVersion:string}|null;
+    approved_plan_sha256:string|null;
+    account_fingerprint:string|null;
+    brief_version:string;
     brief_status: string;
     content_kind: string;
   }>(
@@ -227,14 +231,15 @@ export async function claimSocialAdOperation(
             campaign.provider_campaign_ref_hash,campaign.starts_at,campaign.ends_at,
             integration.is_enabled AS integration_enabled,
             integration.category AS integration_category,
-            brief.status AS brief_status,brief.content_kind
+            brief.status AS brief_status,brief.content_kind,brief.version::text AS brief_version,
+       campaign.approved_plan,campaign.approved_plan_sha256,account.external_account_ref_hash AS account_fingerprint
      FROM social_ad_operations operation
      JOIN social_ad_campaigns campaign
-       ON campaign.tenant_id=operation.tenant_id AND campaign.id=operation.campaign_id
+       ON campaign.tenant_id=operation.tenant_id AND campaign.organization_id=operation.organization_id AND campaign.id=operation.campaign_id
      JOIN social_accounts account
-       ON account.tenant_id=campaign.tenant_id AND account.id=campaign.account_id
+       ON account.tenant_id=campaign.tenant_id AND account.organization_id=campaign.organization_id AND account.id=campaign.account_id
      JOIN social_content_briefs brief
-       ON brief.tenant_id=campaign.tenant_id AND brief.id=campaign.brief_id
+       ON brief.tenant_id=campaign.tenant_id AND brief.organization_id=campaign.organization_id AND brief.id=campaign.brief_id
      LEFT JOIN integrations integration ON integration.key=account.integration_key
      WHERE operation.tenant_id=$1 AND operation.organization_id=$2 AND operation.id=$3
      FOR UPDATE OF operation,campaign,account,brief`,
@@ -278,8 +283,17 @@ export async function claimSocialAdOperation(
     });
 
 
+    if(!["PAUSE","END"].includes(row.operation_type)){
+      if(new Date(row.ends_at).getTime()<=Date.now())throw new Error("SOCIAL_AD_SCHEDULE_INVALID");
+      if(row.approved_plan){
+        if(row.approved_plan_sha256!==socialHash(row.approved_plan)||row.account_fingerprint!==row.approved_plan.accountFingerprint
+          ||row.brief_version!==row.approved_plan.briefVersion)throw new Error("SOCIAL_AD_CREATIVE_INVALID");
+        // v1 returns campaign-only receipts. No attempted spend or provider call until complete graph evidence exists.
+        throw new Error("SOCIAL_AD_CREATIVE_CONTRACT_NOT_ENABLED");
+      }
+    }
   }catch(err){
-    if(!(err instanceof Error)||!/^SOCIAL_AD_(CAMPAIGN_STATE_CONFLICT|EXECUTION_PREFLIGHT_FAILED|PROVIDER_CAMPAIGN_REFERENCE_INVALID|BUDGET_(INVALID|LIMIT_EXCEEDED))$/.test(err.message))throw err;
+    if(!(err instanceof Error)||!/^SOCIAL_AD_(CAMPAIGN_STATE_CONFLICT|SCHEDULE_INVALID|CREATIVE_INVALID|CREATIVE_CONTRACT_NOT_ENABLED|EXECUTION_PREFLIGHT_FAILED|PROVIDER_CAMPAIGN_REFERENCE_INVALID|BUDGET_(INVALID|LIMIT_EXCEEDED))$/.test(err.message))throw err;
     await client.query(`UPDATE social_ad_operations SET next_attempt_at=now()+interval '15 minutes',last_error_code=$4,last_error_at=now(),updated_at=now()
       WHERE tenant_id=$1 AND organization_id=$2 AND id=$3 AND status IN ('APPROVED','FAILED','QUEUED')`,
       [context.tenantId,context.organizationId,row.operation_id,err.message]);

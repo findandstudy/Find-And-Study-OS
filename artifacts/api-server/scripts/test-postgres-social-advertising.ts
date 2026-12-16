@@ -267,6 +267,19 @@ test("advertising tables enforce maker-checker and tenant RLS", async () => {
 });
 
 test("CREATE provisions PAUSED and requires a separate approved RESUME to spend", async () => {
+  // A valid job on the same account must still be claimable after a deterministic failure.
+  const invalidId="0199a200-0000-7000-8000-00000000001a";
+  await admin.query(`INSERT INTO social_ad_campaigns ${campaignValues}
+      VALUES ($1,$2,$3,$4,$5,'meta','Blocked cap','LEADS','https://example.org/ad',ARRAY['TR'],ARRAY['en'],18,55,'USD',
+      1000,200000,1000,200000,now(),now()+interval '30 days','APPROVED',repeat('a',64),$6,$7,now())`,
+    [invalidId,tenantId,organizationId,accountId,briefId,makerUserId,checkerUserId]);
+  await admin.query(`INSERT INTO social_ad_operations
+    (id,tenant_id,organization_id,campaign_id,operation_type,requested_daily_budget_minor,requested_lifetime_budget_minor,
+    status,request_key,payload_sha256,max_attempts,next_attempt_at,created_by_legacy_user_id,approved_by_legacy_user_id,approved_at)
+    VALUES ('0199a200-0000-7000-8000-00000000001b',$1,$2,$3,'CREATE',1000,200000,'APPROVED','too-large-budget',repeat('1',64),3,now()-interval '10 min',$4,$5,now())`,
+   [tenantId,organizationId,invalidId,makerUserId,checkerUserId]);
+  assert.equal(await withSocialOperationsContext(makerUserId,"manage",(client,context)=>claimSocialAdOperation(client,context,"social-ad-worker",100_000)),null);
+  assert.equal((await admin.query("SELECT attempt_count FROM social_ad_operations WHERE campaign_id=$1 AND next_attempt_at>now()",[invalidId])).rows[0].attempt_count,0);
   const createClaim = await withSocialOperationsContext(
     makerUserId,
     "manage",
