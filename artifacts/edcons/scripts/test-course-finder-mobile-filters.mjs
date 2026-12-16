@@ -134,7 +134,31 @@ try{
   const numbers=grid.locator('input[type=number]');assert.equal(await numbers.count(),2);
   if(role&&width<480)for(const number of await numbers.all())assert.ok((await number.boundingBox()).width>=80,'phone tuition bounds retain readable input width');
   await responseAfter(page,()=>numbers.nth(0).fill('100'), 'feeMin','100');await responseAfter(page,()=>numbers.nth(1).fill('20000'),'feeMax','20000');
-  await responseAfter(page,()=>numbers.nth(0).fill(''),'feeMin',null);await responseAfter(page,()=>numbers.nth(1).fill(''),'feeMax',null);
+  if (!role) {
+   phase = `public-${locale}:tuition-summary`;
+   const clear = grid.locator(':scope > div:last-child > button');
+   const count = grid.locator(':scope > div:last-child p');
+   await count.waitFor();
+   await resultSummary.waitFor();
+   assert.equal(await count.innerText(), await resultSummary.locator('p').innerText());
+   for (const w of [width, 768, 1356]) {
+    await page.setViewportSize({width: w, height});
+    const [fee, label, action] = await Promise.all([numbers.first(), count, clear].map(item => item.boundingBox()));
+    assert.ok(fee && label && action);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+    if (w >= 1024) {
+     const middle = box => box.y + box.height / 2;
+     assert.ok([label, action].every(box => Math.abs(middle(box) - middle(fee)) <= 2), 'summary aligns with the fee inputs');
+    }
+   }
+   await page.setViewportSize({width, height});
+   await clear.click();
+   await clear.waitFor({state:'hidden'});
+   assert.deepEqual(await numbers.evaluateAll(inputs => inputs.map(input => input.value)), ['', '']);
+   await resultSummary.waitFor();
+  } else {
+   await responseAfter(page,()=>numbers.nth(0).fill(''),'feeMin',null);await responseAfter(page,()=>numbers.nth(1).fill(''),'feeMax',null);
+  }
   const mainSearch=role?page.locator('input').first():page.locator('.public-program-filters > div').first().locator('input');
   await responseAfter(page,()=>mainSearch.fill('Engineering'),'search','Engineering');await responseAfter(page,()=>mainSearch.fill(''),'search',null);
   if(role!=='student'){

@@ -45,6 +45,9 @@ export function PublicProgramFilters({ filters, selection, onSelect, onFeeChange
   const activeKeys = allKeys.filter(key => !locked.has(key as MultiKey));
   const activeCount = activeKeys.filter(key => selection[key].length > 0).length;
   const hasFilters = activeCount > 0 || search.length > 0;
+  // Only the full directory has eight controls before tuition. Scoped catalogues
+  // can end on a different column and keep their separate summary.
+  const besideTuition = applicantNationality && locked.size === 0;
   const locationControls = [
     { key: "country", label: "programs.filterCountry", placeholder: "programs.allCountries", Icon: Globe2, options: filters.countries.map(value => ({ value, label: value })) },
     { key: "city", label: "programs.filterCity", placeholder: "programs.allCities", Icon: MapPin, options: filters.cities.map(value => ({ value, label: value })) },
@@ -89,11 +92,22 @@ export function PublicProgramFilters({ filters, selection, onSelect, onFeeChange
             </div>
             {feeHint && <p className="text-[11px] text-muted-foreground leading-relaxed">{feeHint}</p>}
           </div>
+          {hasFilters && (
+            <div className={`col-span-full flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 ${besideTuition
+              ? "self-end min-h-9 md:col-span-1 lg:col-span-3"
+              : "border-t border-border/30 pt-3 mt-1"}`}>
+              {total !== null && (
+                <div className="flex min-w-0 items-center gap-2">
+                  <SlidersHorizontal className="w-4 h-4 shrink-0 text-primary" aria-hidden="true" />
+                  <p className="text-sm text-muted-foreground">{t("programs.showingResults", { count: String(total) })}</p>
+                </div>
+              )}
+              <button type="button" onClick={onClear} className="ms-auto inline-flex items-center gap-1.5 text-sm text-destructive/80 hover:text-destructive font-semibold transition-colors bg-destructive/5 hover:bg-destructive/10 px-3 py-1.5 rounded-lg">
+                <X className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />{t("programs.clearFilters")}
+              </button>
+            </div>
+          )}
         </div>
-        {hasFilters && <div className="flex flex-wrap items-center justify-between gap-3 pt-3 mt-1 border-t border-border/30">
-          {total !== null && <div className="flex items-center gap-2"><SlidersHorizontal className="w-4 h-4 text-primary" aria-hidden="true" /><p className="text-sm text-muted-foreground">{t("programs.showingResults", { count: String(total) })}</p></div>}
-          <button type="button" onClick={onClear} className="inline-flex items-center gap-1.5 text-sm text-destructive/80 hover:text-destructive font-semibold transition-colors bg-destructive/5 hover:bg-destructive/10 px-3 py-1.5 rounded-lg"><X className="w-3.5 h-3.5" aria-hidden="true" />{t("programs.clearFilters")}</button>
-        </div>}
       </div>
     </div>}
     {isCatalogueBrowse && <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/50 bg-muted/30 px-3 py-2">
