@@ -160,15 +160,19 @@ try{
  }
  for(const [mode,locale,width,height,scoped] of (process.env.MOBILE_FILTERS_DIALOG_ONLY||process.argv.includes('--public-only')||process.argv.includes('--panel-only')?[]:[['course_finder','en',320,740,false],['course_finder','en',667,375,false],['combined','ar',390,844,false],['course_finder','en',320,740,true]])){
   phase=`embed-${mode}-${locale}-${width}-${scoped}`;
-  const html=await readFile(`/tmp/nationality-search-widget-${mode}${locale==='ar'?'-ar':''}.html`,'utf8');
+  let pkRequested=false;
+const html=await readFile(`/tmp/nationality-search-widget-${mode}${locale==='ar'?'-ar':''}.html`,'utf8');
   const page=await browser.newPage({viewport:{width,height},hasTouch:true,isMobile:true});page.setDefaultTimeout(12000);const errors=[],writes=[];page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/*',async route=>{const req=route.request(),u=new URL(req.url());if(u.origin===base&&u.pathname==='/widget-fixture')return route.fulfill({contentType:'text/html',body:html});if(req.method()!=='GET'){writes.push(req.method());return route.abort();}let body;
    if(u.pathname.endsWith('/config'))body={mode,presetFilters:scoped?{country:facets.countries[0]}:{},lockedFilters:scoped?['language']:[],hiddenFilters:scoped?['field']:[]};
    else if(u.pathname.endsWith('/applicant-context'))body={schemaVersion:1,countries,nationalityCode:null,source:'missing'};
-   else if(u.pathname.endsWith('/programs')||u.pathname.endsWith('/filters')){assert.equal(u.searchParams.get('nationalityCode'),'PK');assert.equal(u.searchParams.get('t'),'TEST_ONLY');assert.equal(u.searchParams.has('enrollmentFee'),false);body=u.pathname.endsWith('/filters')?facets:{data:[program],meta:{total:1,page:1,totalPages:1}};}
+   else if(u.pathname.endsWith('/programs')||u.pathname.endsWith('/filters')){if(pkRequested||u.searchParams.has('nationalityCode'))assert.equal(u.searchParams.get('nationalityCode'),'PK');
+if(u.pathname.endsWith('/programs')&&u.searchParams.get('nationalityCode')==='PK')pkRequested=true;
+assert.equal(u.searchParams.get('t'),'TEST_ONLY');assert.equal(u.searchParams.has('enrollmentFee'),false);body=u.pathname.endsWith('/filters')?facets:{data:[program],meta:{total:1,page:1,totalPages:1}};}
    else return route.abort();await route.fulfill({contentType:'application/json',body:JSON.stringify(body)});
   });
-  await page.goto(base+'/widget-fixture?t=TEST_ONLY');await page.locator('#ew-f-nationality').click();await page.locator('#ew-nationality-search').fill('PK');await page.locator('#ew-nationality-search').press('Enter');await page.locator('.ew-card').first().waitFor();
+  await page.goto(base+'/widget-fixture?t=TEST_ONLY');await page.locator('#ew-f-nationality').click();await page.locator('#ew-nationality-search').fill('PK');const selectedList=page.waitForResponse(r=>{const url=new URL(r.url());return url.pathname.endsWith('/programs')&&url.searchParams.get('nationalityCode')==='PK'&&r.ok()});
+await page.locator('#ew-nationality-search').press('Enter');await selectedList;assert.equal(pkRequested,true);await page.locator('.ew-card').first().waitFor();
   const available=['country','universityType','universityId','level','language','field'];
   for(const key of available){phase=`embed-${width}:${key}`;const select=page.locator('#ew-f-'+key);
    if(scoped&&['country','field'].includes(key)){assert.equal(await select.count(),0);continue;}
