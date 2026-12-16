@@ -1,6 +1,6 @@
 // Run only in the staging test network with an ephemeral catalogue and synthetic user.
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { resolve, sep, extname } from "node:path";
 import { chromium } from "playwright-core";
@@ -13,7 +13,7 @@ const { db, usersTable, pool } = await import("@workspace/db");
 const { default: app } = await import("../src/app");
 const { createSession } = await import("../src/lib/replitAuth");
 const { invalidatePublicCatalogRenderCache } = await import("../src/lib/publicCatalogRenderReadModel");
-const [u] = await db.insert(usersTable).values({email:"catalog-timing@example.invalid",firstName:"Catalog",lastName:"Tester",role:"super_admin",isActive:true,emailVerified:true}).returning();
+const [u] = await db.insert(usersTable).values({email:randomUUID()+"@example.invalid",firstName:"Catalog",lastName:"Tester",role:"super_admin",isActive:true,emailVerified:true}).returning();
 const session = await createSession({access_token:"synthetic",user:{...u,replitId:"test-"+u.id,language:"en"}},u.id);
 const server = app.listen(0,"127.0.0.1");
 await once(server,"listening");
@@ -77,8 +77,9 @@ async function cycle(i:number){
  if(!i)log("queries",queries.map(q=>[q.sql.slice(0,60),Math.round(q.ms)]));
  for(const x of queries){if(/count\(\*\)/i.test(x.sql))add("totalSQL",x.ms);else if(x.sql.includes('"program_translations"'))add("pageSQL",x.ms);else add("otherSQL",x.ms)}
  const w=await api(list);assert.equal(w.hit,"HIT");add("warmAPI",w.ms);
- const go=async(href:string)=>{const a=page.locator('a[href="'+href+'"]').first();if(await a.count())await a.click();else await page.evaluate(h=>{history.pushState({},"",h);dispatchEvent(new PopStateEvent('popstate'))},href)};
+ const go=(href:string)=>page.evaluate(h=>{history.pushState({},"",h);dispatchEvent(new PopStateEvent('popstate'))},href);
  await go("/admin");await page.waitForFunction(()=>!Array.from(document.querySelectorAll("button")).some(b=>b.textContent?.includes("Apply Now")));
+ await page.waitForFunction(()=>document.body.innerText.includes("Dashboard"));
  const next=performance.now();await go("/staff/course-finder");await painted();add("return",performance.now()-next);assert.equal(calls,1);if(errors.length)log("errors",errors);
  await page.close(); if(i===0||i%5===4)log("loop",i+1);
 }
