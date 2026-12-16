@@ -129,6 +129,8 @@ function getMenuForRole(
   origin = "",
   language = "en",
 ): { groups: { id?: string; label: string; items: MenuItem[] }[] } {
+  const eventItem = (area:string):MenuItem[] => (origin === "https://staging.findandstudy.com" || import.meta.env.DEV) && role !== "agent_staff"
+    ? [{title:language==="tr"?"Webinar ve etkinlikler":"Webinars & Events",icon:Megaphone,url:"/"+area+"/events"}] : [];
   const showFinance = (FINANCE_ROLES as readonly string[]).includes(role);
 
   if (role === "institution_user") {
@@ -245,6 +247,7 @@ function getMenuForRole(
     ] : [];
 
     const growthContentWebItems: MenuItem[] = [
+      ...eventItem("admin"),
       ...(hasPermFn?.('social.view') ? [{ title: t("dashboard.socialOperations"), icon: Megaphone, url: '/admin/social', permKey: 'social.view' }] : []),
       { title: t("dashboard.popupAds"), icon: Bell, url: '/admin/popups' },
       { title: t("dashboard.embeds"), icon: Code2, url: '/admin/embeds' },
@@ -285,6 +288,7 @@ function getMenuForRole(
 
   if (role === 'staff' || role === 'consultant' || role === 'accountant' || role === 'editor') {
     const workItems: MenuItem[] = [
+      ...eventItem("staff"),
       { title: t("dashboard.operations"), icon: ListChecks, url: '/staff/work' },
       { title: t("dashboard.leads"), icon: Users, url: '/staff/leads' },
       { title: t("dashboard.students"), icon: GraduationCap, url: '/staff/students' },
@@ -338,6 +342,7 @@ function getMenuForRole(
           label: t("dashboard.myPortal"),
           items: [
             { title: t("dashboard.dashboard"),       icon: LayoutDashboard, url: '/student' },
+            ...eventItem("student"),
             { title: t("dashboard.wishlist"),        icon: Heart,           url: '/student/wishlist' },
             { title: t("studentNavigation.myProfile"), icon: UserCircle, url: '/student/profile' },
             { title: t("account.myDocuments"), icon: FileText, url: '/student/documents' },
@@ -360,6 +365,7 @@ function getMenuForRole(
     const commercialAccess = agentAccessTier === "full";
     const academyAvailable = agentFeatures?.academy !== false;
     let agentItems: MenuItem[] = [
+      ...eventItem("agent"),
       { title: t("dashboard.dashboard"),    icon: LayoutDashboard, url: '/agent' },
       { title: t("dashboard.leads"),        icon: UserCheck,       url: '/agent/leads',         permKey: 'leads' },
       { title: t("dashboard.students"),     icon: GraduationCap,   url: '/agent/students',      permKey: 'students' },

@@ -114,6 +114,7 @@ const StaffAgentDetail = lazyRetry(() => import("@/pages/staff/AgentDetail"));
 const StaffMessages = lazyRetry(() => import("@/pages/staff/Messages"));
 const StaffTasks = lazyRetry(() => import("@/pages/staff/Tasks"));
 const StaffOperationsCenter = lazyRetry(() => import("@/pages/staff/OperationsCenter"));
+const Webinars = lazyRetry(() => import("@/pages/Webinars"));
 const WorkPipelines = lazyRetry(() => import("@/pages/staff/WorkPipelines"));
 
 const AdminDashboard = lazyRetry(() => import("@/pages/admin/Dashboard"));
@@ -425,6 +426,7 @@ function StaffAdminShell() {
           <Route path="/admin/ai-extractors">
             <ProtectedRoute allowedRoles={ADMIN_ROLES}><AdminAiExtractors /></ProtectedRoute>
           </Route>
+          <Route path="/admin/events" component={Webinars} />
           <Route path="/admin/popups">
             <ProtectedRoute allowedRoles={ADMIN_ROLES}><AdminPopups /></ProtectedRoute>
           </Route>
@@ -561,6 +563,7 @@ function StaffAdminShell() {
           <Route path="/staff/settings" component={StaffSettings} />
           <Route path="/staff/tasks" component={StaffTasks} />
           <Route path="/staff/work" component={StaffOperationsCenter} />
+          <Route path="/staff/events" component={Webinars} />
           <Route path="/staff/pipelines" component={WorkPipelines} />
           <Route component={NotFound} />
         </Switch>
@@ -578,6 +581,7 @@ function StudentShell() {
           <Suspense fallback={<ShellLoader />}>
           <Switch>
             <Route path="/student" component={StudentDashboard} />
+            <Route path="/student/events" component={Webinars} />
             <Route path="/student/wishlist" component={StudentWishlist} />
             <Route path="/student/messages" component={StudentMessages} />
             <Route path="/student/applications" component={StudentApplications} />
@@ -635,6 +639,7 @@ function AgentShell() {
           <Route path="/agent/course-finder">
             <ProtectedRoute allowedRoles={AGENT_ROLES} requiredPermission="course_finder"><StaffCourseFinder /></ProtectedRoute>
           </Route>
+          <Route path="/agent/events" component={Webinars} />
           <Route path="/agent/account" component={AgentAccount} />
           <Route path="/agent/visa-preparation"><ProtectedRoute allowedRoles={AGENT_ROLES} requiredPermission="applications"><StudentVisaPreparation/></ProtectedRoute></Route>
           <Route path="/agent/sub-agents">
