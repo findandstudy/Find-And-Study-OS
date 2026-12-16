@@ -66,12 +66,13 @@ for(const dpi of [96,192,300,384]){
  await sheet.render({canvasContext:ctx,viewport}).promise;
  await writeFile("/outputs/page"+dpi+".png",canvas.toBuffer("image/png"));
  const colors=[];
- for(const [x,y,w,h] of [[14,10.5,14,14],[14,7,12,12],[25,20,16,95]]){
+ for(const [x,y,w,h] of [[14,10.5,14,14],[26.2,119,13.4,12],[26.2,138,13.4,12],[26.2,157,13.4,12]]){
   const [l,t,a,b]=[x,y,w,h].map(v=>Math.round(v*dpi/25.4));const px=ctx.getImageData(l,t,a,b).data;let red=0,blue=0;
   for(let n=0;n<px.length;n+=4){if(px[n]-px[n+1]>80)red++;if(px[n+2]-px[n]>50)blue++}
   colors.push([red,blue]);
  }
  console.log("PRINT",dpi,colors);
+ if(forms){assert.equal(forms,3);assert.equal(logos.length,1);assert.ok(colors.every(([r,b])=>r>0&&b>0));}
 }
 await loading.destroy();
 }finally{await browser.close()}

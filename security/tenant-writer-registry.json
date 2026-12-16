@@ -1599,8 +1599,8 @@
       "risk": "high",
       "owner": "Admissions Platform",
       "externalPilot": "quarantine",
-      "note": "A configured Work tenant is required. Only in-app reminders run. Recipient eligibility includes current board ownership, branch and membership. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
-      "reviewSha256": "9ef5b4f9bc8f4d87cc4bd3beca27e97eb6cea6290856aba17b7c7cba8ba54ee2"
+      "note": "In-app reminders plus event campaigns. Background job and channel gates remain mandatory. Event claims bind current RSVP, consent, branch, sender and card revision.",
+      "reviewSha256": "615c35a74af93596ec9232373ba14c7699354274877ce205d264e1b3a050a29a"
     },
     {
       "path": "artifacts/api-server/src/routes/activity.ts",
@@ -1869,7 +1869,7 @@
       "risk": "medium",
       "owner": "Catalog & Content",
       "externalPilot": "quarantine",
-      "reviewSha256": "872717d2ab59e1aea1b6b459be55db858a4911a8cf86e40399dd7f6ace9f382b",
+      "reviewSha256": "4d7563aeaa889c8ad8385cec5e22a9a507e004d87330809c05c26960ee4d9a9c",
       "note": "Self-application requires a unique active signed student. No implicit enrollment. Program and institution eligibility are checked again under lock. Wishlist mutations bind the current actor. Staging only."
     },
     {
@@ -2592,12 +2592,13 @@
     },
     {
       "path": "artifacts/api-server/src/lib/workEmailCampaigns.ts",
-      "reviewSha256": "3f17da4dab3bf841ca3390f0ef6af9a0a9c4a16ec9bc169f051ca152391165d2",
+      "reviewSha256": "711eef6feb7af7ab841386869aa5e6ddd9221910994ab9ef47ee6d2aeea95a10",
       "ownership": "mixed_legacy",
       "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Platform Engineering / Communications",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "Delivery reloads sender branch from the current user row, checks active membership, tenant, exact board, recipient and revision before SMTP."
     },
     {
       "path": "artifacts/api-server/src/lib/adminMfa.ts",
@@ -2848,6 +2849,16 @@
       "externalPilot": "quarantine",
       "note": "The direct actor is locked and rechecked inside the transaction. Only super admin can start a manual global sweep. Live target generation, session, actor and permission state bind queue admission. Enqueue and audit commit atomically. Offline staging covers read-only access, conflicts, stale authority and partner changes.",
       "reviewSha256": "6074a266ff099940c95377b077e94e9f472f4e00d475e5b7bd53b15bac2d1ffe"
+    },
+    {
+      "path": "artifacts/api-server/src/lib/webinarReminders.ts",
+      "reviewSha256": "b6b8f62abd45322f932b78fd1b5836e006dad9936b5a7deaaf7abd089f2f2d80",
+      "ownership": "external_integration",
+      "enforcement": "runtime_scoped",
+      "risk": "high",
+      "owner": "Platform Engineering / Communications",
+      "externalPilot": "quarantine",
+      "note": "Isolated Work namespace, tenant RLS, opt-in and current branch checks. Unique per-event schedule claims. Delivery through existing template and recipient gates only."
     }
   ]
 }

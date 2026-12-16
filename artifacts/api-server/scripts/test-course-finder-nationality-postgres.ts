@@ -86,7 +86,7 @@ try {
   await db.update(universitiesTable).set({ isActive: false }).where(eq(universitiesTable.id, ids.reject));
   x = await get(base + "&applicationSearch=1&nationalityCode=PK"); check("catalogue visibility cannot bypass a verified restriction on an inactive institution", x.body.data.some((p: any) => p.universityId === ids.reject), false);
   await db.update(universitiesTable).set({ isActive: true }).where(eq(universitiesTable.id, ids.reject));
-  const { agentsTable, leadsTable, embedWidgetsTable } = await import("@workspace/db");
+  const { agentsTable, leadsTable, embedWidgetsTable,branchesTable,agentBranchesTable } = await import("@workspace/db");
   async function actor(role: string, extra: Record<string, unknown> = {}) {
     const [u] = await db.insert(usersTable).values({ email: `nat-${role}-${randomUUID()}@findandstudy.com`, role, firstName: "TEST", lastName: "SCOPE", isActive: true, emailVerified: true, ...extra }).returning();
     const session = await createSession({ access_token: "synthetic", user: { ...u, replitId: `test-${u.id}`, language: "en" } }, u.id);
@@ -94,7 +94,9 @@ try {
   }
   const agent = await actor("agent");
   const [agency] = await db.insert(agentsTable).values({ userId: agent.user.id, firstName: "TEST", lastName: "AGENCY", status: "active", country: "Türkiye" }).returning();
-  const [owned] = await db.insert(studentsTable).values({ firstName: "TEST", lastName: "AGENCY", agentId: agency.id, nationality: "Pakistani" }).returning();
+  const [branch] = await db.insert(branchesTable).values({ name:"TEST applicant branch "+tag }).returning();
+  await db.insert(agentBranchesTable).values({ branchId:branch.id,agentId:agency.id });
+  const [owned] = await db.insert(studentsTable).values({ branchId:branch.id, firstName: "TEST", lastName: "AGENCY", agentId: agency.id, nationality: "Pakistani" }).returning();
   x = await get(`/api/course-finder/applicant-context?studentId=${owned.id}`, agent.cookie); check("agent uses applicant nationality not agency country", [x.status, x.body.nationalityCode], [200, "PK"]);
   x = await get(`/api/course-finder/applicant-context?studentId=${other.id}`, agent.cookie); check("agent outside student denied", x.status, 404);
   await db.update(studentsTable).set({ agentId: null }).where(eq(studentsTable.id, owned.id));
@@ -109,7 +111,7 @@ try {
   x = await get(`/api/course-finder/applicant-context?studentId=${owned.id}`, agencyStaff.cookie); check("agency staff needs subject read permission", x.status, 403);
   await db.update(usersTable).set({ agentStaffPermissions: ["course_finder", "students", "leads"] }).where(eq(usersTable.id, agencyStaff.user.id));
   x = await get(`/api/course-finder/applicant-context?studentId=${owned.id}`, agencyStaff.cookie); check("authorized agency staff uses current subject", [x.status, x.body.nationalityCode], [200, "PK"]);
-  const [lead] = await db.insert(leadsTable).values({ firstName: "TEST", lastName: "LEAD", nationality: "Pakistani", country: "Türkiye", agentId: agency.id }).returning();
+  const [lead] = await db.insert(leadsTable).values({ branchId:branch.id, firstName: "TEST", lastName: "LEAD", nationality: "Pakistani", country: "Türkiye", agentId: agency.id }).returning();
   x = await get(`/api/course-finder/applicant-context?leadId=${lead.id}`, agent.cookie); check("authorized lead uses nationality distinct from residence", [x.status, x.body.nationalityCode, x.body.source], [200, "PK", "lead"]);
   x = await get(`/api/course-finder/applicant-context?leadId=${lead.id}`, cookie); check("student cannot claim a lead context", x.status, 403);
   x = await get(`/api/course-finder/applicant-context?leadId=${lead.id}&studentId=${owned.id}`, agent.cookie); check("ambiguous actual subjects rejected", x.status, 400);

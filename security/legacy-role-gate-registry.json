@@ -8,13 +8,13 @@
     "defaultEnforcement": "legacy_quarantine"
   },
   "totals": {
-    "routeRegistrations": 1131,
-    "requireAuth": 860,
+    "routeRegistrations": 1138,
+    "requireAuth": 868,
     "requireRole": 551,
     "requirePermission": 194,
     "requireScope": 0,
     "directRoleChecks": 69,
-    "authOnlyRouteCandidates": 144,
+    "authOnlyRouteCandidates": 151,
     "publicRouteCandidates": 373
   },
   "files": [
@@ -455,7 +455,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/course-finder.ts",
-      "sha256": "872717d2ab59e1aea1b6b459be55db858a4911a8cf86e40399dd7f6ace9f382b",
+      "sha256": "4d7563aeaa889c8ad8385cec5e22a9a507e004d87330809c05c26960ee4d9a9c",
       "routeRegistrations": 11,
       "requireAuth": 9,
       "requireRole": 3,
@@ -1487,6 +1487,21 @@
       "enforcement": "corridor_migrated",
       "owner": "Platform Engineering",
       "note": "Staging CRM. Settings permissions precede sandbox administration. Conversation restrictions and the provider switch remain independent. See test-staging-route-policy and STAGING_CRM_ENFORCEMENT.md."
+    },
+    {
+      "path": "artifacts/api-server/src/routes/webinars.ts",
+      "sha256": "8c9d23a124743f64a65f80f60c78091bb754520ab594abaaf3de500225bb6899",
+      "routeRegistrations": 7,
+      "requireAuth": 8,
+      "requireRole": 0,
+      "requirePermission": 0,
+      "requireScope": 0,
+      "directRoleChecks": 0,
+      "authOnlyRouteCandidates": 7,
+      "publicRouteCandidates": 0,
+      "enforcement": "corridor_migrated",
+      "owner": "Platform Engineering",
+      "note": "Verified non-delegated sessions and current scope under transaction lock. Branch admin manages a single branch. Only eligible viewers see published material and answer for their own identity. Staging namespace only."
     }
   ]
 }
