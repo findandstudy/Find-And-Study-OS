@@ -1134,7 +1134,10 @@ test("authenticated social routes, 101+ jobs, scoped drafts, approvals, replay a
  const {default:express}=await import("express");
  const app=express(),sid=nextSocialId(),actor={id:makerUserId,role:"super_admin",email:"maker@social.test",isActive:true,emailVerified:true};
  // Fixture-only privileges for locking the synthetic actor and session. No grants in product migrations.
- await admin.query("GRANT SELECT,UPDATE ON sessions,users TO fas_social_executor");
+ await admin.query("GRANT SELECT,INSERT,UPDATE ON pg_rate_limits TO fas_social_executor");
+  await admin.query("GRANT INSERT ON audit_logs TO fas_social_executor");
+  await admin.query("GRANT USAGE ON SEQUENCE audit_logs_id_seq TO fas_social_executor");
+  await admin.query("GRANT SELECT,UPDATE ON sessions,users TO fas_social_executor");
  await admin.query("UPDATE users SET role='super_admin' WHERE id=$1",[makerUserId]);
  await admin.query("INSERT INTO sessions(sid,sess,expire,user_id) VALUES($1,$2,now()+interval '1 hour',$3)",[sid,{user:actor,issued_at:Date.now()},makerUserId]);
  let current=sid;
@@ -1146,7 +1149,7 @@ test("authenticated social routes, 101+ jobs, scoped drafts, approvals, replay a
  const port=(server.address() as import("node:net").AddressInfo).port;
  async function api(path:string,body?:unknown,expected=200){
    const r=await fetch("http://127.0.0.1:"+port+"/social/"+path,body?{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)}:{});
-   const out=await r.json() as any;assert.equal(r.status,expected,path+" "+String(out.code??out.error));return out;
+   assert.ok(r.headers.get("content-type")?.includes("application/json"),path+" "+r.status);const out=await r.json() as any;assert.equal(r.status,expected,path+" "+String(out.code??out.error));return out;
  }
  try{
   current="expired";await api("context",undefined,403);current=sid;
