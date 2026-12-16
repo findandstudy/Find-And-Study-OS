@@ -1,3 +1,4 @@
+import {deliveryChannel,validateSocialZone} from "../lib/socialDispatch";
 import { logOperationalError } from "../lib/operationalLog";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { readBoundedDocumentStream } from "../lib/documentByteLimits";
@@ -264,15 +265,12 @@ const creativeListQuerySchema = z
   .object({ limit: z.coerce.number().int().min(1).max(100).default(50) })
   .strict();
 const submitBodySchema = z.object({ requestKey: requestKeySchema }).strict();
-const publicationBodySchema = z
-  .object({
-    briefId: uuidSchema,
-    accountId: uuidSchema,
-    scheduledFor: z.string().datetime({ offset: true }),
-    maxAttempts: z.number().int().min(1).max(12).default(5),
-    requestKey: requestKeySchema,
-  })
-  .strict();
+const targetSchema=z.object({accountId:uuidSchema,channel:channelSchema.optional(),caption:z.string().trim().min(1).max(10000).optional()}).strict();
+const publicationBase=z.object({briefId:uuidSchema,scheduledFor:z.string().datetime({offset:true}),
+  timeZone:z.string().max(64).optional(),maxAttempts:z.number().int().min(1).max(12).default(5),requestKey:requestKeySchema}).strict();
+const publicationBodySchema=z.union([publicationBase.merge(targetSchema),publicationBase.extend({
+  targets:z.array(targetSchema).min(1).max(20),
+})]);
 
 function publicationGate() {
   return resolveSocialPublicationGate({
@@ -1952,7 +1950,7 @@ router.get(
                       intent.status,intent.attempt_count,intent.max_attempts,intent.next_attempt_at,
                       intent.last_error_code,intent.published_at,intent.created_by_legacy_user_id,
                       intent.approved_by_legacy_user_id,intent.created_at,intent.updated_at,
-                      brief.title,brief.content_kind,brief.caption,brief.campaign_key,(SELECT coalesce(jsonb_agg(jsonb_build_object('id',ma.id,'kind',ma.media_kind,'name',ma.original_file_name) ORDER BY item.pos),'[]'::jsonb)
+                      intent.channel,intent.time_zone,intent.reconciliation,intent.tracking_key,brief.title,brief.content_kind,coalesce(intent.caption_override,brief.caption) AS caption,brief.campaign_key,(SELECT coalesce(jsonb_agg(jsonb_build_object('id',ma.id,'kind',ma.media_kind,'name',ma.original_file_name) ORDER BY item.pos),'[]'::jsonb)
  FROM jsonb_array_elements(brief.media_refs) WITH ORDINALITY item(ref,pos)
  LEFT JOIN social_media_assets ma ON ma.tenant_id=brief.tenant_id AND ma.organization_id=brief.organization_id
  AND ma.object_path=item.ref->>'ref' AND ma.media_kind=item.ref->>'kind') AS preview_assets,account.provider,account.display_name AS account_name
@@ -2003,14 +2001,21 @@ router.post(
             body.data,
           );
           if (replay) return replay;
+          const plan=body.data, zone=validateSocialZone(plan.timeZone??"UTC");
+          const targets="targets" in plan?[...plan.targets]:[plan];
+          if(new Set(targets.map(t=>t.accountId.toLowerCase())).size!==targets.length)throw new Error("SOCIAL_DUPLICATE_TARGET_CONFLICT");
+          const when=new Date(plan.scheduledFor);
+          if(when.getTime()<Date.now()-30000)throw new Error("SOCIAL_SCHEDULE_CONFLICT");
+          const rows=[];
+          for(const target of targets.sort((a,b)=>a.accountId.localeCompare(b.accountId))){
           const source = await client.query<{
-            brief_status: string;
+            brief_status: string; provider:string; account_kind:string; channels:string[]; version:string; external_account_ref_hash:string|null;
             account_status: string;
             content_kind: string;
             media_refs: Array<{ kind: "image" | "video"; ref: string }>;
           }>(
             `SELECT brief.status AS brief_status,account.status AS account_status,
-                    brief.content_kind,brief.media_refs
+                    account.account_kind,account.external_account_ref_hash,account.provider,brief.channels,brief.version,brief.content_kind,brief.media_refs
              FROM social_content_briefs brief
              JOIN social_accounts account ON account.tenant_id=brief.tenant_id
                AND account.organization_id=brief.organization_id AND account.id=$4
@@ -2020,7 +2025,7 @@ router.post(
               context.tenantId,
               context.organizationId,
               body.data.briefId,
-              body.data.accountId,
+              target.accountId,
             ],
           );
           if (source.rowCount !== 1)
@@ -2029,39 +2034,38 @@ router.post(
             throw new Error("SOCIAL_PUBLICATION_BRIEF_NOT_APPROVED");
           if (source.rows[0].account_status !== "VERIFIED")
             throw new Error("SOCIAL_PUBLICATION_ACCOUNT_NOT_VERIFIED");
-          assertSocialContentMedia(
-            source.rows[0].content_kind,
-            source.rows[0].media_refs,
-          );
-          const id = nextSocialId();
+          const data=source.rows[0];
+          const channel=deliveryChannel({...data,channel:target.channel});
+          if(!data.external_account_ref_hash)throw new Error("SOCIAL_ACCOUNT_NOT_VERIFIED");
+          const existing=await client.query(`SELECT 1 FROM social_publication_intents i
+            WHERE tenant_id=$1 AND organization_id=$2 AND brief_id=$3 AND account_id=$4
+              AND ((scheduled_for=$5 AND status NOT IN ('CANCELED','REJECTED')) OR (status='DEAD_LETTER' AND coalesce(reconciliation->>'outcome','UNKNOWN')<>'NOT_DELIVERED' AND (last_error_code LIKE 'RECONCILE%' OR last_error_code='WORKER_LEASE_EXPIRED')))`,
+            [context.tenantId,context.organizationId,plan.briefId,target.accountId,when]);
+          if(existing.rowCount)throw new Error("SOCIAL_DISPATCH_CONFLICT");
+          const id=nextSocialId();
           const created = (
             await client.query(
               `INSERT INTO social_publication_intents
-                 (id,tenant_id,organization_id,brief_id,account_id,scheduled_for,status,idempotency_key,max_attempts,created_by_legacy_user_id)
-               VALUES ($1,$2,$3,$4,$5,$6,'DRAFT',$7,$8,$9)
+                 (id,tenant_id,organization_id,brief_id,account_id,scheduled_for,status,idempotency_key,max_attempts,created_by_legacy_user_id,channel,time_zone,caption_override,brief_version,target_hash,tracking_key)
+               VALUES ($1,$2,$3,$4,$5,$6,'DRAFT',$7,$8,$9,$10,$11,$12,$13,$14,$15)
                RETURNING *`,
               [
                 id,
                 context.tenantId,
                 context.organizationId,
                 body.data.briefId,
-                body.data.accountId,
-                new Date(body.data.scheduledFor),
-                body.data.requestKey,
-                body.data.maxAttempts,
-                context.legacyUserId,
+                target.accountId,
+                when,id,plan.maxAttempts,context.legacyUserId,channel,zone,target.caption??null,data.version,data.external_account_ref_hash,socialTrackingKey(id),
               ],
             )
           ).rows[0];
-          await appendSocialOperationReceipt(client, context, {
-            operation: "CREATE_SOCIAL_PUBLICATION",
-            entityType: "social_publication_intent",
-            entityId: id,
-            requestKey: body.data.requestKey,
-            payload: body.data,
-            result: created,
-          });
-          return created;
+          
+          rows.push(created);
+          }
+          const result="targets" in plan?{id:rows[0].id,targets:rows.map(({id,account_id,channel,status,tracking_key})=>({id,account_id,channel,status,tracking_key}))}:rows[0];
+          await appendSocialOperationReceipt(client,context,{operation:"CREATE_SOCIAL_PUBLICATION",entityType:"social_publication_intent",entityId:rows[0].id,
+            requestKey:plan.requestKey,payload:plan,result});
+          return result;
         },
       );
       await bestEffortAudit(
@@ -2550,5 +2554,28 @@ router.post("/social/briefs/:id/revise", requireAuth, requirePermission("social.
     });
     res.json(result);
   }catch(error){sendFailure(res,error)}
+});
+// Human evidence is recorded separately. It cannot synthesize a provider delivery receipt.
+router.post("/social/publications/:id/reconcile",requireAuth,requirePermission("social.approve"),async (req,res)=>{
+ const id=uuidSchema.safeParse(req.params.id),body=z.object({outcome:z.enum(["DELIVERED","NOT_DELIVERED"]),
+    evidence:z.string().trim().min(8).max(512),requestKey:requestKeySchema}).strict().safeParse(req.body);
+ if(!id.success||!body.success){res.status(400).json({error:"SOCIAL_RECONCILIATION_INVALID"});return}
+ try{
+ const output=await withSocialRequest(req,"social.approve",async(client,ctx)=>{
+   const payload={id:id.data,outcome:body.data.outcome,evidenceHash:socialHash(body.data.evidence)};
+   const replay=await findSocialOperationReplay(client,ctx,body.data.requestKey,"RECONCILE_PUBLICATION",payload);
+   if(replay)return replay;
+   const result={...payload,reviewer:ctx.legacyUserId};
+   const changed=await client.query(`UPDATE social_publication_intents SET reconciliation=$4::jsonb,updated_at=now()
+     WHERE tenant_id=$1 AND organization_id=$2 AND id=$3 AND status='DEAD_LETTER' AND reconciliation IS NULL
+       AND (last_error_code LIKE 'RECONCILE%' OR last_error_code='WORKER_LEASE_EXPIRED')
+       AND created_by_legacy_user_id<>$5`,[ctx.tenantId,ctx.organizationId,id.data,JSON.stringify(result),ctx.legacyUserId]);
+   if(!changed.rowCount)throw new Error("SOCIAL_RECONCILIATION_CONFLICT");
+   await appendSocialOperationReceipt(client,ctx,{operation:"RECONCILE_PUBLICATION",requestKey:body.data.requestKey,
+     entityType:"social_publication_intent",entityId:id.data,payload,result});
+   return result;
+ });
+ res.json(output);
+ }catch(error){sendFailure(res,error)}
 });
 export default router;

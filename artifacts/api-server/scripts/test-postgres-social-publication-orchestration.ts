@@ -125,7 +125,7 @@ await admin.query(
   `INSERT INTO social_content_briefs
      (id,tenant_id,organization_id,title,objective,audience,content_kind,locales,channels,caption,tracking_key,status,created_by_legacy_user_id,reviewed_by_legacy_user_id,reviewed_at)
    VALUES
-     ($1,$2,$3,'Approved test','Safety','Test','POST',ARRAY['tr'],ARRAY['instagram'],'Test copy',$4,'APPROVED',$5,$6,now()),
+     ($1,$2,$3,'Approved test','Safety','Test','POST',ARRAY['tr'],ARRAY['facebook','linkedin'],'Test copy',$4,'APPROVED',$5,$6,now()),
      ($7,$2,$3,'Second approved test','Safety','Test','POST',ARRAY['tr'],ARRAY['instagram'],'Second copy',$8,'APPROVED',$5,$6,now()),
      ($9,$2,$3,'Creative draft','Safety','Test','POST',ARRAY['tr'],ARRAY['instagram'],'Draft copy',$10,'DRAFT',$5,NULL,NULL)`,
   [
@@ -598,7 +598,7 @@ test("operation receipts are transactional, replayable, conflict-safe and append
   );
 });
 
-test("creative requests enforce maker-checker, isolate provider lanes and safely apply output", async () => {
+test("creative requests enforce maker-checker, isolate provider lanes and preserve draft until explicit selection", async () => {
   await assert.rejects(
     admin.query(
       `UPDATE social_creative_requests
@@ -845,6 +845,8 @@ test("concurrent workers claim different jobs and record receipt-bound outcomes"
   assert.ok(first);
   assert.ok(second);
   assert.notEqual(first.id, second.id);
+  assert.deepEqual(new Set([first.utm.source, second.utm.source]),new Set(["facebook","linkedin"]));
+  assert.deepEqual(first.channels,[first.utm.source]);
   const check = (job: typeof first, worker = "social-worker-a") =>
     withSocialOperationsContext(makerUserId, "manage", (client, context) =>
       verifySocialPublication(client, context, job, worker));
@@ -944,7 +946,7 @@ test("concurrent workers claim different jobs and record receipt-bound outcomes"
   assert.equal(
     states.rows.some(
       (row) =>
-        row.status === "FAILED" &&
+        row.status === "DEAD_LETTER" &&
         row.attempt_count === 1 &&
         row.last_error_code === "WORKER_LEASE_EXPIRED",
     ),
@@ -953,7 +955,7 @@ test("concurrent workers claim different jobs and record receipt-bound outcomes"
   assert.equal(
     (
       await admin.query(
-        "SELECT count(*)::integer AS count FROM social_publication_attempts WHERE tenant_id=$1 AND publication_intent_id=$2 AND outcome='FAILED'",
+        "SELECT count(*)::integer AS count FROM social_publication_attempts WHERE tenant_id=$1 AND publication_intent_id=$2 AND outcome='DEAD_LETTER'",
         [tenantId, expiredIntent],
       )
     ).rows[0].count,

@@ -39,7 +39,7 @@ type AdvertisingGate = {
 };
 
 type AdCampaign = PreviewData & {
-  creative_title:string;
+  creative_title:string; operation_error:string|null;next_attempt_at:string|null;
   id: string;
   account_id: string;
   brief_id: string;
@@ -569,6 +569,7 @@ export default function SocialAdvertisingPanel({
                         </>
                       )}
                   </div>
+                  {campaign.operation_error&&<p role="status" className="text-amber-700 [overflow-wrap:anywhere]">{campaign.operation_error} {campaign.next_attempt_at&&new Date(campaign.next_attempt_at).toISOString()}</p>}
                   {campaign.last_error_code && (
                     <p className="text-xs text-destructive">
                       {campaign.last_error_code}

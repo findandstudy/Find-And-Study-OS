@@ -1284,7 +1284,7 @@
     },
     {
       "path": "artifacts/api-server/src/lib/socialAdvertisingQueue.ts",
-      "reviewSha256": "e6b8412fd7cf189309e6ab4e1d0dd9a0a8686fd844a2f4b27493a7b69edfa609",
+      "reviewSha256": "8efeeac28e1a602e0a198a1b606e01a9ed170e08f4b717d4366dbaff7a68baf1",
       "ownership": "external_integration",
       "enforcement": "receipt_guarded",
       "risk": "critical",
@@ -1324,7 +1324,7 @@
     },
     {
       "path": "artifacts/api-server/src/lib/socialPublicationQueue.ts",
-      "reviewSha256": "d4bfb3928601fcd27e4f4fb3a33c0f669993728ae0b7c4c9161953b9abc41fe2",
+      "reviewSha256": "e3c755ae08b773ff55459117445503178c993147f96d91e54516df9b71715719",
       "ownership": "external_integration",
       "enforcement": "receipt_guarded",
       "risk": "critical",
@@ -1340,7 +1340,7 @@
       "owner": "Growth & Social",
       "externalPilot": "quarantine",
       "note": "Each provider request requires live connection and provider gates, exact configured scope and an idempotency key. Publication assets must belong to the claimed tenant and organisation. Ad mutation checks the operation, provider reference and allowed budget. HTTPS host pin, deny redirects and bound input and response. Isolated provider mocks and orchestration PostgreSQL fixture only.",
-      "reviewSha256": "bf71f3abf472062d46befbc8a07eb04cfab8e2a9d3ee31f8ba719b4db13f840a"
+      "reviewSha256": "5958f36500b0dbe377a899b8d4de22b355f07490c24283f89949d51ea757bf76"
     },
     {
       "path": "artifacts/api-server/src/lib/socialWorkerRuntime.ts",
@@ -2209,7 +2209,7 @@
       "owner": "Growth & Social",
       "externalPilot": "quarantine",
       "note": "Six handlers bind the current direct actor and permission at transaction boundaries. Approval revalidates the independent maker. Isolated staging advertising tests cover tenant RLS, separate spend approval, budget and provider guards, append-only evidence. No live spend.",
-      "reviewSha256": "dbc321d3fb1720777df42bc90b58d54e7d44a42d49ad52dc69b90736c98403c8"
+      "reviewSha256": "6d31dda39f4384c7a93ea464936142944b606387b83b8a617431a22d981456c8"
     },
     {
       "path": "artifacts/api-server/src/routes/socialOperations.ts",
@@ -2219,7 +2219,7 @@
       "owner": "Growth & Social",
       "externalPilot": "quarantine",
       "note": "Interactive transactions check the live direct user, scope and grant before and after work. Approval rechecks a distinct active creator. Media ownership, receipt replay and provider separation tested using isolated staging DB. No live provider enabled.",
-      "reviewSha256": "60329b380c72da82d84ca3a7c662efe3518f52aacf517b43b35b85ac131f3549"
+      "reviewSha256": "f2179fd27f610e0363cbaeac81263a8746b64114769254737470158c8fc6d845"
     },
     {
       "path": "artifacts/api-server/src/routes/staffCards.ts",

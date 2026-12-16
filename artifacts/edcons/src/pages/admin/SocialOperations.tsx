@@ -260,6 +260,7 @@ type SocialCreativeResponse = {
 };
 
 type SocialPublication = PreviewData & {
+  reconciliation:{outcome:string}|null;channel:string|null;time_zone:string;tracking_key:string|null;
   id: string;
   brief_id: string;
   account_id: string;
@@ -795,6 +796,11 @@ export default function SocialOperations() {
       customFetch("/api/social/briefs/"+id+"/revise",{method:"POST",body:JSON.stringify({...data,requestKey:requestKey("social-revision")})}),
     onSuccess: invalidate,
     onError:()=>{void invalidate();toast({variant:"destructive",title:tr?"Sürümü ve taslak yetkisini kontrol edin.":"Check the latest version and draft permissions."})}
+  });
+  const reconcile = useMutation({
+    mutationFn:({id,...data}:{id:string;outcome:string;evidence:string})=>customFetch("/api/social/publications/"+id+"/reconcile",
+      {method:"POST",body:JSON.stringify({...data,requestKey:requestKey("social-reconcile")})}),onSuccess:invalidate,
+    onError:()=>toast({variant:"destructive",title:tr?"Teslim kontrolü kaydedilemedi":"Delivery check failed"})
   });
   const reviewBrief = useMutation({
     mutationFn: ({
@@ -1680,7 +1686,17 @@ export default function SocialOperations() {
                             {publication.attempt_count}/
                             {publication.max_attempts}
                           </p>
-                          <SocialPreview item={publication} label={publication.account_name+" · "+publication.provider} tr={tr} when={publication.scheduled_for} open={publication.status==="PENDING_APPROVAL"}/>
+                          {publication.reconciliation?<p className="font-semibold">{tr?"Manuel kontrol":"Manual evidence"} · {publication.reconciliation.outcome}</p>:
+                          publication.status==="DEAD_LETTER"&&/^(RECONCILE|WORKER_LEASE_EXPIRED)/.test(publication.last_error_code??"")&&
+                          <div className="my-3 rounded-lg border border-amber-300 p-2 text-sm">
+                          <p>{tr?"Sağlayıcı kaydını kontrol edin. Otomatik tekrar durdu.":"Check the provider record. Automatic retries stopped."}</p>
+                          <code>{publication.id}</code>
+                          {canApprove&&publication.created_by_legacy_user_id!==user?.id&&["DELIVERED","NOT_DELIVERED"].map(outcome=>
+                            <Button size="sm" variant="outline" key={outcome} disabled={reconcile.isPending} onClick={async()=>{
+                              const evidence=await requestText((tr?"Sağlayıcı kanıt referansı":"Provider evidence reference")+" · "+outcome);
+                              if(evidence?.trim())reconcile.mutate({id:publication.id,outcome,evidence});
+                            }}>{outcome}</Button>)}</div>}
+                        <SocialPreview item={publication} label={publication.account_name+" · "+publication.provider} tr={tr} when={publication.scheduled_for} open={publication.status==="PENDING_APPROVAL"}/>
                         {publication.last_error_code && (
                             <p className="mt-1 text-xs text-red-600">
                               {publication.last_error_code}

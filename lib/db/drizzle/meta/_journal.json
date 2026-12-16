@@ -1247,6 +1247,13 @@
       "when": 1797033600003,
       "tag": "0177_social_draft_revisions",
       "breakpoints": true
+    },
+    {
+      "idx": 178,
+      "version": "7",
+      "when": 1797033600004,
+      "tag": "0178_social_dispatch_scope",
+      "breakpoints": true
     }
   ]
 }

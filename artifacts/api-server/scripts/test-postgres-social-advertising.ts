@@ -357,7 +357,7 @@ test("CREATE provisions PAUSED and requires a separate approved RESUME to spend"
   );
 });
 
-test("execution-time budget gate fails closed without mutating the operation", async () => {
+test("execution-time budget gate defers without claiming or spending", async () => {
   await admin.query(
     `INSERT INTO social_ad_operations
        (id,tenant_id,organization_id,campaign_id,operation_type,
@@ -375,12 +375,10 @@ test("execution-time budget gate fails closed without mutating the operation", a
       checkerUserId,
     ],
   );
-  await assert.rejects(
-    withSocialOperationsContext(makerUserId, "manage", (client, context) =>
+  assert.equal(await withSocialOperationsContext(makerUserId, "manage", (client, context) =>
       claimSocialAdOperation(client, context, "social-ad-worker", 1_000),
-    ),
-    /SOCIAL_AD_BUDGET_LIMIT_EXCEEDED/,
-  );
+    ),null);
+  assert.equal((await admin.query("SELECT last_error_code FROM social_ad_operations WHERE id=$1 AND next_attempt_at>now()",[budgetOperationId])).rows[0]?.last_error_code,"SOCIAL_AD_BUDGET_LIMIT_EXCEEDED");
   const state = await admin.query(
     `SELECT status,attempt_count,lease_token_hash
      FROM social_ad_operations WHERE tenant_id=$1 AND id=$2`,
@@ -394,6 +392,7 @@ test("execution-time budget gate fails closed without mutating the operation", a
 });
 
 test("provider campaign identity is checked before accepting an external result", async () => {
+  await admin.query("UPDATE social_ad_operations SET next_attempt_at=now() WHERE id=$1",[budgetOperationId]);
   const claim = await withSocialOperationsContext(
     makerUserId,
     "manage",
@@ -429,7 +428,7 @@ test("provider campaign identity is checked before accepting an external result"
   );
   assert.deepEqual(state.rows[0], {
     status: "DEAD_LETTER",
-    last_error_code: "SOCIAL_AD_PROVIDER_CAMPAIGN_MISMATCH",
+    last_error_code: "RECONCILE_SOCIAL_AD_PROVIDER_CAMPAIGN_MISMATCH",
     campaign_status: "ACTIVE",
   });
 });
@@ -455,12 +454,10 @@ test("disabled provider integration is rechecked before a worker claims work", a
     "UPDATE integrations SET is_enabled=false WHERE key='social_ad_test'",
   );
   try {
-    await assert.rejects(
-      withSocialOperationsContext(makerUserId, "manage", (client, context) =>
+    assert.equal(await withSocialOperationsContext(makerUserId, "manage", (client, context) =>
         claimSocialAdOperation(client, context, "social-ad-worker", 100_000),
-      ),
-      /SOCIAL_AD_EXECUTION_PREFLIGHT_FAILED/,
-    );
+      ),null);
+  assert.equal((await admin.query("SELECT last_error_code FROM social_ad_operations WHERE id=$1 AND next_attempt_at>now()",[disabledIntegrationOperationId])).rows[0]?.last_error_code,"SOCIAL_AD_EXECUTION_PREFLIGHT_FAILED");
   } finally {
     await admin.query(
       "UPDATE integrations SET is_enabled=true WHERE key='social_ad_test'",

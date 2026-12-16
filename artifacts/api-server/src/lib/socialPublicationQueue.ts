@@ -1,3 +1,4 @@
+import {dispatchFailure,deliveryChannel,validateSocialZone} from "./socialDispatch";
 import crypto from "node:crypto";
 import type { PoolClient } from "pg";
 import {
@@ -45,15 +46,13 @@ async function recoverOneExpiredLease(
   );
   if (expired.rowCount !== 1) return false;
   const row = expired.rows[0];
-  const exhausted = row.attempt_count >= row.max_attempts;
-  const nextAttemptAt = exhausted
-    ? null
-    : new Date(Date.now() + socialRetryDelayMs(row.attempt_count));
+  // Unknown external outcome. Quarantine instead of replaying a possible write.
+  const nextAttemptAt = null;
   await client.query(
     `INSERT INTO social_publication_attempts
        (id,tenant_id,organization_id,publication_intent_id,attempt_number,worker_id,
         runtime_release_id,outcome,provider_request_hash,error_code,started_at,completed_at)
-     VALUES ($1,$2,$3,$4,$5,$6,'lease-recovery','FAILED',$7,
+     VALUES ($1,$2,$3,$4,$5,$6,'lease-recovery','DEAD_LETTER',$7,
        'WORKER_LEASE_EXPIRED',$8,now())`,
     [
       nextSocialId(),
@@ -80,7 +79,7 @@ async function recoverOneExpiredLease(
       context.tenantId,
       context.organizationId,
       row.id,
-      exhausted ? "DEAD_LETTER" : "FAILED",
+      "DEAD_LETTER",
       nextAttemptAt,
     ],
   );
@@ -99,7 +98,9 @@ const publicationScope = `
     AND intent.scheduled_for <= clock_timestamp()
     AND brief.status='APPROVED' AND brief.reviewed_at IS NOT NULL
     AND brief.reviewed_by_legacy_user_id <> brief.created_by_legacy_user_id
-    AND account.status='VERIFIED' AND account.verification_receipt_hash IS NOT NULL
+    AND account.status='VERIFIED' AND account.account_kind <> 'AD_ACCOUNT'
+    AND (intent.target_hash IS NULL OR intent.target_hash=account.external_account_ref_hash)
+    AND (intent.brief_version IS NULL OR intent.brief_version=brief.version) AND account.verification_receipt_hash IS NOT NULL
     AND account.external_account_ref_hash IS NOT NULL AND length(trim(account.integration_key)) > 0
     AND NOT EXISTS (
       SELECT 1 FROM jsonb_array_elements(brief.media_refs) AS media(value)
@@ -182,7 +183,15 @@ export async function claimSocialPublication(
     [context.tenantId, context.organizationId, leaseTokenHash, workerId, leaseSeconds, candidate.rows[0].id],
   );
   if (updated.rowCount !== 1) throw new Error("SOCIAL_PUBLICATION_LEASE_LOST");
-  return readPublication(client, context, candidate.rows[0].id, workerId, leaseToken, new Date());
+  try{return await readPublication(client,context,candidate.rows[0].id,workerId,leaseToken,new Date())}
+  catch(error){
+    if(!(error instanceof Error)||!/^SOCIAL_(CHANNEL_MEDIA_CONFLICT|TIME_ZONE_CONFLICT|MEDIA_)/.test(error.message))throw error;
+    await client.query(`UPDATE social_publication_intents SET status='DEAD_LETTER',last_error_code='SOCIAL_CHANNEL_MEDIA_CONFLICT',
+      last_error_at=now(),lease_token_hash=NULL,leased_at=NULL,lease_expires_at=NULL,worker_id=NULL,updated_at=now()
+      WHERE tenant_id=$1 AND organization_id=$2 AND id=$3 AND status='RUNNING' AND lease_token_hash=$4`,
+      [context.tenantId,context.organizationId,candidate.rows[0].id,leaseTokenHash]);
+    return null;
+  }
 }
 
 async function readPublication(
@@ -193,7 +202,7 @@ async function readPublication(
     id: string;
     tenant_id: string;
     organization_id: string;
-    provider: string;
+    provider: string; account_kind:string;channel:string|null;time_zone:string;
     account_key: string;
     integration_key: string | null;
     title: string;
@@ -215,9 +224,9 @@ async function readPublication(
     max_attempts: number;
   }>(
     `SELECT intent.id,intent.tenant_id,intent.organization_id,account.provider,
-            account.account_key,account.integration_key,brief.title,brief.caption,
+            account.account_key,account.integration_key,account.account_kind,intent.channel,intent.time_zone,brief.title,coalesce(intent.caption_override,brief.caption) AS caption,
             brief.content_kind,brief.locales,brief.channels,brief.media_refs,brief.utm,
-            brief.tracking_key,intent.scheduled_for,intent.attempt_count,intent.max_attempts,
+            coalesce(intent.tracking_key,brief.tracking_key) AS tracking_key,intent.scheduled_for,intent.attempt_count,intent.max_attempts,
             intent.brief_id,intent.account_id,account.external_account_ref_hash,
             account.verification_receipt_hash,brief.reviewed_by_legacy_user_id,intent.approved_by_legacy_user_id
      FROM social_publication_intents intent
@@ -229,6 +238,7 @@ async function readPublication(
   );
   if (claimed.rowCount !== 1) throw new Error("SOCIAL_PUBLICATION_AUTHORITY_CHANGED");
   const row = claimed.rows[0];
+  const channel=deliveryChannel(row);validateSocialZone(row.time_zone);
   if (!row.integration_key)
     throw new Error("SOCIAL_ACCOUNT_INTEGRATION_MISSING");
   return {
@@ -242,9 +252,9 @@ async function readPublication(
     caption: row.caption ?? "",
     contentKind: row.content_kind,
     locales: row.locales,
-    channels: row.channels,
+    channels: [channel],
     mediaRefs: row.media_refs,
-    utm: { ...row.utm, content: row.tracking_key },
+    utm: { ...row.utm, source:channel, content: row.tracking_key },
     scheduledFor: row.scheduled_for.toISOString(),
     leaseToken,
     claimedAt,
@@ -359,11 +369,12 @@ export async function completeSocialPublication(
     );
     return "PUBLISHED";
   }
-  const errorCode = normalizeSocialErrorCode(result.errorCode);
+  const failure = dispatchFailure(result);
+  const errorCode = normalizeSocialErrorCode(failure.errorCode);
   const disposition = socialRetryDisposition({
     attemptNumber: locked.rows[0].attempt_count,
     maxAttempts: locked.rows[0].max_attempts,
-    retryable: result.retryable,
+    retryable: failure.retryable,
   });
   const nextAttemptAt =
     disposition === "RETRY"

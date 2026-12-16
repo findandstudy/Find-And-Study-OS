@@ -122,28 +122,28 @@ export function socialPublisherFailureFromThrown(
 
 const publicationResponseSchema = z
   .object({
-    receiptId: z.string().min(8).max(512),
-    postId: z.string().min(1).max(512),
+    receiptId: z.string().trim().min(8).max(512),
+    postId: z.string().trim().min(1).max(512),
   })
   .strict();
 const verificationResponseSchema = z
   .object({
-    receiptId: z.string().min(8).max(512),
-    externalAccountId: z.string().min(1).max(512),
+    receiptId: z.string().trim().min(8).max(512),
+    externalAccountId: z.string().trim().min(1).max(512),
     displayName: z.string().trim().min(1).max(160).optional(),
   })
   .strict();
 const performanceResponseSchema = z
   .object({
-    receiptId: z.string().min(8).max(512),
+    receiptId: z.string().trim().min(8).max(512),
     observedAt: z.string().datetime({ offset: true }),
     metrics: socialMetricsSchema,
   })
   .strict();
 const adOperationResponseSchema = z
   .object({
-    receiptId: z.string().min(8).max(512),
-    campaignId: z.string().min(1).max(512),
+    receiptId: z.string().trim().min(8).max(512),
+    campaignId: z.string().trim().min(1).max(512),
     state: z.enum(["PAUSED", "ACTIVE", "COMPLETED"]),
   })
   .strict();
@@ -363,6 +363,7 @@ export async function publishSocialJob(
   });
   assertSocialProviderAllowed(gate, job.provider);
   assertPublicationMediaScope(job);
+  if(job.channels.length!==1||job.utm.source!==job.channels[0])throw new Error("SOCIAL_PUBLICATION_CHANNEL_CONFLICT");
   const response = await providerPost({
     path: "v1/publications",
     idempotencyKey: job.id,

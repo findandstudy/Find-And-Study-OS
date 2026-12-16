@@ -232,7 +232,7 @@ router.get(
                       campaign.approved_by_legacy_user_id,campaign.approved_at,
                       campaign.created_at,campaign.updated_at,
                       latest.id AS latest_operation_id,
-                      latest.operation_type AS latest_operation_type,
+                      latest.operation_type AS latest_operation_type,latest.last_error_code AS operation_error,latest.next_attempt_at,
                       latest.status AS latest_operation_status,
                       latest.created_by_legacy_user_id AS latest_operation_creator
                FROM social_ad_campaigns campaign
@@ -240,7 +240,7 @@ router.get(
         JOIN social_accounts account
                  ON account.tenant_id=campaign.tenant_id AND account.organization_id=campaign.organization_id AND account.id=campaign.account_id
                LEFT JOIN LATERAL (
-                 SELECT operation.id,operation.operation_type,operation.status,
+                 SELECT operation.id,operation.operation_type,operation.status,operation.last_error_code,operation.next_attempt_at,
                         operation.created_by_legacy_user_id
                  FROM social_ad_operations operation
                  WHERE operation.tenant_id=campaign.tenant_id

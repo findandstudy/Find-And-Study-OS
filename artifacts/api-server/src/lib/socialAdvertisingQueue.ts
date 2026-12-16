@@ -1,3 +1,4 @@
+import {dispatchFailure} from "./socialDispatch";
 import crypto from "node:crypto";
 import type { PoolClient } from "pg";
 import {
@@ -47,10 +48,8 @@ async function recoverOneExpiredLease(
   );
   if (expired.rowCount !== 1) return false;
   const row = expired.rows[0];
-  const exhausted = row.attempt_count >= row.max_attempts;
-  const nextAttemptAt = exhausted
-    ? null
-    : new Date(Date.now() + socialRetryDelayMs(row.attempt_count));
+  // Unknown external outcome. Quarantine instead of replaying a possible write.
+  const nextAttemptAt = null;
   await client.query(
     `INSERT INTO social_ad_operation_attempts
        (id,tenant_id,organization_id,operation_id,attempt_number,worker_id,
@@ -82,7 +81,7 @@ async function recoverOneExpiredLease(
       context.tenantId,
       context.organizationId,
       row.id,
-      exhausted ? "DEAD_LETTER" : "FAILED",
+      "DEAD_LETTER",
       nextAttemptAt,
     ],
   );
@@ -95,7 +94,7 @@ async function recoverOneExpiredLease(
         context.tenantId,
         context.organizationId,
         row.campaign_id,
-        exhausted ? "FAILED" : "APPROVED",
+        "FAILED",
       ],
     );
   }
@@ -123,6 +122,7 @@ export async function claimSocialAdOperation(
   maximumCampaignBudgetMinor: number | null,
   leaseSeconds = 120,
 ): Promise<ClaimedSocialAdOperation | null> {
+  if(context.mode!=="manage")throw new Error("SOCIAL_ACCESS_DENIED");
   const workerId = normalizeSocialRuntimeId(workerIdInput);
   if (
     !Number.isSafeInteger(leaseSeconds) ||
@@ -242,6 +242,15 @@ export async function claimSocialAdOperation(
   );
   if (source.rowCount !== 1) return null;
   const row = source.rows[0];
+  const dailyBudgetMinor = Number(
+    row.requested_daily_budget_minor ??
+      row.requested_campaign_daily_budget_minor,
+  );
+  const lifetimeBudgetMinor = Number(
+    row.requested_lifetime_budget_minor ??
+      row.requested_campaign_lifetime_budget_minor,
+  );
+  try{
   assertOperationState(row.operation_type, row.campaign_status);
   if (
     row.account_status !== "VERIFIED" ||
@@ -261,14 +270,6 @@ export async function claimSocialAdOperation(
     (row.operation_type !== "CREATE" && !row.provider_campaign_ref_hash)
   )
     throw new Error("SOCIAL_AD_PROVIDER_CAMPAIGN_REFERENCE_INVALID");
-  const dailyBudgetMinor = Number(
-    row.requested_daily_budget_minor ??
-      row.requested_campaign_daily_budget_minor,
-  );
-  const lifetimeBudgetMinor = Number(
-    row.requested_lifetime_budget_minor ??
-      row.requested_campaign_lifetime_budget_minor,
-  );
   if (["CREATE", "UPDATE_BUDGET"].includes(row.operation_type))
     assertSocialAdvertisingBudget({
       dailyBudgetMinor,
@@ -276,6 +277,15 @@ export async function claimSocialAdOperation(
       maximumCampaignBudgetMinor,
     });
 
+
+  }catch(err){
+    if(!(err instanceof Error)||!/^SOCIAL_AD_(CAMPAIGN_STATE_CONFLICT|EXECUTION_PREFLIGHT_FAILED|PROVIDER_CAMPAIGN_REFERENCE_INVALID|BUDGET_(INVALID|LIMIT_EXCEEDED))$/.test(err.message))throw err;
+    await client.query(`UPDATE social_ad_operations SET next_attempt_at=now()+interval '15 minutes',last_error_code=$4,last_error_at=now(),updated_at=now()
+      WHERE tenant_id=$1 AND organization_id=$2 AND id=$3 AND status IN ('APPROVED','FAILED','QUEUED')`,
+      [context.tenantId,context.organizationId,row.operation_id,err.message]);
+    return null;
+  }
+  if(!row.integration_key) throw new Error("SOCIAL_AD_EXECUTION_PREFLIGHT_FAILED");
   await client.query(
     `UPDATE social_ad_operations SET status='QUEUED',updated_at=now()
      WHERE tenant_id=$1 AND organization_id=$2 AND id=$3 AND status IN ('APPROVED','FAILED')`,
@@ -391,7 +401,7 @@ export async function completeSocialAdOperation(
     attemptNumber: claim.attemptNumber,
   });
   const completedAt = new Date();
-  const verifiedResult: SocialAdOperationResult =
+  let verifiedResult: SocialAdOperationResult =
     result.ok &&
     claim.operationType !== "CREATE" &&
     socialHash(result.providerCampaignRef) !==
@@ -408,7 +418,10 @@ export async function completeSocialAdOperation(
       claim.previousCampaignStatus,
     );
     if (verifiedResult.state !== expectedState)
-      throw new Error("SOCIAL_AD_PROVIDER_STATE_MISMATCH");
+      verifiedResult={ok:false,retryable:false,errorCode:"SOCIAL_AD_PROVIDER_STATE_MISMATCH"};
+  }
+  if(verifiedResult.ok){
+    const expectedState=verifiedResult.state;
     const receiptHash = socialHash(verifiedResult.providerReceipt);
     const campaignRefHash = socialHash(verifiedResult.providerCampaignRef);
     await client.query(
@@ -476,11 +489,12 @@ export async function completeSocialAdOperation(
     );
     return "APPLIED";
   }
-  const errorCode = normalizeSocialErrorCode(verifiedResult.errorCode);
+  const failure = dispatchFailure(verifiedResult);
+  const errorCode = normalizeSocialErrorCode(failure.errorCode);
   const disposition = socialRetryDisposition({
     attemptNumber: locked.rows[0].attempt_count,
     maxAttempts: locked.rows[0].max_attempts,
-    retryable: verifiedResult.retryable,
+    retryable: failure.retryable,
   });
   const nextAttemptAt =
     disposition === "RETRY"
