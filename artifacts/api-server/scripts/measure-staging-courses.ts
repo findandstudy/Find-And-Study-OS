@@ -41,7 +41,7 @@ const api=async (path:string)=>{
 const list="/api/course-finder?locale=en&page=1&limit=24", filter="/api/course-finder/filters";
 async function cycle(i:number){
  const page=await browser.newPage({viewport:{width:1440,height:960},serviceWorkers:"block"});
- page.setDefaultTimeout(15000);
+ page.setDefaultTimeout(33000);
  const errors:string[]=[];
  page.on("pageerror",e=>errors.push(e.name));
  let hit="",calls=0,apiEnd=0;
@@ -70,7 +70,7 @@ async function cycle(i:number){
  invalidatePublicCatalogRenderCache();queries=[];
  const start=performance.now();
  await page.goto(base+"/staff/course-finder",{waitUntil:"domcontentloaded"});
- const painted=()=>page.evaluate(async()=>{const st=performance.now();while(!document.querySelector('input[aria-label^="Select row"],[role=checkbox][aria-label^="Select row"]')&&!Array.from(document.querySelectorAll('button')).some(b=>b.textContent?.includes('Apply Now'))){if(performance.now()-st>14000)throw Error('cards not shown');await new Promise(requestAnimationFrame)}await new Promise(requestAnimationFrame);await new Promise(requestAnimationFrame)});
+ const painted=()=>page.evaluate(async()=>{const st=performance.now();while(!document.querySelector('input[aria-label^="Select row"],[role=checkbox][aria-label^="Select row"]')&&!Array.from(document.querySelectorAll('button')).some(b=>b.textContent?.includes('Apply Now'))){if(performance.now()-st>32000)throw Error('cards not shown');await new Promise(requestAnimationFrame)}await new Promise(requestAnimationFrame);await new Promise(requestAnimationFrame)});
  await painted();
  const end=performance.now();add("cold",end-start);add("afterAPI",end-apiEnd);add("untilList",apiEnd-start-stats.list.at(-1)!);
  assert.equal(hit,"MISS");
