@@ -1,0 +1,73 @@
+// PDF test fixture is mounted only inside the offline staging browser.
+import {createRequire} from "node:module";
+import {readFile,writeFile} from "node:fs/promises";
+import {resolve,sep,extname} from "node:path";
+import assert from "node:assert/strict";
+import {getDocument,OPS} from "pdfjs-dist/legacy/build/pdf.mjs";
+const {chromium}=createRequire(new URL("../../api-server/package.json",import.meta.url))("playwright-core");
+const programs=JSON.parse(await readFile("/inputs/three.json","utf8"));
+const brand=await readFile("/inputs/brand");
+assert.equal(programs.length,3);
+const uni=Buffer.from(programs[0].universityLogoUrl.split(",")[1],"base64");
+const root=resolve("dist/public"),base="http://127.0.0.1:4182";
+const browser=await chromium.launch({executablePath:"/usr/bin/chromium"});
+try{
+const page=await browser.newPage({viewport:{width:1550,height:980},serviceWorkers:"block"});
+page.setDefaultTimeout(15000);
+let fetches=0;
+await page.route("**/*",async route=>{
+ const url=new URL(route.request().url()), p=url.pathname;
+ if(url.origin!==base)return route.abort();
+ if(!p.startsWith("/api/")){
+  const file=resolve(root,extname(p)?p.slice(1):"index.html");
+  if(!file.startsWith(root+sep))return route.abort();
+  return route.fulfill({path:file}).catch(()=>route.abort());
+ }
+ if(p.endsWith("/events"))return route.fulfill({contentType:"text/event-stream",body:""});
+ if(p.includes("branding/logo"))return route.fulfill({contentType:"image/png",body:brand});
+ if(p==="/api/universities/7/logo"){fetches++;return route.fulfill({contentType:"image/svg+xml",body:uni})}
+ let json=[];
+ if(p==="/api/auth/me")json={id:97123,role:"super_admin",firstName:"Test",lastName:"Admin",email:"proposal@example.invalid",isActive:true,emailVerified:true,permissions:[],language:"en"};
+ if(p==="/api/settings/client")json={companyName:"Find & Study"};
+ if(p==="/api/settings/available-years")json={years:[2026]};
+ if(p.endsWith("/applicant-context"))json={source:"missing",countries:[],nationalityCode:null};
+ if(p.endsWith("/filters"))json={countries:[],cities:[],universityTypes:[],universities:[],degrees:[],languages:[],fields:[],feeRange:{min:0,max:100000}};
+ if(p==="/api/course-finder")json={meta:{total:3,page:1,totalPages:1,limit:24},data:programs.map(pr=>({...pr,universityLogoUrl:"/api/universities/7/logo"}))};
+ return route.fulfill({json});
+});
+await page.goto(base+"/staff/course-finder");
+const choices=page.getByRole("checkbox",{name:/Select row/});
+await choices.first().waitFor();assert.equal(await choices.count(),3);
+for(const c of await choices.all())await c.click();
+const dl=page.getByRole("button",{name:/Download proposal/i});
+const timings=[];let bytes;
+for(let i=0;i<10;i++){
+ const t=performance.now();fetches=0;
+ const [d]=await Promise.all([page.waitForEvent("download"),dl.click()]);
+ bytes=await readFile(await d.path());timings.push(Math.round(performance.now()-t));
+ assert.equal(fetches,1);
+}
+const pdf=await getDocument({data:new Uint8Array(bytes),useSystemFonts:true,isEvalSupported:false}).promise;
+const sheet=await pdf.getPage(1),ops=await sheet.getOperatorList();
+const logos=ops.fnArray.flatMap((fn,i)=>fn===OPS.paintImageXObject?[ops.argsArray[i]]:[]);
+const forms=ops.fnArray.filter(fn=>fn===OPS.paintFormXObjectBegin).length;
+const text=(await sheet.getTextContent()).items.map(x=>x.str).join(" ");
+assert.match(text,/Altinbas/i);
+console.log("PDF_RESULTS",JSON.stringify({bytes:bytes.length,pages:pdf.numPages,timings,logos,forms}));
+await writeFile("/outputs/test.pdf",bytes);
+const {createCanvas}=createRequire(import.meta.resolve("pdfjs-dist/legacy/build/pdf.mjs"))("@napi-rs/canvas");
+for(const dpi of [96,192,300,384]){
+ const viewport=sheet.getViewport({scale:dpi/72});
+ const canvas=createCanvas(Math.ceil(viewport.width),Math.ceil(viewport.height)),ctx=canvas.getContext("2d");
+ await sheet.render({canvasContext:ctx,viewport}).promise;
+ await writeFile("/outputs/page"+dpi+".png",canvas.toBuffer("image/png"));
+ const colors=[];
+ for(const [x,y,w,h] of [[14,10.5,14,14],[14,7,12,12],[25,20,16,95]]){
+  const [l,t,a,b]=[x,y,w,h].map(v=>Math.round(v*dpi/25.4));const px=ctx.getImageData(l,t,a,b).data;let red=0,blue=0;
+  for(let n=0;n<px.length;n+=4){if(px[n]-px[n+1]>80)red++;if(px[n+2]-px[n]>50)blue++}
+  colors.push([red,blue]);
+ }
+ console.log("PRINT",dpi,colors);
+}
+await pdf.destroy();
+}finally{await browser.close()}
