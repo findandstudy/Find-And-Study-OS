@@ -146,7 +146,7 @@ try{
     const [fee, label, action] = await Promise.all([numbers.first(), count, clear].map(item => item.boundingBox()));
     assert.ok(fee && label && action);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
-    if (w >= 1024) {
+    if (w >= 1024 || (w === 768 && locale === 'en')) {
      const middle = box => box.y + box.height / 2;
      assert.ok([label, action].every(box => Math.abs(middle(box) - middle(fee)) <= 2), 'summary aligns with the fee inputs');
     }

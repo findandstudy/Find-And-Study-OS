@@ -62,11 +62,16 @@ test("disposable pg-pool distinguishes idle handoff, real exhaustion and retries
       waiting.push(pool.query("select 1"), pool.query("select 2"));
       await nextTurn();
       assert.equal(rows.length, 0, "below the configured queue threshold");
-      const traceId = runWithOperationalTrace(id => {
-        waiting.push(pool.connect().then(client => client.release()));
-        return id;
-      }, "/api/course-finder");
-      await nextTurn();
+      const traceId = await runWithDbRequestMetrics(async () => {
+        const trace = runWithOperationalTrace(id => {
+          waiting.push(pool.connect().then(client => client.release()));
+          return id;
+        }, "/api/course-finder");
+        await nextTurn();
+        assert.equal(getDbRequestMetricsSnapshot()?.poolPressure, true);
+        return trace;
+      });
+      assert.equal(getDbRequestMetricsSnapshot(), null);
       assert.deepEqual(rows[0], { event: "db.pool_pressure", waitingCount: 3,
         totalCount: max, idleCount: 0, max, area: "course-finder", traceId });
       waiting.push(pool.query("select 3"));

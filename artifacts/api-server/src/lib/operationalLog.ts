@@ -35,7 +35,7 @@ export function operationalErrorSummary(error: unknown) {
 export function runWithOperationalTrace<T>(operation: (traceId: string) => T, path = ""): T {
   const traceId = randomUUID();
   // Store only a fixed route group. No request path, parameters or user IDs.
-  const area = /^\/api\/(course-finder|webinars|social|public|students|auth|notifications|applications|documents)(?:\/|$)/.exec(path)?.[1];
+  const area = /^\/api\/(course-finder|webinars|social|public|students|auth|notifications|applications|documents|settings|website|integrations|inbox|work-pipelines|activity|dashboard|leads|pipelines|embed)(?:\/|$)/.exec(path)?.[1];
   return context.run(area ? { traceId, area } : { traceId }, () => operation(traceId));
 }
 

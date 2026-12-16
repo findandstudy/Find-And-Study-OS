@@ -6,6 +6,7 @@ export type DbRequestMetricsSnapshot = {
   acquireCount: number;
   acquireWaitMs: number;
   retryCount: number;
+  poolPressure?: true;
 };
 
 type MutableDbRequestMetrics = DbRequestMetricsSnapshot;
@@ -43,6 +44,11 @@ export function recordDbRetry(): void {
   const metrics = requestMetricsStorage.getStore();
   if (!metrics) return;
   metrics.retryCount += 1;
+}
+
+export function recordDbPoolPressure(): void {
+  const metrics = requestMetricsStorage.getStore();
+  if (metrics) metrics.poolPressure = true;
 }
 
 export function getDbRequestMetricsSnapshot(): DbRequestMetricsSnapshot | null {

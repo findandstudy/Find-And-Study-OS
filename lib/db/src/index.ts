@@ -3,6 +3,7 @@ import pg from "pg";
 import * as schema from "./schema";
 import {
   recordDbAcquire,
+  recordDbPoolPressure,
   recordDbQuery,
   recordDbRetry,
 } from "./requestMetrics";
@@ -78,6 +79,7 @@ function checkPendingAcquires(): void {
     const { waitingCount, idleCount, totalCount } = pool;
     if (waitingCount < POOL_WAIT_WARN_THRESHOLD || idleCount > 0 || totalCount < poolMax) return;
     lastPoolWarnAt = performance.now();
+    recordDbPoolPressure();
     console.warn("db.pool_pressure", { waitingCount, totalCount, idleCount, max: poolMax });
   }).unref();
 }

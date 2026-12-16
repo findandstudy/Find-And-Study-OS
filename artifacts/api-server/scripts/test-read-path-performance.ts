@@ -285,6 +285,11 @@ test("request middleware emits timing headers and a PII-safe metric record", asy
   app.head("/api/head-test", (_req, res) => res.json({ hidden: true }));
   app.get("/api/not-modified", (_req, res) => res.status(304).end());
   app.get("/api/events", (_req, res) => res.end("event: heartbeat\n\n"));
+  const { recordDbPoolPressure } = await import("@workspace/db");
+  app.get("/api/pressure/:id", (_req, res) => {
+    recordDbPoolPressure();
+    res.json({ ok: true });
+  });
 
   const records: unknown[][] = [];
   const originalInfo = console.info;
@@ -340,6 +345,19 @@ test("request middleware emits timing headers and a PII-safe metric record", asy
       if (entry[0] !== "[request-performance]") return false;
       return JSON.parse(String(entry[1])).path === "/api/events";
     }), false);
+    process.env.REQUEST_PERF_SAMPLE_RATE = "0";
+    process.env.REQUEST_PERF_SLOW_MS = "60000";
+    records.length = 0;
+    for (const path of ["pressure/private-id?secret=ignored", "test"]) {
+      const check = await fetch(`http://127.0.0.1:${address.port}/api/${path}`);
+      await check.arrayBuffer();
+    }
+    const alerts = records.filter(entry => entry[0] === "[request-performance]");
+    assert.equal(alerts.length, 1);
+    const alert = JSON.parse(String(alerts[0][1]));
+    assert.equal(alert.path, "/api/pressure/:id");
+    assert.equal(alert.dbPoolPressure, true);
+    assert.doesNotMatch(JSON.stringify(alert), /private-id|secret|external-request-id/);
   } finally {
     console.info = originalInfo;
     stopRequestPerformanceEventLoopMonitor();

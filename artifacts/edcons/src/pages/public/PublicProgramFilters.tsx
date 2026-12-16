@@ -93,16 +93,16 @@ export function PublicProgramFilters({ filters, selection, onSelect, onFeeChange
             {feeHint && <p className="text-[11px] text-muted-foreground leading-relaxed">{feeHint}</p>}
           </div>
           {hasFilters && (
-            <div className={`col-span-full flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 ${besideTuition
-              ? "self-end min-h-9 md:col-span-1 lg:col-span-3"
-              : "border-t border-border/30 pt-3 mt-1"}`}>
+            <div className={`col-span-full flex min-w-0 flex-wrap items-center gap-y-2 ${besideTuition
+              ? "self-end min-h-9 gap-x-2 text-xs md:col-span-1 lg:col-span-3 lg:gap-x-3 lg:text-sm"
+              : "border-t border-border/30 pt-3 mt-1 gap-x-3 text-sm"}`}>
               {total !== null && (
                 <div className="flex min-w-0 items-center gap-2">
                   <SlidersHorizontal className="w-4 h-4 shrink-0 text-primary" aria-hidden="true" />
-                  <p className="text-sm text-muted-foreground">{t("programs.showingResults", { count: String(total) })}</p>
+                  <p className="text-muted-foreground">{t("programs.showingResults", { count: String(total) })}</p>
                 </div>
               )}
-              <button type="button" onClick={onClear} className="ms-auto inline-flex items-center gap-1.5 text-sm text-destructive/80 hover:text-destructive font-semibold transition-colors bg-destructive/5 hover:bg-destructive/10 px-3 py-1.5 rounded-lg">
+              <button type="button" onClick={onClear} className="ms-auto inline-flex min-h-8 items-center gap-1.5 text-destructive/80 hover:text-destructive font-semibold transition-colors bg-destructive/5 hover:bg-destructive/10 px-3 py-1.5 rounded-lg">
                 <X className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />{t("programs.clearFilters")}
               </button>
             </div>

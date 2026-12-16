@@ -145,7 +145,9 @@ export function requestPerformanceMiddleware(
       if (trackHealthPerformance && !String(res.getHeader("Content-Type") || "").toLowerCase().includes("text/event-stream")) {
         recordSystemHealthRequest(totalMs, res.statusCode, dbMetrics && dbMetrics.acquireCount > 0 ? dbMetrics.acquireWaitMs : null);
       }
-      if (!shouldLogRequestPerformance(totalMs, res.statusCode)) return;
+      // Keep the route template and wait timings for every pool alert even if
+      // the request finishes quickly and would otherwise miss random sampling.
+      if (!dbMetrics?.poolPressure && !dbMetrics?.retryCount && !shouldLogRequestPerformance(totalMs, res.statusCode)) return;
       const requestTelemetry = getRequestTelemetrySnapshot();
       const contentLength = Number(res.getHeader("Content-Length"));
       const responseHasNoBody = req.method === "HEAD" || res.statusCode === 204 || res.statusCode === 304;
@@ -171,6 +173,7 @@ export function requestPerformanceMiddleware(
         dbAcquireCount: dbMetrics?.acquireCount ?? 0,
         dbAcquireWaitMs: roundMetric(dbMetrics?.acquireWaitMs ?? 0),
         dbRetryCount: dbMetrics?.retryCount ?? 0,
+        ...(dbMetrics?.poolPressure ? { dbPoolPressure: true } : {}),
         scopeResolveMs: roundMetric(scopeResolveMs),
         unattributedMs: roundMetric(unattributedMs),
         facetCacheHits: requestTelemetry?.caches.facet?.hit ?? 0,

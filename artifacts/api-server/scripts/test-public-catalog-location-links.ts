@@ -4,6 +4,18 @@ import { catalogCountryDirectoryIncluded, catalogCountryRoute, catalogCountryRou
 import { publicUniversityTypeAliases } from "../src/lib/publicCatalogQueryPolicy";
 const gb = { id: 1, name: "United Kingdom", code: "GB", isActive: true };
 const tr = { id: 2, name: "Türkiye", code: "TR", isActive: true };
+test("normalised aliases and exact slugs agree on one active country per request", () => {
+  const conflict = { id: 3, name: "United-Kingdom", code: "ZZ", isActive: false };
+  assert.equal(matchCatalogCountry("united-kingdom", [gb, conflict]), null);
+  assert.equal(catalogCountryRoute(gb, [gb, conflict], [], "en"), null);
+  assert.equal(matchCatalogCountry("united-kingdom", [gb]), gb);
+  assert.equal(matchCatalogCountry("UNITED-KINGDOM", [gb]), null);
+  assert.equal(matchCatalogCountry(" TÜRKIYE ", [tr]), tr);
+  assert.equal(matchCatalogCountry("Turkey", [tr, { ...conflict, name: "Turkey" }]), null);
+  assert.equal(matchCatalogCountry("uk", [gb, gb]), null);
+  assert.equal(matchCatalogCountry("GB", [gb, { ...conflict, name: "GB" }]), null);
+  assert.equal(matchCatalogCountry("UK", [gb]), gb);
+});
 test("country matching reuses code/name/normalized slug and known catalog aliases", () => {
   for (const value of ["UK", "GB", "United Kingdom", "united-kingdom"]) assert.equal(matchCatalogCountry(value, [gb, tr])?.id, 1);
   assert.equal(matchCatalogCountry("Turkey", [gb, tr])?.id, 2);

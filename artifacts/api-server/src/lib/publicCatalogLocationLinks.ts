@@ -30,19 +30,44 @@ export function catalogCountryDirectoryIncluded(input: {
     : input.catalogEligible || input.editorialPublished;
 }
 
+// Per directory read, including inactive rows. An inactive duplicate still
+// prevents a match. Only aliases are normalised, slugs require an exact match.
+function countryIndex(countries: Country[]) {
+  const aliases = new Map<string, Country | null>();
+  const slugs = new Map<string, Country | null>();
+  for (const country of countries) {
+    for (const key of new Set(countryAliases(country).map(catalogName))) {
+      aliases.set(key, aliases.has(key) ? null : country);
+    }
+    const slug = publicCatalogSlug(country.name);
+    slugs.set(slug, slugs.has(slug) ? null : country);
+  }
+  function match(value: string): Country | null {
+    const alias = aliases.get(catalogName(value));
+    const slug = slugs.get(value);
+    if (alias === null || slug === null || (alias && slug && alias !== slug)) return null;
+    const country = alias ?? slug;
+    return country?.isActive ? country : null;
+  }
+  return { match, slugs };
+}
+
 /** Match only a unique existing identity; never guess among aliases or duplicate slugs. */
 export function matchCatalogCountry(value: string, countries: Country[]): Country | null {
-  const matches = countries.filter(country => countryMatches(value, country) || publicCatalogSlug(country.name) === value);
-  return matches.length === 1 && matches[0].isActive ? matches[0] : null;
+  return countryIndex(countries).match(value);
 }
 
 export function catalogCountryRoute(country: Country, countries: Country[], destinations: Destination[], locale: string): string | null {
-  if (!country.isActive || matchCatalogCountry(country.name, countries)?.id !== country.id) return null;
+  return indexedCountryRoute(country, countryIndex(countries), destinations, locale);
+}
+
+function indexedCountryRoute(country: Country, index: ReturnType<typeof countryIndex>, destinations: Destination[], locale: string): string | null {
+  if (!country.isActive || index.match(country.name)?.id !== country.id) return null;
   const matches = destinations.filter(destination => countryMatches(destination.country, country));
   if (matches.length > 1 || matches.some(destination => !destination.isActive)) return null;
   if (matches.length === 1) return `/${locale}/destinations/${matches[0].slug}`;
   const slug = publicCatalogSlug(country.name);
-  if (countries.filter(candidate => publicCatalogSlug(candidate.name) === slug).length !== 1
+  if (!index.slugs.get(slug)
     || destinations.some(destination => destination.slug === slug)) return null;
   return `/${locale}/countries/${slug}`;
 }
@@ -66,15 +91,24 @@ export async function readPublicCatalogCountryDirectory(localeInput: unknown, op
     countries.map((country) => country.id),
     locale,
   );
+  const index = countryIndex(countries);
+  const countsById = new Map<number, typeof counts>();
+  for (const row of counts) {
+    const country = index.match(row.country);
+    if (!country) continue;
+    const group = countsById.get(country.id);
+    if (group) group.push(row);
+    else countsById.set(country.id, [row]);
+  }
   const explicitlyListedCountryIds = new Set(policy.allowedCountries.flatMap((name) => {
-    const country = matchCatalogCountry(name, countries);
+    const country = index.match(name);
     return country ? [country.id] : [];
   }));
   const directoryRestricted = policy.allowedCountries.length > 0;
   const entries = countries.flatMap(country => {
     if (!country.isActive) return [];
-    const canonicalPath = catalogCountryRoute(country, countries, destinations, locale) || "";
-    const sourceCounts = counts.filter(row => matchCatalogCountry(row.country, countries)?.id === country.id);
+    const canonicalPath = indexedCountryRoute(country, index, destinations, locale) || "";
+    const sourceCounts = countsById.get(country.id) ?? [];
     const catalogEligible = sourceCounts.length > 0;
     const editorialPublished = publishedCountryIds.has(country.id);
     const directoryListed = explicitlyListedCountryIds.has(country.id);
@@ -96,8 +130,9 @@ export async function readPublicCatalogCountryDirectory(localeInput: unknown, op
 export async function resolvePublicCatalogLocationLinks(input: { locale: unknown; country: string; city?: string | null }) {
   const locale = normalizeProgramLocale(input.locale);
   const [countries, destinations] = await Promise.all([db.select().from(countriesTable), db.select().from(destinationsTable)]);
-  const country = matchCatalogCountry(input.country, countries);
-  let countryPath = country ? catalogCountryRoute(country, countries, destinations, locale) : null;
+  const index = countryIndex(countries);
+  const country = index.match(input.country);
+  let countryPath = country ? indexedCountryRoute(country, index, destinations, locale) : null;
   if (!country || !countryPath) return { countryPath: null, cityPath: null };
   const conditions: any[] = [sql`lower(trim(${universitiesTable.country})) IN (${sql.join(countryAliases(country).map(alias => sql`${alias.toLowerCase().trim()}`), sql`, `)})`];
   addPublicCatalogConditions(conditions, await getPublicCatalogPolicy());
