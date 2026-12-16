@@ -1261,6 +1261,13 @@
       "when": 1797033600005,
       "tag": "0179_social_catalog",
       "breakpoints": true
+    },
+    {
+      "idx": 180,
+      "version": "7",
+      "when": 1797033600006,
+      "tag": "0180_social_channel_copy",
+      "breakpoints": true
     }
   ]
 }

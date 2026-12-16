@@ -72,6 +72,7 @@ const briefBodySchema = z
     requestKey: requestKeySchema,
     destinationId:z.number().int().positive().optional(),universityId:z.number().int().positive().optional(),programId:z.number().int().positive().optional(),
     heygen:z.optional(avatarPlan),
+    channelCopy:z.record(z.string().regex(/^[a-z]{1,20}$/),z.string().trim().min(1).max(1500)).optional(),
     title: z.string().trim().min(1).max(240),
     objective: z.string().trim().min(1).max(2000),
     audience: z.string().trim().min(1).max(1000),
@@ -107,6 +108,7 @@ const briefBodySchema = z
   })
   .strict()
   .superRefine((value, context) => {
+    if(Object.keys(value.channelCopy??{}).some(c=>!value.channels.some(item=>item===c)))context.addIssue({code:z.ZodIssueCode.custom,message:"Unknown channel"});
     if((value.universityId&&!value.destinationId)||(value.programId&&!value.universityId)||(value.heygen&&!["VIDEO","REEL"].includes(value.contentKind)))
       context.addIssue({code:z.ZodIssueCode.custom,message:"Invalid planning context"});
     if (new Set(value.mediaAssetIds).size !== value.mediaAssetIds.length)
@@ -267,11 +269,11 @@ const creativeRequestBodySchema = z
       });
   });
 const creativeListQuerySchema = z
-  .object({ limit: z.coerce.number().int().min(1).max(100).default(50) })
+  .object({ offset:z.coerce.number().int().min(0).max(1000000).default(0), limit: z.coerce.number().int().min(1).max(100).default(50) })
   .strict();
 const submitBodySchema = z.object({ requestKey: requestKeySchema }).strict();
 const targetSchema=z.object({accountId:uuidSchema,channel:channelSchema.optional(),caption:z.string().trim().min(1).max(10000).optional()}).strict();
-const publicationBase=z.object({briefId:uuidSchema,scheduledFor:z.string().datetime({offset:true}),
+const publicationBase=z.object({briefId:uuidSchema,scheduledFor:z.string().datetime({offset:true}),replaceId:uuidSchema.optional(),
   timeZone:z.string().max(64).optional(),maxAttempts:z.number().int().min(1).max(12).default(5),requestKey:requestKeySchema}).strict();
 const publicationBodySchema=z.union([publicationBase.merge(targetSchema),publicationBase.extend({
   targets:z.array(targetSchema).min(1).max(20),
@@ -426,6 +428,10 @@ router.get(
   requireAuth,
   requirePermission("social.view"),
   async (req, res) => {
+    const page=z.object({offset:z.coerce.number().int().min(0).max(1000000).default(0),
+      destinationId:z.coerce.number().int().positive().optional(),universityId:z.coerce.number().int().positive().optional(),
+      programId:z.coerce.number().int().positive().optional()}).safeParse(req.query);
+    if(!page.success){res.status(400).json({error:"SOCIAL_PAGE_INVALID"});return}
     try {
       const result = await withSocialRequest(req, "social.view",
         async (client, context) => {
@@ -444,7 +450,7 @@ router.get(
                 [context.tenantId, context.organizationId],
               ),
               client.query(
-                `SELECT id,title,content_kind,channels,locales,media_refs,tracking_key,status,scheduled_for,created_by_legacy_user_id,reviewed_by_legacy_user_id,created_at,updated_at, version::text,caption,objective,audience,campaign_key,destination_id,university_id,program_id,heygen_plan,
+                `SELECT id,title,content_kind,channels,locales,media_refs,tracking_key,status,scheduled_for,created_by_legacy_user_id,reviewed_by_legacy_user_id,created_at,updated_at, version::text,caption,objective,audience,campaign_key,destination_id,university_id,program_id,heygen_plan,channel_copy,
   (SELECT name FROM countries WHERE id=brief.destination_id) destination_name,
   (SELECT name FROM universities WHERE id=brief.university_id) university_name,
   (SELECT name FROM programs WHERE id=brief.program_id) program_name,
@@ -453,8 +459,9 @@ router.get(
  FROM jsonb_array_elements(brief.media_refs) WITH ORDINALITY item(ref,pos)
  LEFT JOIN social_media_assets ma ON ma.tenant_id=brief.tenant_id AND ma.organization_id=brief.organization_id
  AND ma.object_path=item.ref->>'ref' AND ma.media_kind=item.ref->>'kind') AS preview_assets
-  FROM social_content_briefs brief WHERE tenant_id=$1 AND organization_id=$2 ORDER BY scheduled_for ASC NULLS LAST, created_at DESC LIMIT 100`,
-                [context.tenantId, context.organizationId],
+  FROM social_content_briefs brief WHERE tenant_id=$1 AND organization_id=$2 AND ($4::int IS NULL OR destination_id=$4) AND ($5::int IS NULL OR university_id=$5) AND ($6::int IS NULL OR program_id=$6)
+    ORDER BY created_at DESC,id DESC LIMIT 51 OFFSET $3`,
+    [context.tenantId, context.organizationId,page.data.offset,page.data.destinationId??null,page.data.universityId??null,page.data.programId??null],
               ),
               client.query<{
                 worker_kind:
@@ -522,7 +529,7 @@ router.get(
             briefCounts: briefs.rows,
             accountCounts: accounts.rows,
             publicationCounts: intents.rows,
-            briefs: recent.rows,
+            briefs:recent.rows.slice(0,50), moreBriefs:recent.rows.length>50,
             publishingEnabled: publicationGate().enabled,
             publicationGate: publicationGate(),
             performanceGate: performanceGate(),
@@ -630,13 +637,13 @@ router.get(
                LEFT JOIN social_media_assets asset
                  ON asset.tenant_id=request.tenant_id AND asset.organization_id=request.organization_id AND asset.id=request.generated_asset_id
                WHERE request.tenant_id=$1 AND request.organization_id=$2
-               ORDER BY request.created_at DESC,request.id DESC LIMIT $3`,
-              [context.tenantId, context.organizationId, query.data.limit],
+               ORDER BY request.created_at DESC,request.id DESC LIMIT $3 OFFSET $4`,
+          [context.tenantId, context.organizationId, query.data.limit+1,query.data.offset],
             )
           ).rows,
       );
       res.setHeader("Cache-Control", "private, no-store");
-      res.json({ data, creativeGate: creativeGate() });
+      res.json({data:data.slice(0,query.data.limit),more:data.length>query.data.limit,creativeGate:creativeGate()});
     } catch (error) {
       sendFailure(res, error);
     }
@@ -1692,8 +1699,8 @@ router.post(
           const created = (
             await client.query(
               `
-      INSERT INTO social_content_briefs (id,tenant_id,organization_id,title,objective,audience,content_kind,locales,channels,campaign_key,caption,media_refs,utm,tracking_key,scheduled_for,created_by_legacy_user_id,destination_id,university_id,program_id,heygen_plan)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13::jsonb,$14,$15,$16,$17,$18,$19,$20::jsonb)
+      INSERT INTO social_content_briefs (id,tenant_id,organization_id,title,objective,audience,content_kind,locales,channels,campaign_key,caption,media_refs,utm,tracking_key,scheduled_for,created_by_legacy_user_id,destination_id,university_id,program_id,heygen_plan,channel_copy)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13::jsonb,$14,$15,$16,$17,$18,$19,$20::jsonb,$21::jsonb)
       RETURNING *
     `,
               [
@@ -1716,7 +1723,7 @@ router.post(
                   : null,
                 context.legacyUserId,
                 parsed.data.destinationId??null,parsed.data.universityId??null,parsed.data.programId??null,
-                parsed.data.heygen?JSON.stringify(planHeyGen(parsed.data.heygen)):null,
+                parsed.data.heygen?JSON.stringify(planHeyGen(parsed.data.heygen)):null,JSON.stringify(parsed.data.channelCopy??{}),
               ],
             )
           ).rows[0];
@@ -1933,6 +1940,8 @@ router.get(
     const query = z
       .object({
         limit: z.coerce.number().int().min(1).max(100).default(50),
+        offset:z.coerce.number().int().min(0).max(1000000).default(0),
+        from:z.string().date().optional(),to:z.string().date().optional(),zone:z.string().max(64).default("UTC"),
         status: z
           .enum([
             "DRAFT",
@@ -1962,7 +1971,7 @@ router.get(
                       intent.status,intent.attempt_count,intent.max_attempts,intent.next_attempt_at,
                       intent.last_error_code,intent.published_at,intent.created_by_legacy_user_id,
                       intent.approved_by_legacy_user_id,intent.created_at,intent.updated_at,
-                      intent.channel,intent.time_zone,intent.reconciliation,intent.tracking_key,brief.title,brief.content_kind,coalesce(intent.caption_override,brief.caption) AS caption,brief.campaign_key,(SELECT coalesce(jsonb_agg(jsonb_build_object('id',ma.id,'kind',ma.media_kind,'name',ma.original_file_name) ORDER BY item.pos),'[]'::jsonb)
+                      brief.destination_id,brief.university_id,brief.program_id,intent.channel,intent.time_zone,intent.reconciliation,intent.tracking_key,brief.title,brief.content_kind,coalesce(intent.caption_override,brief.caption) AS caption,brief.campaign_key,(SELECT coalesce(jsonb_agg(jsonb_build_object('id',ma.id,'kind',ma.media_kind,'name',ma.original_file_name) ORDER BY item.pos),'[]'::jsonb)
  FROM jsonb_array_elements(brief.media_refs) WITH ORDINALITY item(ref,pos)
  LEFT JOIN social_media_assets ma ON ma.tenant_id=brief.tenant_id AND ma.organization_id=brief.organization_id
  AND ma.object_path=item.ref->>'ref' AND ma.media_kind=item.ref->>'kind') AS preview_assets,account.provider,account.display_name AS account_name
@@ -1971,18 +1980,16 @@ router.get(
                JOIN social_accounts account ON account.tenant_id=intent.tenant_id AND account.organization_id=intent.organization_id AND account.id=intent.account_id
                WHERE intent.tenant_id=$1 AND intent.organization_id=$2
                  AND ($3::text IS NULL OR intent.status=$3)
-               ORDER BY intent.created_at DESC,intent.id DESC LIMIT $4`,
-              [
-                context.tenantId,
-                context.organizationId,
-                query.data.status ?? null,
-                query.data.limit,
-              ],
+               AND ($6::date IS NULL OR intent.scheduled_for >= ($6::date::timestamp AT TIME ZONE $8))
+             AND ($7::date IS NULL OR intent.scheduled_for < (($7::date+1)::timestamp AT TIME ZONE $8))
+             ORDER BY CASE WHEN $6::date IS NULL THEN intent.created_at END DESC,intent.scheduled_for,intent.id LIMIT $4 OFFSET $5`,
+          [context.tenantId, context.organizationId,query.data.status??null,query.data.limit+1,query.data.offset,
+           query.data.from??null,query.data.to??null,validateSocialZone(query.data.zone)],
             )
           ).rows,
       );
       res.setHeader("Cache-Control", "private, no-store");
-      res.json({ data: rows, limit: query.data.limit });
+      res.json({data:rows.slice(0,query.data.limit),limit:query.data.limit,more:rows.length>query.data.limit});
     } catch (error) {
       sendFailure(res, error);
     }
@@ -2018,19 +2025,27 @@ router.post(
           if(new Set(targets.map(t=>t.accountId.toLowerCase())).size!==targets.length)throw new Error("SOCIAL_DUPLICATE_TARGET_CONFLICT");
           const when=new Date(plan.scheduledFor);
           if(when.getTime()<Date.now()-30000)throw new Error("SOCIAL_SCHEDULE_CONFLICT");
+          if(plan.replaceId){
+            if(targets.length!==1)throw new Error("SOCIAL_RESCHEDULE_CONFLICT");
+            const old=await client.query(`UPDATE social_publication_intents SET status='CANCELED',next_attempt_at=NULL,updated_at=now()
+             WHERE tenant_id=$1 AND organization_id=$2 AND id=$3 AND created_by_legacy_user_id=$4
+               AND brief_id=$5 AND account_id=$6 AND status IN ('DRAFT','PENDING_APPROVAL','APPROVED','QUEUED') AND attempt_count=0`,
+             [context.tenantId,context.organizationId,plan.replaceId,context.legacyUserId,plan.briefId,targets[0].accountId]);
+            if(old.rowCount!==1)throw new Error("SOCIAL_RESCHEDULE_CONFLICT");
+          }
           const rows=[];
           for(const target of targets.sort((a,b)=>a.accountId.localeCompare(b.accountId))){
           const source = await client.query<{
-            brief_status: string; provider:string; account_kind:string; channels:string[]; version:string; external_account_ref_hash:string|null;
+            brief_status: string; provider:string; account_kind:string; channels:string[]; version:string; channel_copy:Record<string,string>; external_account_ref_hash:string|null;
             account_status: string;
             content_kind: string;
             media_refs: Array<{ kind: "image" | "video"; ref: string }>;
           }>(
             `SELECT brief.status AS brief_status,account.status AS account_status,
-                    account.account_kind,account.external_account_ref_hash,account.provider,brief.channels,brief.version,brief.content_kind,brief.media_refs
+                    account.account_kind,account.external_account_ref_hash,account.provider,brief.channels,brief.version,brief.channel_copy,brief.content_kind,brief.media_refs
              FROM social_content_briefs brief
              JOIN social_accounts account ON account.tenant_id=brief.tenant_id
-               AND account.organization_id=brief.organization_id AND account.id=$4
+               AND account.organization_id=brief.organization_id AND account.id=$4 AND account.verification_receipt_hash IS NOT NULL AND length(trim(account.integration_key))>0
              WHERE brief.tenant_id=$1 AND brief.organization_id=$2 AND brief.id=$3
              FOR UPDATE OF brief,account`,
             [
@@ -2048,6 +2063,7 @@ router.post(
             throw new Error("SOCIAL_PUBLICATION_ACCOUNT_NOT_VERIFIED");
           const data=source.rows[0];
           const channel=deliveryChannel({...data,channel:target.channel});
+          if(target.caption && data.channel_copy[channel]!==target.caption)throw new Error("SOCIAL_COPY_NOT_APPROVED");
           if(!data.external_account_ref_hash)throw new Error("SOCIAL_ACCOUNT_NOT_VERIFIED");
           const existing=await client.query(`SELECT 1 FROM social_publication_intents i
             WHERE tenant_id=$1 AND organization_id=$2 AND brief_id=$3 AND account_id=$4
@@ -2067,7 +2083,7 @@ router.post(
                 context.organizationId,
                 body.data.briefId,
                 target.accountId,
-                when,id,plan.maxAttempts,context.legacyUserId,channel,zone,target.caption??null,data.version,data.external_account_ref_hash,socialTrackingKey(id),
+                when,id,plan.maxAttempts,context.legacyUserId,channel,zone,data.channel_copy[channel]??null,data.version,data.external_account_ref_hash,socialTrackingKey(id),
               ],
             )
           ).rows[0];
@@ -2603,6 +2619,24 @@ router.get("/social/catalog",requireAuth,requirePermission("social.view"),async(
  const rows=await withSocialRequest(req,"social.view",async(client)=>(await client.query(
    `SELECT * FROM (`+sql+`) catalogue WHERE strpos(lower(name),lower($2))>0 ORDER BY name,id LIMIT 51 OFFSET $3`,[parent??null,search,offset])).rows);
  res.setHeader("Cache-Control","private, no-store");res.json({data:rows.slice(0,50),more:rows.length>50});
+ }catch(error){sendFailure(res,error)}
+});
+router.get("/social/briefs/:id/targets",requireAuth,requirePermission("social.view"),async(req,res)=>{
+ const id=uuidSchema.safeParse(req.params.id);
+ if(!id.success){res.status(400).json({error:"SOCIAL_BRIEF_INVALID"});return}
+ try{
+ const choices=await withSocialRequest(req,"social.view",async(client,ctx)=>{
+  const rows=(await client.query(`SELECT a.id,a.display_name,a.provider,a.account_kind,b.content_kind,b.media_refs,b.channels,b.caption,b.channel_copy
+    FROM social_content_briefs b JOIN social_accounts a ON a.tenant_id=b.tenant_id AND a.organization_id=b.organization_id
+    WHERE b.tenant_id=$1 AND b.organization_id=$2 AND b.id=$3 AND b.status='APPROVED' AND a.status='VERIFIED' AND a.account_kind<>'AD_ACCOUNT'
+    AND a.external_account_ref_hash IS NOT NULL AND a.verification_receipt_hash IS NOT NULL AND length(trim(a.integration_key))>0 ORDER BY a.display_name,a.id`,
+    [ctx.tenantId,ctx.organizationId,id.data])).rows;
+  return rows.flatMap(r=>[...new Set<string>(r.channels)].flatMap(channel=>{
+   try{deliveryChannel({...r,channel})}catch{return []}
+   return [{accountId:r.id,name:r.display_name,channel,caption:r.channel_copy[channel]??r.caption}];
+  }));
+ });
+ res.setHeader("Cache-Control","private, no-store");res.json({data:choices});
  }catch(error){sendFailure(res,error)}
 });
 export default router;

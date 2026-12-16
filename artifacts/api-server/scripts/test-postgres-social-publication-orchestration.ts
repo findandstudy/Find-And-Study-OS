@@ -1124,3 +1124,47 @@ test("competing choices cannot overwrite a newer brief or another tenant",async(
  assert.equal(saved.version,"2");assert.equal(saved.previous_versions[0].caption,"Draft copy");
  await assert.rejects(admin.query("UPDATE social_content_briefs SET program_id=99999999 WHERE id=$1",[briefId]),/immutable|invalid|violates/);
 });
+
+test("authenticated social routes, 101+ jobs, scoped drafts, approvals, replay and rescheduling",async()=>{
+ assert.equal(process.env.NODE_ENV,"test");
+ assert.notEqual(process.env.ALLOW_LIVE_INTEGRATIONS,"true");
+ const {default:express}=await import("express");
+ const app=express(),sid=nextSocialId(),actor={id:makerUserId,role:"super_admin",email:"maker@social.test",isActive:true,emailVerified:true};
+ // Fixture-only privileges for locking the synthetic actor and session. No grants in product migrations.
+ await admin.query("GRANT SELECT,UPDATE ON sessions,users TO fas_social_executor");
+ await admin.query("UPDATE users SET role='super_admin' WHERE id=$1",[makerUserId]);
+ await admin.query("INSERT INTO sessions(sid,sess,expire,user_id) VALUES($1,$2,now()+interval '1 hour',$3)",[sid,{user:actor,issued_at:Date.now()},makerUserId]);
+ let current=sid;
+ app.use(express.json(),(req,_res,next)=>{req.cookies={sid:current};Object.assign(req,{user:actor});next()});
+ app.use((await import("../src/routes/socialOperations")).default);
+ app.use((await import("../src/routes/socialAdvertising")).default);
+ const server=app.listen(0,"127.0.0.1");
+ await new Promise<void>(resolve=>server.once("listening",resolve));
+ const port=(server.address() as import("node:net").AddressInfo).port;
+ async function api(path:string,body?:unknown,expected=200){
+   const r=await fetch("http://127.0.0.1:"+port+"/social/"+path,body?{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)}:{});
+   const out=await r.json() as any;assert.equal(r.status,expected,path+" "+String(out.code??out.error));return out;
+ }
+ try{
+  current="expired";await api("context",undefined,403);current=sid;
+  assert.equal((await api("context")).organizationId,organizationId);
+  await api("overview");await api("ad-campaigns");await api("catalog?kind=destination");
+  const draft=await api("briefs",{requestKey:nextSocialId(),title:"Video idea",objective:"Test",audience:"Test",contentKind:"VIDEO",channels:["youtube"],locales:["en"]},201);
+  await api("briefs/"+draft.id+"/submit",{requestKey:nextSocialId()},400);
+  const plan={requestKey:nextSocialId(),briefId,targets:[{accountId,channel:"facebook"},{accountId:accountBId,channel:"linkedin"}],scheduledFor:"2032-02-10T21:10:00Z",timeZone:"Europe/Istanbul"};
+  const create=await api("publications",plan,201);
+  assert.equal(create.targets.length,2);assert.notEqual(create.targets[0].tracking_key,create.targets[1].tracking_key);
+  assert.equal((await api("publications",plan,201)).id,create.id);
+  await api("publications",{...plan,requestKey:nextSocialId()},409);
+  await api("publications",{...plan,targets:[plan.targets[0],plan.targets[0]],requestKey:nextSocialId()},409);
+  const target=create.targets[0];await api("publications",{...plan,replaceId:target.id,targets:[{accountId:target.account_id,channel:target.channel}],
+    scheduledFor:"2032-02-10T22:00:00Z",requestKey:nextSocialId()},201);
+  assert.equal((await admin.query("SELECT status FROM social_publication_intents WHERE id=$1",[target.id])).rows[0].status,"CANCELED");
+  await admin.query(`INSERT INTO social_publication_intents(id,tenant_id,organization_id,brief_id,account_id,scheduled_for,status,idempotency_key,max_attempts,created_by_legacy_user_id)
+    SELECT ('0199a101-0000-7000-8000-'||lpad(n::text,12,'0'))::uuid,$1,$2,$3,$4,'2032-03-02 05:00:00+00'::timestamptz+n*interval '1 minute','DRAFT','social-calendar-'||n,3,$5 FROM generate_series(1,101)n`,
+    [tenantId,organizationId,briefId,accountId,makerUserId]);
+  const pages=[];
+  for(const offset of [0,50,100])pages.push(await api("publications?from=2032-03-02&to=2032-03-02&limit=50&zone=Europe%2FIstanbul&offset="+offset));
+  assert.equal(new Set(pages.flatMap(p=>p.data.map((r:any)=>r.id))).size,101);assert.equal(pages[2].more,false);
+ }finally{server.close();await admin.query("DELETE FROM sessions WHERE sid=$1",[sid]);}
+});

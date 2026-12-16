@@ -1,0 +1,75 @@
+import {createRequire} from "node:module";
+import {resolve,sep,extname} from "node:path";
+import assert from "node:assert/strict";
+const {chromium}=createRequire(new URL("../../api-server/package.json",import.meta.url))("playwright-core");
+const root=resolve("dist/public"),base="https://staging.findandstudy.com";
+const browser=await chromium.launch({executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE||"/usr/bin/chromium"});
+try{
+
+for(const ready of [false,true]){
+ const role="super_admin",page=await browser.newPage({serviceWorkers:"block",timezoneId:"America/New_York"});
+ const errors=[],calls=[],writes=[];page.on("pageerror",e=>errors.push(e.message));page.setDefaultTimeout(10000);
+ const brief={id:crypto.randomUUID(),channel_copy:{linkedin:"LinkedIn caption"},title:"Study in Istanbul",channels:["facebook","linkedin"],status:"APPROVED",locales:["tr"],content_kind:"POST",media_refs:[],caption:"Test copy",version:"1"};
+ const accounts=["meta","linkedin"].map((provider,i)=>({id:crypto.randomUUID(),provider,display_name:"Account "+i,status:"VERIFIED",account_kind:"PAGE"}));
+ const publications=Array.from({length:101},(_,i)=>({id:crypto.randomUUID(),title:"Publication "+(i+1),account_name:"Account 0",channel:"facebook",time_zone:"UTC",scheduled_for:"2031-04-01T15:00:00Z",status:"DRAFT"}));
+ let ads=0;
+await page.route("**/*",async route=>{
+   const url=new URL(route.request().url()),p=url.pathname;
+   if(url.origin!==base)return route.abort();
+   if(!p.startsWith("/api/")){
+    const file=resolve(root,extname(p)?p.slice(1):"index.html");
+    if(!file.startsWith(root+sep))return route.abort();
+    return route.fulfill({path:file}).catch(()=>route.abort());
+   }
+   if(p.endsWith("/events"))return route.fulfill({contentType:"text/event-stream",body:""});
+   let json=[];
+   if(p.includes("notification-preferences"))json={preferences:{popup:false}};
+   if(p==="/api/auth/me")json={id:97123,role,firstName:"Test",lastName:"User",email:"viewer@example.invalid",isActive:true,emailVerified:true,accessMode:"approved",permissions:["dashboard.view","social.manage","social.approve","social.view"],language:"en"};
+   if(p.includes("agents/me"))json={accessTier:"full",status:"active"};
+   if(p==="/api/settings/client")json={companyName:"Find & Study"};
+   if(p==="/api/settings/available-years")json={years:[2026]};
+   
+ if(p.startsWith("/api/social/")){
+  calls.push(p);
+  const offset=Number(url.searchParams.get("offset")??0);
+  json={data:[]};
+  if(p.endsWith("/context"))json={enabled:ready,mode:"manage",tenantId:"test",organizationId:"test",workerScopeReady:false};
+  if(p.endsWith("/overview"))json={briefCounts:[{status:"APPROVED",count:1}],accountCounts:[],publicationCounts:[],briefs:[brief],workerHealth:[]};
+  if(p.endsWith("/accounts"))json={data:accounts};
+  if(p.endsWith("/targets"))json={data:accounts.map((a,i)=>({accountId:a.id,name:a.display_name,channel:i?"linkedin":"facebook",caption:i?"LinkedIn caption":"Test copy"}))};
+  if(p.endsWith("/publications"))json={data:publications.slice(offset,offset+50),more:offset<100};
+  if(p.endsWith("/ad-campaigns")&&++ads===1)return route.fulfill({status:503,json:{error:"TEST_UNAVAILABLE"}});
+  if(route.request().method()==="POST"){writes.push(route.request().postDataJSON());json={id:crypto.randomUUID()}}
+ }
+ return route.fulfill({json});
+ });
+ await page.goto(base+"/admin/social");
+ try{
+ if(!ready){
+   await page.getByText("Organization not ready.").waitFor();assert.deepEqual(calls,["/api/social/context"]);
+ }else{
+   await page.getByText("Publication 1",{exact:true}).first().waitFor();
+   for(const width of [375,820,1440]){
+    await page.setViewportSize({width,height:960});
+    assert.ok(await page.getByRole("tabpanel").evaluate(e=>e.scrollWidth<=e.clientWidth+2),"calendar overflow "+width);
+   }
+   for(const n of [51,101]){await page.getByRole("button",{name:"Next",exact:true}).click();await page.getByText("Publication "+n,{exact:true}).waitFor()}
+   await page.getByRole("button",{name:"Plan publication"}).click();
+   const dialog=page.getByRole("dialog");
+   await dialog.locator("select").first().selectOption(brief.id);
+   for(const check of await dialog.getByRole("checkbox").all())await check.check();
+   await dialog.getByText("Account 0",{exact:false}).waitFor();
+   await dialog.getByRole("checkbox").first().check();await dialog.getByRole("checkbox").last().check();
+   const when=dialog.locator("input[type=datetime-local]");
+   const save=dialog.getByRole("button",{name:"Create draft"});
+   for(const time of ["2030-03-10T02:30","2030-11-03T01:30"]){await when.fill(time);assert.ok(await save.isDisabled())}
+   await when.fill("2030-11-03T09:30");await save.click();await dialog.waitFor({state:"hidden"});
+   assert.equal(writes.length,1);assert.equal(writes[0].targets.length,2);assert.equal(writes[0].scheduledFor,"2030-11-03T14:30:00.000Z");
+   await page.getByRole("tab",{name:"Advertising"}).click();await page.getByRole("button",{name:"Retry",exact:true}).click();
+   await page.getByText("No ad campaigns yet.").waitFor();
+ }
+ assert.deepEqual(errors,[]);console.log("SOCIAL_BROWSER_OK",ready,writes.length);
+ }catch(e){console.error("ui",errors.slice(0,1),(await page.locator("body").innerText()).slice(-350));throw e}
+ await page.close();
+}
+}finally{await browser.close()}

@@ -1,3 +1,4 @@
+import {SocialCalendar,Pager,Zone,currentZone,resolveSchedule} from "./SocialCalendar";
 import {SocialCatalogPlan,type SocialSelection} from "./SocialCatalogPlan";
 import { SocialPreview, type PreviewData } from "./SocialPreview";
 import { AdminPageActions, AdminPageDescription, AdminPageHeader, AdminPageTitle } from "@/components/layout/AdminPage";
@@ -90,7 +91,7 @@ type SocialContext = {
   organizationId?: string;
 };
 
-type SocialBrief = PreviewData & {
+type SocialBrief = PreviewData & {channel_copy:Record<string,string>;
   destination_name?:string;university_name?:string;program_name?:string;heygen_plan?:{body:{script:string;voice_id:string;avatar_id:string}};
   version:string; objective:string; audience:string; last_comment:string|null;
   id: string;
@@ -108,7 +109,7 @@ type SocialBrief = PreviewData & {
   updated_at: string;
 };
 
-type SocialOverview = {
+type SocialOverview = {moreBriefs?:boolean;
   briefCounts: Array<{ status: string; count: number | string }>;
   accountCounts: Array<{ status: string; count: number | string }>;
   publicationCounts: Array<{ status: string; count: number | string }>;
@@ -256,7 +257,7 @@ type SocialCreativeRequest = {
   updated_at: string;
 };
 
-type SocialCreativeResponse = {
+type SocialCreativeResponse = {more?:boolean;
   data: SocialCreativeRequest[];
   creativeGate: NonNullable<SocialContext["creativeGate"]>;
 };
@@ -392,9 +393,14 @@ export default function SocialOperations() {
     integrationKey: "",
     externalAccountRef: "",
   });
+  const [briefPage,setBriefPage]=useState(0),[publicationPage,setPublicationPage]=useState(0),[creativePage,setCreativePage]=useState(0);
+  const [filter,setFilter]=useState<SocialSelection>({});
+  const [variants,setVariants]=useState<Record<string,string>>({});
+  const [replacement,replace]=useState<SocialPublication|null>(null);
+  const [targets,choose]=useState<Record<string,string>>({});
+  const [zone,setZone]=useState(currentZone);
   const [publicationForm, setPublicationForm] = useState({
     briefId: "",
-    accountId: "",
     scheduledFor: "",
     maxAttempts: 5,
   });
@@ -422,9 +428,19 @@ export default function SocialOperations() {
   });
   const enabled = !!user?.id && !context.isError && context.data?.enabled === true && !!context.data.tenantId && !!context.data.organizationId;
   const scope=enabled?[user?.id,context.data?.tenantId,context.data?.organizationId].join("/"):"";
+  const filters=new URLSearchParams({offset:String(briefPage*50)});
+  if(filter.destination)filters.set("destinationId",String(filter.destination.id));
+  if(filter.university)filters.set("universityId",String(filter.university.id));
+  if(filter.program)filters.set("programId",String(filter.program.id));
+  const eligible=useQuery<{data:{accountId:string;name:string;caption:string|null;channel:string}[]}>({
+    queryKey:["social-operations","targets",scope,publicationForm.briefId],
+    queryFn:()=>customFetch("/api/social/briefs/"+publicationForm.briefId+"/targets"),
+    enabled:enabled && publicationOpen&&!!publicationForm.briefId,retry:false
+  });
+  const scheduled=resolveSchedule(publicationForm.scheduledFor,zone);
   const overview = useQuery<SocialOverview>({
-    queryKey: ["social-operations", "overview",scope],
-    queryFn: () => customFetch("/api/social/overview"),
+    queryKey: ["social-operations", "overview",scope,filters.toString()],
+    queryFn: () => customFetch("/api/social/overview?"+filters),
     enabled,
     retry: false,
   });
@@ -434,9 +450,9 @@ export default function SocialOperations() {
     enabled,
     retry: false,
   });
-  const publications = useQuery<{ data: SocialPublication[] }>({
-    queryKey: ["social-operations", "publications",scope],
-    queryFn: () => customFetch("/api/social/publications?limit=100"),
+  const publications = useQuery<{ data: SocialPublication[];more:boolean }>({
+    queryKey: ["social-operations", "publications",scope,publicationPage],
+    queryFn: () => customFetch("/api/social/publications?limit=50&offset="+publicationPage*50),
     enabled,
     retry: false,
   });
@@ -453,8 +469,8 @@ export default function SocialOperations() {
     retry: false,
   });
   const creatives = useQuery<SocialCreativeResponse>({
-    queryKey: ["social-operations", "creative-requests",scope],
-    queryFn: () => customFetch("/api/social/creative-requests?limit=100"),
+    queryKey: ["social-operations", "creative-requests",scope,creativePage],
+    queryFn: () => customFetch("/api/social/creative-requests?limit=50&offset="+creativePage*50),
     enabled,
     retry: false,
   });
@@ -500,6 +516,7 @@ export default function SocialOperations() {
         method: "POST",
         body: JSON.stringify({
           requestKey: requestKey("social-brief-create"),
+          channelCopy:Object.fromEntries(Object.entries(variants).filter(([ch,text])=>briefForm.channels.includes(ch)&&text.trim())),
           destinationId:catalog.destination?.id,universityId:catalog.university?.id,programId:catalog.program?.id,
           heygen:["VIDEO","REEL"].includes(briefForm.contentKind)&&(avatar.avatarId||avatar.voiceId||avatar.script)?avatar:undefined,
           title: briefForm.title,
@@ -514,9 +531,6 @@ export default function SocialOperations() {
           campaignKey: briefForm.campaignKey.trim() || undefined,
           caption: briefForm.caption || undefined,
           mediaAssetIds: briefMediaAssets.map((asset) => asset.id),
-          scheduledFor: briefForm.scheduledFor
-            ? new Date(briefForm.scheduledFor).toISOString()
-            : undefined,
           utm: {
             source: "social",
             medium: "social",
@@ -525,7 +539,7 @@ export default function SocialOperations() {
         }),
       }),
     onSuccess: async () => {
-      setBriefOpen(false);setCatalog({});setAvatar({avatarId:"",voiceId:"",script:"",aspectRatio:"9:16"});
+      setBriefOpen(false);setCatalog({});setVariants({});setBriefPage(0);setFilter({});setAvatar({avatarId:"",voiceId:"",script:"",aspectRatio:"9:16"});
       setBriefMediaAssets([]);
       setBriefForm((current) => ({
         ...current,
@@ -676,20 +690,17 @@ export default function SocialOperations() {
         method: "POST",
         body: JSON.stringify({
           briefId: publicationForm.briefId,
-          accountId: publicationForm.accountId,
-          scheduledFor: publicationForm.scheduledFor
-            ? new Date(publicationForm.scheduledFor).toISOString()
-            : new Date().toISOString(),
+          targets:Object.entries(targets).map(([accountId,channel])=>({accountId,channel})),
+          timeZone:zone, scheduledFor:scheduled,replaceId:replacement?.id,
           maxAttempts: publicationForm.maxAttempts,
           requestKey: requestKey("social-publication-create"),
         }),
       }),
     onSuccess: async () => {
-      setPublicationOpen(false);
+      setPublicationOpen(false);choose({});replace(null);setPublicationPage(0);
       setPublicationForm({
         briefId: "",
-        accountId: "",
-        scheduledFor: "",
+            scheduledFor: "",
         maxAttempts: 5,
       });
       await invalidate();
@@ -917,17 +928,11 @@ export default function SocialOperations() {
   });
 
   const briefs = overview.data?.briefs ?? [];
-  const calendar = useMemo(
-    () =>
-      [...briefs]
-        .filter((brief) => brief.scheduled_for)
-        .sort(
-          (left, right) =>
-            new Date(left.scheduled_for!).getTime() -
-            new Date(right.scheduled_for!).getTime(),
-        ),
-    [briefs],
-  );
+  function startPlan(row?:SocialPublication){
+    replace(row??null);setZone(row?.time_zone??currentZone);choose(row?.channel?{[row.account_id]:row.channel}:{});
+    setPublicationForm({briefId:row?.brief_id??"",scheduledFor:"",maxAttempts:row?.max_attempts??5});
+    setPublicationOpen(true);
+  }
   const briefCounts = numericCounts(overview.data?.briefCounts ?? []);
   const accountCounts = numericCounts(overview.data?.accountCounts ?? []);
   const publicationCounts = numericCounts(
@@ -1194,52 +1199,11 @@ export default function SocialOperations() {
           </TabsTrigger>
         </TabsList>
 
-        <TabsContent value="calendar">
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">
-                {tr ? translateUi(uiLanguage, "Yayın takvimi") : translateUi(uiLanguage, "Publishing calendar")}
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              {calendar.length === 0 ? (
-                <div className="py-12 text-center">
-                  <CalendarDays className="mx-auto size-8 text-muted-foreground" />
-                  <p className="mt-3 text-sm text-muted-foreground">
-                    {tr ? translateUi(uiLanguage, "Planlanmış içerik yok.") : translateUi(uiLanguage, "No scheduled content.")}
-                  </p>
-                </div>
-              ) : (
-                <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-                  {calendar.map((brief) => (
-                    <div key={brief.id} className="rounded-xl border p-4">
-                      <div className="flex items-start justify-between gap-2">
-                        <p className="font-medium">{brief.title}</p>
-                        <Badge
-                          className={`border-0 ${statusTone(brief.status)}`}
-                        >
-                          {brief.status}
-                        </Badge>
-                      </div>
-                      <p className="mt-3 text-sm font-medium">
-                        {date(brief.scheduled_for)}
-                      </p>
-                      <div className="mt-3 flex flex-wrap gap-1">
-                        {brief.channels.map((channel) => (
-                          <Badge key={channel} variant="outline">
-                            {channel}
-                          </Badge>
-                        ))}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </CardContent>
-          </Card>
-        </TabsContent>
+        <TabsContent value="calendar"><SocialCalendar tr={tr} scope={scope} onPlan={canManage?()=>startPlan():undefined}/></TabsContent>
 
         <TabsContent value="briefs">
+          <SocialCatalogPlan tr={tr} scope={scope} v={filter} set={v=>{setFilter(v);setBriefPage(0)}}/>
+          <Pager page={briefPage} set={setBriefPage} more={overview.data?.moreBriefs} tr={tr}/>
           <Card>
             <CardHeader>
               <div className="flex items-center justify-between">
@@ -1296,13 +1260,14 @@ export default function SocialOperations() {
                           <p className="mt-2 text-xs text-muted-foreground">
                             {brief.channels.join(" · ")} ·{" "}
                             {brief.locales.join(" · ")} ·{" "}
-                            {date(brief.scheduled_for)}
+
                           </p>
                         <p className="text-sm text-primary">{[brief.destination_name,brief.university_name,brief.program_name].filter(Boolean).join(" · ")}</p>
                         {brief.heygen_plan&&<details className="text-sm"><summary>HeyGen · {tr?"Yalnız plan":"Plan only"}</summary>
                          <p>{brief.heygen_plan.body.avatar_id} · {brief.heygen_plan.body.voice_id}</p><p>{brief.heygen_plan.body.script}</p></details>}
                         <p className="mt-1 text-xs">{brief.objective} · {brief.audience} · v{brief.version}</p>
                         {brief.last_comment&&<p className="my-2 break-words text-sm text-amber-700">{brief.last_comment}</p>}
+                        {Object.entries(brief.channel_copy??{}).map(([channel,caption])=><p key={channel} className="mt-2 whitespace-pre-wrap break-words text-sm"><strong>{channel}</strong> · {caption}</p>)}
                         <SocialPreview item={brief} label={brief.channels.join(" · ")} tr={tr} when={brief.scheduled_for} open={brief.status==="IN_REVIEW"}/>
                         {canManage && brief.created_by_legacy_user_id===user?.id && ["DRAFT","REJECTED"].includes(brief.status)&&
                         <form className="mt-3 space-y-2" key={brief.version} onSubmit={e=>{e.preventDefault();revise.mutate({id:brief.id,expectedVersion:brief.version,caption:String(new FormData(e.currentTarget).get("copy"))})}}>
@@ -1361,7 +1326,7 @@ export default function SocialOperations() {
           </Card>
         </TabsContent>
 
-        <TabsContent value="creative">
+        <TabsContent value="creative"><Pager page={creativePage} set={setCreativePage} more={creatives.data?.more} tr={tr}/>
           <Card>
             <CardHeader>
               <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -1627,7 +1592,7 @@ export default function SocialOperations() {
           </Card>
         </TabsContent>
 
-        <TabsContent value="publications">
+        <TabsContent value="publications"><Pager page={publicationPage} set={setPublicationPage} more={publications.data?.more} tr={tr}/>
           <Card>
             <CardHeader>
               <div className="flex items-center justify-between gap-3">
@@ -1650,7 +1615,7 @@ export default function SocialOperations() {
                     verifiedAccounts.length === 0 ||
                     briefCounts.APPROVED === 0
                   }
-                  onClick={() => setPublicationOpen(true)}
+                  onClick={() => startPlan()}
                 >
                   <Plus className="mr-2 size-4" />
                   {tr ? translateUi(uiLanguage, "Yayın taslağı") : translateUi(uiLanguage, "Publication draft")}
@@ -1695,7 +1660,10 @@ export default function SocialOperations() {
                             {publication.attempt_count}/
                             {publication.max_attempts}
                           </p>
-                          {publication.reconciliation?<p className="font-semibold">{tr?"Manuel kontrol":"Manual evidence"} · {publication.reconciliation.outcome}</p>:
+                          <p className="text-xs">{publication.channel} · {new Date(publication.scheduled_for).toLocaleString(tr?"tr-TR":"en-GB",{timeZone:publication.time_zone})} {publication.time_zone}</p>
+                        {publication.tracking_key&&<code className="break-all text-xs">utm_content={publication.tracking_key}</code>}
+                        {canManage&&publication.created_by_legacy_user_id===user?.id&&publication.attempt_count===0&&["DRAFT","PENDING_APPROVAL","APPROVED","QUEUED"].includes(publication.status)&&<Button variant="link" size="sm" onClick={()=>startPlan(publication)}>{tr?"Yeniden planla":"Reschedule"}</Button>}
+                        {publication.reconciliation?<p className="font-semibold">{tr?"Manuel kontrol":"Manual evidence"} · {publication.reconciliation.outcome}</p>:
                           publication.status==="DEAD_LETTER"&&/^(RECONCILE|WORKER_LEASE_EXPIRED)/.test(publication.last_error_code??"")&&
                           <div className="my-3 rounded-lg border border-amber-300 p-2 text-sm">
                           <p>{tr?"Sağlayıcı kaydını kontrol edin. Otomatik tekrar durdu.":"Check the provider record. Automatic retries stopped."}</p>
@@ -1705,7 +1673,7 @@ export default function SocialOperations() {
                               const evidence=await requestText((tr?"Sağlayıcı kanıt referansı":"Provider evidence reference")+" · "+outcome);
                               if(evidence?.trim())reconcile.mutate({id:publication.id,outcome,evidence});
                             }}>{outcome}</Button>)}</div>}
-                        <SocialPreview item={publication} label={publication.account_name+" · "+publication.provider} tr={tr} when={publication.scheduled_for} open={publication.status==="PENDING_APPROVAL"}/>
+                        <SocialPreview item={publication} label={publication.account_name+" · "+(publication.channel??publication.provider)} tr={tr} when={publication.scheduled_for} open={publication.status==="PENDING_APPROVAL"}/>
                         {publication.last_error_code && (
                             <p className="mt-1 text-xs text-red-600">
                               {publication.last_error_code}
@@ -2423,7 +2391,7 @@ export default function SocialOperations() {
       </Dialog>
 
       <Dialog open={publicationOpen} onOpenChange={setPublicationOpen}>
-        <DialogContent>
+        <DialogContent className="max-h-[90dvh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>
               {tr ? translateUi(uiLanguage, "Yeni yayın taslağı") : translateUi(uiLanguage, "New publication draft")}
@@ -2432,47 +2400,27 @@ export default function SocialOperations() {
           <div className="space-y-4 py-2">
             <div>
               <Label>{tr ? translateUi(uiLanguage, "Onaylı içerik") : translateUi(uiLanguage, "Approved content")}</Label>
-              <select
-                className="mt-1 h-9 w-full rounded-md border bg-background px-3 text-sm"
-                value={publicationForm.briefId}
-                onChange={(event) =>
-                  setPublicationForm({
-                    ...publicationForm,
-                    briefId: event.target.value,
-                  })
-                }
-              >
-                <option value="">—</option>
-                {briefs
-                  .filter((brief) => brief.status === "APPROVED")
-                  .map((brief) => (
-                    <option key={brief.id} value={brief.id}>
-                      {brief.title}
-                    </option>
-                  ))}
-              </select>
-            </div>
-            <div>
-              <Label>{tr ? translateUi(uiLanguage, "Doğrulanmış hesap") : translateUi(uiLanguage, "Verified account")}</Label>
-              <select
-                className="mt-1 h-9 w-full rounded-md border bg-background px-3 text-sm"
-                value={publicationForm.accountId}
-                onChange={(event) =>
-                  setPublicationForm({
-                    ...publicationForm,
-                    accountId: event.target.value,
-                  })
-                }
-              >
-                <option value="">—</option>
-                {verifiedAccounts.map((account) => (
-                  <option key={account.id} value={account.id}>
-                    {account.display_name} ({account.provider})
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
+
+                {replacement?<p>{replacement.title} · {replacement.account_name} · {tr?"Eski plan iptal edilip yeni onay istenecek.":"This replaces the schedule and requires fresh approval."}</p>:<>
+                <Pager page={briefPage} set={n=>{choose({});setPublicationForm({...publicationForm,briefId:""});setBriefPage(n)}} more={overview.data?.moreBriefs} tr={tr}/>
+                <select className="mt-1 h-9 w-full rounded-lg border bg-background px-2" aria-label={tr?"Onaylı içerik":"Approved content"} value={publicationForm.briefId} onChange={e=>{choose({});setPublicationForm({...publicationForm,briefId:e.target.value})}}>
+                  <option value="">—</option>{briefs.filter(b=>b.status==="APPROVED"&&b.content_kind!=="AD_CREATIVE").map(b=><option key={b.id} value={b.id}>{b.title}</option>)}
+                </select></>}
+              </div>
+              {publicationForm.briefId&&<fieldset className="space-y-2"><legend className="text-sm font-semibold">{tr?"Hesaplar":"Accounts"} · {Object.keys(targets).length}/20</legend>
+                {eligible.isError?<Button variant="link" onClick={()=>void eligible.refetch()}>{tr?"Tekrar dene":"Retry"}</Button>:eligible.isPending?"…":!eligible.data.data.length?<p>{tr?"Uygun hesap yok":"No eligible accounts"}</p>:null}
+                {eligible.data?.data.filter(a=>!replacement||replacement.account_id===a.accountId).map(a=>
+                <label className="block rounded-lg border p-3 text-sm" key={a.accountId+a.channel}>
+                  <input type="checkbox" className="me-2" checked={targets[a.accountId]===a.channel}
+                   disabled={!targets[a.accountId]&&Object.keys(targets).length>=20}
+                   onChange={e=>{const t={...targets};if(e.target.checked)t[a.accountId]=a.channel;else delete t[a.accountId];choose(t)}}/>
+                  {a.name} · {a.channel}
+                  {targets[a.accountId]===a.channel&&<p className="mt-2 whitespace-pre-wrap break-words text-muted-foreground">{a.caption}</p>}
+                </label>)}
+              </fieldset>}
+              <Zone tr={tr} zone={zone} change={setZone}/>
+              {publicationForm.scheduledFor&&!scheduled&&<p role="alert">{tr?"Bu saat belirsiz veya geçersiz. Başka bir saat seçin.":"Ambiguous or invalid local time. Choose a different time."}</p>}
+              <div>
               <Label>
                 {tr ? translateUi(uiLanguage, "Planlanan yayın zamanı") : translateUi(uiLanguage, "Scheduled publication time")}
               </Label>
@@ -2516,7 +2464,7 @@ export default function SocialOperations() {
               disabled={
                 createPublication.isPending ||
                 !publicationForm.briefId ||
-                !publicationForm.accountId
+                !scheduled || !Object.keys(targets).length || !eligible.data?.data || Object.entries(targets).some(([id,ch])=>!eligible.data.data.some(a=>a.accountId===id&&a.channel===ch))
               }
               onClick={() => createPublication.mutate()}
             >
@@ -2698,20 +2646,12 @@ export default function SocialOperations() {
                 )}
               </div>
             </div>
-            <div>
-              <Label>{tr ? translateUi(uiLanguage, "Planlanan zaman") : translateUi(uiLanguage, "Scheduled time")}</Label>
-              <Input
-                type="datetime-local"
-                className="mt-1"
-                value={briefForm.scheduledFor}
-                onChange={(event) =>
-                  setBriefForm({
-                    ...briefForm,
-                    scheduledFor: event.target.value,
-                  })
-                }
-              />
-            </div>
+            <details className="sm:col-span-2">
+                <summary className="cursor-pointer text-sm font-semibold">{tr?"Kanala özel metinler":"Channel versions"}</summary>
+                {briefForm.channels.map(ch=><label key={ch} className="mt-2 block text-sm">{ch}
+                  <Textarea value={variants[ch]??""} maxLength={1500} placeholder={briefForm.caption}
+                  onChange={e=>setVariants({...variants,[ch]:e.target.value})}/></label>)}
+              </details>
             <div>
               <Label>{translateUi(uiLanguage, "Campaign key")}</Label>
               <Input

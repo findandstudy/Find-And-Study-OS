@@ -2219,7 +2219,7 @@
       "owner": "Growth & Social",
       "externalPilot": "quarantine",
       "note": "Interactive transactions check the live direct user, scope and grant before and after work. Approval rechecks a distinct active creator. Media ownership, receipt replay and provider separation tested using isolated staging DB. No live provider enabled.",
-      "reviewSha256": "8beca2ef1836838c5cfd85a900c207e51c2d01f83cc7ef165993a55b0fd0ef24"
+      "reviewSha256": "b33f5b21ec22f50d88a22820df190dec9575692b811827489fad0777e941daf1"
     },
     {
       "path": "artifacts/api-server/src/routes/staffCards.ts",
