@@ -1249,8 +1249,8 @@
       "risk": "high",
       "owner": "Platform Engineering",
       "externalPilot": "quarantine",
-      "note": "Process-local timer, numerical aggregates and normalized route timings only. No durable tenant writes. Staging async isolation and safe request performance tests.",
-      "reviewSha256": "a6ec26572926692a2b295a1d5f154bf87d7c9c0ef1220d59586d9183c12cc3b2"
+      "note": "Process-local timer and request aggregates only. Pool pressure and read retries retain the existing server trace, route template and metrics even at zero random sampling. No durable tenant writes. Staging isolation and redaction tests cover normal and flagged requests.",
+      "reviewSha256": "9b21b42e5856ad7269dfa0ebd35f869bd59f84b1135acfe5b5c60cfdda93df42"
     },
     {
       "path": "artifacts/api-server/src/lib/season.ts",
