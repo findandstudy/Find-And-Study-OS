@@ -55,6 +55,9 @@ try {
       const api = {
         "/api/auth/me": {...user,language:lang},
         "/api/students/me": {...user,id:101,userId:user.id,nationality:"Turkey",updatedAt:user.createdAt},
+        "/api/students/me/document-intake/provider-policy": lang === "tr" ? {} : {
+          hash: "synthetic", providers: [{provider:"Sample",model:"Offline"}], fallbackCount:0,
+        },
         "/api/documents": incomplete ? sampleFiles.slice(2) : sampleFiles,
         "/api/settings/available-years": {years:[2026]},
         "/api/course-finder/applicant-context": {source:"student",nationalityCode:"TR",countries:[{name:"Turkey",code:"TR"}]},
@@ -111,6 +114,13 @@ try {
       await intake.getByText(dict.docTypes.other_certificates_documents,{exact:true}).waitFor();
       await intake.locator("input[type=file]").setInputFiles({name:"Example.pdf",mimeType:"application/pdf",buffer:Buffer.from("%PDF-1.4\n%%EOF")});
       await intake.locator("select").first().waitFor();
+      if (lang === "tr") {
+        await intake.getByText(dict.studentIntake.unavailable,{exact:true}).waitFor();
+        assert.ok(await intake.getByRole("button",{name:dict.studentIntake.read,exact:true}).isDisabled());
+        assert.ok(await intake.getByRole("button",{name:dict.studentIntake.saveOnly,exact:true}).isEnabled());
+      } else {
+        await intake.getByText("1. Sample · Offline",{exact:true}).waitFor();
+      }
       assert.equal(await intake.locator("select").first().inputValue(),"other_certificates_documents");
       assert.equal(await intake.locator("option:checked").first().innerText(),dict.docTypes.other_certificates_documents);
       incomplete = true;

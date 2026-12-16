@@ -18,6 +18,18 @@ import { Loader2, Camera, CheckCircle2 } from "lucide-react";
 const TYPES = ["passport", "diploma", "transcript", "photo", "language_certificate", "cv", "motivation_letter", "recommendation", "other"];
 const FIELDS: Record<string,string> = { firstName:"firstName",lastName:"lastName",nationality:"nationality",dateOfBirth:"dateOfBirth",cityOfBirth:"cityOfBirth",addressCity:"addressCity",gender:"gender",passportNumber:"passportNumber",passportIssueDate:"issueDate",passportExpiry:"expiryDate",motherName:"motherName",fatherName:"fatherName",address:"address",highSchool:"highSchool",universityBachelor:"universityBachelor",universityMaster:"universityMaster",graduationYear:"graduationYear",gpa:"gpa",languageScore:"languageScore" };
 type Item = { file: File; type: string };
+type ProviderPolicy = { hash: string; providers: { provider: string; model: string }[] };
+
+async function loadProviderPolicy(): Promise<ProviderPolicy> {
+  const data = await customFetch<ProviderPolicy>("/api/students/me/document-intake/provider-policy");
+  if (typeof data?.hash !== "string" || !data.hash.trim() ||
+    !Array.isArray(data.providers) || !data.providers.length ||
+    data.providers.some(item => typeof item?.provider !== "string" || !item.provider.trim() ||
+      typeof item?.model !== "string" || !item.model.trim())) {
+    throw new Error("INTAKE_AI_UNAVAILABLE");
+  }
+  return data;
+}
 type Proposal = { proposalId: string; fields: Record<string,string|number>; current: Record<string,unknown>; mode: "ai"|"manual"; types?:Record<string,string> };
 
 export function StudentDocumentIntake({open,onClose,initialType="other",initialLabel,applicationId,noteId,onSaved,existingDocuments=[]}: {
@@ -41,7 +53,12 @@ export function StudentDocumentIntake({open,onClose,initialType="other",initialL
   const [approvedTypes,setApprovedTypes]=useState<Record<string,string>>({});
   const [selected,setSelected]=useState<Record<string,boolean>>({}); const [scanner,setScanner]=useState(false);
   const {data:profile}=useQuery<any>({queryKey:["student-intake-profile",user?.id],queryFn:()=>customFetch("/api/students/me"),enabled:open&&user?.role==="student",retry:false});
-  const {data:providerPolicy,isFetching:policyLoading,isError:policyFailed,refetch:retryPolicy}=useQuery<{hash:string;providers:{provider:string;model:string}[]}>({queryKey:["student-document-provider-policy",user?.id],queryFn:()=>customFetch("/api/students/me/document-intake/provider-policy"),enabled:open&&user?.role==="student"&&!impersonating,retry:false,staleTime:0});
+  const {data:policy, isFetching:policyLoading, isError:policyFailed, refetch:retryPolicy} = useQuery({
+    queryKey: ["student-document-provider-policy", user?.id],
+    queryFn: loadProviderPolicy, enabled: open && user?.role === "student" && !impersonating,
+    retry: false, staleTime: 0,
+  });
+  const providerPolicy = policyFailed || policyLoading ? undefined : policy;
   useEffect(()=>{setReadConsent(false);},[providerPolicy?.hash]);
   const existingDocumentKey=existingDocuments.map(document=>document.id).join(",");
   useEffect(()=>{if(open){setBoundOwner(user?.id);pendingObjects.current={};setItems([]);setSaved(existingDocumentKey?existingDocumentKey.split(",").map(Number):[]);setReadConsent(false);setApproveConsent(false);setProposal(null);setValues({});setSelected({});setApprovedTypes({});setError("");setDone(false);setScanner(false);}},[open,user?.id,existingDocumentKey]);
