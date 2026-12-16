@@ -27,6 +27,8 @@ await page.route("**/*",async route=>{
  if(p.includes("branding/logo"))return route.fulfill({contentType:"image/png",body:brand});
  if(p==="/api/universities/7/logo"){fetches++;return route.fulfill({contentType:"image/svg+xml",body:uni})}
  let json=[];
+ if(p.includes("notification-preferences"))json={preferences:{popup:false}};
+ if(route.request().method()!=="GET")json={id:1,sessionId:1};
  if(p==="/api/auth/me")json={id:97123,role:"super_admin",firstName:"Test",lastName:"Admin",email:"proposal@example.invalid",isActive:true,emailVerified:true,permissions:[],language:"en"};
  if(p==="/api/settings/client")json={companyName:"Find & Study"};
  if(p==="/api/settings/available-years")json={years:[2026]};
@@ -35,6 +37,7 @@ await page.route("**/*",async route=>{
  if(p==="/api/course-finder")json={meta:{total:3,page:1,totalPages:1,limit:24},data:programs.map(pr=>({...pr,universityLogoUrl:"/api/universities/7/logo"}))};
  return route.fulfill({json});
 });
+await page.addInitScript(()=>{localStorage.setItem("edcons_lang","en");localStorage.setItem("course-finder-view-mode","grid")});
 await page.goto(base+"/staff/course-finder");
 const choices=page.getByRole("checkbox",{name:/Select row/});
 await choices.first().waitFor();assert.equal(await choices.count(),3);
@@ -47,7 +50,8 @@ for(let i=0;i<10;i++){
  bytes=await readFile(await d.path());timings.push(Math.round(performance.now()-t));
  assert.equal(fetches,1);
 }
-const pdf=await getDocument({data:new Uint8Array(bytes),useSystemFonts:true,isEvalSupported:false}).promise;
+const loading=getDocument({data:new Uint8Array(bytes),useSystemFonts:true,isEvalSupported:false});
+const pdf=await loading.promise;
 const sheet=await pdf.getPage(1),ops=await sheet.getOperatorList();
 const logos=ops.fnArray.flatMap((fn,i)=>fn===OPS.paintImageXObject?[ops.argsArray[i]]:[]);
 const forms=ops.fnArray.filter(fn=>fn===OPS.paintFormXObjectBegin).length;
@@ -69,5 +73,5 @@ for(const dpi of [96,192,300,384]){
  }
  console.log("PRINT",dpi,colors);
 }
-await pdf.destroy();
+await loading.destroy();
 }finally{await browser.close()}

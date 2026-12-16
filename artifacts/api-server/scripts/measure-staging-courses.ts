@@ -45,6 +45,7 @@ async function cycle(i:number){
  const errors:string[]=[];
  page.on("pageerror",e=>errors.push(e.name));
  let hit="",calls=0,apiEnd=0;
+ await page.addInitScript(()=>{localStorage.setItem("edcons_lang","en");localStorage.setItem("course-finder-view-mode","grid")});
  await page.route("**/*",async route=>{
   const url=new URL(route.request().url()), p=url.pathname;
   if(url.origin!==base) return route.abort();
@@ -62,6 +63,8 @@ async function cycle(i:number){
   }
   if(p.endsWith("/events"))return route.fulfill({contentType:"text/event-stream",body:""});
   const json=p==="/api/auth/me"?{id:u.id,role:"super_admin",firstName:"Timing",lastName:"Tester",email:"catalog-timing@example.invalid",language:"en",isActive:true,emailVerified:true,permissions:[]}:p==="/api/settings/client"?{companyName:"Example"}:p.endsWith("available-years")?{years:[2026]}:p.includes("notification-preferences")?{preferences:{popup:false}}:p.includes("dashboard")?{}:[];
+  if(p.includes("notification-preferences"))return route.fulfill({json:{preferences:{popup:false}}});
+  if(route.request().method()!=="GET")return route.fulfill({json:{id:1,sessionId:1}});
   return route.fulfill({json});
  });
  invalidatePublicCatalogRenderCache();queries=[];
