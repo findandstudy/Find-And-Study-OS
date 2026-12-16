@@ -227,7 +227,7 @@ for (const periods of [[{ id: 9, name: "TEST Autumn" }], undefined]) {
 }
 
 test("program catalog resolves every university without paginated truncation", () => {
-  assert.match(universitiesRoute, /router\.get\("\/universities\/options", requireAuth/);
+  assert.match(universitiesRoute, /router\.get\("\/universities\/options",\s*crmAction\("catalog\.view", "course_finder\.access", "applications\.view"\),\s*requireAuth,/);
   assert.match(universitiesRoute, /getTableColumns\(programsTable\)/);
   assert.match(universitiesRoute, /universityName:\s*universitiesTable\.name/);
   assert.match(universitiesRoute, /\.leftJoin\(universitiesTable/);
