@@ -50,6 +50,19 @@ for(let i=0;i<10;i++){
  bytes=await readFile(await d.path());timings.push(Math.round(performance.now()-t));
  assert.equal(fetches,1);
 }
+// Use the actual admin export and parse the workbook rather than just checking a download event.
+const [workbook]=await Promise.all([page.waitForEvent("download"),page.getByRole("button",{name:/Excel/i}).click()]);
+const XLSX=createRequire(import.meta.url)("xlsx");
+const sheetFile=XLSX.read(await readFile(await workbook.path()),{type:"buffer"});
+const exported=XLSX.utils.sheet_to_json(sheetFile.Sheets.Programs);
+assert.equal(exported.length,3);
+for(const program of programs){
+ const match=exported.find(r=>r["Program Name"]===program.name&&r.University===program.universityName);
+ assert.ok(match);
+ assert.equal(String(match["Tuition Fee"]??""),String(program.tuitionFee??""));
+ assert.equal(match.Language??"",program.language??"");
+}
+console.log("EXCEL_OK",exported.length);
 const loading=getDocument({data:new Uint8Array(bytes),useSystemFonts:true,isEvalSupported:false});
 const pdf=await loading.promise;
 const sheet=await pdf.getPage(1),ops=await sheet.getOperatorList();

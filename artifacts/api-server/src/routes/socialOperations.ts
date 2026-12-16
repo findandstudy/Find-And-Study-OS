@@ -440,20 +440,20 @@ router.get(
       const result = await withSocialRequest(req, "social.view",
         async (client, context) => {
           const [briefs, accounts, intents, recent, workers] =
-            await Promise.all([
-              client.query(
+            [
+              await client.query(
                 `SELECT status, count(*)::int AS count FROM social_content_briefs WHERE tenant_id=$1 AND organization_id=$2 GROUP BY status`,
                 [context.tenantId, context.organizationId],
               ),
-              client.query(
+              await client.query(
                 `SELECT status, count(*)::int AS count FROM social_accounts WHERE tenant_id=$1 AND organization_id=$2 GROUP BY status`,
                 [context.tenantId, context.organizationId],
               ),
-              client.query(
+              await client.query(
                 `SELECT status, count(*)::int AS count FROM social_publication_intents WHERE tenant_id=$1 AND organization_id=$2 GROUP BY status`,
                 [context.tenantId, context.organizationId],
               ),
-              client.query(
+              await client.query(
                 `SELECT id,title,content_kind,channels,locales,media_refs,tracking_key,status,scheduled_for,created_by_legacy_user_id,reviewed_by_legacy_user_id,created_at,updated_at, version::text,caption,objective,audience,campaign_key,destination_id,university_id,program_id,heygen_plan,channel_copy,
   (SELECT name FROM countries WHERE id=brief.destination_id) destination_name,
   (SELECT name FROM universities WHERE id=brief.university_id) university_name,
@@ -467,7 +467,7 @@ router.get(
     ORDER BY created_at DESC,id DESC LIMIT 51 OFFSET $3`,
     [context.tenantId, context.organizationId,page.data.offset,page.data.destinationId??null,page.data.universityId??null,page.data.programId??null],
               ),
-              client.query<{
+              await client.query<{
                 worker_kind:
                   | "publication"
                   | "performance"
@@ -497,7 +497,7 @@ router.get(
                   ).trim(),
                 ],
               ),
-            ]);
+            ] as const;
           const heartbeatByKind = new Map(
             workers.rows.map((row) => [row.worker_kind, row]),
           );
@@ -892,8 +892,8 @@ router.get(
             window.toExclusive,
           ];
           const [summary, stages, briefs, providerMetrics, spend, groups] =
-            await Promise.all([
-              client.query<{
+            [
+              await client.query<{
                 tracked_leads: number;
                 converted_students: number;
                 applications: number;
@@ -915,7 +915,7 @@ router.get(
                  FROM cohort`,
                 parameters,
               ),
-              client.query<{ application_stage: string; count: number }>(
+              await client.query<{ application_stage: string; count: number }>(
                 `WITH cohort AS (
                    SELECT lead_id FROM social_attributed_leads
                    WHERE tenant_id=$1 AND organization_id=$2
@@ -931,7 +931,7 @@ router.get(
                  ORDER BY count(*) DESC,app.application_stage`,
                 parameters,
               ),
-              client.query<{
+              await client.query<{
                 brief_id: string;
                 title: string;
                 campaign_key: string | null;
@@ -972,14 +972,14 @@ router.get(
                  LIMIT $5 OFFSET $6`,
               [...parameters, parsed.data.limit+1,parsed.data.offset],
             ),
-            client.query(socialSnapshotTotals,parameters),
-            client.query(
+            await client.query(socialSnapshotTotals,parameters),
+            await client.query(
               `SELECT currency_code,sum(amount_minor)::text AS spend_minor,count(*)::int AS days FROM social_spend_statements
               WHERE tenant_id=$1 AND organization_id=$2 AND decision='APPROVE'
                 AND day>=($3::timestamptz AT TIME ZONE 'UTC')::date AND day<($4::timestamptz AT TIME ZONE 'UTC')::date
               GROUP BY currency_code ORDER BY currency_code`,parameters),
-            client.query(socialDimensionSQL,[...parameters,parsed.data.dimension,parsed.data.limit+1,parsed.data.groupOffset]),
-          ]);
+            await client.query(socialDimensionSQL,[...parameters,parsed.data.dimension,parsed.data.limit+1,parsed.data.groupOffset]),
+          ] as const;
           return {
             period: {
               from: window.from.toISOString().slice(0, 10),
@@ -2046,7 +2046,7 @@ router.post(
               ],
             )
           ).rows[0];
-          
+
           rows.push(created);
           }
           const result="targets" in plan?{id:rows[0].id,targets:rows.map(({id,account_id,channel,status,tracking_key})=>({id,account_id,channel,status,tracking_key}))}:rows[0];

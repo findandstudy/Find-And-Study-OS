@@ -28,7 +28,7 @@ await page.route("**/*",async route=>{
    if(p.includes("agents/me"))json={accessTier:"full",status:"active"};
    if(p==="/api/settings/client")json={companyName:"Find & Study"};
    if(p==="/api/settings/available-years")json={years:[2026]};
-   
+
  if(p.startsWith("/api/social/")){
   calls.push(p);
   const offset=Number(url.searchParams.get("offset")??0);

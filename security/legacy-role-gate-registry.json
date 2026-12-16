@@ -1160,7 +1160,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/socialOperations.ts",
-      "sha256": "36d1f5f757f2bf648f2f0fa10822a04c95d86df3836227b168ec12f6e0403ecf",
+      "sha256": "43f1cb943c03538855506d6cd32a23f313f9d35cd3d8faec7fb3b005cf9745bc",
       "routeRegistrations": 29,
       "requireAuth": 30,
       "requireRole": 0,
