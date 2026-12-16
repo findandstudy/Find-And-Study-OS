@@ -28,9 +28,10 @@ function parsePositiveInt(value: string | undefined, fallback: number): number {
 // 5s so a saturated pool fails fast instead of hanging requests for 20s.
 // On autoscale keep (DB_POOL_MAX × max instances) ≤ the DB's connection
 // limit — override per deployment via DB_POOL_MAX when scaling out.
+const poolMax = parsePositiveInt(process.env.DB_POOL_MAX, 20);
 export const pool: pg.Pool = new Pool({
   connectionString: process.env.DATABASE_URL,
-  max: parsePositiveInt(process.env.DB_POOL_MAX, 20),
+  max: poolMax,
   min: 0,
   idleTimeoutMillis: parsePositiveInt(process.env.DB_IDLE_TIMEOUT_MS, 10_000),
   // 10s: fresh connections to the managed DB can take several seconds to
@@ -61,6 +62,26 @@ pool.on("connect", (client) => {
   });
 });
 
+const POOL_WAIT_WARN_THRESHOLD = parsePositiveInt(process.env.DB_POOL_WAIT_WARN, 3);
+const POOL_WAIT_WARN_INTERVAL_MS = 10_000;
+let lastPoolWarnAt = -Infinity;
+let poolCheckPending = false;
+
+// pg-pool queues even an idle client's handoff until process.nextTick. Check
+// once after those handoffs, including bursts that really do exhaust the pool.
+function checkPendingAcquires(): void {
+  if (poolCheckPending || pool.waitingCount < POOL_WAIT_WARN_THRESHOLD ||
+      performance.now() - lastPoolWarnAt < POOL_WAIT_WARN_INTERVAL_MS) return;
+  poolCheckPending = true;
+  setImmediate(() => {
+    poolCheckPending = false;
+    const { waitingCount, idleCount, totalCount } = pool;
+    if (waitingCount < POOL_WAIT_WARN_THRESHOLD || idleCount > 0 || totalCount < poolMax) return;
+    lastPoolWarnAt = performance.now();
+    console.warn("db.pool_pressure", { waitingCount, totalCount, idleCount, max: poolMax });
+  }).unref();
+}
+
 const originalConnect = pool.connect.bind(pool) as (...args: unknown[]) => unknown;
 
 (pool as unknown as { connect: (...args: unknown[]) => unknown }).connect =
@@ -68,12 +89,16 @@ const originalConnect = pool.connect.bind(pool) as (...args: unknown[]) => unkno
     const startedAt = process.hrtime.bigint();
     const callback = args[0];
     if (typeof callback === "function") {
-      return originalConnect((...callbackArgs: unknown[]) => {
+      const result = originalConnect((...callbackArgs: unknown[]) => {
         recordDbAcquire(Number(process.hrtime.bigint() - startedAt) / 1_000_000);
         return (callback as (...values: unknown[]) => unknown)(...callbackArgs);
       });
+      checkPendingAcquires();
+      return result;
     }
-    return (originalConnect() as Promise<unknown>).then((client) => {
+    const pending = originalConnect() as Promise<unknown>;
+    checkPendingAcquires();
+    return pending.then((client) => {
       recordDbAcquire(Number(process.hrtime.bigint() - startedAt) / 1_000_000);
       return client;
     });
@@ -143,33 +168,6 @@ export function isReadOnlySql(sql: string | null): boolean {
 const MAX_QUERY_ATTEMPTS = parsePositiveInt(process.env.DB_QUERY_RETRIES, 3);
 const RETRY_BASE_DELAY_MS = parsePositiveInt(process.env.DB_RETRY_BASE_MS, 120);
 
-// Pool pressure observability: warn (rate-limited) whenever a query is issued
-// while other callers are already waiting for a connection. Includes a short
-// SQL prefix so the log identifies WHICH call is hitting the saturated pool.
-const POOL_WAIT_WARN_THRESHOLD = parsePositiveInt(process.env.DB_POOL_WAIT_WARN, 3);
-const POOL_WAIT_WARN_INTERVAL_MS = 10_000;
-let lastPoolWarnAt = 0;
-
-function sqlSnippet(sql: string | null): string {
-  if (!sql) return "<non-text query>";
-  return sql.replace(/\s+/g, " ").trim().slice(0, 120);
-}
-
-function maybeWarnPoolPressure(sql: string | null): void {
-  const waiting = pool.waitingCount;
-  if (waiting < POOL_WAIT_WARN_THRESHOLD) return;
-  const now = Date.now();
-  if (now - lastPoolWarnAt < POOL_WAIT_WARN_INTERVAL_MS) return;
-  lastPoolWarnAt = now;
-  console.warn("[db pool] pressure: queries waiting for a connection", {
-    waitingCount: waiting,
-    totalCount: pool.totalCount,
-    idleCount: pool.idleCount,
-    max: (pool as unknown as { options?: { max?: number } }).options?.max,
-    sql: sqlSnippet(sql),
-  });
-}
-
 const originalQuery = pool.query.bind(pool) as (...args: unknown[]) => Promise<unknown>;
 
 (pool as unknown as { query: (...args: unknown[]) => Promise<unknown> }).query =
@@ -177,7 +175,6 @@ const originalQuery = pool.query.bind(pool) as (...args: unknown[]) => Promise<u
     const queryStartedAt = process.hrtime.bigint();
     const sql = extractSqlText(args);
     const retryable = isReadOnlySql(sql);
-    maybeWarnPoolPressure(sql);
     let lastErr: unknown;
     try {
       for (let attempt = 1; attempt <= MAX_QUERY_ATTEMPTS; attempt++) {
@@ -195,13 +192,12 @@ const originalQuery = pool.query.bind(pool) as (...args: unknown[]) => Promise<u
           recordDbRetry();
           const delay = RETRY_BASE_DELAY_MS * attempt;
           const e = err as ErrLike;
-          console.warn("[db] retrying read query after transient error", {
+          const code = e?.code ?? e?.cause?.code;
+          console.warn("db.read_retry", {
             attempt,
             maxAttempts: MAX_QUERY_ATTEMPTS,
-            code: e?.code ?? e?.cause?.code,
-            message: e?.message,
+            code: code && RETRYABLE_PG_CODES.has(code) ? code : undefined,
             delayMs: delay,
-            sql: sqlSnippet(sql),
             poolWaiting: pool.waitingCount,
             poolTotal: pool.totalCount,
           });

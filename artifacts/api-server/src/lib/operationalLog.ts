@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import type { ErrorRequestHandler } from "express";
 
-const context = new AsyncLocalStorage<string>();
+const context = new AsyncLocalStorage<{ traceId: string; area?: string }>();
 const events = new Set([
   "http.request_failed", "audit.write_failed", "documents.operation_failed",
   "documents.upload_failed", "documents.post_commit_failed", "process.fatal",
@@ -10,7 +10,7 @@ const events = new Set([
 ]);
 const names = new Set(["Error", "TypeError", "SyntaxError", "RangeError", "AbortError", "DrizzleQueryError", "ZodError", "DocumentByteLimitError", "DocumentOperationError"]);
 const codes = new Set(["23502", "23503", "23505", "23514", "40001", "40P01", "57014", "ECONNRESET", "ECONNREFUSED", "ETIMEDOUT", "ENOENT", "ENOSPC", "ERR_WORKER_OUT_OF_MEMORY"]);
-const components = new Set(["DOCUMENTS", "audit", "error", "fatal", "studentPhoto", "city-weather"]);
+const components = new Set(["DOCUMENTS", "audit", "error", "fatal", "studentPhoto", "city-weather", "csrf", "public-render", "registration"]);
 type Sink = (record: Record<string, unknown>) => void;
 let errorSink: Sink = record => rawError(JSON.stringify(record));
 let warnSink: Sink = record => rawWarn(JSON.stringify(record));
@@ -32,14 +32,16 @@ export function operationalErrorSummary(error: unknown) {
   return { category, ...(typeof code === "string" && codes.has(code) ? { code } : {}) };
 }
 
-export function runWithOperationalTrace<T>(operation: (traceId: string) => T): T {
+export function runWithOperationalTrace<T>(operation: (traceId: string) => T, path = ""): T {
   const traceId = randomUUID();
-  return context.run(traceId, () => operation(traceId));
+  // Store only a fixed route group. No request path, parameters or user IDs.
+  const area = /^\/api\/(course-finder|webinars|social|public|students|auth|notifications|applications|documents)(?:\/|$)/.exec(path)?.[1];
+  return context.run(area ? { traceId, area } : { traceId }, () => operation(traceId));
 }
 
 export function logOperationalError(event: string, error: unknown, status?: number): void {
   errorSink({ event: events.has(event) ? event : "legacy.console_error", ...operationalErrorSummary(error),
-    ...(context.getStore() ? { traceId: context.getStore() } : {}),
+    ...context.getStore(),
     ...(Number.isInteger(status) && status! >= 400 && status! <= 599 ? { status } : {}) });
 }
 
@@ -48,18 +50,35 @@ export function logOperationalSlowRequest(method: string, status: number, durati
   warnSink({ event: "http.slow_request", method: ["GET","POST","PUT","PATCH","DELETE","HEAD","OPTIONS"].includes(method) ? method : "OTHER",
     status: Number.isInteger(status) && status >= 100 && status <= 599 ? status : 500,
     durationMs: Number.isFinite(durationMs) ? Math.max(0, Math.round(durationMs)) : 0,
-    ...(context.getStore() ? { traceId: context.getStore() } : {}) });
+    traceId: context.getStore()?.traceId });
+}
+
+function dbWarning(event: "db.pool_pressure" | "db.read_retry", data: unknown) {
+  const fields = event === "db.pool_pressure"
+    ? ["waitingCount", "totalCount", "idleCount", "max"]
+    : ["attempt", "maxAttempts", "delayMs", "poolWaiting", "poolTotal"];
+  const counts: Record<string, number> = {};
+  for (const key of fields) {
+    const value = own(data, key);
+    if (typeof value === "number" && Number.isSafeInteger(value) && value >= 0) counts[key] = value;
+  }
+  const code = event === "db.read_retry" ? operationalErrorSummary(data).code : undefined;
+  return { event, ...counts, ...(code ? { code } : {}), ...context.getStore() };
 }
 
 /** Protect legacy error/warning sites without inspecting or stringifying their payloads. */
 export function installOperationalConsoleProtection(): () => void {
   const beforeError = console.error, beforeWarn = console.warn;
   const write = (event: string, args: unknown[], sink: Sink) => {
+    if (event === "legacy.console_warn" && (args[0] === "db.pool_pressure" || args[0] === "db.read_retry")) {
+      sink(dbWarning(args[0], args[1]));
+      return;
+    }
     let error: unknown;
     for (const arg of args.slice(0, 8)) { try { if (arg instanceof Error) { error = arg; break; } } catch {} }
     const prefix = typeof args[0] === "string" ? /^\[([A-Za-z-]{1,24})\]/.exec(args[0])?.[1] : undefined;
     sink({ event, ...operationalErrorSummary(error), ...(prefix && components.has(prefix) ? { component: prefix } : {}),
-      ...(context.getStore() ? { traceId: context.getStore() } : {}) });
+      ...context.getStore() });
   };
   console.error = (...args: unknown[]) => write("legacy.console_error", args, errorSink);
   console.warn = (...args: unknown[]) => write("legacy.console_warn", args, warnSink);

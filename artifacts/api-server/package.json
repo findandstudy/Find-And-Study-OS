@@ -286,6 +286,7 @@
     "test:postgres-institution-admissions": "tsx --test ./scripts/test-postgres-institution-admissions.ts",
     "test:staff-scope-performance": "node ./scripts/run-with-env.cjs DATABASE_URL=postgres://test:test@127.0.0.1:5432/test -- tsx --test ./scripts/test-staff-scope-performance.ts",
     "test:read-path-performance": "tsx --test ./scripts/test-read-path-performance.ts",
+    "test:pool-warnings-postgres": "tsx --test ./scripts/test-pool-warnings-postgres.ts",
     "test:notification-attention": "tsx --test ./scripts/test-notification-attention.ts",
     "test:notification-rule-mutation-atomicity": "tsx --test ./scripts/test-notification-rule-mutation-atomicity.ts",
     "test:student-photo-thumbnail": "tsx --test ./scripts/test-student-photo-thumbnail.ts",

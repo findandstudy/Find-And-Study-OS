@@ -43,7 +43,7 @@ app.use((req, res, next) => {
     res.locals.operationalTraceId = traceId;
     res.setHeader("X-Trace-ID", traceId);
     next();
-  });
+  }, req.path);
 });
 
 app.use(requestPerformanceMiddleware);
