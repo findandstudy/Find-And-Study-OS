@@ -395,7 +395,7 @@ export async function validateWorkEmailQueueItem(
         return false;
       const {
         rows: [user],
-      } = await c.query("SELECT id,role FROM users WHERE id=$1", [
+      } = await c.query(`SELECT id,role,branch_id AS "branchId" FROM users WHERE id=$1`, [
         q.created_by_id,
       ]);
       if (!user) return false;

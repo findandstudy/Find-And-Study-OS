@@ -29,6 +29,7 @@ import visaWorkflowRouter from './visaWorkflow';
 import aiExtractRouter from "./ai-extract";
 import pipelineRouter from "./pipeline";
 import workPipelinesRouter from "./workPipelines";
+import webinarsRouter from "./webinars";
 import courseFinderRouter from "./course-finder";
 import storageRouter from "./storage";
 import rolesRouter from "./roles";
@@ -279,6 +280,7 @@ router.use(statsRouter);
 router.use(aiExtractRouter);
 router.use(pipelineRouter);
 router.use(workPipelinesRouter);
+router.use(webinarsRouter);
 router.use(courseFinderRouter);
 router.use(rolesRouter);
 router.use([
