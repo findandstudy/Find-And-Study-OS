@@ -1,3 +1,4 @@
+import {avatarPlan,planHeyGen} from "../lib/socialVideoPlan";
 import {deliveryChannel,validateSocialZone} from "../lib/socialDispatch";
 import { logOperationalError } from "../lib/operationalLog";
 import { drizzle } from "drizzle-orm/node-postgres";
@@ -69,6 +70,8 @@ const contentKindSchema = z.enum([
 const briefBodySchema = z
   .object({
     requestKey: requestKeySchema,
+    destinationId:z.number().int().positive().optional(),universityId:z.number().int().positive().optional(),programId:z.number().int().positive().optional(),
+    heygen:z.optional(avatarPlan),
     title: z.string().trim().min(1).max(240),
     objective: z.string().trim().min(1).max(2000),
     audience: z.string().trim().min(1).max(1000),
@@ -104,6 +107,8 @@ const briefBodySchema = z
   })
   .strict()
   .superRefine((value, context) => {
+    if((value.universityId&&!value.destinationId)||(value.programId&&!value.universityId)||(value.heygen&&!["VIDEO","REEL"].includes(value.contentKind)))
+      context.addIssue({code:z.ZodIssueCode.custom,message:"Invalid planning context"});
     if (new Set(value.mediaAssetIds).size !== value.mediaAssetIds.length)
       context.addIssue({
         code: z.ZodIssueCode.custom,
@@ -439,7 +444,10 @@ router.get(
                 [context.tenantId, context.organizationId],
               ),
               client.query(
-                `SELECT id,title,content_kind,channels,locales,media_refs,tracking_key,status,scheduled_for,created_by_legacy_user_id,reviewed_by_legacy_user_id,created_at,updated_at, version::text,caption,objective,audience,campaign_key,
+                `SELECT id,title,content_kind,channels,locales,media_refs,tracking_key,status,scheduled_for,created_by_legacy_user_id,reviewed_by_legacy_user_id,created_at,updated_at, version::text,caption,objective,audience,campaign_key,destination_id,university_id,program_id,heygen_plan,
+  (SELECT name FROM countries WHERE id=brief.destination_id) destination_name,
+  (SELECT name FROM universities WHERE id=brief.university_id) university_name,
+  (SELECT name FROM programs WHERE id=brief.program_id) program_name,
   (SELECT reason FROM social_content_reviews r WHERE r.tenant_id=brief.tenant_id AND r.organization_id=brief.organization_id AND r.brief_id=brief.id ORDER BY r.brief_version DESC LIMIT 1) AS last_comment,
   (SELECT coalesce(jsonb_agg(jsonb_build_object('id',ma.id,'kind',ma.media_kind,'name',ma.original_file_name) ORDER BY item.pos),'[]'::jsonb)
  FROM jsonb_array_elements(brief.media_refs) WITH ORDINALITY item(ref,pos)
@@ -685,6 +693,7 @@ router.post(
           );
           if (integration.rowCount !== 1)
             throw new Error("SOCIAL_CREATIVE_INTEGRATION_NOT_ENABLED");
+          if(/^heygen(?:$|:)/i.test(body.data.provider)||/^heygen(?:$|:)/i.test(body.data.integrationKey))throw new Error("SOCIAL_HEYGEN_NOT_ENABLED");
           assertSocialCreativeOutputCompatible(
             brief.rows[0].content_kind,
             body.data.outputKind,
@@ -1683,8 +1692,8 @@ router.post(
           const created = (
             await client.query(
               `
-      INSERT INTO social_content_briefs (id,tenant_id,organization_id,title,objective,audience,content_kind,locales,channels,campaign_key,caption,media_refs,utm,tracking_key,scheduled_for,created_by_legacy_user_id)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13::jsonb,$14,$15,$16)
+      INSERT INTO social_content_briefs (id,tenant_id,organization_id,title,objective,audience,content_kind,locales,channels,campaign_key,caption,media_refs,utm,tracking_key,scheduled_for,created_by_legacy_user_id,destination_id,university_id,program_id,heygen_plan)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13::jsonb,$14,$15,$16,$17,$18,$19,$20::jsonb)
       RETURNING *
     `,
               [
@@ -1706,6 +1715,8 @@ router.post(
                   ? new Date(parsed.data.scheduledFor)
                   : null,
                 context.legacyUserId,
+                parsed.data.destinationId??null,parsed.data.universityId??null,parsed.data.programId??null,
+                parsed.data.heygen?JSON.stringify(planHeyGen(parsed.data.heygen)):null,
               ],
             )
           ).rows[0];
@@ -1730,6 +1741,7 @@ router.post(
       );
       res.status(201).json(row);
     } catch (error) {
+      if((error as {code?:string})?.code==="23514"){res.status(400).json({error:"SOCIAL_CATALOG_INVALID"});return}
       sendFailure(res, error);
     }
   },
@@ -2576,6 +2588,21 @@ router.post("/social/publications/:id/reconcile",requireAuth,requirePermission("
    return result;
  });
  res.json(output);
+ }catch(error){sendFailure(res,error)}
+});
+router.get("/social/catalog",requireAuth,requirePermission("social.view"),async(req,res)=>{
+ const q=z.object({kind:z.enum(["destination","university","program"]),parent:z.coerce.number().int().positive().optional(),
+   search:z.string().trim().max(100).default(""),offset:z.coerce.number().int().min(0).max(1000000).default(0)}).strict().safeParse(req.query);
+ if(!q.success||(!q.data.parent&&q.data.kind!=="destination")){res.status(400).json({error:"SOCIAL_CATALOG_INVALID"});return}
+ try{
+ const {kind,parent,search,offset}=q.data;
+ const sql=kind==="destination"?`SELECT c.id,c.name FROM countries c WHERE c.is_active AND $1::int IS NULL
+   AND EXISTS (SELECT 1 FROM universities u WHERE u.is_active AND u.country=c.name)`:
+  kind==="university"?`SELECT u.id,u.name FROM universities u JOIN countries c ON c.name=u.country AND c.is_active WHERE c.id=$1 AND u.is_active`:
+  `SELECT p.id,p.name, p.degree,p.language FROM programs p JOIN universities u ON p.university_id=u.id AND u.is_active WHERE u.id=$1 AND p.is_active`;
+ const rows=await withSocialRequest(req,"social.view",async(client)=>(await client.query(
+   `SELECT * FROM (`+sql+`) catalogue WHERE strpos(lower(name),lower($2))>0 ORDER BY name,id LIMIT 51 OFFSET $3`,[parent??null,search,offset])).rows);
+ res.setHeader("Cache-Control","private, no-store");res.json({data:rows.slice(0,50),more:rows.length>50});
  }catch(error){sendFailure(res,error)}
 });
 export default router;

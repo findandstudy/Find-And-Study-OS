@@ -48,7 +48,7 @@ await admin.query(
 );
 await admin.query("GRANT USAGE ON SCHEMA public TO fas_social_executor");
 await admin.query(
-  `GRANT SELECT ON tenants,organizations,users,integrations TO fas_social_executor`,
+  `GRANT SELECT ON tenants,organizations,users,integrations,countries,universities,programs TO fas_social_executor`,
 );
 await admin.query(`GRANT SELECT,INSERT,UPDATE ON
   social_accounts,social_content_briefs,social_publication_intents,
@@ -1113,4 +1113,14 @@ test("performance collection stores bounded snapshots and dead-letters permanent
     ),
     /append-only/i,
   );
+});
+
+test("competing choices cannot overwrite a newer brief or another tenant",async()=>{
+ const choose=(copy:string)=>withSocialOperationsContext(makerUserId,"manage",async(client,ctx)=>
+   (await client.query(`UPDATE social_content_briefs SET caption=$4,version=version+1 WHERE tenant_id=$1 AND organization_id=$2 AND id=$3 AND version=1 AND status='DRAFT'`,[ctx.tenantId,ctx.organizationId,draftBriefId,copy])).rowCount);
+ const winners=await Promise.all([choose("Option A"),choose("Option B")]);
+ assert.deepEqual(winners.sort(),[0,1]);
+ const saved=(await admin.query("SELECT version,previous_versions FROM social_content_briefs WHERE id=$1",[draftBriefId])).rows[0];
+ assert.equal(saved.version,"2");assert.equal(saved.previous_versions[0].caption,"Draft copy");
+ await assert.rejects(admin.query("UPDATE social_content_briefs SET program_id=99999999 WHERE id=$1",[briefId]),/immutable|invalid|violates/);
 });

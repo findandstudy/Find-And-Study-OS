@@ -1254,6 +1254,13 @@
       "when": 1797033600004,
       "tag": "0178_social_dispatch_scope",
       "breakpoints": true
+    },
+    {
+      "idx": 179,
+      "version": "7",
+      "when": 1797033600005,
+      "tag": "0179_social_catalog",
+      "breakpoints": true
     }
   ]
 }

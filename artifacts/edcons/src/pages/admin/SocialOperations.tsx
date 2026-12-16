@@ -1,3 +1,4 @@
+import {SocialCatalogPlan,type SocialSelection} from "./SocialCatalogPlan";
 import { SocialPreview, type PreviewData } from "./SocialPreview";
 import { AdminPageActions, AdminPageDescription, AdminPageHeader, AdminPageTitle } from "@/components/layout/AdminPage";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
@@ -90,6 +91,7 @@ type SocialContext = {
 };
 
 type SocialBrief = PreviewData & {
+  destination_name?:string;university_name?:string;program_name?:string;heygen_plan?:{body:{script:string;voice_id:string;avatar_id:string}};
   version:string; objective:string; audience:string; last_comment:string|null;
   id: string;
   title: string;
@@ -355,6 +357,8 @@ export default function SocialOperations() {
   const tr = lang === "tr";
   const { toast } = useToast();
   const queryClient = useQueryClient();
+  const [catalog,setCatalog]=useState<SocialSelection>({});
+  const [avatar,setAvatar]=useState({avatarId:"",voiceId:"",script:"",aspectRatio:"9:16"});
   const [briefOpen, setBriefOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [publicationOpen, setPublicationOpen] = useState(false);
@@ -496,6 +500,8 @@ export default function SocialOperations() {
         method: "POST",
         body: JSON.stringify({
           requestKey: requestKey("social-brief-create"),
+          destinationId:catalog.destination?.id,universityId:catalog.university?.id,programId:catalog.program?.id,
+          heygen:["VIDEO","REEL"].includes(briefForm.contentKind)&&(avatar.avatarId||avatar.voiceId||avatar.script)?avatar:undefined,
           title: briefForm.title,
           objective: briefForm.objective,
           audience: briefForm.audience,
@@ -512,14 +518,14 @@ export default function SocialOperations() {
             ? new Date(briefForm.scheduledFor).toISOString()
             : undefined,
           utm: {
-            source: briefForm.channels[0] || "social",
+            source: "social",
             medium: "social",
             campaign: briefForm.utmCampaign.trim() || undefined,
           },
         }),
       }),
     onSuccess: async () => {
-      setBriefOpen(false);
+      setBriefOpen(false);setCatalog({});setAvatar({avatarId:"",voiceId:"",script:"",aspectRatio:"9:16"});
       setBriefMediaAssets([]);
       setBriefForm((current) => ({
         ...current,
@@ -1292,6 +1298,9 @@ export default function SocialOperations() {
                             {brief.locales.join(" · ")} ·{" "}
                             {date(brief.scheduled_for)}
                           </p>
+                        <p className="text-sm text-primary">{[brief.destination_name,brief.university_name,brief.program_name].filter(Boolean).join(" · ")}</p>
+                        {brief.heygen_plan&&<details className="text-sm"><summary>HeyGen · {tr?"Yalnız plan":"Plan only"}</summary>
+                         <p>{brief.heygen_plan.body.avatar_id} · {brief.heygen_plan.body.voice_id}</p><p>{brief.heygen_plan.body.script}</p></details>}
                         <p className="mt-1 text-xs">{brief.objective} · {brief.audience} · v{brief.version}</p>
                         {brief.last_comment&&<p className="my-2 break-words text-sm text-amber-700">{brief.last_comment}</p>}
                         <SocialPreview item={brief} label={brief.channels.join(" · ")} tr={tr} when={brief.scheduled_for} open={brief.status==="IN_REVIEW"}/>
@@ -2521,13 +2530,23 @@ export default function SocialOperations() {
       </Dialog>
 
       <Dialog open={briefOpen} onOpenChange={setBriefOpen}>
-        <DialogContent className="max-w-2xl">
+        <DialogContent className="max-h-[90dvh] overflow-y-auto max-w-3xl">
           <DialogHeader>
             <DialogTitle>
               {tr ? translateUi(uiLanguage, "Yeni içerik brief'i") : translateUi(uiLanguage, "New content brief")}
             </DialogTitle>
           </DialogHeader>
           <div className="grid gap-4 py-2 sm:grid-cols-2">
+            <SocialCatalogPlan v={catalog} set={setCatalog} scope={scope} tr={tr} fill={(locales,title,caption)=>setBriefForm({...briefForm,locales,title,caption})}/>
+            {["VIDEO","REEL"].includes(briefForm.contentKind)&&<details className="sm:col-span-2 rounded-lg border p-3">
+             <summary className="cursor-pointer font-semibold">HeyGen · {tr?"Video planı":"Video plan"}</summary>
+             <p className="my-2 text-sm">{tr?"Bağlantı kapalı. Bu plan üretim başlatmaz.":"Integration unavailable. This plan will not generate video."}</p>
+             <div className="grid gap-2 sm:grid-cols-2">
+              <Input placeholder="Avatar ID" value={avatar.avatarId} onChange={e=>setAvatar({...avatar,avatarId:e.target.value})}/>
+              <Input placeholder="Voice ID" value={avatar.voiceId} onChange={e=>setAvatar({...avatar,voiceId:e.target.value})}/>
+              <textarea className="rounded-md border p-2 sm:col-span-2" maxLength={5000} placeholder={tr?"Senaryo":"Script"} value={avatar.script} onChange={e=>setAvatar({...avatar,script:e.target.value})}/>
+              <select value={avatar.aspectRatio} onChange={e=>setAvatar({...avatar,aspectRatio:e.target.value})}><option>9:16</option><option>16:9</option></select>
+             </div></details>}
             <div className="sm:col-span-2">
               <Label>{tr ? translateUi(uiLanguage, "Başlık") : translateUi(uiLanguage, "Title")}</Label>
               <Input
