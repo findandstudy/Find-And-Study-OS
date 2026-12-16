@@ -1,3 +1,4 @@
+import {ReportPeriod,Outcomes,spendAmount,initialRange,type OutcomeRow} from "./SocialOutcomes";
 import {SocialCalendar,Pager,Zone,currentZone,resolveSchedule} from "./SocialCalendar";
 import {SocialCatalogPlan,type SocialSelection} from "./SocialCatalogPlan";
 import { SocialPreview, type PreviewData } from "./SocialPreview";
@@ -180,6 +181,7 @@ type SocialPerformanceItem = {
 };
 
 type SocialPerformanceResponse = {
+  totals:Partial<Record<keyof SocialMetrics,string|null>> & {observed?:number;total?:number};more:boolean;
   data: SocialPerformanceItem[];
   performanceWorkerEnabled: boolean;
   performanceGate?: {
@@ -196,6 +198,7 @@ type SocialPerformanceResponse = {
 };
 
 type SocialAttributionResponse = {
+  groups:OutcomeRow[];moreGroups:boolean;more:boolean;
   period: { from: string; to: string };
   summary: {
     tracked_leads: number;
@@ -203,12 +206,12 @@ type SocialAttributionResponse = {
     applications: number;
   };
   providerMetrics: {
-    provider_clicks: string;
-    provider_leads: string;
-    provider_conversions: string;
+    provider_clicks: string|null;
+    provider_leads: string|null;
+    provider_conversions: string|null;
   };
   applicationStages: Array<{ application_stage: string; count: number }>;
-  spendByCurrency: Array<{ currency_code: string; spend_minor: string }>;
+  spendByCurrency: Array<{ currency_code: string; spend_minor: string;days:number }>;
   briefs: Array<{
     brief_id: string;
     title: string;
@@ -340,9 +343,10 @@ function date(value: string | null): string {
   return Number.isFinite(parsed.getTime()) ? parsed.toLocaleString() : "—";
 }
 
-function metric(value: number | undefined): string {
+function metric(value: number | string | null | undefined): string {
+  if(value==null||!Number.isFinite(Number(value)))return "—";
   return new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(
-    value ?? 0,
+    Number(value),
   );
 }
 
@@ -456,15 +460,19 @@ export default function SocialOperations() {
     enabled,
     retry: false,
   });
+  const [period,changePeriod]=useState(initialRange),[group,selectGroup]=useState("content");
+  const [perfPage,perfSet]=useState(0),[crmPage,crmSet]=useState(0),[groupsPage,groupsSet]=useState(0);
+  const periodFields=<ReportPeriod tr={tr} range={period} set={v=>{changePeriod(v);perfSet(0);crmSet(0);groupsSet(0)}}/>;
+  const rangeFilter=new URLSearchParams(period).toString();
   const performance = useQuery<SocialPerformanceResponse>({
-    queryKey: ["social-operations", "performance",scope],
-    queryFn: () => customFetch("/api/social/performance?limit=100"),
+    queryKey: ["social-operations", "performance",scope,period,perfPage],
+    queryFn: () => customFetch("/api/social/performance?limit=50&offset="+perfPage*50+"&"+rangeFilter),
     enabled,
     retry: false,
   });
   const attribution = useQuery<SocialAttributionResponse>({
-    queryKey: ["social-operations", "attribution",scope],
-    queryFn: () => customFetch("/api/social/attribution?limit=100"),
+    queryKey: ["social-operations", "attribution",scope,period,group,crmPage,groupsPage],
+    queryFn: () => customFetch("/api/social/attribution?limit=50&offset="+crmPage*50+"&dimension="+group+"&groupOffset="+groupsPage*50+"&"+rangeFilter),
     enabled,
     retry: false,
   });
@@ -941,18 +949,7 @@ export default function SocialOperations() {
   const verifiedAccounts = (accounts.data?.data ?? []).filter(
     (account) => account.status === "VERIFIED",
   );
-  const performanceTotals = useMemo(() => {
-    const totals: SocialMetrics = {};
-    for (const item of performance.data?.data ?? []) {
-      for (const [key, value] of Object.entries(item.metrics ?? {})) {
-        if (typeof value === "number" && Number.isFinite(value)) {
-          const metric = key as keyof SocialMetrics;
-          totals[metric] = (totals[metric] ?? 0) + value;
-        }
-      }
-    }
-    return totals;
-  }, [performance.data?.data]);
+  const performanceTotals:SocialPerformanceResponse["totals"]=performance.data?.totals??{};
   const canManage =
     context.data?.mode === "manage" && hasPermission("social.manage");
   const canApprove = hasPermission("social.approve");
@@ -1759,7 +1756,10 @@ export default function SocialOperations() {
           </Card>
         </TabsContent>
 
-        <TabsContent value="performance">
+        <TabsContent value="performance">{periodFields}
+          {performance.isError&&<p role="alert">{tr?"Rapor alınamadı. Tarihleri kontrol edin.":"Report unavailable. Check the date range."}</p>}
+          <p className="mb-3 text-sm">{tr?"Dönemde yayımlanan içeriklerin dönem sonundaki son ölçümü. Erişim, yayınların toplamıdır.":"Latest readings by period end for posts published in this range. Reach is summed across posts."} · {performanceTotals.observed??"—"}/{performanceTotals.total??"—"}</p>
+          <Pager tr={tr} page={perfPage} set={perfSet} more={performance.data?.more}/>
           <Card>
             <CardHeader>
               <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -1814,12 +1814,12 @@ export default function SocialOperations() {
                   <div key={String(label)} className="rounded-xl border p-4">
                     <p className="text-xs text-muted-foreground">{label}</p>
                     <p className="mt-2 text-2xl font-semibold">
-                      {metric(value as number | undefined)}
+                      {metric(value)}
                     </p>
                   </div>
                 ))}
               </div>
-              {(performance.data?.data ?? []).length === 0 ? (
+              {performance.isError?null:performance.isPending?<p role="status">…</p>:(performance.data?.data ?? []).length === 0 ? (
                 <div className="mt-4 rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
                   {tr
                     ? translateUi(uiLanguage, "Henüz receipt-bound performans snapshot'ı yok; oran veya ROI uydurulmuyor.")
@@ -1893,7 +1893,7 @@ export default function SocialOperations() {
           </Card>
         </TabsContent>
 
-        <TabsContent value="attribution">
+        <TabsContent value="attribution">{periodFields}
           <div className="space-y-4">
             <Card>
               <CardHeader>
@@ -1961,19 +1961,11 @@ export default function SocialOperations() {
                         ],
                         [
                           tr ? "Provider tıklaması" : "Provider clicks",
-                          metric(
-                            Number(
-                              attribution.data?.providerMetrics.provider_clicks ?? 0,
-                            ),
-                          ),
+                          metric(attribution.data?.providerMetrics.provider_clicks),
                         ],
                         [
                           tr ? "Provider lead" : "Provider leads",
-                          metric(
-                            Number(
-                              attribution.data?.providerMetrics.provider_leads ?? 0,
-                            ),
-                          ),
+                          metric(attribution.data?.providerMetrics.provider_leads),
                         ],
                       ].map(([label, value]) => (
                         <div key={String(label)} className="rounded-xl border p-4">
@@ -1986,12 +1978,11 @@ export default function SocialOperations() {
                     {(attribution.data?.spendByCurrency.length ?? 0) > 0 && (
                       <div className="mt-4 flex flex-wrap items-center gap-2 rounded-xl border p-3">
                         <span className="text-sm font-medium">
-                          {tr ? translateUi(uiLanguage, "Doğrulanmış reklam harcaması") : translateUi(uiLanguage, "Verified ad spend")}
+                          {tr ? translateUi(uiLanguage, "Onaylı dönem harcaması · kampanya günü") : translateUi(uiLanguage, "Reviewed spend · campaign days")}
                         </span>
                         {attribution.data!.spendByCurrency.map((item) => (
                           <Badge key={item.currency_code} variant="outline">
-                            {item.currency_code}{" "}
-                            {metric(Number(item.spend_minor) / 100)}
+                            {spendAmount(item.currency_code,item.spend_minor)} · {item.days}
                           </Badge>
                         ))}
                       </div>
@@ -2001,6 +1992,8 @@ export default function SocialOperations() {
               </CardContent>
             </Card>
 
+            {attribution.data&&<Outcomes tr={tr} group={group} select={key=>{selectGroup(key);groupsSet(0)}} page={groupsPage} set={groupsSet} more={attribution.data.moreGroups} rows={attribution.data.groups}/>}
+            <Pager tr={tr} page={crmPage} set={crmSet} more={attribution.data?.more}/>
             <div className="grid gap-4 xl:grid-cols-[2fr_1fr]">
               <Card>
                 <CardHeader>

@@ -1750,7 +1750,7 @@
       "owner": "Platform Security",
       "externalPilot": "quarantine",
       "note": "Account ingress and recovery bind a verified subject to one current, locked identity and live branch before provisioning. One-use hash/code claim at the database clock, transactional session and grant retirement on password change, MFA before administrative sessions. test-student-intake-roles-postgres covers concurrent proof consumption, stale code after a link, and foreign archived profiles. Staging MFA checks deny stale and replayed proofs. No legacy role migration or real delivery approval. Student intake: the first step saves only a branch-bound lead. A short-lived HttpOnly sealed continuation with a per-tab nonce or a verified prior candidate session allows a single conversion under lock. Documents, applicant and application commit together. A new account cannot enter the portal before verification.",
-      "reviewSha256": "22d1cc837b0b99474d1e8562b6aebd5b206a4a48b199608fb5993dcf8e488f3c"
+      "reviewSha256": "18dd9b340b103bf2efcfd50f6832ace5e7b488f7f8749cdf81ac27728d83a436"
     },
     {
       "path": "artifacts/api-server/src/routes/blogCategories.ts",
@@ -2219,7 +2219,7 @@
       "owner": "Growth & Social",
       "externalPilot": "quarantine",
       "note": "Interactive transactions check the live direct user, scope and grant before and after work. Approval rechecks a distinct active creator. Media ownership, receipt replay and provider separation tested using isolated staging DB. No live provider enabled.",
-      "reviewSha256": "b33f5b21ec22f50d88a22820df190dec9575692b811827489fad0777e941daf1"
+      "reviewSha256": "36d1f5f757f2bf648f2f0fa10822a04c95d86df3836227b168ec12f6e0403ecf"
     },
     {
       "path": "artifacts/api-server/src/routes/staffCards.ts",

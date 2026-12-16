@@ -61,7 +61,7 @@ await admin.query(`GRANT SELECT,INSERT ON
   social_account_verifications,social_performance_attempts,
   social_creative_attempts TO fas_social_executor`);
 await admin.query(`GRANT SELECT ON
-  social_attributed_leads,social_attributed_applications TO fas_social_executor`);
+  social_attributed_leads,social_attributed_applications,social_spend_statements,social_ad_campaigns,social_ad_operations TO fas_social_executor`);
 
 const tenantId = "0199a100-0000-7000-8000-000000000001";
 const organizationId = "0199a100-0000-7000-8000-000000000002";
@@ -165,10 +165,10 @@ await admin.query(
 );
 await admin.query(
   `INSERT INTO social_publication_intents
-     (id,tenant_id,organization_id,brief_id,account_id,scheduled_for,status,idempotency_key,max_attempts,next_attempt_at,created_by_legacy_user_id,approved_by_legacy_user_id)
+     (id,tenant_id,organization_id,brief_id,account_id,scheduled_for,status,idempotency_key,max_attempts,next_attempt_at,created_by_legacy_user_id,approved_by_legacy_user_id,tracking_key)
    VALUES
-     ($1,$2,$3,$4,$5,now(),'APPROVED','social-test-intent-a',3,now(),$6,$7),
-     ($8,$2,$3,$4,$9,now(),'APPROVED','social-test-intent-b',3,now(),$6,$7)`,
+     ($1,$2,$3,$4,$5,now(),'APPROVED','social-test-intent-a',3,now(),$6,$7,'fas_'||replace($1::uuid::text,'-','')),
+     ($8,$2,$3,$4,$9,now(),'APPROVED','social-test-intent-b',3,now(),$6,$7,'fas_'||replace($8::uuid::text,'-',''))`,
   [
     intentA,
     tenantId,
@@ -239,6 +239,7 @@ after(async () => {
     "social_publication_reviews",
     "social_operation_receipts",
     "social_performance_snapshots",
+    "social_source_keys",
     "social_publication_intents",
     "social_content_reviews",
     "social_content_briefs",
@@ -266,7 +267,7 @@ after(async () => {
   await admin.query("DELETE FROM applications WHERE id=$1", [
     attributedApplicationId,
   ]);
-  await admin.query("DELETE FROM leads WHERE id=$1", [attributedLeadId]);
+  await admin.query("DELETE FROM leads WHERE id IN ($1,$1::int+2)", [attributedLeadId]);
   await admin.query("DELETE FROM students WHERE id=$1", [attributedStudentId]);
   await admin.query("DELETE FROM integrations WHERE key='social_creative_test'");
   const { pool } = await import("@workspace/db");

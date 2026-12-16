@@ -346,6 +346,7 @@ export default function Login() {
           lastName: registerForm.lastName,
           phone: `${registerForm.phoneCode}${registerForm.phone}`,
           registrationStep:"start",
+          utmContent:new URLSearchParams(window.location.search).get("utm_content")??undefined,
         }),
       });
       const data = await res.json();

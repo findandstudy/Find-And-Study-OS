@@ -1,3 +1,4 @@
+import {socialDimensionSQL,socialSnapshotTotals} from "../lib/socialOutcomeQueries";
 import {avatarPlan,planHeyGen} from "../lib/socialVideoPlan";
 import {deliveryChannel,validateSocialZone} from "../lib/socialDispatch";
 import { logOperationalError } from "../lib/operationalLog";
@@ -213,6 +214,9 @@ const accountBodySchema = z
   });
 const attributionQuerySchema = z
   .object({
+    dimension:z.enum(["destination","university","program","platform","account","publication","content","campaign"]).default("content"),
+    offset:z.coerce.number().int().min(0).max(2147483600).default(0),
+    groupOffset:z.coerce.number().int().min(0).max(2147483600).default(0),
     from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
     to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
     limit: z.coerce.number().int().min(1).max(100).default(50),
@@ -887,7 +891,7 @@ router.get(
             window.from,
             window.toExclusive,
           ];
-          const [summary, stages, briefs, providerMetrics, spend] =
+          const [summary, stages, briefs, providerMetrics, spend, groups] =
             await Promise.all([
               client.query<{
                 tracked_leads: number;
@@ -902,7 +906,7 @@ router.get(
                      AND lead_deleted_at IS NULL
                  )
                  SELECT count(*)::int AS tracked_leads,
-                        count(converted_student_id)::int AS converted_students,
+                        count(DISTINCT converted_student_id)::int AS converted_students,
                         (SELECT count(*)::int
                          FROM social_attributed_applications app
                          JOIN cohort ON cohort.lead_id=app.lead_id
@@ -959,65 +963,23 @@ router.get(
                  WHERE brief.tenant_id=$1 AND brief.organization_id=$2
                    AND (
                      cohort.lead_id IS NOT NULL
-                     OR (COALESCE(brief.scheduled_for,brief.created_at) >= $3
-                         AND COALESCE(brief.scheduled_for,brief.created_at) < $4)
+                     OR (brief.created_at >= $3
+                         AND brief.created_at < $4)
                    )
                  GROUP BY brief.id,brief.title,brief.campaign_key,brief.tracking_key
                  ORDER BY count(DISTINCT cohort.lead_id) DESC,
                           count(DISTINCT app.application_id) DESC,brief.id DESC
-                 LIMIT $5`,
-                [...parameters, parsed.data.limit],
-              ),
-              client.query<{
-                provider_clicks: string;
-                provider_leads: string;
-                provider_conversions: string;
-              }>(
-                `WITH latest AS (
-                   SELECT DISTINCT ON (snapshot.publication_intent_id)
-                          snapshot.publication_intent_id,snapshot.metrics
-                   FROM social_performance_snapshots snapshot
-                   WHERE snapshot.tenant_id=$1 AND snapshot.organization_id=$2
-                     AND snapshot.observed_at < $4
-                   ORDER BY snapshot.publication_intent_id,snapshot.observed_at DESC,snapshot.id DESC
-                 )
-                 SELECT COALESCE(sum(COALESCE((latest.metrics->>'linkClicks')::numeric,
-                                             (latest.metrics->>'clicks')::numeric,0)),0)::text AS provider_clicks,
-                        COALESCE(sum(COALESCE((latest.metrics->>'leads')::numeric,0)),0)::text AS provider_leads,
-                        COALESCE(sum(COALESCE((latest.metrics->>'conversions')::numeric,0)),0)::text AS provider_conversions
-                 FROM latest
-                 JOIN social_publication_intents intent
-                   ON intent.tenant_id=$1 AND intent.organization_id=$2 AND intent.id=latest.publication_intent_id
-                 WHERE intent.organization_id=$2
-                   AND intent.published_at >= $3 AND intent.published_at < $4`,
-                parameters,
-              ),
-              client.query<{ currency_code: string; spend_minor: string }>(
-                `WITH latest AS (
-                   SELECT DISTINCT ON (snapshot.publication_intent_id)
-                          snapshot.publication_intent_id,snapshot.metrics
-                   FROM social_performance_snapshots snapshot
-                   WHERE snapshot.tenant_id=$1 AND snapshot.organization_id=$2
-                     AND snapshot.observed_at < $4
-                   ORDER BY snapshot.publication_intent_id,snapshot.observed_at DESC,snapshot.id DESC
-                 )
-                 SELECT account.currency_code,
-                        sum((latest.metrics->>'spendMinor')::numeric)::text AS spend_minor
-                 FROM latest
-                 JOIN social_publication_intents intent
-                   ON intent.tenant_id=$1 AND intent.organization_id=$2 AND intent.id=latest.publication_intent_id
-                 JOIN social_accounts account
-                   ON account.tenant_id=intent.tenant_id AND account.organization_id=intent.organization_id AND account.id=intent.account_id
-                 WHERE intent.organization_id=$2
-                   AND intent.published_at >= $3 AND intent.published_at < $4
-                   AND account.account_kind='AD_ACCOUNT'
-                   AND account.currency_code IS NOT NULL
-                   AND latest.metrics ? 'spendMinor'
-                 GROUP BY account.currency_code
-                 ORDER BY account.currency_code`,
-                parameters,
-              ),
-            ]);
+                 LIMIT $5 OFFSET $6`,
+              [...parameters, parsed.data.limit+1,parsed.data.offset],
+            ),
+            client.query(socialSnapshotTotals,parameters),
+            client.query(
+              `SELECT currency_code,sum(amount_minor)::text AS spend_minor,count(*)::int AS days FROM social_spend_statements
+              WHERE tenant_id=$1 AND organization_id=$2 AND decision='APPROVE'
+                AND day>=($3::timestamptz AT TIME ZONE 'UTC')::date AND day<($4::timestamptz AT TIME ZONE 'UTC')::date
+              GROUP BY currency_code ORDER BY currency_code`,parameters),
+            client.query(socialDimensionSQL,[...parameters,parsed.data.dimension,parsed.data.limit+1,parsed.data.groupOffset]),
+          ]);
           return {
             period: {
               from: window.from.toISOString().slice(0, 10),
@@ -1030,14 +992,11 @@ router.get(
               converted_students: 0,
               applications: 0,
             },
-            providerMetrics: providerMetrics.rows[0] ?? {
-              provider_clicks: "0",
-              provider_leads: "0",
-              provider_conversions: "0",
-            },
+            providerMetrics: {provider_clicks:providerMetrics.rows[0].clicks,provider_leads:providerMetrics.rows[0].leads,provider_conversions:providerMetrics.rows[0].conversions},
             applicationStages: stages.rows,
             spendByCurrency: spend.rows,
-            briefs: briefs.rows,
+            briefs: briefs.rows.slice(0,parsed.data.limit),more:briefs.rows.length>parsed.data.limit,
+            groups:groups.rows.slice(0,parsed.data.limit),moreGroups:groups.rows.length>parsed.data.limit,
           };
         },
       );
@@ -2397,24 +2356,24 @@ router.get(
   requireAuth,
   requirePermission("social.view"),
   async (req, res) => {
-    const query = z
-      .object({ limit: z.coerce.number().int().min(1).max(200).default(100) })
-      .safeParse(req.query);
+    const query = attributionQuerySchema.safeParse(req.query);
     if (!query.success) {
       res.status(400).json({ error: "SOCIAL_PERFORMANCE_QUERY_INVALID" });
       return;
     }
+    let window:ReturnType<typeof resolveSocialAttributionWindow>;
+    try{window=resolveSocialAttributionWindow(query.data)}catch{res.status(400).json({error:"SOCIAL_PERFORMANCE_QUERY_INVALID"});return}
     try {
       const rows = await withSocialRequest(req, "social.view",
-        async (client, context) =>
-          (
+        async (client, context) => ({
+          items: (
             await client.query(
               `WITH latest AS (
                  SELECT DISTINCT ON (snapshot.publication_intent_id)
                         snapshot.publication_intent_id,snapshot.metrics,snapshot.observed_at
                  FROM social_performance_snapshots snapshot
-                 WHERE snapshot.tenant_id=$1 AND snapshot.organization_id=$2
-                 ORDER BY snapshot.publication_intent_id,snapshot.observed_at DESC,snapshot.created_at DESC
+                 WHERE snapshot.tenant_id=$1 AND snapshot.organization_id=$2 AND snapshot.observed_at<$5
+                 ORDER BY snapshot.publication_intent_id,snapshot.observed_at DESC,snapshot.created_at DESC,snapshot.id DESC
                )
                SELECT intent.id AS publication_id,brief.title,account.provider,
                       account.display_name AS account_name,intent.published_at,
@@ -2430,16 +2389,17 @@ router.get(
                  ON state.tenant_id=intent.tenant_id AND state.organization_id=intent.organization_id AND state.publication_intent_id=intent.id
                LEFT JOIN latest ON latest.publication_intent_id=intent.id
                WHERE intent.tenant_id=$1 AND intent.organization_id=$2
-                 AND intent.status='PUBLISHED'
+                 AND intent.status='PUBLISHED' AND intent.published_at >= $4 AND intent.published_at < $5
                ORDER BY COALESCE(latest.observed_at,intent.published_at) DESC,intent.id DESC
-               LIMIT $3`,
-              [context.tenantId, context.organizationId, query.data.limit],
+               LIMIT $3 OFFSET $6`,
+              [context.tenantId, context.organizationId, query.data.limit+1,window.from,window.toExclusive,query.data.offset],
             )
           ).rows,
+          totals:(await client.query(socialSnapshotTotals,[context.tenantId,context.organizationId,window.from,window.toExclusive])).rows[0]}),
       );
       res.setHeader("Cache-Control", "private, no-store");
       res.json({
-        data: rows,
+        data: rows.items.slice(0,query.data.limit),more:rows.items.length>query.data.limit,totals:rows.totals,
         providerConnectionGate: providerConnectionGate(),
         performanceGate: performanceGate(),
         performanceWorkerEnabled: performanceGate().workerEnabled,

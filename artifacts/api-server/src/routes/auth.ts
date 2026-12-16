@@ -528,6 +528,8 @@ router.post("/auth/register", async (req: Request, res: Response) => {
       const [lead] = await tx.insert(leadsTable).values({
         firstName:toLatinUpper(firstName), lastName:toLatinUpper(lastName), email:normalizedEmail,
         phone:contact, phoneE164:toE164(contact), source:"student_registration_pending",
+        // Public tracking is attribution only. The CRM trigger resolves published keys and pins first touch.
+        utmContent:typeof req.body.utmContent==="string" && /^fas_[0-9a-f]{32}$/.test(req.body.utmContent) ? req.body.utmContent : null,
         status:"new", branchId, season:await getCurrentSeason(tx), ...directOrigin(),
       }).returning();
       const intent = intentSchema.parse({kind:"student-intake-v1",nonce,leadId:lead.id,branchId,

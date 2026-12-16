@@ -68,7 +68,9 @@ await page.route("**/*",async route=>{
    for(const time of ["2030-03-10T02:30","2030-11-03T01:30"]){await when.fill(time);assert.ok(await save.isDisabled())}
    await when.fill("2030-11-03T09:30");await save.click();await dialog.waitFor({state:"hidden"});
    assert.equal(writes.length,1);assert.equal(writes[0].targets.length,2);assert.equal(writes[0].scheduledFor,"2030-11-03T14:30:00.000Z");
-   await page.getByRole("tab",{name:"Advertising"}).click();await page.getByRole("button",{name:"Retry",exact:true}).click();
+   await page.getByRole("tab",{name:"CRM attribution"}).click();
+    await page.getByRole("tabpanel").locator("select").selectOption("account");
+    await page.getByRole("tab",{name:"Advertising"}).click();await page.getByRole("button",{name:"Retry",exact:true}).click();
    await page.getByText("No ad campaigns yet.").waitFor();
  }
  assert.deepEqual(errors,[]);console.log("SOCIAL_BROWSER_OK",ready,writes.length);
