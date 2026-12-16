@@ -1157,6 +1157,25 @@ test("authenticated social routes, 101+ jobs, scoped drafts, approvals, replay a
   await api("overview");await api("ad-campaigns");await api("catalog?kind=destination");
   const draft=await api("briefs",{requestKey:nextSocialId(),title:"Video idea",objective:"Test",audience:"Test",contentKind:"VIDEO",channels:["youtube"],locales:["en"]},201);
   await api("briefs/"+draft.id+"/submit",{requestKey:nextSocialId()},400);
+
+  // A provider-independent path from an empty video draft to a reviewable version.
+  const revisePath="briefs/"+draft.id+"/revise";
+  let expectedVersion=String(draft.version);
+  await api(revisePath,{expectedVersion,mediaAssetIds:[nextSocialId()],requestKey:nextSocialId()},404);
+  for (let n=0;n<5;n++) {
+    const next=await api(revisePath,{expectedVersion,caption:String(n)+"A".repeat(8000),requestKey:nextSocialId()});
+    expectedVersion=String(next.version);
+  }
+  const attach={expectedVersion,mediaAssetIds:[mediaAssetId],requestKey:nextSocialId()};
+  const attached=await api(revisePath,attach);
+  assert.equal((await api(revisePath,attach)).version,attached.version);
+  await api(revisePath,{...attach,requestKey:nextSocialId()},409);
+  const submitted=await api("briefs/"+draft.id+"/submit",{requestKey:nextSocialId()});
+  assert.equal(submitted.status,"IN_REVIEW");
+  assert.equal(submitted.previous_versions,undefined);
+  const history=(await admin.query("SELECT media_refs,previous_versions FROM social_content_briefs WHERE id=$1",[draft.id])).rows[0];
+  assert.equal(history.media_refs[0].kind,"video");assert.equal(history.previous_versions.length,6);
+  assert.ok(JSON.stringify(history.previous_versions).length>30000);
   const plan={requestKey:nextSocialId(),briefId:secondBriefId,targets:[{accountId,channel:"facebook"},{accountId:accountBId,channel:"linkedin"}],scheduledFor:"2032-02-10T21:10:00Z",timeZone:"Europe/Istanbul"};
   await api("publications",{...plan,briefId,requestKey:nextSocialId()},409);
     const create=await api("publications",plan,201);

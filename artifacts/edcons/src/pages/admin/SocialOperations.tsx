@@ -817,7 +817,7 @@ export default function SocialOperations() {
   });
 
   const revise = useMutation({
-    mutationFn: ({id,...data}:{id:string;expectedVersion:string;caption?:string;alternativeId?:string;restoreVersion?:string})=>
+    mutationFn: ({id,...data}:{id:string;expectedVersion:string;caption?:string;mediaAssetIds?:string[];alternativeId?:string;restoreVersion?:string})=>
       customFetch("/api/social/briefs/"+id+"/revise",{method:"POST",body:JSON.stringify({...data,requestKey:requestKey("social-revision")})}),
     onSuccess: invalidate,
     onError:()=>{void invalidate();toast({variant:"destructive",title:translateUi(uiLanguage, "Check the latest version and draft permissions.", "Sürümü ve taslak yetkisini kontrol edin.")})}
@@ -1267,9 +1267,30 @@ export default function SocialOperations() {
                         {Object.entries(brief.channel_copy??{}).map(([channel,caption])=><p key={channel} className="mt-2 whitespace-pre-wrap break-words text-sm"><strong>{channel}</strong> · {caption}</p>)}
                         <SocialPreview item={brief} label={brief.channels.join(" · ")} tr={tr} when={brief.scheduled_for} open={brief.status==="IN_REVIEW"}/>
                         {canManage && brief.created_by_legacy_user_id===user?.id && ["DRAFT","REJECTED"].includes(brief.status)&&
-                        <form className="mt-3 space-y-2" key={brief.version} onSubmit={e=>{e.preventDefault();revise.mutate({id:brief.id,expectedVersion:brief.version,caption:String(new FormData(e.currentTarget).get("copy"))})}}>
-                          <textarea className="w-full rounded-lg border bg-background p-2 text-sm" aria-label={translateUi(uiLanguage, "Caption", "Yayın metni")} name="copy" maxLength={10000} required defaultValue={brief.caption??""}/>
-                          <Button size="sm" variant="outline" disabled={revise.isPending}>{translateUi(uiLanguage, "Save new version", "Yeni sürümü kaydet")}</Button>
+                        <form className="mt-3 space-y-2" key={brief.version} onSubmit={async e=>{
+                          e.preventDefault();
+                          const fields=new FormData(e.currentTarget);
+                          const copy=String(fields.get("copy")??"").trim();
+                          const file=fields.get("video");
+                          const update={id:brief.id,expectedVersion:brief.version,caption:copy||undefined};
+                          if(file instanceof File&&file.size>0){
+                            setMediaUploading(true);
+                            try{
+                              const asset=await uploadSocialMediaFile(file,requestKey("social-media-register"));
+                              revise.mutate({...update,mediaAssetIds:[asset.id]});
+                            }catch{
+                              toast({variant:"destructive",title:translateUi(uiLanguage,"Media upload failed")});
+                            }finally{setMediaUploading(false)}
+                          }else if(copy){
+                            revise.mutate(update);
+                          }
+                        }}>
+                          <textarea className="w-full rounded-lg border bg-background p-2 text-sm" aria-label={translateUi(uiLanguage, "Caption", "Yayın metni")} name="copy" maxLength={10000} defaultValue={brief.caption??""}/>
+                          {["REEL","VIDEO"].includes(brief.content_kind)&&<label className="grid gap-2 text-xs text-muted-foreground">
+                            {translateUi(uiLanguage,brief.media_refs.length?"Replace media with this version":"Media files")} · MP4 ≤ 25 MB
+                            <Input type="file" accept="video/mp4" name="video" disabled={mediaUploading||revise.isPending} className="min-w-0 text-xs"/>
+                          </label>}
+                          <Button size="sm" variant="outline" disabled={revise.isPending||mediaUploading}>{mediaUploading?translateUi(uiLanguage,"Uploading…"):translateUi(uiLanguage, "Save new version", "Yeni sürümü kaydet")}</Button>
                           {Number(brief.version)>1&&<Button type="button" size="sm" variant="link" disabled={revise.isPending}
                             onClick={()=>revise.mutate({id:brief.id,expectedVersion:brief.version,restoreVersion:String(Number(brief.version)-1)})}>{translateUi(uiLanguage, "Restore previous version", "Önceki sürümü geri al")}</Button>}
                         </form>}
@@ -1280,7 +1301,7 @@ export default function SocialOperations() {
                             <Button
                               size="sm"
                               variant="outline"
-                              disabled={!canManage || submitBrief.isPending}
+                              disabled={!canManage || submitBrief.isPending||mediaUploading||revise.isPending||(["VIDEO","REEL"].includes(brief.content_kind)&&!brief.media_refs.length)}
                               onClick={() => submitBrief.mutate(brief.id)}
                             >
                               {tr ? translateUi(uiLanguage, "Onaya gönder") : translateUi(uiLanguage, "Submit")}

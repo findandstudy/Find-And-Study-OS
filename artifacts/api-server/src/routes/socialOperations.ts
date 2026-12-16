@@ -68,6 +68,31 @@ const contentKindSchema = z.enum([
   "ARTICLE",
   "AD_CREATIVE",
 ]);
+async function scopedBriefAssets(client: import("pg").PoolClient,context: {tenantId:string; organizationId:string},ids: string[]){
+  const uniqueAssetIds = ids.map(id=>id.toLowerCase());
+  const assets = uniqueAssetIds.length
+    ? await client.query<{
+        id: string;
+        media_kind: "image" | "video";
+        object_path: string;
+      }>(
+        `SELECT id,media_kind,object_path
+         FROM social_media_assets
+         WHERE tenant_id=$1 AND organization_id=$2 AND id=ANY($3::uuid[])`,
+        [context.tenantId, context.organizationId, uniqueAssetIds],
+      )
+    : { rows: [], rowCount: 0 };
+  if (assets.rowCount !== uniqueAssetIds.length)
+    throw new Error("SOCIAL_MEDIA_ASSET_NOT_FOUND");
+  const assetById = new Map(
+    assets.rows.map((asset) => [asset.id, asset]),
+  );
+  return uniqueAssetIds.map((assetId) => {
+    const asset = assetById.get(assetId)!;
+    return { kind: asset.media_kind, ref: asset.object_path };
+  });
+}
+
 const briefBodySchema = z
   .object({
     requestKey: requestKeySchema,
@@ -1629,28 +1654,7 @@ router.post(
             parsed.data,
           );
           if (replay) return replay;
-          const uniqueAssetIds = parsed.data.mediaAssetIds;
-          const assets = uniqueAssetIds.length
-            ? await client.query<{
-                id: string;
-                media_kind: "image" | "video";
-                object_path: string;
-              }>(
-                `SELECT id,media_kind,object_path
-                 FROM social_media_assets
-                 WHERE tenant_id=$1 AND organization_id=$2 AND id=ANY($3::uuid[])`,
-                [context.tenantId, context.organizationId, uniqueAssetIds],
-              )
-            : { rows: [], rowCount: 0 };
-          if (assets.rowCount !== uniqueAssetIds.length)
-            throw new Error("SOCIAL_MEDIA_ASSET_NOT_FOUND");
-          const assetById = new Map(
-            assets.rows.map((asset) => [asset.id, asset]),
-          );
-          const mediaRefs = uniqueAssetIds.map((assetId) => {
-            const asset = assetById.get(assetId)!;
-            return { kind: asset.media_kind, ref: asset.object_path };
-          });
+          const mediaRefs = await scopedBriefAssets(client,context,parsed.data.mediaAssetIds);
           if(mediaRefs.length || !["VIDEO","REEL"].includes(parsed.data.contentKind))
             assertSocialContentMedia(parsed.data.contentKind, mediaRefs);
           const id = nextSocialId();
@@ -1660,7 +1664,7 @@ router.post(
               `
       INSERT INTO social_content_briefs (id,tenant_id,organization_id,title,objective,audience,content_kind,locales,channels,campaign_key,caption,media_refs,utm,tracking_key,scheduled_for,created_by_legacy_user_id,destination_id,university_id,program_id,heygen_plan,channel_copy)
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13::jsonb,$14,$15,$16,$17,$18,$19,$20::jsonb,$21::jsonb)
-      RETURNING *
+      RETURNING id,version,status,tracking_key,created_at,updated_at
     `,
               [
                 id,
@@ -1752,7 +1756,7 @@ router.post(
             current.rows[0].media_refs,
           );
           const result = await client.query(
-            `UPDATE social_content_briefs SET status='IN_REVIEW',updated_at=now() WHERE tenant_id=$1 AND organization_id=$2 AND id=$3 AND status='DRAFT' RETURNING *`,
+            `UPDATE social_content_briefs SET status='IN_REVIEW',updated_at=now() WHERE tenant_id=$1 AND organization_id=$2 AND id=$3 AND status='DRAFT' RETURNING id,version,status,tracking_key,created_at,updated_at`,
             [context.tenantId, context.organizationId, id.data],
           );
           if (result.rowCount !== 1)
@@ -2493,10 +2497,11 @@ router.post(
 const editBriefSchema = z.object({
   expectedVersion: z.string().regex(/^[1-9][0-9]{0,17}$/),
   caption: z.string().trim().min(1).max(10000).optional(),
+  mediaAssetIds: z.array(uuidSchema).min(1).max(SOCIAL_MEDIA_MAX_ASSETS).optional(),
   alternativeId: uuidSchema.optional(),
   restoreVersion: z.string().regex(/^[1-9][0-9]{0,17}$/).optional(),
   requestKey: requestKeySchema,
-}).strict().refine(v=>[v.caption,v.alternativeId,v.restoreVersion].filter(Boolean).length===1);
+}).strict().refine(v=>[v.caption||v.mediaAssetIds,v.alternativeId,v.restoreVersion].filter(Boolean).length===1);
 
 router.post("/social/briefs/:id/revise", requireAuth, requirePermission("social.manage"), async (req,res)=>{
   const id=uuidSchema.safeParse(req.params.id), body=editBriefSchema.safeParse(req.body);
@@ -2512,6 +2517,7 @@ router.post("/social/briefs/:id/revise", requireAuth, requirePermission("social.
         AND status IN ('DRAFT','REJECTED') AND version=$5 FOR UPDATE`,[...key,ctx.legacyUserId,edit.expectedVersion])).rows[0];
       if(!brief)throw new Error("SOCIAL_REVISION_CONFLICT");
       let caption=edit.caption??brief.caption, refs=brief.media_refs;
+      if(edit.mediaAssetIds) refs=await scopedBriefAssets(client,ctx,edit.mediaAssetIds);
       if(edit.restoreVersion){
         const prior=(await client.query(`SELECT item FROM social_content_briefs b CROSS JOIN LATERAL jsonb_array_elements(b.previous_versions) item
           WHERE b.tenant_id=$1 AND b.organization_id=$2 AND b.id=$3 AND item->>'version'=$4`,[...key,edit.restoreVersion])).rows[0]?.item;

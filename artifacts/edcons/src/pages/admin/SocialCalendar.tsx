@@ -12,7 +12,7 @@ const statuses: Record<string, string> = {
   QUEUED: "Queued",
   PUBLISHED: "Published",
   REJECTED: "Rejected",
-  CANCELLED: "Cancelled",
+  CANCELED: "Cancelled",
   FAILED: "Failed",
   DEAD_LETTER: "Review required",
   RUNNING: "In progress",

@@ -127,7 +127,19 @@ try {
             briefCounts: [{ status: "APPROVED", count: 1 }],
             accountCounts: [],
             publicationCounts: [],
-            briefs: [brief],
+            briefs: [
+              brief,
+              {
+                ...brief,
+                id: crypto.randomUUID(),
+                channel_copy: {},
+                title: "Video draft",
+                status: "DRAFT",
+                content_kind: "VIDEO",
+                channels: ["youtube"],
+                created_by_legacy_user_id: 97123,
+              },
+            ],
             workerHealth: [],
           };
         if (p.endsWith("/accounts")) json = { data: accounts };
@@ -212,6 +224,27 @@ try {
         assert.equal(writes.length, 1);
         assert.equal(writes[0].targets.length, 2);
         assert.equal(writes[0].scheduledFor, "2030-11-03T14:30:00.000Z");
+        await page.getByRole("tab", { name: "Content", exact: true }).click();
+        const content = page.getByRole("tabpanel");
+        await content
+          .locator("summary")
+          .filter({ hasText: "facebook" })
+          .click();
+        const preview = content.getByRole("article", { name: "Preview" });
+        await preview.getByText("Test copy").waitFor();
+        await content
+          .getByRole("button", { name: "LinkedIn", exact: true })
+          .click();
+        await preview.getByText("LinkedIn caption").waitFor();
+        assert.equal(await preview.getByText("Test copy").count(), 0);
+        await content
+          .locator('input[type="file"][accept="video/mp4"]')
+          .waitFor();
+        assert.ok(
+          await content
+            .getByRole("button", { name: "Submit", exact: true })
+            .isDisabled(),
+        );
         await page.getByRole("tab", { name: "CRM attribution" }).click();
         await page
           .getByRole("tabpanel")
