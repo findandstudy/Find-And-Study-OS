@@ -1,3 +1,4 @@
+import { unresolvedPublicationSQL } from "../lib/socialPublicationQueue";
 import {socialDimensionSQL,socialSnapshotTotals} from "../lib/socialOutcomeQueries";
 import {avatarPlan,planHeyGen} from "../lib/socialVideoPlan";
 import {deliveryChannel,validateSocialZone} from "../lib/socialDispatch";
@@ -300,6 +301,7 @@ const creativeRequestBodySchema = z
 const creativeListQuerySchema = z
   .object({ offset:z.coerce.number().int().min(0).max(1000000).default(0), limit: z.coerce.number().int().min(1).max(100).default(50) })
   .strict();
+const briefRevision = { expectedVersion: z.string().regex(/^[1-9][0-9]{0,17}$/) };
 const submitBodySchema = z.object({ requestKey: requestKeySchema }).strict();
 const targetSchema=z.object({accountId:uuidSchema,channel:channelSchema.optional(),caption:z.string().trim().min(1).max(10000).optional()}).strict();
 const publicationBase=z.object({briefId:uuidSchema,scheduledFor:z.string().datetime({offset:true}),replaceId:uuidSchema.optional(),
@@ -1723,7 +1725,7 @@ router.post(
   requirePermission("social.manage"),
   async (req, res) => {
     const id = uuidSchema.safeParse(req.params.id);
-    const body = submitBodySchema.safeParse(req.body);
+    const body = submitBodySchema.extend(briefRevision).safeParse(req.body);
     if (!id.success || !body.success) {
       res.status(400).json({ error: "SOCIAL_BRIEF_SUBMIT_INVALID" });
       return;
@@ -1731,7 +1733,7 @@ router.post(
     try {
       const row = await withSocialRequest(req, "social.manage",
         async (client, context) => {
-          const payload = { briefId: id.data };
+          const payload = { briefId: id.data, expectedVersion: body.data.expectedVersion };
           const replay = await findSocialOperationReplay(
             client,
             context,
@@ -1745,12 +1747,11 @@ router.post(
             media_refs: Array<{ kind: "image" | "video"; ref: string }>;
           }>(
             `SELECT content_kind,media_refs FROM social_content_briefs
-             WHERE tenant_id=$1 AND organization_id=$2 AND id=$3 AND status='DRAFT'
+             WHERE tenant_id=$1 AND organization_id=$2 AND id=$3 AND status='DRAFT' AND version=$4
              FOR UPDATE`,
-            [context.tenantId, context.organizationId, id.data],
+            [context.tenantId, context.organizationId, id.data, body.data.expectedVersion],
           );
-          if (current.rowCount !== 1)
-            throw new Error("SOCIAL_BRIEF_NOT_FOUND_OR_CONFLICT");
+          if (current.rowCount !== 1) throw new Error("SOCIAL_REVISION_CONFLICT");
           assertSocialContentMedia(
             current.rows[0].content_kind,
             current.rows[0].media_refs,
@@ -1794,7 +1795,7 @@ router.post(
   requirePermission("social.approve"),
   async (req, res) => {
     const id = uuidSchema.safeParse(req.params.id);
-    const body = reviewBodySchema.safeParse(req.body);
+    const body = reviewBodySchema.extend(briefRevision).safeParse(req.body);
     if (!id.success || !body.success) {
       res.status(400).json({ error: "SOCIAL_REVIEW_INVALID" });
       return;
@@ -1815,6 +1816,8 @@ router.post(
           const previous = await findSocialOperationReplay(client, context, body.data.requestKey,
             "REVIEW_SOCIAL_BRIEF", { briefId: id.data, ...body.data });
           if (previous) return previous;
+          if (String(current.version) !== body.data.expectedVersion)
+            throw new Error("SOCIAL_REVISION_CONFLICT");
           const evidence = socialHash({
             briefId: id.data,
             briefVersion: current.version,
@@ -1921,7 +1924,7 @@ router.get(
           .optional(),
       })
       .safeParse(req.query);
-    if (!query.success) {
+    if (!query.success || (query.data.from && query.data.to && query.data.from > query.data.to)) {
       res.status(400).json({ error: "SOCIAL_PUBLICATION_QUERY_INVALID" });
       return;
     }
@@ -1932,6 +1935,10 @@ router.get(
             await client.query(
               `SELECT intent.id,intent.brief_id,intent.account_id,intent.scheduled_for,
                       intent.status,intent.attempt_count,intent.max_attempts,intent.next_attempt_at,
+                      (intent.status IN ('APPROVED','FAILED','QUEUED') AND ${unresolvedPublicationSQL}) AS delivery_blocked,
+                      (SELECT name FROM countries WHERE id=brief.destination_id) AS destination_name,
+                      (SELECT name FROM universities WHERE id=brief.university_id) AS university_name,
+                      (SELECT name FROM programs WHERE id=brief.program_id) AS program_name,
                       intent.last_error_code,intent.published_at,intent.created_by_legacy_user_id,
                       intent.approved_by_legacy_user_id,intent.created_at,intent.updated_at,
                       brief.destination_id,brief.university_id,brief.program_id,intent.channel,intent.time_zone,intent.reconciliation,intent.tracking_key,brief.title,brief.content_kind,coalesce(intent.caption_override,brief.caption) AS caption,brief.campaign_key,(SELECT coalesce(jsonb_agg(jsonb_build_object('id',ma.id,'kind',ma.media_kind,'name',ma.original_file_name) ORDER BY item.pos),'[]'::jsonb)
@@ -2495,10 +2502,11 @@ router.post(
 );
 
 const editBriefSchema = z.object({
-  expectedVersion: z.string().regex(/^[1-9][0-9]{0,17}$/),
+  ...briefRevision,
   caption: z.string().trim().min(1).max(10000).optional(),
   mediaAssetIds: z.array(uuidSchema).min(1).max(SOCIAL_MEDIA_MAX_ASSETS).optional(),
   alternativeId: uuidSchema.optional(),
+  confirmOlderSource: z.literal(true).optional(),
   restoreVersion: z.string().regex(/^[1-9][0-9]{0,17}$/).optional(),
   requestKey: requestKeySchema,
 }).strict().refine(v=>[v.caption||v.mediaAssetIds,v.alternativeId,v.restoreVersion].filter(Boolean).length===1);
@@ -2525,11 +2533,13 @@ router.post("/social/briefs/:id/revise", requireAuth, requirePermission("social.
         caption=prior.caption;refs=prior.media;
       }
       if(edit.alternativeId){
-        const option=(await client.query(`SELECT c.output_kind,c.result_caption,a.media_kind,a.object_path FROM social_creative_requests c
+        const option=(await client.query(`SELECT c.output_kind,c.source_version::text,c.result_caption,a.media_kind,a.object_path FROM social_creative_requests c
           LEFT JOIN social_media_assets a ON a.tenant_id=c.tenant_id AND a.organization_id=c.organization_id AND a.id=c.generated_asset_id
           WHERE c.tenant_id=$1 AND c.organization_id=$2 AND c.brief_id=$3 AND c.id=$4 AND c.status='GENERATED'`,
           [...key,edit.alternativeId])).rows[0];
         if(!option)throw new Error("SOCIAL_ALTERNATIVE_NOT_FOUND");
+        if(option.source_version!==edit.expectedVersion && !edit.confirmOlderSource)
+          throw new Error("SOCIAL_ALTERNATIVE_SOURCE_CONFLICT");
         assertSocialCreativeOutputCompatible(brief.content_kind,option.output_kind);
         if(option.output_kind==="CAPTION" && option.result_caption?.trim() && option.result_caption.length<=10000) caption=option.result_caption;
         else if(option.object_path && option.media_kind.toUpperCase()===option.output_kind) refs=[{kind:option.media_kind,ref:option.object_path}];

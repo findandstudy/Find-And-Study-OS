@@ -22,6 +22,10 @@ type Row = {
   id: string;
   title: string;
   account_name: string;
+  destination_name?: string | null;
+  university_name?: string | null;
+  program_name?: string | null;
+  delivery_blocked?: boolean;
   channel: string | null;
   provider: string;
   status: string;
@@ -213,6 +217,7 @@ export function SocialCalendar({
         <Button
           variant="outline"
           disabled={!valid}
+          aria-label={translateUi(uiLanguage,"Previous period","Önceki dönem")}
           onClick={() =>
             select(shift(window.from, -1), period === "week" ? "week" : "month")
           }
@@ -233,6 +238,7 @@ export function SocialCalendar({
         <Button
           variant="outline"
           disabled={!valid}
+          aria-label={translateUi(uiLanguage,"Next period","Sonraki dönem")}
           onClick={() =>
             select(shift(window.to, 1), period === "week" ? "week" : "month")
           }
@@ -319,6 +325,12 @@ export function SocialCalendar({
                   </div>
                   <h4 className="text-sm font-medium">{r.title}</h4>
                   <p>{r.account_name}</p>
+                  <p className="text-muted-foreground">
+                    {[r.destination_name, r.university_name, r.program_name].filter(Boolean).join(" · ")}
+                  </p>
+                  {r.delivery_blocked && <p className="text-amber-700">
+                    {translateUi(uiLanguage, "On hold until prior non-delivery is confirmed.", "Önceki yayının teslim edilmediği doğrulanana kadar beklemede.")}
+                  </p>}
                   {r.time_zone !== zone && (
                     <p>
                       {localValue(Date.parse(r.scheduled_for), r.time_zone)} ·{" "}

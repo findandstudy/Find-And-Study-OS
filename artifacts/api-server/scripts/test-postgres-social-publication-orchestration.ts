@@ -72,6 +72,7 @@ const checkerUserId = 992102;
 const accountId = "0199a100-0000-7000-8000-000000000005";
 const accountBId = "0199a100-0000-7000-8000-000000000009";
 const briefId = "0199a100-0000-7000-8000-000000000006";
+const adIntegrationKey = "test_ads_qa_"+crypto.randomUUID().replaceAll("-","");
 const secondBriefId = "0199a100-0000-7000-8000-00000000000c";
 const intentA = "0199a100-0000-7000-8000-000000000007";
 const intentB = "0199a100-0000-7000-8000-000000000008";
@@ -121,13 +122,16 @@ await admin.query(
    VALUES ('social_creative_test','Social Creative Test','AI',true,'{}'::jsonb)
    ON CONFLICT (key) DO NOTHING`,
 );
+const destination=(await admin.query("INSERT INTO countries(name,code,is_active) VALUES('Fixture Land','QZ',true) RETURNING id")).rows[0].id;
+const university=(await admin.query("INSERT INTO universities(name,country,is_active) VALUES('Fixture School','Fixture Land',true) RETURNING id")).rows[0].id;
+const program=(await admin.query("INSERT INTO programs(name,university_id,is_active) VALUES('Fixture Program',$1,true) RETURNING id",[university])).rows[0].id;
 await admin.query(
   `INSERT INTO social_content_briefs
-     (id,tenant_id,organization_id,title,objective,audience,content_kind,locales,channels,caption,tracking_key,status,created_by_legacy_user_id,reviewed_by_legacy_user_id,reviewed_at)
+     (id,tenant_id,organization_id,title,objective,audience,content_kind,locales,channels,caption,tracking_key,status,created_by_legacy_user_id,reviewed_by_legacy_user_id,reviewed_at,destination_id,university_id,program_id)
    VALUES
-     ($1,$2,$3,'Approved test','Safety','Test','POST',ARRAY['tr'],ARRAY['facebook','linkedin'],'Test copy',$4,'APPROVED',$5,$6,now()),
-     ($7,$2,$3,'Second approved test','Safety','Test','POST',ARRAY['tr'],ARRAY['facebook','linkedin'],'Second copy',$8,'APPROVED',$5,$6,now()),
-     ($9,$2,$3,'Creative draft','Safety','Test','POST',ARRAY['tr'],ARRAY['instagram'],'Draft copy',$10,'DRAFT',$5,NULL,NULL)`,
+     ($1,$2,$3,'Approved test','Safety','Test','POST',ARRAY['tr'],ARRAY['facebook','linkedin'],'Test copy',$4,'APPROVED',$5,$6,now(),$11,$12,$13),
+     ($7,$2,$3,'Second approved test','Safety','Test','POST',ARRAY['tr'],ARRAY['facebook','linkedin'],'Second copy',$8,'APPROVED',$5,$6,now(),NULL,NULL,NULL),
+     ($9,$2,$3,'Creative draft','Safety','Test','POST',ARRAY['tr'],ARRAY['instagram'],'Draft copy',$10,'DRAFT',$5,NULL,NULL,NULL,NULL,NULL)`,
   [
     briefId,
     tenantId,
@@ -138,7 +142,7 @@ await admin.query(
     secondBriefId,
     secondTrackingKey,
     draftBriefId,
-    draftTrackingKey,
+    draftTrackingKey,destination,university,program,
   ],
 );
 await admin.query(
@@ -271,6 +275,10 @@ after(async () => {
   await admin.query("DELETE FROM leads WHERE id IN ($1,$1::int+2)", [attributedLeadId]);
   await admin.query("DELETE FROM students WHERE id=$1", [attributedStudentId]);
   await admin.query("DELETE FROM integrations WHERE key='social_creative_test'");
+  await admin.query("DELETE FROM integrations WHERE key=$1",[adIntegrationKey]);
+  await admin.query("DELETE FROM programs WHERE id=$1",[program]);
+  await admin.query("DELETE FROM universities WHERE id=$1",[university]);
+  await admin.query("DELETE FROM countries WHERE id=$1",[destination]);
   const { pool } = await import("@workspace/db");
   await pool.end();
   await admin.end();
@@ -836,6 +844,21 @@ test("creative requests enforce maker-checker, isolate provider lanes and preser
   }
 });
 
+test("a lost lease holds earlier plans for the same account and brief until reconciliation",async()=>{
+  // Lock the other account's job so the worker only sees the blocked one.
+  await admin.query("BEGIN");
+  try {
+    await admin.query("SELECT id FROM social_publication_intents WHERE id=$1 FOR UPDATE",[intentB]);
+    const job=await withSocialOperationsContext(makerUserId,"manage",(client,ctx)=>
+      claimSocialPublication(client,ctx,"hold-probe"));
+    assert.equal(job,null);
+  } finally { await admin.query("ROLLBACK"); }
+  const held=await admin.query("SELECT status,attempt_count FROM social_publication_intents WHERE id=$1",[intentA]);
+  assert.deepEqual(held.rows[0],{status:"APPROVED",attempt_count:0});
+  assert.equal((await admin.query("UPDATE social_publication_intents SET reconciliation=$2 WHERE id=$1 AND status='DEAD_LETTER'",
+    [expiredIntent,{outcome:"NOT_DELIVERED",reviewer:checkerUserId}])).rowCount,1);
+});
+
 test("concurrent workers claim different jobs and record receipt-bound outcomes", async () => {
   const [first, second] = await Promise.all([
     withSocialOperationsContext(makerUserId, "manage", (client, context) =>
@@ -971,6 +994,21 @@ test("concurrent workers claim different jobs and record receipt-bound outcomes"
     ),
     /append-only/i,
   );
+});
+
+test("429 retries keep their key and an ambiguous network result prevents another attempt",async()=>{
+  const queued=(await admin.query("UPDATE social_publication_intents SET next_attempt_at=now() WHERE tenant_id=$1 AND status='QUEUED' AND last_error_code='PROVIDER_HTTP_429' RETURNING id",[tenantId])).rows;
+  assert.equal(queued.length,1);
+  const claim=()=>withSocialOperationsContext(makerUserId,"manage",(client,ctx)=>claimSocialPublication(client,ctx,"retry-test"));
+  const job=await claim();
+  assert.ok(job);
+  assert.equal(job.id,queued[0].id);
+  assert.equal(job.attemptNumber,2);
+  const outcome=await withSocialOperationsContext(makerUserId,"manage",(client,ctx)=>
+    completeSocialPublication(client,ctx,job,"retry-test","test-release-1",{ok:false,retryable:true,errorCode:"PROVIDER_NETWORK_ERROR"}));
+  assert.equal(outcome,"DEAD_LETTER");
+  assert.equal(await claim(),null);
+  assert.equal((await admin.query("SELECT last_error_code FROM social_publication_intents WHERE id=$1",[job.id])).rows[0].last_error_code,"RECONCILE_PROVIDER_NETWORK_ERROR");
 });
 
 test("account verification evidence is immutable and receipt-bound", async () => {
@@ -1154,9 +1192,31 @@ test("authenticated social routes, 101+ jobs, scoped drafts, approvals, replay a
  try{
   current="expired";await api("context",undefined,403);current=sid;
   assert.equal((await api("context")).organizationId,organizationId);
+  const filtered=await api("overview?programId="+program);
+  assert.equal(filtered.briefs.length,1);
+  assert.equal(filtered.briefs[0].university_name,"Fixture School");
+  const published=(await admin.query("SELECT tracking_key,id FROM social_publication_intents WHERE tenant_id=$1 AND status='PUBLISHED'",[tenantId])).rows[0];
+  await admin.query("INSERT INTO leads(id,first_name,last_name,status,season,utm_content,created_at,updated_at) VALUES($1,'Publication','Fixture','new','2026',$2,now(),now())",[attributedLeadId+2,published.tracking_key]);
+  const traffic=await api("attribution?dimension=publication");
+  assert.equal(traffic.groups.find((g:any)=>g.id===published.id).leads,1);
+  const catalog=await api("attribution?dimension=program");
+  const group=catalog.groups.find((g:any)=>g.id===String(program));
+  assert.deepEqual([group.label,group.leads,group.students,group.applications,group.spend_minor],["Fixture Program",2,1,1,null]);
+  const perf=await api("performance?limit=1&offset=101");
+  assert.equal(perf.data.length,0);
+  assert.equal(perf.totals.impressions,"1200");
+  assert.equal(perf.totals.conversions,null);
+  assert.ok(Date.parse(perf.totals.oldest_observation)<=Date.parse(perf.totals.newest_observation));
   await api("overview");await api("ad-campaigns");await api("catalog?kind=destination");
+  const option=(await admin.query("SELECT id FROM social_creative_requests WHERE brief_id=$1 AND status='GENERATED'",[draftBriefId])).rows[0];
+  const pick={alternativeId:option.id,expectedVersion:"2",requestKey:nextSocialId()};
+  const choosePath="briefs/"+draftBriefId+"/revise";
+  await api(choosePath,pick,409);
+  const selected=await api(choosePath,{...pick,confirmOlderSource:true});
+  assert.equal(String(selected.version),"3");
+  await api(choosePath,{...pick,confirmOlderSource:true,requestKey:nextSocialId()},409);
   const draft=await api("briefs",{requestKey:nextSocialId(),title:"Video idea",objective:"Test",audience:"Test",contentKind:"VIDEO",channels:["youtube"],locales:["en"]},201);
-  await api("briefs/"+draft.id+"/submit",{requestKey:nextSocialId()},400);
+  await api("briefs/"+draft.id+"/submit",{expectedVersion:String(draft.version),requestKey:nextSocialId()},400);
 
   // A provider-independent path from an empty video draft to a reviewable version.
   const revisePath="briefs/"+draft.id+"/revise";
@@ -1170,7 +1230,13 @@ test("authenticated social routes, 101+ jobs, scoped drafts, approvals, replay a
   const attached=await api(revisePath,attach);
   assert.equal((await api(revisePath,attach)).version,attached.version);
   await api(revisePath,{...attach,requestKey:nextSocialId()},409);
-  const submitted=await api("briefs/"+draft.id+"/submit",{requestKey:nextSocialId()});
+  const submitPath="briefs/"+draft.id+"/submit";
+  await api(submitPath,{requestKey:nextSocialId()},400);
+  await api(submitPath,{expectedVersion,requestKey:nextSocialId()},409);
+  const command={expectedVersion:String(attached.version),requestKey:nextSocialId()};
+  const submitted=await api(submitPath,command);
+  assert.equal((await api(submitPath,command)).id,submitted.id);
+  await api("briefs/"+draft.id+"/review",{expectedVersion,decision:"APPROVE",requestKey:nextSocialId()},409);
   assert.equal(submitted.status,"IN_REVIEW");
   assert.equal(submitted.previous_versions,undefined);
   const history=(await admin.query("SELECT media_refs,previous_versions FROM social_content_briefs WHERE id=$1",[draft.id])).rows[0];
@@ -1189,8 +1255,11 @@ test("authenticated social routes, 101+ jobs, scoped drafts, approvals, replay a
   await admin.query(`INSERT INTO social_publication_intents(id,tenant_id,organization_id,brief_id,account_id,scheduled_for,status,idempotency_key,max_attempts,created_by_legacy_user_id)
     SELECT ('0199a101-0000-7000-8000-'||lpad(n::text,12,'0'))::uuid,$1,$2,$3,$4,'2032-03-02 05:00:00+00'::timestamptz+n*interval '1 minute','DRAFT','social-calendar-'||n,3,$5 FROM generate_series(1,101)n`,
     [tenantId,organizationId,briefId,accountId,makerUserId]);
+  await api("publications?from=2032-03-03&to=2032-03-01",undefined,400);
   const pages=[];
   for(const offset of [0,50,100])pages.push(await api("publications?from=2032-03-02&to=2032-03-02&limit=50&zone=Europe%2FIstanbul&offset="+offset));
+  assert.equal(pages[2].data[0].program_name,"Fixture Program");
+  assert.equal(pages[2].data[0].destination_name,"Fixture Land");
   assert.equal(new Set(pages.flatMap(p=>p.data.map((r:any)=>r.id))).size,101);assert.equal(pages[2].more,false);
     // Create a plan against synthetic registry rows only. There is no provider transport in this fixture.
     const adAccount=nextSocialId(),adBrief=nextSocialId(),legacyId=nextSocialId();
@@ -1198,12 +1267,12 @@ test("authenticated social routes, 101+ jobs, scoped drafts, approvals, replay a
     const {claimSocialAdOperation}=await import("../src/lib/socialAdvertisingQueue");
     await admin.query("GRANT SELECT,UPDATE ON roles TO fas_social_executor");
     await admin.query("GRANT SELECT,INSERT,UPDATE ON social_ad_operations,social_ad_campaigns,social_spend_statements,social_ad_operation_reviews TO fas_social_executor");
-    await admin.query("INSERT INTO integrations(key,name,category,is_enabled,config) VALUES('test_ads_qa','Test','social',true,'{}'::jsonb)");
+    await admin.query("INSERT INTO integrations(key,name,category,is_enabled,config) VALUES($1,'Test','social',true,'{}'::jsonb)",[adIntegrationKey]);
     await admin.query(`INSERT INTO social_accounts
       (id,tenant_id,organization_id,provider,account_key,display_name,integration_key,external_account_ref_hash,verification_receipt_hash,
        verified_at,last_verification_at,status,account_kind,currency_code,created_by_legacy_user_id)
-      VALUES($1,$2,$3,'meta','meta:test:ads','Synthetic','test_ads_qa',repeat('f',64),repeat('d',64),now(),now(),'VERIFIED','AD_ACCOUNT','USD',$4)`,
-      [adAccount,tenantId,organizationId,makerUserId]);
+      VALUES($1,$2,$3,'meta','meta:test:ads','Synthetic',$5,repeat('f',64),repeat('d',64),now(),now(),'VERIFIED','AD_ACCOUNT','USD',$4)`,
+      [adAccount,tenantId,organizationId,makerUserId,adIntegrationKey]);
     await admin.query(`INSERT INTO social_content_briefs
      (id,tenant_id,organization_id,title,objective,audience,content_kind,locales,channels,caption,tracking_key,status,
        created_by_legacy_user_id,reviewed_by_legacy_user_id,reviewed_at,media_refs)
@@ -1240,6 +1309,11 @@ test("authenticated social routes, 101+ jobs, scoped drafts, approvals, replay a
     await admin.query("INSERT INTO sessions(sid,sess,expire,user_id) VALUES($1,$2,now()+interval '1 hour',$3)",[checkerSid,{user:actor,issued_at:Date.now()},checkerUserId]);
     current=checkerSid;
     try{
+      const reviewPath="briefs/"+draft.id+"/review";
+      await api(reviewPath,{expectedVersion,decision:"APPROVE",requestKey:nextSocialId()},409);
+      const approval={expectedVersion:command.expectedVersion,decision:"APPROVE",requestKey:nextSocialId()};
+      await api(reviewPath,approval);
+      await api(reviewPath,approval);
       await api(review,{...decision,evidence:"a".repeat(64)},409);
       await api(review,decision);
       const costs=await api("attribution?dimension=campaign");

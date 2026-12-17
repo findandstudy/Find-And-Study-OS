@@ -88,6 +88,17 @@ async function recoverOneExpiredLease(
 
 // Both claim and the final pre-send read use this scope. A lease is not a
 // substitute for a currently approved brief and a verified destination.
+// Recheck at claim and immediately before dispatch, even for plans queued
+// before a previous attempt lost its acknowledgement.
+export const unresolvedPublicationSQL = `EXISTS (
+  SELECT 1 FROM social_publication_intents prior
+  WHERE prior.tenant_id=intent.tenant_id AND prior.organization_id=intent.organization_id
+    AND prior.account_id=intent.account_id AND prior.brief_id=intent.brief_id
+    AND prior.status='DEAD_LETTER'
+    AND (prior.last_error_code LIKE 'RECONCILE%' OR prior.last_error_code='WORKER_LEASE_EXPIRED')
+    AND coalesce(prior.reconciliation->>'outcome','UNKNOWN') <> 'NOT_DELIVERED'
+)`;
+
 const publicationScope = `
   JOIN social_accounts account ON account.tenant_id=intent.tenant_id
    AND account.organization_id=intent.organization_id AND account.id=intent.account_id
@@ -96,6 +107,7 @@ const publicationScope = `
   WHERE intent.tenant_id=$1 AND intent.organization_id=$2
     AND intent.approved_by_legacy_user_id <> intent.created_by_legacy_user_id
     AND intent.scheduled_for <= clock_timestamp()
+    AND NOT ${unresolvedPublicationSQL}
     AND brief.status='APPROVED' AND brief.reviewed_at IS NOT NULL
     AND brief.reviewed_by_legacy_user_id <> brief.created_by_legacy_user_id
     AND account.status='VERIFIED' AND account.account_kind <> 'AD_ACCOUNT'

@@ -1324,13 +1324,13 @@
     },
     {
       "path": "artifacts/api-server/src/lib/socialPublicationQueue.ts",
-      "reviewSha256": "e3c755ae08b773ff55459117445503178c993147f96d91e54516df9b71715719",
+      "reviewSha256": "f34e10aa807eb5864afe4410040a981056f60a5d33e1c804f4b7e3d9e0ad10fe",
       "ownership": "external_integration",
       "enforcement": "receipt_guarded",
       "risk": "critical",
       "owner": "Growth & Social",
       "externalPilot": "quarantine",
-      "note": "Publication claims are lane-isolated, lease-bound, idempotent and receipt-backed; live publishing remains default-off."
+      "note": "Publication claims are lane-isolated, lease-bound, idempotent and receipt-backed; live publishing remains default-off. Claim and dispatch exclude unresolved delivery for the same tenant, organization, account and brief."
     },
     {
       "path": "artifacts/api-server/src/lib/socialPublisherAdapter.ts",
@@ -1989,8 +1989,8 @@
       "risk": "critical",
       "owner": "Platform Security",
       "externalPilot": "quarantine",
-      "note": "Direct administrator and current settings grants, locked config version with atomic audit and sanitized provider responses. test-integration-mutation-atomicity, test-integration-connection-safety and test-critical-writes-postgres cover rollback, provider doubles and denied mutations. No external pilot.",
-      "reviewSha256": "801aadc92cb13c35440fd9297a6265dded821305675d8985eecd631b625ec03a"
+      "note": "Direct administrator and current settings grants, locked config version with atomic audit and sanitized provider responses. test-integration-mutation-atomicity, test-integration-connection-safety and test-critical-writes-postgres cover rollback, provider doubles and denied mutations. No external pilot. Explicit admin diagnostics use fixed read-only provider requests, no redirects and bounded responses. Meta read remains live-gated.",
+      "reviewSha256": "1af16479c255a92bc4e95cb4e1fd52e815ef09388e49400c7e328623b34511e7"
     },
     {
       "path": "artifacts/api-server/src/routes/leadAssignmentRules.ts",
@@ -2218,8 +2218,8 @@
       "risk": "critical",
       "owner": "Growth & Social",
       "externalPilot": "quarantine",
-      "note": "Interactive transactions check the live direct user, scope and grant before and after work. Approval rechecks a distinct active creator. Media ownership, receipt replay and provider separation tested using isolated staging DB. No live provider enabled.",
-      "reviewSha256": "2260de922bcebcb8ff8d8b9f182eeae34053080dc33448af9650238a850963be"
+      "note": "Interactive transactions check the live direct user, scope and grant before and after work. Approval rechecks a distinct active creator. Media ownership, receipt replay and provider separation tested using isolated staging DB. No live provider enabled. Scoped brief locks bind submission and approval to the expected version. Reusing older creative output requires an explicit selection.",
+      "reviewSha256": "fd45aa71277a9ea11a83f5ef0f476551167297e4253e8de544a758c3653a7e67"
     },
     {
       "path": "artifacts/api-server/src/routes/staffCards.ts",

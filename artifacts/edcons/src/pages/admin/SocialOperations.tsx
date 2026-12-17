@@ -181,7 +181,7 @@ type SocialPerformanceItem = {
 };
 
 type SocialPerformanceResponse = {
-  totals:Partial<Record<keyof SocialMetrics,string|null>> & {observed?:number;total?:number};more:boolean;
+  totals:Partial<Record<keyof SocialMetrics,string|null>> & {observed?:number;total?:number;oldest_observation?:string|null;newest_observation?:string|null};more:boolean;
   data: SocialPerformanceItem[];
   performanceWorkerEnabled: boolean;
   performanceGate?: {
@@ -266,6 +266,7 @@ type SocialCreativeResponse = {more?:boolean;
 };
 
 type SocialPublication = PreviewData & {
+  delivery_blocked?: boolean;
   reconciliation:{outcome:string}|null;channel:string|null;time_zone:string;tracking_key:string|null;
   id: string;
   brief_id: string;
@@ -355,7 +356,7 @@ function requestKey(prefix: string): string {
 }
 
 export default function SocialOperations() {
-  const { requestText } = useAppDialogs();
+  const { requestText, confirmAction } = useAppDialogs();
   const { lang: uiLanguage } = useUiLanguage();
   const { user, hasPermission } = useAuth(true);
   const { lang } = useI18n();
@@ -678,10 +679,10 @@ export default function SocialOperations() {
   });
 
   const submitBrief = useMutation({
-    mutationFn: (id: string) =>
+    mutationFn: ({id, version}: {id:string; version:string}) =>
       customFetch(`/api/social/briefs/${id}/submit`, {
         method: "POST",
-        body: JSON.stringify({ requestKey: requestKey("social-brief-submit") }),
+        body: JSON.stringify({ expectedVersion:version, requestKey: requestKey("social-brief-submit") }),
       }),
     onSuccess: invalidate,
     onError: (error) =>
@@ -817,7 +818,7 @@ export default function SocialOperations() {
   });
 
   const revise = useMutation({
-    mutationFn: ({id,...data}:{id:string;expectedVersion:string;caption?:string;mediaAssetIds?:string[];alternativeId?:string;restoreVersion?:string})=>
+    mutationFn: ({id,...data}:{id:string;expectedVersion:string;caption?:string;mediaAssetIds?:string[];alternativeId?:string;confirmOlderSource?:true;restoreVersion?:string})=>
       customFetch("/api/social/briefs/"+id+"/revise",{method:"POST",body:JSON.stringify({...data,requestKey:requestKey("social-revision")})}),
     onSuccess: invalidate,
     onError:()=>{void invalidate();toast({variant:"destructive",title:translateUi(uiLanguage, "Check the latest version and draft permissions.", "Sürümü ve taslak yetkisini kontrol edin.")})}
@@ -829,9 +830,9 @@ export default function SocialOperations() {
   });
   const reviewBrief = useMutation({
     mutationFn: ({
-      id,
+      id, expectedVersion,
       decision, reason,
-    }: { reason?:string;
+    }: { reason?:string; expectedVersion:string;
       id: string;
       decision: "APPROVE" | "REJECT";
     }) =>
@@ -839,7 +840,7 @@ export default function SocialOperations() {
         method: "POST",
         body: JSON.stringify({
           decision,
-          reason, requestKey: requestKey("social-review"),
+          reason, expectedVersion, requestKey: requestKey("social-review"),
         }),
       }),
     onSuccess: invalidate,
@@ -949,7 +950,7 @@ export default function SocialOperations() {
   const verifiedAccounts = (accounts.data?.data ?? []).filter(
     (account) => account.status === "VERIFIED",
   );
-  const performanceTotals:SocialPerformanceResponse["totals"]=performance.data?.totals??{};
+  const performanceTotals:SocialPerformanceResponse["totals"]=performance.isSuccess ? performance.data.totals??{} : {};
   const canManage =
     context.data?.mode === "manage" && hasPermission("social.manage");
   const canApprove = hasPermission("social.approve");
@@ -1050,7 +1051,7 @@ export default function SocialOperations() {
             <CardContent className="flex items-center justify-between p-4">
               <div>
                 <p className="text-xs text-muted-foreground">{label}</p>
-                <p className="mt-1 text-2xl font-semibold">{value}</p>
+                <p className="mt-1 text-2xl font-semibold">{overview.isSuccess ? value : "—"}</p>
               </div>
               <div className="rounded-xl bg-primary/10 p-2.5 text-primary">
                 <Icon className="size-5" />
@@ -1227,7 +1228,8 @@ export default function SocialOperations() {
               </div>
             </CardHeader>
             <CardContent>
-              {briefs.length === 0 ? (
+              {overview.isError ? <div role="alert">{translateUi(uiLanguage,"Could not load this list.","Liste yüklenemedi.")} <Button variant="link" onClick={()=>void overview.refetch()}>{translateUi(uiLanguage,"Retry","Tekrar dene")}</Button></div>
+              : overview.isPending ? <p role="status">…</p> : briefs.length === 0 ? (
                 <p className="py-10 text-center text-sm text-muted-foreground">
                   {tr ? translateUi(uiLanguage, "Henüz brief yok.") : translateUi(uiLanguage, "No briefs yet.")}
                 </p>
@@ -1302,7 +1304,7 @@ export default function SocialOperations() {
                               size="sm"
                               variant="outline"
                               disabled={!canManage || submitBrief.isPending||mediaUploading||revise.isPending||(["VIDEO","REEL"].includes(brief.content_kind)&&!brief.media_refs.length)}
-                              onClick={() => submitBrief.mutate(brief.id)}
+                              onClick={() => submitBrief.mutate(brief)}
                             >
                               {tr ? translateUi(uiLanguage, "Onaya gönder") : translateUi(uiLanguage, "Submit")}
                             </Button>
@@ -1316,7 +1318,7 @@ export default function SocialOperations() {
                                   variant="outline"
                                   disabled={reviewBrief.isPending}
                                   onClick={async()=>{const reason=await requestText(translateUi(uiLanguage, "Revision notes", "Revizyon notu"));
-                                    if(reason?.trim())reviewBrief.mutate({id:brief.id,decision:"REJECT",reason:reason.trim()})}}
+                                    if(reason?.trim())reviewBrief.mutate({id:brief.id,expectedVersion:brief.version,decision:"REJECT",reason:reason.trim()})}}
                                 >
                                   {tr ? translateUi(uiLanguage, "Reddet") : translateUi(uiLanguage, "Reject")}
                                 </Button>
@@ -1325,7 +1327,7 @@ export default function SocialOperations() {
                                   disabled={reviewBrief.isPending}
                                   onClick={() =>
                                     reviewBrief.mutate({
-                                      id: brief.id,
+                                      id: brief.id, expectedVersion:brief.version,
                                       decision: "APPROVE",
                                     })
                                   }
@@ -1379,7 +1381,8 @@ export default function SocialOperations() {
                     : translateUi(uiLanguage, "External AI generation is safety-gated ({value0}). Requests and approvals remain available without external spend.", undefined, { value0: String(creatives.data?.creativeGate.reason ?? context.data?.creativeGate?.reason ?? "SOCIAL_CREATIVE_WORKER_DISABLED") })}
                 </div>
               )}
-              {(creatives.data?.data ?? []).length === 0 ? (
+              {creatives.isError ? <div role="alert">{translateUi(uiLanguage,"Could not load this list.","Liste yüklenemedi.")} <Button variant="link" onClick={()=>void creatives.refetch()}>{translateUi(uiLanguage,"Retry","Tekrar dene")}</Button></div>
+              : creatives.isPending ? <p role="status">…</p> : (creatives.data?.data ?? []).length === 0 ? (
                 <div className="py-12 text-center">
                   <WandSparkles className="mx-auto size-8 text-muted-foreground" />
                   <p className="mt-3 text-sm text-muted-foreground">
@@ -1443,7 +1446,15 @@ export default function SocialOperations() {
                           <span>{translateUi(uiLanguage, "Source", "Kaynak")} v{creative.source_version??"—"} → v{creative.current_version}</span>
                           {canManage&&briefs.some(b=>b.id===creative.brief_id&&b.created_by_legacy_user_id===user?.id&&["DRAFT","REJECTED"].includes(b.status))&&
                             <Button size="sm" variant="outline" disabled={revise.isPending}
-                              onClick={()=>revise.mutate({id:creative.brief_id,expectedVersion:creative.current_version,alternativeId:creative.id})}>
+                              onClick={async()=>{
+                                const older = creative.source_version !== creative.current_version;
+                                if (older && !await confirmAction(translateUi(uiLanguage,
+                                  "This alternative uses an older or unknown draft. Replace the current text or media in a new version?",
+                                  "Bu alternatif eski veya sürümü bilinmeyen bir taslağa ait. Mevcut metin ya da medya yeni bir sürümde değiştirilsin mi?"
+                                ))) return;
+                                revise.mutate({id:creative.brief_id,expectedVersion:creative.current_version,
+                                  alternativeId:creative.id,confirmOlderSource:older ? true : undefined});
+                              }}>
                               {creative.output_kind==="CAPTION"?(translateUi(uiLanguage, "Use this caption", "Bu metni seç")):(translateUi(uiLanguage, "Replace media with this version", "Medyayı bu sürümle değiştir"))}</Button>}
                         </div>}
                         {creative.last_error_code && (
@@ -1523,7 +1534,8 @@ export default function SocialOperations() {
               </div>
             </CardHeader>
             <CardContent>
-              {(accounts.data?.data ?? []).length === 0 ? (
+              {accounts.isError ? <div role="alert">{translateUi(uiLanguage,"Could not load this list.","Liste yüklenemedi.")} <Button variant="link" onClick={()=>void accounts.refetch()}>{translateUi(uiLanguage,"Retry","Tekrar dene")}</Button></div>
+              : accounts.isPending ? <p role="status">…</p> : (accounts.data?.data ?? []).length === 0 ? (
                 <p className="py-10 text-center text-sm text-muted-foreground">
                   {tr
                     ? translateUi(uiLanguage, "Kayıtlı sosyal hesap yok.")
@@ -1641,14 +1653,15 @@ export default function SocialOperations() {
               </div>
             </CardHeader>
             <CardContent>
-              {verifiedAccounts.length === 0 && (
+              {accounts.isSuccess && verifiedAccounts.length === 0 && (
                 <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
                   {tr
                     ? translateUi(uiLanguage, "Yayın oluşturmak için en az bir hesabın bağlantı testiyle VERIFIED olması gerekir.")
                     : translateUi(uiLanguage, "At least one account must be VERIFIED by a connection test before creating a publication.")}
                 </div>
               )}
-              {(publications.data?.data ?? []).length === 0 ? (
+              {publications.isError ? <div role="alert">{translateUi(uiLanguage,"Could not load this list.","Liste yüklenemedi.")} <Button variant="link" onClick={()=>void publications.refetch()}>{translateUi(uiLanguage,"Retry","Tekrar dene")}</Button></div>
+              : publications.isPending ? <p role="status">…</p> : (publications.data?.data ?? []).length === 0 ? (
                 <p className="py-10 text-center text-sm text-muted-foreground">
                   {tr
                     ? translateUi(uiLanguage, "Henüz yayın niyeti yok.")
@@ -1681,6 +1694,7 @@ export default function SocialOperations() {
                           <p className="text-xs">{publication.channel} · {new Date(publication.scheduled_for).toLocaleString(uiLanguage,{timeZone:publication.time_zone})} {publication.time_zone}</p>
                         {publication.tracking_key&&<code className="break-all text-xs">utm_content={publication.tracking_key}</code>}
                         {canManage&&publication.created_by_legacy_user_id===user?.id&&publication.attempt_count===0&&["DRAFT","PENDING_APPROVAL","APPROVED","QUEUED"].includes(publication.status)&&<Button variant="link" size="sm" onClick={()=>startPlan(publication)}>{translateUi(uiLanguage, "Reschedule", "Yeniden planla")}</Button>}
+                        {publication.delivery_blocked && <p className="text-amber-700">{translateUi(uiLanguage, "On hold until prior non-delivery is confirmed.", "Önceki yayının teslim edilmediği doğrulanana kadar beklemede.")}</p>}
                         {publication.reconciliation?<p className="font-semibold">{translateUi(uiLanguage, "Manual evidence", "Manuel kontrol")} · {publication.reconciliation.outcome}</p>:
                           publication.status==="DEAD_LETTER"&&/^(RECONCILE|WORKER_LEASE_EXPIRED)/.test(publication.last_error_code??"")&&
                           <div className="my-3 rounded-lg border border-amber-300 p-2 text-sm">
@@ -1780,6 +1794,12 @@ export default function SocialOperations() {
         <TabsContent value="performance">{periodFields}
           {performance.isError&&<p role="alert">{translateUi(uiLanguage, "Report unavailable. Check the date range.", "Rapor alınamadı. Tarihleri kontrol edin.")}</p>}
           <p className="mb-3 text-sm">{translateUi(uiLanguage, "Latest readings by period end for posts published in this range. Reach is summed across posts.", "Dönemde yayımlanan içeriklerin dönem sonundaki son ölçümü. Erişim, yayınların toplamıdır.")} · {performanceTotals.observed??"—"}/{performanceTotals.total??"—"}</p>
+          {performanceTotals.oldest_observation && performanceTotals.newest_observation &&
+            <p className="mb-3 text-xs text-muted-foreground">
+              {translateUi(uiLanguage,"Measurement times","Ölçüm zamanları")} · UTC ·{" "}
+              {[...new Set([performanceTotals.oldest_observation, performanceTotals.newest_observation])]
+                .map(value=>new Date(value).toLocaleString(uiLanguage,{timeZone:"UTC"})).join(" – ")}
+            </p>}
           <Pager tr={tr} page={perfPage} set={perfSet} more={performance.data?.more}/>
           <Card>
             <CardHeader>

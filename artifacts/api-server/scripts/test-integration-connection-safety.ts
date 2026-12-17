@@ -170,3 +170,192 @@ test("provider errors cannot report success or disclose upstream payloads", asyn
     assert.equal(providerCalls, 1);
   } finally { denyProvider = false; }
 });
+
+test("HeyGen validates only public avatar read access on an explicit admin test", async () => {
+  const requests: Array<{url:string; init?:RequestInit}> = [];
+  const stub = mock.method(globalThis, "fetch", async (url: string | URL | Request, init?: RequestInit) => {
+    requests.push({url:String(url),init});
+    return Response.json({data:[{id:"fixture-avatar"}],has_more:true});
+  });
+  try {
+    const denied = await invoke("heygen", "/integrations/:key/test", null);
+    assert.equal(denied.status,401);
+    assert.equal(requests.length,0);
+    const {body} = await invoke("heygen");
+    assert.equal(body.status,"verified");
+    assert.equal(body.verified,true);
+    assert.equal(body.success,true);
+    assert.equal(body.simulated,false);
+    assert.equal(requests.length,1);
+    const {url,init} = requests[0];
+    assert.equal(url,"https://api.heygen.com/v3/avatars?ownership=public&limit=1");
+    assert.equal(init?.method,"GET");
+    assert.equal(init?.redirect,"error");
+    assert.ok(init?.signal);
+    assert.equal(init?.body,undefined);
+    assert.ok(new Headers(init?.headers).get("X-Api-Key") === config.apiKey);
+    assert.ok(!JSON.stringify(body).includes("fixture-avatar"));
+    assert.ok(!JSON.stringify(body).includes(config.apiKey));
+  } finally { stub.mock.restore(); }
+});
+
+for (const [status,expected] of [
+  [401,/invalid or expired/i], [403,/Avatars Read/], [429,/rate limit/i],
+  [503,/unavailable/i], [200,/unexpected/i], [0,/network/i],
+] as const) {
+  test("HeyGen rejects " + (status || "network failure") + " without exposing provider details",async()=>{
+    let count=0;
+    const stub=mock.method(globalThis,"fetch",async()=>{
+      count++;
+      if (!status) throw new Error("private-provider-detail");
+      return Response.json({error:{message:"private-provider-detail"}},{status});
+    });
+    try {
+      const {body}=await invoke("heygen");
+      assert.equal(count,1);
+      assert.equal(body.status,"failed");
+      assert.equal(body.success,false);
+      assert.equal(body.verified,false);
+      assert.match(body.message,expected);
+      if (status===403) assert.doesNotMatch(body.message,/invalid|expired/i);
+      assert.ok(!JSON.stringify(body).includes("private-provider-detail"));
+      assert.ok(!JSON.stringify(body).includes(config.apiKey));
+    } finally { stub.mock.restore(); }
+  });
+}
+
+test("HeyGen missing key makes no provider request",async()=>{
+  const original=config.apiKey;
+  try {
+    config.apiKey="";
+    const {body}=await invoke("heygen");
+    assert.equal(body.status,"failed");
+    assert.match(body.message,/not configured/i);
+    assert.equal(providerCalls,0);
+  } finally {config.apiKey=original;}
+});
+
+test("HeyGen rejects oversized or non-JSON replies and accepts an empty list", async () => {
+  const responses = [
+    Response.json({data:[],has_more:false,padding:"x".repeat(65536)}),
+    new Response("<html>Unavailable</html>",{headers:{"Content-Type":"text/html"}}),
+    new Response("{",{headers:{"Content-Type":"application/json"}}),
+    Response.json({data:[],has_more:false}),
+  ];
+  const stub = mock.method(globalThis,"fetch",async()=>responses.shift()!);
+  try {
+    for (const verified of [false,false,false,true])
+      assert.equal((await invoke("heygen")).body.verified,verified);
+    assert.equal(responses.length,0);
+  } finally { stub.mock.restore(); }
+});
+
+test("Meta Ads requires administrator access and honors disabled outbound checks", async () => {
+  assert.equal((await invoke("meta_ads", "/integrations/:key/test", null)).status, 401);
+  assert.equal((await invoke("meta_ads", "/integrations/:key/test", {id: 9, role:"student", isActive:true})).status, 403);
+  assert.equal(dbReads, 0);
+  assert.equal((await invoke("META_ADS")).body.status, "simulated");
+  assert.equal(configReads + providerCalls, 0);
+});
+
+const fixtureId = "90071992547409931234";
+const account = {id: "act_" + fixtureId, account_id: fixtureId};
+const graphError = (code: number) => ({error: {code, message:"fixture-private-detail"}});
+const cases: [string, number, unknown, RegExp][] = [
+  ["exact account", 200, account, /read access verified/i],
+  ["wrong token", 400, graphError(190), /token/i],
+  ["permission denied", 400, graphError(10), /permission/i],
+  ["account access denied", 403, graphError(200), /permission/i],
+  ["inaccessible or invalid account", 400, graphError(100), /account ID or access/i],
+  ["rate limit", 429, null, /rate limit/i],
+  ["Graph throttle", 400, graphError(80004), /rate limit/i],
+  ["network failure", 0, null, /network/i],
+  ["malformed JSON", 200, "{", /unexpected/i],
+  ["unrelated response", 200, {success:true}, /unexpected/i],
+  ["wrong account", 200, {...account,id:"act_42"}, /mismatch/i],
+  ["wrong numeric ID", 200, {...account,account_id:"42"}, /mismatch/i],
+  ["error in 200", 200, {...account,...graphError(10)}, /permission/i],
+  ["oversized", 200, {...account,padding:"x".repeat(65536)}, /unexpected/i],
+  ["upstream unavailable", 503, null, /unavailable/i],
+];
+for (const [name, status, payload, expected] of cases) {
+  test("Meta Ads read-only test: " + name, async () => {
+    const calls: Array<{url:string; init?:RequestInit}> = [];
+    const stub = mock.method(globalThis, "fetch", async (url: string | URL | Request, init?: RequestInit) => {
+      calls.push({url:String(url),init});
+      if (!status) throw new Error("fixture-private-detail");
+      if (typeof payload === "string") return new Response(payload,{headers:{"Content-Type":"application/json"}});
+      return Response.json(payload,{status});
+    });
+    try {
+      process.env.ALLOW_LIVE_INTEGRATIONS = "true"; // Mock transport only, sockets forbidden.
+      for (const adAccountId of [fixtureId, account.id]) {
+        Object.assign(config,{adAccountId});
+        const {body}=await invoke("meta_ads");
+        const ok=payload===account;
+        assert.equal(body.status,ok?"verified":"failed");
+        assert.equal(body.success,ok);
+        assert.equal(body.verified,ok);
+        assert.equal(body.simulated,false);
+        assert.match(body.message,expected);
+        assert.doesNotMatch(JSON.stringify(body),/fixture-private-detail|synthetic-only|90071992547409931234/i);
+      }
+      assert.equal(calls.length,2);
+      for (const {url,init} of calls) {
+        assert.equal(url,"https://graph.facebook.com/v27.0/"+account.id+"?fields=id,account_id");
+        assert.equal(init?.method,"GET");
+        assert.equal(init?.redirect,"error");
+        assert.ok(init?.signal);
+        assert.equal(init?.body,undefined);
+        assert.ok(new Headers(init?.headers).get("Authorization")==="Bearer "+config.accessToken);
+      }
+    } finally {
+      Reflect.deleteProperty(config,"adAccountId");
+      stub.mock.restore();
+      process.env.ALLOW_LIVE_INTEGRATIONS="false";
+    }
+  });
+}
+
+test("Meta Ads rejects missing token and invalid local IDs before fetch",async()=>{
+  const original=config.accessToken;
+  try {
+    process.env.ALLOW_LIVE_INTEGRATIONS="true";
+    for (const adAccountId of ["","act_","act_1/ads","1?fields=name","act_act_1","0","-1",42]) {
+      Object.assign(config,{adAccountId});
+      assert.equal((await invoke("meta_ads")).body.status,"failed");
+    }
+    config.accessToken="";
+    Object.assign(config,{adAccountId:fixtureId});
+    assert.match((await invoke("meta_ads")).body.message,/token/i);
+    assert.equal(providerCalls,0);
+  } finally {
+    Reflect.deleteProperty(config,"adAccountId");
+    config.accessToken=original;
+    process.env.ALLOW_LIVE_INTEGRATIONS="false";
+  }
+});
+
+test("Meta Ads times out without retrying or exposing the transport error",async (t)=>{
+  t.mock.timers.enable({apis:["setTimeout"]});
+  let calls=0;
+  const stub=mock.method(globalThis,"fetch",async (_url: string | URL | Request,init?:RequestInit)=>{
+    calls++;
+    t.mock.timers.tick(10001);
+    if (init?.signal?.aborted) throw new Error("private transport failure");
+    return Response.json(account);
+  });
+  try {
+    Object.assign(config,{adAccountId:fixtureId});
+    process.env.ALLOW_LIVE_INTEGRATIONS="true";
+    const {body}=await invoke("meta_ads");
+    assert.equal(body.status,"failed");
+    assert.equal(calls,1);
+    assert.match(body.message,/timed out/i);
+    assert.doesNotMatch(body.message,/private transport/);
+  } finally {
+    Reflect.deleteProperty(config,"adAccountId");
+    stub.mock.restore();
+    process.env.ALLOW_LIVE_INTEGRATIONS="false";
+  }
+});

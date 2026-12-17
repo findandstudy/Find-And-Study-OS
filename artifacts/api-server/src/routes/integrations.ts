@@ -309,7 +309,7 @@ router.post("/integrations/:key/test", requireAuth, requireRole(...ADMIN_ROLES),
     ? cityWeatherOutboundEnabled()
     : integrationKey === "smtp" ? smtpConnectionTestAllowed() : isLiveIntegrationsEnabled();
   if (
-    (LIVE_GATED_KEYS.has(integrationKey) || integrationKey === "smtp" || integrationKey === "openweather")
+    (LIVE_GATED_KEYS.has(integrationKey) || integrationKey === "meta_ads" || integrationKey === "smtp" || integrationKey === "openweather")
     && !outboundCheckAllowed
   ) {
     res.json(simulatedIntegrationTestResult("Live credential check was skipped; simulated mode is not health evidence."));
@@ -324,6 +324,111 @@ router.post("/integrations/:key/test", requireAuth, requireRole(...ADMIN_ROLES),
       error: "integration_credential_reset_required",
       message: "This API instance cannot decrypt the saved credential. Enter the API key again and save the connection before testing it.",
     });
+    return;
+  }
+
+  // Explicit admin-only read, like the model lookups below. /users/me would
+  // require account:read. Never request private avatars or start a render.
+  if (integrationKey === "heygen") {
+    const fail = (message: string) => {
+      res.json({ success: false, verified: false, simulated: false, status: "failed", message });
+    };
+    const apiKey = typeof config.apiKey === "string" ? config.apiKey.trim() : "";
+    if (!apiKey) return fail("HeyGen API key is not configured.");
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10_000);
+    const unexpected = "Unexpected HeyGen response. Connection could not be verified.";
+    try {
+      const response = await fetch("https://api.heygen.com/v3/avatars?ownership=public&limit=1", {
+        method: "GET", redirect: "error", signal: controller.signal, cache: "no-store",
+        headers: { "X-Api-Key": apiKey, Accept: "application/json" },
+      });
+      if (response.status === 401) return fail("HeyGen rejected the API key. It may be invalid or expired.");
+      if (response.status === 403) return fail("HeyGen denied access. Check the Avatars Read permission.");
+      if (response.status === 429) return fail("HeyGen rate limit reached. Try again later.");
+      if (response.status >= 500) return fail("HeyGen is temporarily unavailable. Try again later.");
+      if (response.status !== 200 || !response.body ||
+          response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json")
+        return fail(unexpected);
+
+      const reader = response.body.getReader();
+      const chunks: Uint8Array[] = [];
+      let size = 0;
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        size += value.byteLength;
+        if (size > 64 * 1024) return fail(unexpected);
+        chunks.push(value);
+      }
+      const result = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+      if (!Array.isArray(result?.data) || typeof result.has_more !== "boolean" || result.error)
+        return fail(unexpected);
+      res.json({ success: true, verified: true, simulated: false, status: "verified",
+        message: "HeyGen avatar read access verified. Video generation was not tested." });
+    } catch (error) {
+      if (error instanceof SyntaxError) return fail(unexpected);
+      fail(controller.signal.aborted ? "HeyGen verification timed out." : "Network error during HeyGen verification.");
+    } finally {
+      clearTimeout(timer);
+      controller.abort();
+    }
+    return;
+  }
+
+  if (integrationKey === "meta_ads") {
+    const fail = (message: string) => {
+      res.json({ success: false, verified: false, simulated: false, status: "failed", message });
+    };
+    const token = typeof config.accessToken === "string" ? config.accessToken.trim() : "";
+    if (!token || /\s/.test(token)) return fail("Check the Meta access token.");
+    // Never round large IDs or accept a caller-controlled path, fields or host.
+    const id = typeof config.adAccountId === "string" ? config.adAccountId.trim().replace(/^act_/, "") : "";
+    if (!/^[1-9]\d{0,31}$/.test(id)) return fail("Enter a numeric Ad Account ID, optionally prefixed with act_.");
+
+    // Marketing API version is independent of the messaging integrations.
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10_000);
+    const unexpected = "Unexpected Meta response. Ad account access could not be verified.";
+    const limited = "Meta rate limit reached. Try again later.";
+    try {
+      const response = await fetch(`https://graph.facebook.com/v27.0/act_${id}?fields=id,account_id`, {
+        method: "GET", redirect: "error", cache: "no-store", signal: controller.signal,
+        headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+      });
+      if (response.status === 429) return fail(limited);
+      if (response.status >= 500) return fail("Meta is temporarily unavailable.");
+      if (!response.body || response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json")
+        return fail(unexpected);
+      const reader = response.body.getReader();
+      const chunks: Uint8Array[] = [];
+      let size = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        size += value.byteLength;
+        if (size > 32 * 1024) return fail(unexpected);
+        chunks.push(value);
+      }
+      const result = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+      const code = result?.error?.code;
+      if ([4, 17, 341, 80004].includes(code)) return fail(limited);
+      if (code === 190 || response.status === 401) return fail("Meta rejected the access token. Check its validity and expiry.");
+      if (code === 100) return fail("Check the Meta ad account ID or access to this account.");
+      if (code === 10 || (Number.isInteger(code) && code >= 200 && code <= 299) || response.status === 403)
+        return fail("Meta denied permission. Check ads_read and access to this ad account.");
+      if (response.status !== 200 || result?.error !== undefined ||
+          typeof result?.id !== "string" || typeof result.account_id !== "string") return fail(unexpected);
+      if (result.id !== "act_" + id || result.account_id !== id) return fail("Meta ad account ID mismatch.");
+      res.json({ success: true, verified: true, simulated: false, status: "verified",
+        message: "Meta ad account read access verified. Lead Ads, Conversions API and ad publishing were not tested." });
+    } catch (error) {
+      if (error instanceof SyntaxError) return fail(unexpected);
+      fail(controller.signal.aborted ? "Meta verification timed out." : "Network error during Meta verification.");
+    } finally {
+      clearTimeout(timer);
+      controller.abort();
+    }
     return;
   }
 

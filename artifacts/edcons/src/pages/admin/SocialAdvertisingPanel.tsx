@@ -230,8 +230,8 @@ export default function SocialAdvertisingPanel({
       toast({
         title: tr ? translateUi(uiLanguage, "Kampanya onaya gönderildi") : translateUi(uiLanguage, "Campaign sent for approval"),
         description: tr
-          ? translateUi(uiLanguage, "İlk çalıştırma kampanyayı PAUSED olarak oluşturur; harcama için ayrıca RESUME onayı gerekir.")
-          : translateUi(uiLanguage, "The first execution creates the campaign PAUSED; spending requires a separate RESUME approval."),
+          ? translateUi(uiLanguage, "Kampanya PAUSED olarak planlanır. Harcama için ayrıca RESUME onayı gerekir.")
+          : translateUi(uiLanguage, "Campaigns are planned as PAUSED. Spending requires separate RESUME approval."),
       });
     },
     onError: (error) =>
@@ -772,8 +772,8 @@ export default function SocialAdvertisingPanel({
             </div>
             <p className="sm:col-span-2 text-xs text-muted-foreground">
               {tr
-                ? translateUi(uiLanguage, "Para birimi reklam hesabından gelir: {value0}. CREATE işlemi harcama başlatmaz; kampanya sağlayıcıda PAUSED açılır.", undefined, { value0: String(selectedAccount?.currency_code ?? "—") })
-                : translateUi(uiLanguage, "Currency comes from the ad account: {value0}. CREATE never starts spending; the provider campaign is provisioned PAUSED.", undefined, { value0: String(selectedAccount?.currency_code ?? "—") })}
+                ? translateUi(uiLanguage, "Reklam hesabının para birimi {value0}. Plan PAUSED olarak kaydedilir. Sağlayıcıya gönderilmez.", undefined, { value0: String(selectedAccount?.currency_code ?? "—") })
+                : translateUi(uiLanguage, "The ad account uses {value0}. The plan is saved as PAUSED. Delivery to the provider is disabled.", undefined, { value0: String(selectedAccount?.currency_code ?? "—") })}
             </p>
           </div>
           <DialogFooter>

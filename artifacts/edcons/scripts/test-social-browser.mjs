@@ -5,8 +5,9 @@ const { chromium } = createRequire(
   new URL("../../api-server/package.json", import.meta.url),
 )("playwright-core");
 const root = resolve("dist/public"),
-  base = "https://staging.findandstudy.com";
+  base = "http://127.0.0.1:48891";
 const browser = await chromium.launch({
+  args: ["--disable-background-networking", "--disable-sync", "--host-resolver-rules=MAP * ~NOTFOUND"],
   executablePath:
     process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || "/usr/bin/chromium",
 });
@@ -18,6 +19,7 @@ try {
   ]) {
     const role = "super_admin",
       page = await browser.newPage({
+        offline: true,
         serviceWorkers: "block",
         timezoneId: "America/New_York",
       });
@@ -48,13 +50,15 @@ try {
     const publications = Array.from({ length: 101 }, (_, i) => ({
       id: crypto.randomUUID(),
       title: "Publication " + (i + 1),
+      program_name: "Test program " + (i + 1),
+      delivery_blocked: i === 100,
       account_name: "Account 0",
       channel: "facebook",
       time_zone: "UTC",
       scheduled_for: "2031-04-01T15:00:00Z",
       status: "DRAFT",
     }));
-    let ads = 0;
+    let ads = 0, creativeReads = 0, creativeUnavailable = true;
     await page.route("**/*", async (route) => {
       const url = new URL(route.request().url()),
         p = url.pathname;
@@ -96,13 +100,17 @@ try {
         calls.push(p);
         const offset = Number(url.searchParams.get("offset") ?? 0);
         json = { data: [] };
-        if (p.endsWith("/creative-requests"))
+        if (p.endsWith("/creative-requests")) {
+          creativeReads++;
+          if (creativeUnavailable)
+            return route.fulfill({status:503,json:{error:"TEST_UNAVAILABLE"}});
           json = { data: [], creativeGate: { enabled: false } };
+        }
         if (p.endsWith("/performance"))
           json = {
             data: [],
             providerConnectionGate: { enabled: false },
-            totals: {},
+            totals: { total: 2, observed: 1, oldest_observation: "2031-04-01T15:00:00Z", newest_observation: "2031-04-01T15:00:00Z" },
           };
         if (p.endsWith("/attribution"))
           json = {
@@ -200,10 +208,17 @@ try {
           await page.close();
           continue;
         }
+        const dates = page.getByRole("tabpanel").locator('input[type="date"]');
+        await page.getByRole("button",{name:"Week",exact:true}).click();
+        assert.equal(Date.parse(await dates.last().inputValue())-Date.parse(await dates.first().inputValue()),6*86400000);
+        await page.getByRole("button",{name:"Month",exact:true}).click();
+        assert.ok((await dates.first().inputValue()).endsWith("-01"));
         for (const n of [51, 101]) {
           await page.getByRole("button", { name: "Next", exact: true }).click();
           await page.getByText("Publication " + n, { exact: true }).waitFor();
         }
+        await page.getByText("Test program 101",{exact:true}).waitFor();
+        await page.getByText(/On hold until prior/).waitFor();
         await page.getByRole("button", { name: "Plan publication" }).click();
         const dialog = page.getByRole("dialog");
         await dialog.locator("select").first().selectOption(brief.id);
@@ -245,6 +260,16 @@ try {
             .getByRole("button", { name: "Submit", exact: true })
             .isDisabled(),
         );
+        await page.getByRole("tab", { name: "AI studio" }).click();
+        const alert=page.getByRole("tabpanel").getByRole("alert").filter({hasText:"Could not load this list."});
+        await alert.waitFor();
+        const readsBeforeRetry = creativeReads;
+        creativeUnavailable = false;
+        await alert.getByRole("button",{name:"Retry"}).click();
+        await alert.waitFor({state:"hidden"});
+        assert.ok(creativeReads > readsBeforeRetry);
+        await page.getByRole("tab",{name:"Performance",exact:true}).click();
+        await page.getByText(/Measurement times · UTC/).waitFor();
         await page.getByRole("tab", { name: "CRM attribution" }).click();
         await page
           .getByRole("tabpanel")

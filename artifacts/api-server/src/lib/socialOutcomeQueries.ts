@@ -46,18 +46,19 @@ export const socialDimensionSQL = `
 
 export const socialSnapshotTotals = `
  WITH latest AS (
-   SELECT DISTINCT ON (s.publication_intent_id) s.publication_intent_id,s.metrics
+   SELECT DISTINCT ON (s.publication_intent_id) s.publication_intent_id,s.metrics,s.observed_at
    FROM social_performance_snapshots s
    WHERE s.tenant_id=$1 AND s.organization_id=$2 AND s.observed_at<$4
    ORDER BY s.publication_intent_id,s.observed_at DESC,s.created_at DESC,s.id DESC
  ), numbers AS (
    SELECT (metrics->>'impressions')::numeric impressions,(metrics->>'reach')::numeric reach,
     (metrics->>'engagements')::numeric engagements,coalesce(metrics->>'linkClicks',metrics->>'clicks')::numeric clicks,
-    (metrics->>'conversions')::numeric conversions,(metrics->>'leads')::numeric leads,metrics
+    (metrics->>'conversions')::numeric conversions,(metrics->>'leads')::numeric leads,metrics,l.observed_at
    FROM social_publication_intents i LEFT JOIN latest l ON l.publication_intent_id=i.id
    WHERE i.tenant_id=$1 AND i.organization_id=$2 AND i.status='PUBLISHED' AND i.published_at >= $3 AND i.published_at < $4
  )
  SELECT count(*)::int total,count(metrics)::int observed,
+ min(observed_at) oldest_observation, max(observed_at) newest_observation,
  CASE WHEN count(impressions)=count(*) THEN sum(impressions)::text END impressions,
  CASE WHEN count(reach)=count(*) THEN sum(reach)::text END reach,
  CASE WHEN count(engagements)=count(*) THEN sum(engagements)::text END engagements,
