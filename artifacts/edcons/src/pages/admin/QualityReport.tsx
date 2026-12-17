@@ -2,7 +2,7 @@ import { AdminPageActions, AdminPageDescription, AdminPageHeader, AdminPageTitle
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 // Sohbet Kalite Raporu — ranking, team trend, dimension breakdown,
 // coaching queue, topic analysis, Excel export, settings (Faz 1).
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "wouter";
 import { customFetch } from "@workspace/api-client-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -84,7 +84,13 @@ export default function QualityReportPage() {
   const [running, setRunning] = useState(false);
   const [expanded, setExpanded] = useState<number | null>(null);
 
+  const readRevision = useRef(0);
+  const savedRevision = useRef(0);
+  const refresh = useRef<(() => Promise<void>) | null>(null);
+
   const load = useCallback(async () => {
+    const request = ++readRevision.current;
+    const savedAtStart = savedRevision.current;
     setLoading(true);
     try {
       const langQ = topicLang !== "all" ? `&language=${encodeURIComponent(topicLang)}` : "";
@@ -95,20 +101,29 @@ export default function QualityReportPage() {
         customFetch<{ topics: any[]; languages: string[] }>(`/api/quality/topics?days=${days}${langQ}`),
         customFetch<any>(`/api/quality/settings`),
       ]);
+      if (request !== readRevision.current) return;
       setStaff(sum?.staff || []);
       setTrend(tr?.trend || []);
       setCoaching(coach?.data || []);
       setTopics(top?.topics || []);
       setLanguages(top?.languages || []);
-      setSettings(cfg || null);
+      // A settings save may have completed while the other report queries were pending.
+      if (savedAtStart === savedRevision.current) setSettings(cfg || null);
     } catch {
-      toast({ title: t("quality.loadFailed"), variant: "destructive" });
+      if (request === readRevision.current) toast({ title: t("quality.loadFailed"), variant: "destructive" });
     } finally {
-      setLoading(false);
+      if (request === readRevision.current) setLoading(false);
     }
   }, [days, topicLang, toast, t]);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    refresh.current = load;
+    void load();
+    return () => {
+      refresh.current = null;
+      readRevision.current++;
+    };
+  }, [load]);
 
   async function patchSettings(patch: Record<string, unknown>) {
     try {
@@ -117,6 +132,7 @@ export default function QualityReportPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(patch),
       });
+      savedRevision.current++;
       setSettings(updated);
       toast({ title: t("quality.settingsSaved") });
     } catch {
@@ -133,7 +149,7 @@ export default function QualityReportPage() {
         body: JSON.stringify({}),
       });
       toast({ title: t("quality.batchDone", { scored: r?.scored ?? 0, scanned: r?.scanned ?? 0 }) });
-      void load();
+      void refresh.current?.();
     } catch {
       toast({ title: t("quality.batchFailed"), variant: "destructive" });
     } finally {

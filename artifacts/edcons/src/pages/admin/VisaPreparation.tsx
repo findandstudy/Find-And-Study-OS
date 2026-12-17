@@ -397,10 +397,13 @@ function VisaCatalog() {
     ]),
   );
   if (query.isPending) return <p role="status">{t("common.loading")}</p>;
+  const failure = query.error as { status?: number; data?: { error?: string } } | null;
   if (!current)
     return (
       <div role="alert">
-        {t("common.error")}{" "}
+        {failure?.status === 404 && failure.data?.error === "not_available"
+          ? t("visaWorkflow.unavailable")
+          : t("common.error")}{" "}
         <Button variant="outline" onClick={() => void query.refetch()}>
           {t("common.retry")}
         </Button>

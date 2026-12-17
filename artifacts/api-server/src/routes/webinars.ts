@@ -3,7 +3,7 @@ import { ZodError } from "zod";
 import { crmAction, requireAuth } from "../lib/auth";
 import { WriteAuthorityChanged } from "../lib/writeAuthority";
 import { WorkError } from "../lib/workPipelines";
-import { withViewer, options, listEvents, media, saveEvent, attendance, answer, type Context } from "../lib/webinars";
+import { withViewer, eventPipelines, options, listEvents, media, saveEvent, attendance, answer, type Context } from "../lib/webinars";
 
 const router=Router();
 function route(manage:boolean,fn:(ctx:Context,req:Request)=>Promise<unknown>){
@@ -22,6 +22,8 @@ function route(manage:boolean,fn:(ctx:Context,req:Request)=>Promise<unknown>){
     }
   };
 }
+router.get("/webinars/pipelines",crmAction("dashboard.view"),requireAuth,route(true,(x,r)=>
+  eventPipelines(x,typeof r.query.branchId==="string"?Number(r.query.branchId):NaN)));
 router.get("/webinars/options",crmAction("dashboard.view"),requireAuth,route(true,x=>options(x.c)));
 router.get("/webinars",crmAction("session.self"),requireAuth,route(false,x=>listEvents(x)));
 router.get("/webinars/:id",crmAction("session.self"),requireAuth,route(false,(x,r)=>listEvents(x,String(r.params.id))));

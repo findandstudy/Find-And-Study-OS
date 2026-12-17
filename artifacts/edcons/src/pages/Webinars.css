@@ -262,3 +262,56 @@
     aspect-ratio: 1.9;
   }
 }
+
+/* Keep announcement cards unchanged outside the management view. */
+.webinars.ev-admin {
+  container-type: inline-size;
+  font-size: 14px;
+  gap: 18px;
+  padding: clamp(12px, 2vw, 24px);
+}
+.ev-admin :is(section, article) {
+  border-radius: 14px;
+  box-shadow: 0 1px 3px hsl(var(--foreground) / .05);
+}
+.ev-admin h1 { font-size: 24px; }
+.ev-admin h2 { font-size: 19px; }
+.ev-admin h3 { font-size: 16px; }
+.ev-admin :is(button, a) { min-height: 36px; border-radius: 9px; }
+.ev-admin .primary { background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); }
+.ev-admin .ev-edit { max-width: 1160px; gap: 16px; }
+.ev-admin .ev-edit section { padding: 18px; gap: 14px; }
+.ev-admin .ev-edit h3 {
+  border-bottom: 1px solid hsl(var(--border));
+  padding-block-end: 12px;
+}
+.ev-admin .ev-edit :is(h3, label) svg { color: hsl(var(--primary)); }
+.ev-admin .ev-edit :is(input:not([type="checkbox"]), select, textarea) {
+  border-radius: 8px;
+  background: hsl(var(--card));
+  padding: 8px 10px;
+  max-width: 100%;
+}
+.ev-admin :focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
+.ev-admin .ev-board, .ev-admin .ev-board-link, .ev-admin .ev-state {
+  border-radius: 9px;
+  background: hsl(var(--primary) / .055);
+  border: 1px solid hsl(var(--primary) / .16);
+}
+.ev-admin .ev-board { display: grid; gap: 7px; padding: 12px; }
+.ev-admin .ev-board small { line-height: 1.55; }
+.ev-admin .ev-state { align-self: flex-start; padding: 3px 9px; font-size: 12px; font-weight: 600; }
+.ev-admin .ev-state[data-state="published"] { background: #dcfce7; color: #166534; border-color: #bbf7d0; }
+.ev-admin .ev-state[data-state="cancelled"] { background: #ffe4e6; color: #9f1239; border-color: #fecdd3; }
+.ev-admin .ev-edit footer { justify-content: flex-end; }
+.ev-admin .ev-edit footer [role="alert"] { flex: 1 1 260px; }
+@container (min-width: 900px) {
+  .ev-admin .ev-edit { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); }
+  .ev-edit > :is(header, footer, .ev-reminders) { grid-column: 1 / -1; }
+  .ev-admin .ev-basics { grid-row: span 2; }
+  .ev-admin .ev-reminders .ev-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@container (max-width: 520px) {
+  .ev-admin .ev-grid, .ev-admin .ev-social { grid-template-columns: minmax(0, 1fr); }
+  .ev-admin .ev-edit footer button { flex: 1 1 auto; }
+}

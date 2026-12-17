@@ -3,6 +3,9 @@ import { useState, useEffect, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { customFetch } from "@workspace/api-client-react";
 import {
+  Workflow,
+  Bell,
+  ImagePlus,
   ArrowLeft,
   ArrowRight,
   CalendarDays,
@@ -36,7 +39,9 @@ type Reply = {
   email: boolean;
   whatsapp: boolean;
 };
+type Pipeline = { id: string; name: string };
 type Draft = {
+  pipelineId?: string | null;
   id: string;
   revision: number;
   title: string;
@@ -56,6 +61,8 @@ type Draft = {
   media: (string | number | null)[];
 };
 type Item = Draft & {
+  pipeline?: Pipeline;
+  pipelineUnavailable?: boolean;
   channels: Channel[];
   slots: number[];
   yes: number;
@@ -105,6 +112,7 @@ function seed(s?: Item): Draft {
   return {
     id: s?.id ?? crypto.randomUUID(),
     revision: s?.revision ?? 0,
+    pipelineId: s?.pipelineUnavailable ? undefined : s?.pipeline?.id ?? null,
     branchId: s?.branchId ?? 0,
     responsible: s?.responsible ?? 0,
     title: s?.title ?? "",
@@ -167,6 +175,15 @@ function Editor({
     queryKey: ["eventOptions"],
     queryFn: () => get<Options>("/api/webinars/options"),
   });
+  const pipelines = useQuery({
+    queryKey: ["eventPipelines", d.branchId],
+    queryFn: () => get<Pipeline[]>("/api/webinars/pipelines?branchId=" + d.branchId),
+    enabled: !!d.branchId,
+    gcTime: 0,
+    retry: false,
+  });
+  const boards = pipelines.data ?? [];
+  const missing = d.pipelineId && !boards.some(b => b.id === d.pipelineId);
   const change = (patch: Partial<Draft>) =>
     set((prev) => ({ ...prev, ...patch }));
   function rule(i: number, patch: Partial<Rule>) {
@@ -233,8 +250,8 @@ function Editor({
           <X />
         </button>
       </header>
-      <section>
-        <h3>{t("Event details", "Etkinlik bilgileri")}</h3>
+      <section className="ev-basics">
+        <h3><Video />{t("Event details", "Etkinlik bilgileri")}</h3>
         <div className="ev-grid">
           <label>
             {t("Type", "Tür")}
@@ -286,7 +303,7 @@ function Editor({
               required
               value={d.branchId || ""}
               onChange={(e) =>
-                change({ branchId: +e.target.value, responsible: 0 })
+                change({ branchId: +e.target.value, responsible: 0, pipelineId: null })
               }
             >
               <option value="">—</option>
@@ -317,6 +334,32 @@ function Editor({
             </select>
           </label>
         </div>
+        <div className="ev-board">
+          <label>
+            <span><Workflow />{t("Primary Workspace · Pipelines", "Ana çalışma alanı · Pipelines")}</span>
+            <select
+              disabled={!d.branchId || pipelines.isLoading}
+              value={d.pipelineId === undefined ? "keep" : d.pipelineId ?? ""}
+              onChange={e => change({ pipelineId: e.target.value || null })}
+            >
+              {d.pipelineId === undefined && (
+                <option value="keep">{t("Keep unavailable link", "Erişilemeyen bağlantıyı koru")}</option>
+              )}
+              <option value="">{!d.branchId ? t("Choose a branch first", "Önce şube seçin")
+                : pipelines.isLoading ? t("Loading…", "Yükleniyor…")
+                : t("No linked pipeline", "Pipeline bağlama")}</option>
+              {missing && <option value={d.pipelineId!} disabled>{s?.pipeline?.name ?? t("Unavailable", "Erişilemiyor")}</option>}
+              {boards.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
+            </select>
+          </label>
+          {pipelines.isError ? (
+            <div role="alert">{t("Could not load pipelines.", "Pipeline listesi yüklenemedi.")}{" "}
+              <button type="button" onClick={() => void pipelines.refetch()}>{t("Try again", "Yeniden dene")}</button>
+            </div>
+          ) : pipelines.isSuccess && !boards.length && <small>{t("No available pipelines in this branch.", "Bu şubede seçilebilir Pipeline yok.")}</small>}
+          <small>{t("Optional. Manage embed routing in Connected Sources. RSVP responses stay in the event pipeline.",
+            "İsteğe bağlı. Embed yönlendirmesini Connected Sources üzerinden yönetin. Katılım yanıtları etkinliğin kendi Pipeline’ında kalır.")}</small>
+        </div>
         <h4>{t("Who can see it?", "Kimler görebilir?")}</h4>
         <div className="ev-row">
           {roles.map((role, i) => (
@@ -345,7 +388,7 @@ function Editor({
         </div>
       </section>
       <section>
-        <h3>{t("Time & place", "Tarih ve yer")}</h3>
+        <h3><CalendarDays />{t("Time & place", "Tarih ve yer")}</h3>
         <div className="ev-grid">
           <label>
             {t("Starts", "Başlangıç")}
@@ -416,7 +459,7 @@ function Editor({
         </div>
       </section>
       <section>
-        <h3>{t("Cover & social artwork", "Kapak ve paylaşım görselleri")}</h3>
+        <h3><ImagePlus />{t("Cover & social artwork", "Kapak ve paylaşım görselleri")}</h3>
         <div className="ev-grid">
           {d.media.map((value, i) => (
             <div key={i}>
@@ -474,8 +517,8 @@ function Editor({
           ))}
         </div>
       </section>
-      <section>
-        <h3>{t("Automatic reminders", "Otomatik hatırlatmalar")}</h3>
+      <section className="ev-reminders">
+        <h3><Bell />{t("Automatic reminders", "Otomatik hatırlatmalar")}</h3>
         <p>
           {t(
             "Only people who RSVP yes and opt in will receive reminders. Pick approved templates from Pipelines.",
@@ -579,10 +622,13 @@ function Editor({
           {t("Add reminder", "Hatırlatma ekle")}
         </button>
       </section>
-      {error && <p role="alert">{error}</p>}
-      <button className="primary" disabled={busy || !d.audiences.length}>
-        {t("Save event", "Etkinliği kaydet")}
-      </button>
+      <footer className="ev-row">
+        {error && <p role="alert">{error}</p>}
+        <button type="button" disabled={busy} onClick={close}>{t("Cancel", "Vazgeç")}</button>
+        <button className="primary" disabled={busy || !d.audiences.length}>
+          {busy ? t("Saving…", "Kaydediliyor…") : t("Save event", "Etkinliği kaydet")}
+        </button>
+      </footer>
     </form>
   );
 }
@@ -850,8 +896,14 @@ function Detail({
             <button className="primary" onClick={edit}>
               {t("Edit or reschedule", "Düzenle veya ertele")}
             </button>
+            {s.pipeline && (
+              <a className="ev-board-link" href={"/staff/pipelines?pipeline=" + s.pipeline.id}>
+                <Workflow /><span>{t("Linked pipeline", "Bağlı Pipeline")} · {s.pipeline.name}</span><ArrowRight />
+              </a>
+            )}
+            {s.pipelineUnavailable && <small>{t("Linked pipeline unavailable", "Bağlı Pipeline erişilemiyor")}</small>}
             <a href={"/staff/pipelines?pipeline=" + s.id}>
-              {t("Pipeline & bulk messages", "Pipeline ve toplu mesajlar")}
+              {t("RSVP pipeline & bulk messages", "Katılım Pipeline’ı ve toplu mesajlar")}
               <ArrowRight />
             </a>
             {s.status !== "draft" &&
@@ -965,7 +1017,7 @@ export default function Webinars() {
   );
   const previous = events.filter((x) => !upcoming.includes(x)).reverse();
   return (
-    <main className="webinars">
+    <main className={data?.admin ? "webinars ev-admin" : "webinars"}>
       {id && !editing && (
         <button onClick={() => show("")}>
           <ArrowLeft />
@@ -1051,6 +1103,9 @@ export default function Webinars() {
                       <article key={x.id}>
                         <Cover s={x} t={t} />
                         <div className="ev-body">
+                          {data.admin && <span className="ev-state" data-state={x.status}>
+                            {x.status === "published" ? t("Published", "Yayında") : x.status === "draft" ? t("Draft", "Taslak") : t("Cancelled", "İptal")}
+                          </span>}
                           <small>
                             {x.kind === "webinar"
                               ? t("Webinar", "Webinar")

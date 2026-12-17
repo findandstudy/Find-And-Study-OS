@@ -6,7 +6,7 @@ import sharp from "sharp";
 import { z } from "zod";
 import { currentCrmScope } from "./crmCeiling";
 import { lockInteractiveActor } from "./writeAuthority";
-import { event, isWorkAdmin, readWorkBoard, validateWorkMembers, workBoardBranch, workBoardInput,
+import { event, sameWorkBranch, isWorkAdmin, readWorkBoard, validateWorkMembers, workBoardBranch, workBoardInput,
   workCardInput, WorkError, workTx, WP_UUID, type WorkBoard, type WorkCard } from "./workPipelines";
 import { approvedCampaignEmailOptions } from "./workEmailCampaigns";
 import { CRM_UAT_WHATSAPP_ACCOUNT, CRM_UAT_WHATSAPP_TEMPLATE } from "./inbox/crmCampaignUat";
@@ -20,7 +20,7 @@ const reminder=z.object({channel:z.enum(["email","whatsapp"]),minutes:positive.m
   template:positive,sender:positive,revision:positive}).strict();
 export type Rule=z.infer<typeof reminder>;
 const schema=z.object({
-  id:WP_UUID,revision:z.number().int().nonnegative(),branchId:positive,responsible:positive,
+  id:WP_UUID,pipelineId:WP_UUID.nullable().optional(),revision:z.number().int().nonnegative(),branchId:positive,responsible:positive,
   title:z.string().trim().min(2).max(105),description:z.string().trim().min(1).max(5000),
   kind:z.enum(["webinar","event"]),mode:z.enum(["online","onsite","hybrid"]),
   venue:z.string().trim().max(300),meeting:z.string().trim().max(1500),
@@ -55,6 +55,26 @@ export async function withViewer<T>(req:Request,manage:boolean,fn:(ctx:Context)=
     return result;
   });
 }
+// A related workspace board never owns RSVP cards or changes Connected Sources.
+export async function eventPipelines({c,t,v}:Context, branchId:number, id?:string, lock=false) {
+  positive.parse(branchId);
+  if (!v.admin || !isWorkAdmin(v.actor) || !sameWorkBranch(v.actor,{branchId}) ||
+      (v.actor.role !== "super_admin" && !v.branches.includes(branchId))) {
+    throw new WorkError(403,"Event access denied");
+  }
+  const result=await c.query<{id:string;name:string}>(`
+    SELECT b.id,b.document->>'name' AS name
+    FROM local_work_pipelines.boards b
+    JOIN branches br ON br.id=$2 AND br.archived_at IS NULL
+    WHERE b.tenant_id=$1 AND b.document->'branchId'=to_jsonb($2::int)
+      AND ($3::uuid IS NULL OR b.id=$3)
+      AND b.document->>'archived' IS DISTINCT FROM 'true'
+      AND NOT EXISTS (SELECT 1 FROM local_work_pipelines.events e
+                      WHERE e.tenant_id=b.tenant_id AND e.id=b.id)
+    ORDER BY lower(b.document->>'name'),b.id`+(lock?" FOR SHARE OF b":""),[t,branchId,id??null]);
+  return result.rows;
+}
+
 export async function options(c:PoolClient) {
   const email=await approvedCampaignEmailOptions(c);
   const templates=(await c.query("SELECT id,name,language FROM message_templates WHERE channel IN ('whatsapp','all') AND is_active AND lower(approval_status)='approved' AND nullif(trim(external_template_name),'') IS NOT NULL AND external_template_name<>$1 ORDER BY name",[CRM_UAT_WHATSAPP_TEMPLATE])).rows;
@@ -112,13 +132,17 @@ export async function listEvents(ctx:Context,id?:string) {
       JOIN local_work_pipelines.cards k ON k.tenant_id=r.tenant_id AND k.board_id=r.event_id AND k.id=r.card_id
       WHERE r.tenant_id=$1 AND r.event_id=ANY($2::uuid[]) AND ($4::boolean OR r.user_id=$3) ORDER BY responded_at`,[t,ids,v.actor.id,v.admin])).rows;
   const jobs=v.admin&&id?(await c.query("SELECT state,channel,count(*)::int AS count FROM local_work_pipelines.event_reminders WHERE tenant_id=$1 AND event_id=$2 GROUP BY state,channel",[t,id])).rows:[];
+  const detail=id && v.admin ? rows[0]?.settings : undefined;
+  const pipeline=detail?.pipelineId ? (await eventPipelines(ctx,detail.branchId,detail.pipelineId))[0] : undefined;
   return {admin:v.admin,events:rows.map(({settings:s,revision})=>{
     const replies=responses.filter(x=>x.id===s.id);
     const yes=replies.filter(x=>x.answer).length;
     const display={id:s.id,title:s.title,description:s.description,kind:s.kind,mode:s.mode,venue:s.venue,meeting:s.status==="cancelled"?"":s.meeting,
       zone:s.zone,start:s.start,duration:s.duration,slots:s.slots,status:s.status,revision,
       channels:[...new Set(s.reminders.map(x=>x.channel))],mine:replies.find(x=>x.userId===v.actor.id)??null};
-    return v.admin?{...display,...s,yes,no:replies.length-yes,attended:replies.filter(x=>x.attended===true).length,
+    const {pipelineId,...managed}=s;
+    return v.admin?{...display,...managed,
+      ...(id ? {pipeline,pipelineUnavailable:!!pipelineId&&!pipeline} : {}),yes,no:replies.length-yes,attended:replies.filter(x=>x.attended===true).length,
       replies:id?replies:[],jobs}:display;
   })};
 }
@@ -127,12 +151,21 @@ function subject(s:Details){
 }
 export async function saveEvent(ctx:Context,body:unknown) {
   const {c,t,v}=ctx;
+  if(!v.admin || !isWorkAdmin(v.actor)) throw new WorkError(403,"Event access denied");
   const {revision,media:assets,...data}=validateEvent(body);
   const {id,branchId,responsible}=data;
   const old=revision?await one(ctx,id,true):null;
   if(old && (old.revision!==revision||old.settings.branchId!==branchId))throw new WorkError(409,"Reload the event before editing");
   const existing=old?(await readWorkBoard(c,t,id,v.actor,true)).document:undefined;
   await workBoardBranch(c,v.actor,branchId,existing);
+  if(v.actor.role!=="super_admin"&&!v.branches.includes(branchId))throw new WorkError(403,"Event access denied");
+  // Omission preserves legacy edits and inaccessible links. Only explicit null detaches.
+  if(data.pipelineId===undefined) data.pipelineId=old?.settings.pipelineId??null;
+  else if(data.pipelineId){
+    const [board]=await eventPipelines(ctx,branchId,data.pipelineId,true);
+    if(!board)throw new WorkError(409,"Pipeline unavailable");
+    data.pipelineId=board.id;
+  }
   await validateWorkMembers(c,[responsible],branchId);
   if(data.reminders.length && data.status!=="cancelled"){
     const allowed=await options(c);

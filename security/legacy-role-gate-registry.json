@@ -8,13 +8,13 @@
     "defaultEnforcement": "legacy_quarantine"
   },
   "totals": {
-    "routeRegistrations": 1145,
-    "requireAuth": 875,
+    "routeRegistrations": 1146,
+    "requireAuth": 876,
     "requireRole": 551,
     "requirePermission": 201,
     "requireScope": 0,
     "directRoleChecks": 69,
-    "authOnlyRouteCandidates": 151,
+    "authOnlyRouteCandidates": 152,
     "publicRouteCandidates": 373
   },
   "files": [
@@ -1490,18 +1490,18 @@
     },
     {
       "path": "artifacts/api-server/src/routes/webinars.ts",
-      "sha256": "8c9d23a124743f64a65f80f60c78091bb754520ab594abaaf3de500225bb6899",
-      "routeRegistrations": 7,
-      "requireAuth": 8,
+      "sha256": "4d5a36ebf779f652f1554a5932a1b5e086c0052e5e6ae1d95d113c3ddfe5a45d",
+      "routeRegistrations": 8,
+      "requireAuth": 9,
       "requireRole": 0,
       "requirePermission": 0,
       "requireScope": 0,
       "directRoleChecks": 0,
-      "authOnlyRouteCandidates": 7,
+      "authOnlyRouteCandidates": 8,
       "publicRouteCandidates": 0,
       "enforcement": "corridor_migrated",
       "owner": "Platform Engineering",
-      "note": "Verified non-delegated sessions and current scope under transaction lock. Branch admin manages a single branch. Only eligible viewers see published material and answer for their own identity. Staging namespace only."
+      "note": "Verified non-delegated sessions and current scope under transaction lock. Branch admin manages a single branch. Only eligible viewers see published material and answer for their own identity. Staging namespace only. Pipeline choices require manager access, current dashboard permission, active branch and tenant matching. Excludes archived and event boards. Only IDs and names are projected."
     }
   ]
 }

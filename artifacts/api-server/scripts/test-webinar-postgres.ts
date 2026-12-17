@@ -14,7 +14,7 @@ assert.equal(process.env.BACKGROUND_JOBS_ENABLED,"false");
 const tenant=randomUUID(),id=randomUUID();
 process.env.WORK_PIPELINES_ENABLED="true";
 process.env.WORK_PIPELINES_TENANT_ID=tenant;
-const branchId=(await pool.query("INSERT INTO branches(name) VALUES('Event QA') RETURNING id")).rows[0].id;
+const branchId=(await pool.query("INSERT INTO branches(name) VALUES($1) RETURNING id",["Event QA "+id])).rows[0].id;
 const user=(await pool.query("INSERT INTO users(email,role,email_verified,branch_id) VALUES($1,'admin',true,$2) RETURNING id",[id+"@example.invalid",branchId])).rows[0].id;
 const viewer=(admin:boolean,branch=branchId)=>({admin,branches:[branch],group:"staff" as const,actor:{role:admin?"admin":"staff",id:user,branchId:branch,email:id+"@example.invalid",firstName:"Synthetic"} as Context["v"]["actor"]});
 const use=<T>(v:Context["v"],fn:(ctx:Context)=>Promise<T>)=>workTx((c,t)=>fn({c,t,v}));
