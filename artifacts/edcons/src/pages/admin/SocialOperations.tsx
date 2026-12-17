@@ -56,6 +56,7 @@ import SocialAdvertisingPanel from "./SocialAdvertisingPanel";
 
 type SocialContext = {
   workerScopeReady?:boolean;
+  publisherConfigured?:boolean;
   enabled: boolean;
   mode: "off" | "read" | "manage";
   reason?: string | null;
@@ -128,6 +129,7 @@ type SocialOverview = {moreBriefs?:boolean;
 };
 
 type SocialAccount = {
+  integration_ready: boolean;
   id: string;
   provider: string;
   account_key: string;
@@ -367,6 +369,7 @@ export default function SocialOperations() {
   const [avatar,setAvatar]=useState({avatarId:"",voiceId:"",script:"",aspectRatio:"9:16"});
   const [briefOpen, setBriefOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
+  const [linkId,setLinkId] = useState<string>();
   const [publicationOpen, setPublicationOpen] = useState(false);
   const [creativeOpen, setCreativeOpen] = useState(false);
   const [briefMediaAssets, setBriefMediaAssets] = useState<SocialMediaAsset[]>(
@@ -614,6 +617,7 @@ export default function SocialOperations() {
         method: "POST",
         body: JSON.stringify({
           requestKey: requestKey("social-account-create"),
+          linkDisconnectedId: linkId,
           provider: accountForm.provider,
           accountKey: accountForm.accountKey,
           displayName: accountForm.displayName,
@@ -639,7 +643,9 @@ export default function SocialOperations() {
       });
       await invalidate();
       toast({
-        title: tr
+        title: !accountForm.integrationKey ? translateUi(uiLanguage,"Account saved without a connection","Hesap bağlantısız kaydedildi")
+          : linkId ? translateUi(uiLanguage,"Integration linked. Verify account access.","Entegrasyon seçildi. Hesap erişimini doğrulayın.")
+          : tr
           ? translateUi(uiLanguage, "Hesap kaydı eklendi; doğrulama bekliyor")
           : translateUi(uiLanguage, "Account registered; verification is pending"),
       });
@@ -654,18 +660,21 @@ export default function SocialOperations() {
 
   const verifyAccount = useMutation({
     mutationFn: (id: string) =>
-      customFetch(`/api/social/accounts/${id}/verify`, {
+      customFetch<{outcome:string;status:string;replay?:boolean}>(`/api/social/accounts/${id}/verify`, {
         method: "POST",
         body: JSON.stringify({
           requestKey: requestKey("social-account-verify"),
         }),
       }),
-    onSuccess: async () => {
+    onSuccess: async (result) => {
       await invalidate();
+      const verified = result.outcome === "VERIFIED" && result.status === "VERIFIED";
       toast({
-        title: tr
-          ? translateUi(uiLanguage, "Hesap bağlantı doğrulaması tamamlandı")
-          : translateUi(uiLanguage, "Account connection verification completed"),
+        variant: verified ? "default" : "destructive",
+        title: result.replay ? translateUi(uiLanguage,"Previous verification result. No new check ran.","Önceki kontrol sonucu gösteriliyor. Yeni kontrol yapılmadı.")
+          : verified ? translateUi(uiLanguage,"Account access verified","Hesap erişimi doğrulandı")
+          : result.outcome === "REAUTH_REQUIRED" ? translateUi(uiLanguage,"Check the account reference and reconnect.","Hesap referansını kontrol edip yeniden bağlayın.")
+          : translateUi(uiLanguage,"Verification inconclusive. Try again.","Doğrulama sonuçlanmadı. Tekrar deneyin."),
       });
     },
     onError: (error) =>
@@ -948,7 +957,7 @@ export default function SocialOperations() {
     overview.data?.publicationCounts ?? [],
   );
   const verifiedAccounts = (accounts.data?.data ?? []).filter(
-    (account) => account.status === "VERIFIED",
+    (account) => account.integration_ready && account.status === "VERIFIED",
   );
   const performanceTotals:SocialPerformanceResponse["totals"]=performance.isSuccess ? performance.data.totals??{} : {};
   const canManage =
@@ -1525,7 +1534,11 @@ export default function SocialOperations() {
                 </div>
                 <Button
                   size="sm"
-                  onClick={() => setAccountOpen(true)}
+                  onClick={() => {
+                    setLinkId(undefined);
+                    setAccountForm({provider:"meta",accountKey:"",accountKind:"PROFILE",displayName:"",currencyCode:"",integrationKey:"",externalAccountRef:""});
+                    setAccountOpen(true);
+                  }}
                   disabled={!canManage}
                 >
                   <Plus className="mr-2 size-4" />
@@ -1559,9 +1572,15 @@ export default function SocialOperations() {
                           </p>
                         </div>
                         <Badge
-                          className={`border-0 ${statusTone(account.status)}`}
+                          className={`border-0 ${account.integration_ready && !account.last_verification_error_code ? statusTone(account.status) : "bg-amber-100 text-amber-950"}`}
                         >
-                          {account.status}
+                          {account.status === "DISABLED" ? translateUi(uiLanguage,"Disabled","Kapalı")
+                            : !account.integration_key ? translateUi(uiLanguage,"No integration linked","Entegrasyon seçilmedi")
+                            : !account.integration_ready ? translateUi(uiLanguage,"Integration unavailable","Entegrasyon kullanılamıyor")
+                            : account.status === "REAUTH_REQUIRED" ? translateUi(uiLanguage,"Reconnect","Yeniden bağlayın")
+                            : account.last_verification_error_code ? translateUi(uiLanguage,"Last check failed","Son kontrol başarısız")
+                            : account.status === "VERIFIED" ? translateUi(uiLanguage,"Verified","Doğrulandı")
+                            : translateUi(uiLanguage,"Not verified","Doğrulanmadı")}
                         </Badge>
                       </div>
                       <p className="mt-3 text-xs text-muted-foreground">
@@ -1577,6 +1596,14 @@ export default function SocialOperations() {
                           {account.last_verification_error_code}
                         </p>
                       )}
+                      {canManage && !account.integration_key && account.status==="DISCONNECTED" && (
+                        <Button className="mt-3" size="sm" variant="outline" onClick={()=>{
+                          setLinkId(account.id);
+                          setAccountForm({provider:account.provider,accountKey:account.account_key,accountKind:account.account_kind,
+                            displayName:account.display_name,currencyCode:account.currency_code??"",integrationKey:"",externalAccountRef:""});
+                          setAccountOpen(true);
+                        }}>{translateUi(uiLanguage,"Link integration","Entegrasyon bağla")}</Button>
+                      )}
                       {account.integration_key &&
                         account.status !== "DISABLED" && (
                           <Button
@@ -1586,8 +1613,9 @@ export default function SocialOperations() {
                             disabled={
                               !canManage ||
                               verifyAccount.isPending ||
-                              context.data?.workerScopeReady===false || context.data?.providerConnectionGate?.enabled !==
-                                true
+                              !account.integration_ready || !context.data?.workerScopeReady ||
+                              !context.data.publisherConfigured || !context.data.providerConnectionGate?.enabled ||
+                              !context.data.providerConnectionGate.allowedProviders.includes(account.provider)
                             }
                             onClick={() => verifyAccount.mutate(account.id)}
                           >
@@ -1603,6 +1631,11 @@ export default function SocialOperations() {
                   ))}
                 </div>
               )}
+              <p role="status" className="mt-4 text-sm text-muted-foreground">
+                {!context.data?.publisherConfigured
+                  ? translateUi(uiLanguage,"Publishing service configuration is incomplete.","Yayın servisi yapılandırması eksik.")
+                  : translateUi(uiLanguage,"Service configured. Verify each account separately before use.","Servis yapılandırıldı. Her hesabı ayrıca doğrulayın.")}
+              </p>
               {context.data?.providerConnectionGate?.enabled !== true && (
                 <p className="mt-4 text-xs text-amber-700 dark:text-amber-300">
                   {tr
@@ -2757,7 +2790,7 @@ export default function SocialOperations() {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>
-              {tr ? translateUi(uiLanguage, "Sosyal hesap kaydı") : translateUi(uiLanguage, "Register social account")}
+              {linkId ? translateUi(uiLanguage,"Link integration","Entegrasyon bağla") : tr ? translateUi(uiLanguage, "Sosyal hesap kaydı") : translateUi(uiLanguage, "Register social account")}
             </DialogTitle>
           </DialogHeader>
           <div className="space-y-4 py-2">
@@ -2765,7 +2798,7 @@ export default function SocialOperations() {
               <Label>{translateUi(uiLanguage, "Provider")}</Label>
               <Input
                 className="mt-1"
-                value={accountForm.provider}
+                disabled={Boolean(linkId)} value={accountForm.provider}
                 onChange={(event) =>
                   setAccountForm({
                     ...accountForm,
@@ -2779,7 +2812,7 @@ export default function SocialOperations() {
               <Input
                 className="mt-1"
                 placeholder={translateUi(uiLanguage, "instagram:main")}
-                value={accountForm.accountKey}
+                disabled={Boolean(linkId)} value={accountForm.accountKey}
                 onChange={(event) =>
                   setAccountForm({
                     ...accountForm,
@@ -2792,7 +2825,7 @@ export default function SocialOperations() {
               <Label>{tr ? translateUi(uiLanguage, "Görünen ad") : translateUi(uiLanguage, "Display name")}</Label>
               <Input
                 className="mt-1"
-                value={accountForm.displayName}
+                disabled={Boolean(linkId)} value={accountForm.displayName}
                 onChange={(event) =>
                   setAccountForm({
                     ...accountForm,
@@ -2805,7 +2838,7 @@ export default function SocialOperations() {
               <Label>{tr ? translateUi(uiLanguage, "Hesap türü") : translateUi(uiLanguage, "Account type")}</Label>
               <select
                 className="mt-1 h-9 w-full rounded-md border bg-background px-3 text-sm"
-                value={accountForm.accountKind}
+                disabled={Boolean(linkId)} value={accountForm.accountKind}
                 onChange={(event) =>
                   setAccountForm({
                     ...accountForm,
@@ -2830,7 +2863,7 @@ export default function SocialOperations() {
                   className="mt-1 uppercase"
                   maxLength={3}
                   placeholder="USD"
-                  value={accountForm.currencyCode}
+                  disabled={Boolean(linkId)} value={accountForm.currencyCode}
                   onChange={(event) =>
                     setAccountForm({
                       ...accountForm,
@@ -2856,7 +2889,7 @@ export default function SocialOperations() {
                   })
                 }
               >
-                <option value="">—</option>
+                <option value="">{translateUi(uiLanguage,"No connection","Bağlantı yok")}</option>
                 {(accountIntegrations.data?.data ?? [])
                   .filter(
                     (item) =>
@@ -2871,6 +2904,8 @@ export default function SocialOperations() {
                     </option>
                   ))}
               </select>
+              {accountIntegrations.isError ? <Button type="button" variant="link" onClick={()=>void accountIntegrations.refetch()}>{translateUi(uiLanguage,"Retry loading integrations","Entegrasyonları tekrar yükle")}</Button>
+                : accountIntegrations.isPending ? "…" : !accountIntegrations.data.data.length && <p>{translateUi(uiLanguage,"Enable a social connection in Integrations first.","Önce Entegrasyonlar bölümünde bir sosyal bağlantı açın.")}</p>}
             </div>
             <div>
               <Label>
@@ -2899,7 +2934,7 @@ export default function SocialOperations() {
             </Button>
             <Button
               disabled={
-                createAccount.isPending ||
+                createAccount.isPending || !canManage || (Boolean(linkId) && !accountForm.integrationKey) ||
                 !accountForm.provider ||
                 !accountForm.accountKey ||
                 !accountForm.displayName ||
@@ -2911,7 +2946,7 @@ export default function SocialOperations() {
               {createAccount.isPending && (
                 <Loader2 className="mr-2 size-4 animate-spin" />
               )}
-              {tr ? translateUi(uiLanguage, "Kaydet") : translateUi(uiLanguage, "Register")}
+              {linkId ? translateUi(uiLanguage,"Link integration","Entegrasyon bağla") : tr ? translateUi(uiLanguage, "Kaydet") : translateUi(uiLanguage, "Register")}
             </Button>
           </DialogFooter>
         </DialogContent>

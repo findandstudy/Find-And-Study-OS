@@ -1,5 +1,6 @@
 import {dispatchFailure,deliveryChannel,validateSocialZone} from "./socialDispatch";
 import crypto from "node:crypto";
+import { accountIntegrationSQL } from "./socialAccountIntegration";
 import type { PoolClient } from "pg";
 import {
   nextSocialId,
@@ -111,6 +112,7 @@ const publicationScope = `
     AND brief.status='APPROVED' AND brief.reviewed_at IS NOT NULL
     AND brief.reviewed_by_legacy_user_id <> brief.created_by_legacy_user_id
     AND account.status='VERIFIED' AND account.account_kind <> 'AD_ACCOUNT'
+    AND ${accountIntegrationSQL("account")}
     AND (intent.target_hash IS NULL OR intent.target_hash=account.external_account_ref_hash)
     AND (intent.brief_version IS NULL OR intent.brief_version=brief.version) AND account.verification_receipt_hash IS NOT NULL
     AND account.external_account_ref_hash IS NOT NULL AND length(trim(account.integration_key)) > 0

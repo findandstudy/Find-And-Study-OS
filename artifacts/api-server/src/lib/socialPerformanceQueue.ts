@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { accountIntegrationSQL } from "./socialAccountIntegration";
 import type { PoolClient } from "pg";
 import {
   nextSocialId,
@@ -162,6 +163,7 @@ export async function claimSocialPerformance(
      WHERE state.tenant_id=$1 AND state.organization_id=$2
        AND state.status IN ('PENDING','ACTIVE') AND state.next_sync_at<=now()
        AND intent.status='PUBLISHED' AND account.status='VERIFIED'
+       AND account.organization_id=intent.organization_id AND ${accountIntegrationSQL("account")}
        AND intent.published_at>=now()-make_interval(days=>$3)
        AND NOT EXISTS (
          SELECT 1
@@ -222,7 +224,8 @@ export async function claimSocialPerformance(
        ON intent.tenant_id=changed.tenant_id AND intent.id=changed.publication_intent_id
      JOIN social_accounts account
        ON account.tenant_id=intent.tenant_id AND account.id=intent.account_id
-     WHERE intent.status='PUBLISHED' AND account.status='VERIFIED'`,
+     WHERE intent.status='PUBLISHED' AND account.status='VERIFIED'
+       AND account.organization_id=intent.organization_id AND ${accountIntegrationSQL("account")}`,
     [
       context.tenantId,
       context.organizationId,

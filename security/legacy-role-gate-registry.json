@@ -1160,7 +1160,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/socialOperations.ts",
-      "sha256": "fd45aa71277a9ea11a83f5ef0f476551167297e4253e8de544a758c3653a7e67",
+      "sha256": "6ec2ae72b10e559fdb332306f8db5aa47700029cbc72b3cc4be0a5025ab9a361",
       "routeRegistrations": 29,
       "requireAuth": 30,
       "requireRole": 0,
@@ -1171,7 +1171,7 @@
       "publicRouteCandidates": 0,
       "enforcement": "corridor_migrated",
       "owner": "Growth & Social",
-      "note": "Staging CRM. Social actions require the relevant package and workflow approval. The preview identity cannot publish. See test-staging-route-policy and STAGING_CRM_ENFORCEMENT.md. Scoped brief locks bind submission and approval to the expected version. Reusing older creative output requires an explicit selection."
+      "note": "Staging CRM. Social actions require the relevant package and workflow approval. The preview identity cannot publish. See test-staging-route-policy and STAGING_CRM_ENFORCEMENT.md. Scoped brief locks bind submission and approval to the expected version. Reusing older creative output requires an explicit selection. Only an unlinked, disconnected account can be linked within its scope. Verify rechecks worker scope, account revision, enabled integration and external identity before recording evidence."
     },
     {
       "path": "artifacts/api-server/src/routes/staffCards.ts",

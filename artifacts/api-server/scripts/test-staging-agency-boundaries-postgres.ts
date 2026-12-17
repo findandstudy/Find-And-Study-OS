@@ -333,7 +333,7 @@ test("staging access boundaries with disposable organisations and sessions", asy
   });
 
 
-  await t.test("social requests bind each permission to the current direct actor and roll back a late denial", async () => {
+  await t.test("social requests bind each permission to the current direct actor and roll back a late denial", async (t) => {
     const { withSocialRequest, requireSocialMaker } = await import("../src/lib/socialOperationsStore");
     const env=process.env;
     const config={SOCIAL_OPERATIONS_TENANT_ID:"0199a200-0000-7000-8000-000000000091",
@@ -371,6 +371,87 @@ test("staging access boundaries with disposable organisations and sessions", asy
         assert.equal((await lockInteractiveActor(c,req)).actor.id,root.id);
       });
       assert.equal(attempts,2);
+      await t.test("only the intended account can be verified through an enabled, scoped integration", async () => {
+        const savedEnv = process.env, originalFetch = globalThis.fetch;
+        const fixtureHost = "publisher.example.test";
+        let calls = 0, returnedId = "fixture-42", mode = "success";
+        const key = "fixture_bridge_" + randomUUID();
+        const enabled = (value: boolean) => pool.query("UPDATE integrations SET is_enabled=$2 WHERE key=$1",[key,value]);
+        await pool.query("INSERT INTO integrations(key,name,category,is_enabled,config) VALUES($1,'Test bridge','social',true,'{}')",[key]);
+        try {
+          const create = (integrationKey:string,provider="meta") => request(root,"/social/accounts","POST",{
+            provider,accountKind:"PAGE",accountKey:"page:"+randomUUID(),displayName:"Test page",
+            requestKey:randomUUID(),integrationKey,externalAccountRef:"fixture-42",
+          });
+          const draft={provider:"meta",accountKind:"PAGE",accountKey:"page:"+randomUUID(),displayName:"Offline account",externalAccountRef:"fixture-00"};
+          const add=await request(root,"/social/accounts","POST",{...draft,requestKey:randomUUID()});
+          assert.equal(add.data.status,"DISCONNECTED");
+          const link=(extra:Record<string,string>={})=>request(root,"/social/accounts","POST",{
+            ...draft,linkDisconnectedId:add.data.id,integrationKey:key,requestKey:randomUUID(),...extra
+          });
+          assert.equal((await link({externalAccountRef:"wrong"})).status,409);
+          assert.equal((await link({provider:"linkedin"})).status,409);
+          assert.equal((await link({integrationKey:"instagram",provider:"youtube"})).status,409);
+          const linked=await link();
+          assert.equal(linked.status,200);
+          assert.equal(linked.data.id,add.data.id);
+          assert.equal(linked.data.status,"CONNECTED_UNVERIFIED");
+          assert.equal((await link()).status,409);
+          const page = await create(key);
+          assert.equal(page.status,201);
+          assert.equal(page.data.status,"CONNECTED_UNVERIFIED");
+          const verify = (requestKey=randomUUID()) => request(root,"/social/accounts/"+page.data.id+"/verify","POST",{requestKey});
+          const list = async () => (await request(root,"/social/accounts")).data.data.find((r:any)=>r.id===page.data.id);
+          assert.equal((await list()).integration_ready,true);
+          assert.equal((await verify()).status,503);
+          await enabled(false);
+          assert.equal((await list()).integration_ready,false);
+          assert.equal((await verify()).status,409);
+          await enabled(true);
+          const localOrigin = origin;
+          globalThis.fetch = async (input,init) => {
+            const url = new URL(String(input));
+            if(url.origin===localOrigin) return originalFetch(input,init);
+            assert.equal(url.href,"https://"+fixtureHost+"/v1/accounts/verify");
+            assert.equal(JSON.parse(String(init?.body)).integrationKey,key);
+            calls++;
+            if(mode==="disable") await enabled(false);
+            if(mode==="timeout") throw new Error("synthetic offline failure");
+            return Response.json({receiptId:"fixture-receipt-"+calls,externalAccountId:returnedId});
+          };
+          process.env={...savedEnv, SOCIAL_PROVIDER_CONNECTIVITY_ENABLED:"true", ALLOW_LIVE_INTEGRATIONS:"true",
+            SOCIAL_PROVIDER_PUBLISHING_ENABLED:"false", SOCIAL_PROVIDER_ADVERTISING_ENABLED:"false",
+            SOCIAL_PUBLISHER_BASE_URL:"https://"+fixtureHost+"/", SOCIAL_PUBLISHER_ALLOWED_HOST:fixtureHost,
+            SOCIAL_PUBLISHER_TOKEN:"synthetic-only",SOCIAL_PUBLICATION_PROVIDER_ALLOWLIST:"linkedin"};
+          assert.equal((await verify()).status,403);
+          process.env.SOCIAL_PUBLICATION_PROVIDER_ALLOWLIST="meta";
+          assert.equal(calls,0);
+          mode="disable";
+          assert.equal((await verify()).status,409);
+          assert.equal((await list()).status,"CONNECTED_UNVERIFIED");
+          await enabled(true);
+          mode="success";
+          const once=randomUUID();
+          const ok=await verify(once);
+          assert.equal(ok.data.outcome,"VERIFIED");
+          assert.equal((await verify(once)).data.replay,true);
+          assert.equal(calls,2);
+          mode="timeout";
+          const transient=await verify();
+          assert.equal(transient.data.outcome,"RETRYABLE_FAILURE");
+          assert.equal(transient.data.status,"VERIFIED");
+          mode="success";
+          returnedId="fixture-other";
+          const wrong=await verify();
+          assert.equal(wrong.data.outcome,"REAUTH_REQUIRED");
+          assert.equal(wrong.data.errorCode,"SOCIAL_ACCOUNT_REFERENCE_MISMATCH");
+          assert.equal((await list()).status,"REAUTH_REQUIRED");
+          assert.equal(calls,4);
+        } finally {
+          globalThis.fetch=originalFetch;
+          process.env=savedEnv;
+        }
+      });
       assert.equal((await request(root,"/social/accounts")).status,200);
       assert.equal((await request(root,"/social/ad-campaigns")).status,200);
       const originator=await actor("super_admin");

@@ -36,7 +36,8 @@ import {
   resolveSocialPublicationGate,
   socialTrackingKey,
 } from "../lib/socialOperationsContract";
-import { verifySocialAccount } from "../lib/socialPublisherAdapter";
+import { accountIntegrationSQL, enabledSocialIntegration } from "../lib/socialAccountIntegration";
+import { assertSocialPublisherConfiguration, verifySocialAccount } from "../lib/socialPublisherAdapter";
 import {
   assertSocialContentMedia,
   SOCIAL_MEDIA_MAX_ASSETS,
@@ -192,6 +193,7 @@ const reviewBodySchema = z
   .strict();
 const accountBodySchema = z
   .object({
+    linkDisconnectedId: uuidSchema.optional(),
     requestKey: requestKeySchema,
     provider: z
       .string()
@@ -225,6 +227,8 @@ const accountBodySchema = z
   })
   .strict()
   .superRefine((value, context) => {
+    if (value.linkDisconnectedId && !value.integrationKey)
+      context.addIssue({code:z.ZodIssueCode.custom,path:["integrationKey"],message:"Select an integration"});
     if (value.accountKind === "AD_ACCOUNT" && !value.currencyCode)
       context.addIssue({
         code: z.ZodIssueCode.custom,
@@ -328,6 +332,11 @@ function providerConnectionGate() {
   });
 }
 
+function publisherConfigured(): boolean {
+  try { assertSocialPublisherConfiguration(); return true; }
+  catch { return false; }
+}
+
 function performanceGate() {
   return resolveSocialPerformanceGate({
     workerEnabled: process.env.SOCIAL_PERFORMANCE_WORKER_ENABLED,
@@ -378,6 +387,8 @@ function failureStatus(error: unknown): number {
   )
     return 503;
   if (code.includes("READ_ONLY") || code === "SOCIAL_ACCESS_DENIED") return 403;
+  if (code === "SOCIAL_PROVIDER_NOT_ALLOWED") return 403;
+  if (code === "SOCIAL_PUBLISHER_ENDPOINT_INVALID") return 503;
   if (code.includes("MEDIA_NOT_OWNED")) return 403;
   if (code.includes("NOT_FOUND")) return 404;
   if (
@@ -437,11 +448,12 @@ router.get(
       const workerScopeReady = socialWorkerScopeMatches(context);
       res.json({
         workerScopeReady,
+        publisherConfigured: publisherConfigured(),
         enabled: true,
         mode: context.mode,
         tenantId: context.tenantId,
         organizationId: context.organizationId,
-        publishingEnabled: workerScopeReady && publicationGate().enabled,
+        publishingEnabled: workerScopeReady && publisherConfigured() && publicationGate().enabled,
         publicationGate: publicationGate(),
         performanceGate: performanceGate(),
         creativeGate: creativeGate(),
@@ -617,11 +629,7 @@ router.get(
         async (client) =>
           (
             await client.query<{ key: string; name: string; category: string }>(
-              `SELECT key,name,category FROM integrations
-               WHERE is_enabled=true AND (
-                 lower(category) IN ('social','social_media')
-                 OR key IN ('facebook_messenger','instagram')
-               )
+              `SELECT key,name,category FROM integrations i WHERE ${enabledSocialIntegration}
                ORDER BY name,key`,
             )
           ).rows,
@@ -1046,10 +1054,11 @@ router.get(
           (
             await client.query(
               `
-      SELECT id,provider,account_key,display_name,account_kind,currency_code,integration_key,status,
+      SELECT ${accountIntegrationSQL("account")} AS integration_ready,
+             id,provider,account_key,display_name,account_kind,currency_code,integration_key,status,
              verified_at,last_verification_at,last_verification_error_code,
              created_at,updated_at
-      FROM social_accounts WHERE tenant_id=$1 AND organization_id=$2 ORDER BY provider,display_name
+      FROM social_accounts account WHERE tenant_id=$1 AND organization_id=$2 ORDER BY provider,display_name
     `,
               [context.tenantId, context.organizationId],
             )
@@ -1091,10 +1100,14 @@ router.post(
             provider: string;
             account_key: string;
             integration_key: string | null;
+            integration_ready: boolean;
+            external_account_ref_hash: string | null;
+            revision: string;
             status: string;
           }>(
-            `SELECT provider,account_key,integration_key,status
-             FROM social_accounts
+            `SELECT provider,account_key,integration_key,status,external_account_ref_hash,
+                    updated_at::text AS revision, ${accountIntegrationSQL("account")} AS integration_ready
+             FROM social_accounts account
              WHERE tenant_id=$1 AND organization_id=$2 AND id=$3`,
             [context.tenantId, context.organizationId, id.data],
           );
@@ -1104,6 +1117,13 @@ router.post(
             throw new Error("SOCIAL_ACCOUNT_DISABLED");
           if (!account.rows[0].integration_key)
             throw new Error("SOCIAL_ACCOUNT_INTEGRATION_MISSING");
+          if (!account.rows[0].integration_ready)
+            throw new Error("SOCIAL_ACCOUNT_INTEGRATION_NOT_ENABLED");
+          const gate = providerConnectionGate();
+          if (!gate.enabled) throw new Error("SOCIAL_PROVIDER_CONNECTIVITY_DISABLED");
+          if (!gate.allowedProviders.includes(account.rows[0].provider))
+            throw new Error("SOCIAL_PROVIDER_NOT_ALLOWED");
+          assertSocialPublisherConfiguration();
           return { account: account.rows[0], tenantId:context.tenantId, organizationId:context.organizationId } as const;
         },
       );
@@ -1111,7 +1131,7 @@ router.post(
         res.json(source.replay);
         return;
       }
-      const verification = await verifySocialAccount({
+      const response = await verifySocialAccount({
         tenantId: source.tenantId,
         organizationId: source.organizationId,
         requestKey: body.data.requestKey,
@@ -1119,6 +1139,11 @@ router.post(
         accountKey: source.account.account_key,
         integrationKey: source.account.integration_key!,
       });
+      // Never redirect an existing binding to another account on re-verification.
+      const expected = source.account.external_account_ref_hash;
+      const verification = response.ok && expected && expected !== socialHash(response.externalAccountRef)
+        ? {ok: false, retryable: false, errorCode: "SOCIAL_ACCOUNT_REFERENCE_MISMATCH"} as const
+        : response;
       const result = await withSocialRequest(req, "social.manage",
         async (client, context) => {
           const replay = await findSocialOperationReplay(
@@ -1133,10 +1158,14 @@ router.post(
             provider: string;
             account_key: string;
             integration_key: string | null;
+            integration_ready: boolean;
+            external_account_ref_hash: string | null;
+            revision: string;
             status: string;
           }>(
-            `SELECT provider,account_key,integration_key,status
-             FROM social_accounts
+            `SELECT provider,account_key,integration_key,status,external_account_ref_hash,
+                    updated_at::text AS revision, ${accountIntegrationSQL("account")} AS integration_ready
+             FROM social_accounts account
              WHERE tenant_id=$1 AND organization_id=$2 AND id=$3 FOR UPDATE`,
             [context.tenantId, context.organizationId, id.data],
           );
@@ -1145,6 +1174,9 @@ router.post(
           const current = account.rows[0];
           if (
             context.tenantId !== source.tenantId || context.organizationId !== source.organizationId ||
+            !socialWorkerScopeMatches(context) || !current.integration_ready ||
+            current.revision !== source.account.revision ||
+            current.external_account_ref_hash !== source.account.external_account_ref_hash ||
             current.status === "DISABLED" ||
             current.provider !== source.account.provider ||
             current.account_key !== source.account.account_key ||
@@ -1294,24 +1326,32 @@ router.post(
             client,
             context,
             parsed.data.requestKey,
-            "CREATE_SOCIAL_ACCOUNT",
+            parsed.data.linkDisconnectedId ? "LINK_SOCIAL_ACCOUNT" : "CREATE_SOCIAL_ACCOUNT",
             parsed.data,
           );
           if (replay) return replay;
           if (parsed.data.integrationKey) {
             const integration = await client.query(
-              `SELECT 1 FROM integrations
-               WHERE key=$1 AND is_enabled=true AND (
-                 lower(category) IN ('social','social_media')
-                 OR key IN ('facebook_messenger','instagram')
-               )`,
-              [parsed.data.integrationKey],
+              `SELECT 1 FROM (SELECT $1::text integration_key, $2::text provider, $3::text account_kind) candidate
+               WHERE ${accountIntegrationSQL("candidate")}`,
+              [parsed.data.integrationKey, parsed.data.provider, parsed.data.accountKind],
             );
             if (integration.rowCount !== 1)
               throw new Error("SOCIAL_ACCOUNT_INTEGRATION_NOT_ENABLED");
           }
-          const id = nextSocialId();
-          const created = (
+          const id = parsed.data.linkDisconnectedId ?? nextSocialId();
+          const created = parsed.data.linkDisconnectedId ? (await client.query(
+            `UPDATE social_accounts SET integration_key=$4,status='CONNECTED_UNVERIFIED',
+               external_account_ref_hash=coalesce(external_account_ref_hash,$5),updated_at=now()
+             WHERE tenant_id=$1 AND organization_id=$2 AND id=$3
+               AND status='DISCONNECTED' AND integration_key IS NULL AND verification_receipt_hash IS NULL
+               AND (external_account_ref_hash IS NULL OR $5::text IS NULL OR external_account_ref_hash=$5)
+               AND provider=$6 AND account_key=$7 AND account_kind=$8
+             RETURNING id,provider,account_key,display_name,account_kind,currency_code,integration_key,status,created_at,updated_at`,
+            [context.tenantId,context.organizationId,id,parsed.data.integrationKey,
+             parsed.data.externalAccountRef ? socialHash(parsed.data.externalAccountRef) : null,
+             parsed.data.provider,parsed.data.accountKey,parsed.data.accountKind],
+          )).rows[0] : (
             await client.query(
               `
       INSERT INTO social_accounts (id,tenant_id,organization_id,provider,account_key,display_name,account_kind,currency_code,integration_key,external_account_ref_hash,status,created_by_legacy_user_id)
@@ -1338,8 +1378,9 @@ router.post(
               ],
             )
           ).rows[0];
+          if (!created) throw new Error("SOCIAL_ACCOUNT_LINK_CONFLICT");
           await appendSocialOperationReceipt(client, context, {
-            operation: "CREATE_SOCIAL_ACCOUNT",
+            operation: parsed.data.linkDisconnectedId ? "LINK_SOCIAL_ACCOUNT" : "CREATE_SOCIAL_ACCOUNT",
             entityType: "social_account",
             entityId: id,
             requestKey: parsed.data.requestKey,
@@ -1351,13 +1392,13 @@ router.post(
       );
       await bestEffortAudit(
         req.user!.id,
-        "create_social_account_registry",
+        parsed.data.linkDisconnectedId ? "link_social_account_registry" : "create_social_account_registry",
         "social_account",
         undefined,
         { socialAccountId: row.id, provider: parsed.data.provider },
         req.ip,
       );
-      res.status(201).json(row);
+      res.status(parsed.data.linkDisconnectedId ? 200 : 201).json(row);
     } catch (error: any) {
       if (error?.code === "23505") {
         res.status(409).json({ error: "SOCIAL_ACCOUNT_CONFLICT" });
@@ -2015,7 +2056,7 @@ router.post(
                     account.account_kind,account.external_account_ref_hash,account.provider,brief.channels,brief.version,brief.channel_copy,brief.content_kind,brief.media_refs
              FROM social_content_briefs brief
              JOIN social_accounts account ON account.tenant_id=brief.tenant_id
-               AND account.organization_id=brief.organization_id AND account.id=$4 AND account.verification_receipt_hash IS NOT NULL AND length(trim(account.integration_key))>0
+               AND account.organization_id=brief.organization_id AND account.id=$4 AND ${accountIntegrationSQL("account")} AND account.verification_receipt_hash IS NOT NULL AND length(trim(account.integration_key))>0
              WHERE brief.tenant_id=$1 AND brief.organization_id=$2 AND brief.id=$3
              FOR UPDATE OF brief,account`,
             [
@@ -2605,7 +2646,7 @@ router.get("/social/briefs/:id/targets",requireAuth,requirePermission("social.vi
   const rows=(await client.query(`SELECT a.id,a.display_name,a.provider,a.account_kind,b.content_kind,b.media_refs,b.channels,b.caption,b.channel_copy
     FROM social_content_briefs b JOIN social_accounts a ON a.tenant_id=b.tenant_id AND a.organization_id=b.organization_id
     WHERE b.tenant_id=$1 AND b.organization_id=$2 AND b.id=$3 AND b.status='APPROVED' AND a.status='VERIFIED' AND a.account_kind<>'AD_ACCOUNT'
-    AND a.external_account_ref_hash IS NOT NULL AND a.verification_receipt_hash IS NOT NULL AND length(trim(a.integration_key))>0 ORDER BY a.display_name,a.id`,
+    AND ${accountIntegrationSQL("a")} AND a.external_account_ref_hash IS NOT NULL AND a.verification_receipt_hash IS NOT NULL AND length(trim(a.integration_key))>0 ORDER BY a.display_name,a.id`,
     [ctx.tenantId,ctx.organizationId,id.data])).rows;
   return rows.flatMap(r=>[...new Set<string>(r.channels)].flatMap(channel=>{
    try{deliveryChannel({...r,channel})}catch{return []}

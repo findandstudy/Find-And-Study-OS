@@ -44,7 +44,7 @@ try {
       id: crypto.randomUUID(),
       provider,
       display_name: "Account " + i,
-      status: "VERIFIED",
+      status: "VERIFIED", integration_ready:true, integration_key:"fixture_"+i, account_key:"test_"+i,
       account_kind: "PAGE",
     }));
     const publications = Array.from({ length: 101 }, (_, i) => ({
@@ -59,6 +59,7 @@ try {
       status: "DRAFT",
     }));
     let ads = 0, creativeReads = 0, creativeUnavailable = true;
+    let fixtureReady = false, checks = 0;
     await page.route("**/*", async (route) => {
       const url = new URL(route.request().url()),
         p = url.pathname;
@@ -128,7 +129,7 @@ try {
             mode: "manage",
             tenantId: "test",
             organizationId: "test",
-            workerScopeReady: false,
+            workerScopeReady: fixtureReady, publisherConfigured:fixtureReady, providerConnectionGate:{enabled:fixtureReady,allowedProviders:["meta"]},
           };
         if (p.endsWith("/overview"))
           json = {
@@ -150,7 +151,8 @@ try {
             ],
             workerHealth: [],
           };
-        if (p.endsWith("/accounts")) json = { data: accounts };
+        if (p.endsWith("/accounts")) json = { data: [...accounts,{...accounts[0],id:crypto.randomUUID(),account_key:"empty:test",integration_ready:false,integration_key:null,status:"DISCONNECTED"}] };
+        if(p.endsWith("/account-integrations")) json={data:[{key:"instagram",name:"Instagram",category:"social"}]};
         if (p.endsWith("/targets"))
           json = {
             data: accounts.map((a, i) => ({
@@ -173,6 +175,10 @@ try {
         if (route.request().method() === "POST") {
           writes.push(route.request().postDataJSON());
           json = { id: crypto.randomUUID() };
+          if(p.endsWith("/verify")){
+            assert.equal(p,"/api/social/accounts/"+accounts[0].id+"/verify");
+            json={status:"VERIFIED",outcome:++checks===1?"RETRYABLE_FAILURE":"VERIFIED"};
+          }
         }
       }
       return route.fulfill({ json });
@@ -278,6 +284,27 @@ try {
         await page.getByRole("tab", { name: "Advertising" }).click();
         await page.getByRole("button", { name: "Retry", exact: true }).click();
         await page.getByText("No ad campaigns yet.").waitFor();
+        await page.getByRole("tab",{name:"Accounts",exact:true}).click();
+        await page.getByText("Publishing service configuration is incomplete.").waitFor();
+        assert.equal(await page.getByRole("button",{name:"Verify connection",exact:true}).first().isDisabled(),true);
+        await page.getByRole("button",{name:"Link integration"}).click();
+        const modal=page.getByRole("dialog");
+        assert.equal(await modal.locator("input[value='empty:test']").isDisabled(),true);
+        const submit=modal.getByRole("button",{name:"Link integration"});
+        assert.equal(await submit.isDisabled(),true);
+        await modal.locator("select:enabled").selectOption("instagram");
+        assert.equal(await submit.isEnabled(),true);
+        fixtureReady=true;
+        await page.reload();
+        await page.getByRole("tab",{name:"Accounts",exact:true}).click();
+        const verify=page.getByRole("button",{name:"Verify connection",exact:true});
+        assert.equal(await verify.last().isDisabled(),true);
+        await verify.first().click();
+        await page.getByText("Verification inconclusive. Try again.").first().waitFor({timeout:5000});
+        assert.equal(await page.getByText("Account access verified").count(),0);
+        await verify.first().click();
+        await page.getByText("Account access verified").first().waitFor({timeout:5000});
+        assert.equal(checks,2);
       }
       assert.deepEqual(errors, []);
       console.log("SOCIAL_BROWSER_OK", ready, writes.length);

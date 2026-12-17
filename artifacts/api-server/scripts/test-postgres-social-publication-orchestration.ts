@@ -113,13 +113,15 @@ await admin.query(
       external_account_ref_hash,verification_receipt_hash,verified_at,last_verification_at,
       status,created_by_legacy_user_id)
    VALUES
-     ($1,$2,$3,'meta','meta:test','Test Account','meta_ads',repeat('b',64),repeat('c',64),now(),now(),'VERIFIED',$4),
-     ($5,$2,$3,'linkedin','linkedin:test','Test Account B','linkedin',repeat('d',64),repeat('e',64),now(),now(),'VERIFIED',$4)`,
+     ($1,$2,$3,'meta','meta:test','Test Account','fixture_page',repeat('b',64),repeat('c',64),now(),now(),'VERIFIED',$4),
+     ($5,$2,$3,'linkedin','linkedin:test','Test Account B','fixture_linkedin',repeat('d',64),repeat('e',64),now(),now(),'VERIFIED',$4)`,
   [accountId, tenantId, organizationId, makerUserId, accountBId],
 );
 await admin.query(
   `INSERT INTO integrations(key,name,category,is_enabled,config)
-   VALUES ('social_creative_test','Social Creative Test','AI',true,'{}'::jsonb)
+   VALUES ('fixture_page','Fixture page','social',true,'{}'::jsonb),
+          ('fixture_linkedin','Fixture company','social_media',true,'{}'::jsonb),
+          ('social_creative_test','Social Creative Test','AI',true,'{}'::jsonb)
    ON CONFLICT (key) DO NOTHING`,
 );
 const destination=(await admin.query("INSERT INTO countries(name,code,is_active) VALUES('Fixture Land','QZ',true) RETURNING id")).rows[0].id;
@@ -274,7 +276,7 @@ after(async () => {
   ]);
   await admin.query("DELETE FROM leads WHERE id IN ($1,$1::int+2)", [attributedLeadId]);
   await admin.query("DELETE FROM students WHERE id=$1", [attributedStudentId]);
-  await admin.query("DELETE FROM integrations WHERE key='social_creative_test'");
+  await admin.query("DELETE FROM integrations WHERE key IN ('social_creative_test','fixture_page','fixture_linkedin')");
   await admin.query("DELETE FROM integrations WHERE key=$1",[adIntegrationKey]);
   await admin.query("DELETE FROM programs WHERE id=$1",[program]);
   await admin.query("DELETE FROM universities WHERE id=$1",[university]);
@@ -859,6 +861,20 @@ test("a lost lease holds earlier plans for the same account and brief until reco
     [expiredIntent,{outcome:"NOT_DELIVERED",reviewer:checkerUserId}])).rowCount,1);
 });
 
+async function withDisabledConnections(check: () => Promise<void>) {
+  const update = (enabled: boolean) => admin.query(
+    "UPDATE integrations SET is_enabled=$1 WHERE key IN ('fixture_page','fixture_linkedin')", [enabled]);
+  assert.equal((await update(false)).rowCount, 2);
+  try { await check(); } finally { await update(true); }
+}
+
+test("disabled integrations cannot be claimed for publication", async () => {
+  await withDisabledConnections(async () => {
+    assert.equal(await withSocialOperationsContext(makerUserId,"manage",(client,ctx) =>
+      claimSocialPublication(client,ctx,"disabled-probe")), null);
+  });
+});
+
 test("concurrent workers claim different jobs and record receipt-bound outcomes", async () => {
   const [first, second] = await Promise.all([
     withSocialOperationsContext(makerUserId, "manage", (client, context) =>
@@ -1048,6 +1064,13 @@ test("account verification evidence is immutable and receipt-bound", async () =>
     ),
     /append-only/i,
   );
+});
+
+test("disabled integrations cannot be claimed for measurement", async () => {
+  await withDisabledConnections(async () => {
+    assert.equal(await withSocialOperationsContext(makerUserId,"manage",(client,ctx) =>
+      claimSocialPerformance(client,ctx,"disabled-metrics")), null);
+  });
 });
 
 test("performance collection stores bounded snapshots and dead-letters permanent failures", async () => {

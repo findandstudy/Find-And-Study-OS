@@ -1,5 +1,6 @@
 import {dispatchFailure} from "./socialDispatch";
 import crypto from "node:crypto";
+import { accountIntegrationSQL } from "./socialAccountIntegration";
 import type { PoolClient } from "pg";
 import {
   assertSocialAdvertisingBudget,
@@ -229,7 +230,7 @@ export async function claimSocialAdOperation(
             campaign.requested_daily_budget_minor AS requested_campaign_daily_budget_minor,
             campaign.requested_lifetime_budget_minor AS requested_campaign_lifetime_budget_minor,
             campaign.provider_campaign_ref_hash,campaign.starts_at,campaign.ends_at,
-            integration.is_enabled AS integration_enabled,
+            ${accountIntegrationSQL("account")} AS integration_enabled,
             integration.category AS integration_category,
             brief.status AS brief_status,brief.content_kind,brief.version::text AS brief_version,
        campaign.approved_plan,campaign.approved_plan_sha256,account.external_account_ref_hash AS account_fingerprint
