@@ -315,6 +315,24 @@ test("staging access boundaries with disposable organisations and sessions", asy
     assert.deepEqual(JSON.parse(rows[1].changes),{branchId:local.id,phoneChanged:true});
     assert.deepEqual(JSON.parse(rows[2].changes),{ready:false,missingDocuments:["passport"],incompatibleFields:[{field:"passportNumber"}]});
   });
+  await t.test("Meta Ads test requires a configured integration and simulates only for an authorized actor", async () => {
+    const { integrationsTable } = await import("@workspace/db");
+    const admin = await actor("super_admin");
+    const path = "/integrations/meta_ads/test";
+    assert.equal((await request(admin, path, "POST", {})).status, 404);
+    await db.insert(integrationsTable).values({
+      key: "meta_ads", name: "Synthetic ads", category: "test", config: {}, isEnabled: true,
+    });
+    const result = await request(admin, path, "POST", {});
+    assert.equal(result.status, 200);
+    assert.equal(result.data.status, "simulated");
+    assert.equal(result.data.simulated, true);
+    assert.equal(result.data.success, false);
+    assert.equal(result.data.verified, false);
+    assert.equal((await request(first.owner, path, "POST", {})).status, 403);
+  });
+
+
   await t.test("social requests bind each permission to the current direct actor and roll back a late denial", async () => {
     const { withSocialRequest, requireSocialMaker } = await import("../src/lib/socialOperationsStore");
     const env=process.env;
@@ -361,8 +379,37 @@ test("staging access boundaries with disposable organisations and sessions", asy
       const draft=await request(originator,"/social/briefs","POST",content);
       assert.equal(draft.status,201,draft.data?.code);
       const path="/social/briefs/"+draft.data.id;
-      assert.equal((await request(originator,path+"/submit","POST",{requestKey:randomUUID()})).status,200);
-      const accept={requestKey:randomUUID(),decision:"APPROVE"};
+      // Retain a real earlier version so a stale submit or approval cannot pass as current.
+      const originalVersion = String(draft.data.version);
+      const revised = await request(originator, path+"/revise", "POST", {
+        requestKey: randomUUID(), expectedVersion: originalVersion, caption: "Revised test copy",
+      });
+      assert.equal(revised.status, 200);
+      const currentVersion = String(revised.data.version);
+      assert.notEqual(currentVersion, originalVersion);
+      const submit = (expectedVersion?: string) => request(originator, path+"/submit", "POST", {
+        requestKey: randomUUID(), expectedVersion,
+      });
+      const missing = await submit();
+      assert.equal(missing.status, 400);
+      assert.equal(missing.data.error, "SOCIAL_BRIEF_SUBMIT_INVALID");
+      const stale = await submit(originalVersion);
+      assert.equal(stale.status, 409);
+      assert.equal(stale.data.code, "SOCIAL_REVISION_CONFLICT");
+      const submitted = await submit(currentVersion);
+      assert.equal(submitted.status, 200);
+      assert.equal(submitted.data.status, "IN_REVIEW");
+
+      const approval = { decision: "APPROVE", requestKey: randomUUID() };
+      const unversioned = await request(root, path+"/review", "POST", approval);
+      assert.equal(unversioned.status, 400);
+      assert.equal(unversioned.data.error, "SOCIAL_REVIEW_INVALID");
+      const outdated = await request(root, path+"/review", "POST", {
+        ...approval, requestKey: randomUUID(), expectedVersion: originalVersion,
+      });
+      assert.equal(outdated.status, 409);
+      assert.equal(outdated.data.code, "SOCIAL_REVISION_CONFLICT");
+      const accept = { ...approval, requestKey: randomUUID(), expectedVersion: String(submitted.data.version) };
       assert.equal((await request(originator,path+"/review","POST",accept)).status,409);
       await db.update(usersTable).set({permissionOverrides:{"social.manage":false}}).where(eq(usersTable.id,originator.id));
       assert.equal((await request(root,path+"/review","POST",accept)).status,403);
