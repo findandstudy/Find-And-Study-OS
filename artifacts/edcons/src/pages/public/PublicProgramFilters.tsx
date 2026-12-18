@@ -20,11 +20,12 @@ export type PublicProgramSelection = {
 type MultiKey = Exclude<keyof PublicProgramSelection, "feeMin" | "feeMax">;
 
 /** The existing public Programs controls, shared without owning query/business logic. */
-export function PublicProgramFilters({ filters, selection, onSelect, onFeeChange, search, onSearchChange, onClear, total, universityLocked = false, lockedLocationKeys = [], feeHint, applicantNationality, fullProgramFee, onFullProgramFeeChange }: {
+export function PublicProgramFilters({ filters, selection, onSelect, onFeeChange, search, onSearchChange, onClear, total, universityLocked = false, lockedLocationKeys = [], feeHint, applicantNationality, fullProgramFee, onFullProgramFeeChange, wrapLabels = false }: {
   filters: PublicProgramFacets; selection: PublicProgramSelection;
   fullProgramFee?: boolean;
   onFullProgramFeeChange?: (value: boolean) => void;
   applicantNationality?: ReturnType<typeof useApplicantNationality>;
+  wrapLabels?: boolean;
   onSelect: (key: MultiKey, values: string[]) => void;
   onFeeChange: (key: "feeMin" | "feeMax", value: string) => void;
   search: string; onSearchChange: (value: string) => void;
@@ -63,7 +64,7 @@ export function PublicProgramFilters({ filters, selection, onSelect, onFeeChange
   ] as const;
   const control = (item: typeof locationControls[number] | typeof programControls[number]) => <div key={item.key} className="space-y-1.5 min-w-0" role="group" aria-label={t(item.label)}>
     <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5"><item.Icon className="w-3 h-3" aria-hidden="true" />{t(item.label)}</span>
-    <MultiSelectFilter values={selection[item.key]} onChange={values => onSelect(item.key, values)} options={item.options} placeholder={t(item.placeholder)} searchPlaceholder={t("common.search")} noResultsText={t("programs.noResults")} clearAllText={t("programs.clearFilters")} />
+    <MultiSelectFilter values={selection[item.key]} onChange={values => onSelect(item.key, values)} options={item.options} placeholder={t(item.placeholder)} searchPlaceholder={t("common.search")} noResultsText={t("programs.noResults")} clearAllText={t("programs.clearFilters")} wrapLabels={wrapLabels} />
   </div>;
   return <div className="public-program-filters glass-card rounded-2xl p-6 relative z-20 shadow-lg shadow-primary/[0.03]">
     <div className="flex flex-col sm:flex-row gap-3">
@@ -82,7 +83,7 @@ export function PublicProgramFilters({ filters, selection, onSelect, onFeeChange
       <div id={panelId} className="pt-5 space-y-4">
         <div className="h-px bg-gradient-to-r from-transparent via-border/60 to-transparent" />
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-4 gap-y-3">
-          {applicantNationality && <ApplicantNationalityFilter value={applicantNationality} appearance="public" allowCatalogueBrowsing triggerRef={nationalityTrigger} />}
+          {applicantNationality && <ApplicantNationalityFilter value={applicantNationality} appearance="public" allowCatalogueBrowsing triggerRef={nationalityTrigger} wrapLabels={wrapLabels} />}
           {locationControls.filter(item => !locked.has(item.key)).map(control)}
           {programControls.filter(item => !locked.has(item.key)).map(control)}
           <div className="space-y-1.5 min-w-0">

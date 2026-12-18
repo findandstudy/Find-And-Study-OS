@@ -47,7 +47,7 @@ async function responseAfter(page,action,key,value){
  const response=page.waitForResponse(r=>{const u=new URL(r.url());return u.pathname==='/api/course-finder'&&u.searchParams.get(key)===value;});await action();await response;
 }
 try{
- const viewports = longLabels ? [['staff','en',1440,900],['staff','en',375,812]]
+ const viewports = longLabels ? [null, 'staff'].flatMap(role => [[role,'en',1440,900],[role,'en',375,812]])
   : [[null,'en',320,740],[null,'tr',390,844],[null,'ar',667,375],['student','tr',320,740],['agent','ar',390,844],['staff','en',320,740],['super_admin','en',667,375]];
  for(const [role,locale,width,height] of (process.env.MOBILE_FILTERS_DIALOG_ONLY?[]:viewports).filter(([role])=>(!process.argv.includes('--public-only')||!role)&&(!process.argv.includes('--panel-only')||!!role))){
   phase=`${role||'public'}-${locale}-${width}`;
@@ -138,13 +138,13 @@ try{
      await responseAfter(page, () => option.click(), key, currentValues.slice(0,n+1).join(','));
      await assertReadable(trigger.locator('span > span').first(), fixtures[i].slice(0,n+1).join(', '));
     }
-    await menu.getByRole('button',{name:'Clear all',exact:true}).click();
+    await menu.getByRole('button').last().click();
     assert.equal(await menu.count(),0);
    }
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
    assert.deepEqual(errors,[]);
    assert.deepEqual(writes,[]);
-   console.log(JSON.stringify({surface:role,width,height,longLabels:8,multipleSelections:7,errors:0,writes:0}));
+   console.log(JSON.stringify({surface:role||'public',width,height,longLabels:8,multipleSelections:7,errors:0,writes:0}));
    await page.close();
    continue;
   }

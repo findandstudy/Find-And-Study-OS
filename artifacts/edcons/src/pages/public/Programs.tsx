@@ -370,6 +370,7 @@ export function ProgramCatalogue({ archive, archiveEvidence }: { archive?: Impor
       <div className="programs-directory"><section id="program-directory" aria-label={t("nav.programs")} className="programs-directory-search scroll-mt-28">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           <PublicProgramFilters
+            wrapLabels
             applicantNationality={applicantNationality}
             filters={filters}
             selection={{ country: visibleCountry, city, universityType, universityId, level: visibleLevel, language, field, feeMin, feeMax }}
