@@ -43,6 +43,8 @@ const CONTACT_FIELDS = [
 const INTERNAL_FEE_FIELDS = [
   "commissionRate",
   "applicationFee",
+  "fullProgramApplicationFee",
+  "fullProgramAdaptationFee",
 ] as const;
 
 /**
@@ -66,6 +68,7 @@ export function sanitizeCourseFinderProgram<T extends object>(
   }
   if (!visibility.serviceFee) {
     delete result.serviceFeeAmount;
+    delete result.fullProgramServiceFee;
   }
   return result as Partial<T>;
 }

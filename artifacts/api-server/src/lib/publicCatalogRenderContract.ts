@@ -211,6 +211,10 @@ type PublicCatalogRenderModelData =
         advancedFee?: number | null;
         depositFee?: number | null;
         languageFee?: number | null;
+        fullProgramTuitionFee?: number | null;
+        fullProgramDiscountedFee?: number | null;
+        fullProgramEnrollmentFee?: number | null;
+        fullProgramLanguageFee?: number | null;
         currency: string | null;
         verifiedTuition?: {
           amountMinor: string;
@@ -1012,7 +1016,17 @@ function renderProgramDetail(model: Extract<PublicCatalogRenderModel, { kind: "p
       const formatted = formatMajorPrice(item.value, program.currency, model.locale);
       return formatted ? `<div><dt>${escapeHtml(feeLabel(item.type))}</dt><dd>${escapeHtml(formatted)}</dd></div>` : "";
     }).join("");
-  const feeContent = `${verifiedPriceRows}${legacyPriceRows}`;
+  const fullProgramLabel = model.locale === "tr" ? "Tüm Program" : "Full Program";
+  const fullProgramPriceRows = [
+    { type: "TUITION", value: program.fullProgramTuitionFee },
+    { type: "DISCOUNTED_TUITION", value: program.fullProgramDiscountedFee },
+    { type: "ENROLMENT_FEE", value: program.fullProgramEnrollmentFee },
+    { type: "LANGUAGE_FEE", value: program.fullProgramLanguageFee },
+  ].map(item => {
+    const formatted = formatMajorPrice(item.value, program.currency, model.locale);
+    return formatted ? `<div><dt>${escapeHtml(fullProgramLabel + " " + feeLabel(item.type))}</dt><dd>${escapeHtml(formatted)}</dd></div>` : "";
+  }).join("");
+  const feeContent = `${verifiedPriceRows}${legacyPriceRows}${fullProgramPriceRows}`;
   const related = model.relatedPrograms.map((item) => `<article class="rounded-2xl border border-border p-5"><p class="text-sm text-primary">${escapeHtml(ssrInstitutionName(item.universityName, program.country, model.locale))}</p><h3 class="mt-2 text-lg font-bold"><a href="${escapeHtml(item.canonicalPath)}">${escapeHtml(ssrProgramName(item.name, model.locale))}</a></h3><p class="mt-2 text-muted-foreground">${escapeHtml([ssrDegreeName(item.degree, model.locale), ssrFieldName(item.field, model.locale)].filter(Boolean).join(" · "))}</p></article>`).join("");
   return `<main data-public-render-shell="program-detail" class="mx-auto max-w-7xl px-4 py-24">
     <nav aria-label="Breadcrumb"><a href="/${escapeHtml(model.locale)}/programs">${escapeHtml(copy.programs)}</a> / <span>${escapeHtml(programName)}</span></nav>

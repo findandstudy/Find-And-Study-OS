@@ -1,3 +1,4 @@
+import { fullProgramFeeColumns } from "../lib/programFullFees";
 import { Router, type IRouter, type Request, type Response } from "express";
 import { publicCatalogRequirements } from "../lib/publicCatalogRequirements";
 import { readPublishedDetailContent } from "../lib/websiteDetailContent";
@@ -112,6 +113,10 @@ router.get(
         language: programsTable.language,
         duration: sql<string | null>`COALESCE(${programTranslationsTable.duration}, ${programsTable.duration})`,
         tuitionFee: programsTable.tuitionFee,
+        fullProgramTuitionFee: fullProgramFeeColumns.fullProgramTuitionFee,
+        fullProgramDiscountedFee: fullProgramFeeColumns.fullProgramDiscountedFee,
+        fullProgramEnrollmentFee: fullProgramFeeColumns.fullProgramEnrollmentFee,
+        fullProgramLanguageFee: fullProgramFeeColumns.fullProgramLanguageFee,
         priceValidFrom: programsTable.priceValidFrom,
         priceValidUntil: programsTable.priceValidUntil,
         discountedFee: programsTable.discountedFee,
@@ -211,6 +216,10 @@ router.get(
           enrollmentFee: programsTable.enrollmentFee,
           isActive: programsTable.isActive,
           tuitionFee: programsTable.tuitionFee,
+          fullProgramTuitionFee: fullProgramFeeColumns.fullProgramTuitionFee,
+          fullProgramDiscountedFee: fullProgramFeeColumns.fullProgramDiscountedFee,
+          fullProgramEnrollmentFee: fullProgramFeeColumns.fullProgramEnrollmentFee,
+          fullProgramLanguageFee: fullProgramFeeColumns.fullProgramLanguageFee,
           priceValidFrom: programsTable.priceValidFrom,
           priceValidUntil: programsTable.priceValidUntil,
           discountedFee: programsTable.discountedFee,
@@ -472,6 +481,10 @@ router.get(
           language: programsTable.language,
           duration: sql<string | null>`COALESCE(${programTranslationsTable.duration}, ${programsTable.duration})`,
           tuitionFee: programsTable.tuitionFee,
+          fullProgramTuitionFee: fullProgramFeeColumns.fullProgramTuitionFee,
+          fullProgramDiscountedFee: fullProgramFeeColumns.fullProgramDiscountedFee,
+          fullProgramEnrollmentFee: fullProgramFeeColumns.fullProgramEnrollmentFee,
+          fullProgramLanguageFee: fullProgramFeeColumns.fullProgramLanguageFee,
           priceValidFrom: programsTable.priceValidFrom,
           priceValidUntil: programsTable.priceValidUntil,
           discountedFee: programsTable.discountedFee,

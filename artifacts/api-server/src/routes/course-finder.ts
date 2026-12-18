@@ -1,3 +1,4 @@
+import { courseFinderTuitionForPeriod, fullProgramFeeColumns } from "../lib/programFullFees";
 import { lockWriteActor } from "../lib/writeAuthority";
 import { crmAction } from "../lib/auth";
 import { crmRequired, crmStudentTarget } from "../lib/crmCeiling";
@@ -208,7 +209,7 @@ router.get("/course-finder", crmAction("optional.catalog"), async (req, res): Pr
     res.status(400).json({ error: "INVALID_DETAIL_UNIVERSITY_CONTEXT" }); return;
   }
   const detailScope = await detailReadScope(req.query);
-  const { country, city, universityType, universityId, programId, level, language, locale, field, search, intake, universityStatus, feeMin, feeMax, enrollmentFee, sort, page, limit, scope, publicCollection } = filters;
+  const { country, city, universityType, universityId, programId, level, language, locale, field, search, intake, universityStatus, feeMin, feeMax, feePeriod, enrollmentFee, sort, page, limit, scope, publicCollection } = filters;
   // Country and city detail templates also request scope=public. They need the
   // same verified/legacy public tuition projection as a university detail,
   // without inheriting any staff-only fee or contact visibility.
@@ -277,10 +278,12 @@ router.get("/course-finder", crmAction("optional.catalog"), async (req, res): Pr
     const status = sql<string>`lower(COALESCE(${universitiesTable.status}, ''))`;
     conditions.push(statusFilter === "open" ? eq(status, "open") : ne(status, "open"));
   }
+  const effectiveFee = courseFinderTuitionForPeriod(feePeriod);
+  if (feePeriod === "full-program") conditions.push(sql`${effectiveFee} IS NOT NULL`);
   const feeMinNum = parseNonNegativeInt(feeMin);
-  if (feeMinNum !== null) conditions.push(sql`COALESCE(${programsTable.discountedFee}, ${programsTable.tuitionFee}) >= ${feeMinNum}`);
+  if (feeMinNum !== null) conditions.push(sql`${effectiveFee} >= ${feeMinNum}`);
   const feeMaxNum = parseNonNegativeInt(feeMax);
-  if (feeMaxNum !== null) conditions.push(sql`COALESCE(${programsTable.discountedFee}, ${programsTable.tuitionFee}) <= ${feeMaxNum}`);
+  if (feeMaxNum !== null) conditions.push(sql`${effectiveFee} <= ${feeMaxNum}`);
   if (enrollmentFee === "with") conditions.push(sql`${programsTable.enrollmentFee} > 0`);
   if (enrollmentFee === "without") conditions.push(sql`COALESCE(${programsTable.enrollmentFee}, 0) <= 0`);
   if (search) {
@@ -290,7 +293,6 @@ router.get("/course-finder", crmAction("optional.catalog"), async (req, res): Pr
     );
   }
 
-  const effectiveFee = sql`COALESCE(${programsTable.discountedFee}, ${programsTable.tuitionFee})`;
   // Page-level and bulk selection must agree even when programmes have
   // identical names or tuition. Only fixed column expressions reach SQL.
   const sortColumns = {
@@ -339,6 +341,7 @@ router.get("/course-finder", crmAction("optional.catalog"), async (req, res): Pr
     universityStatus: statusFilter,
     feeMin,
     feeMax,
+    feePeriod,
     enrollmentFee,
     search,
     sort,
@@ -402,6 +405,7 @@ router.get("/course-finder", crmAction("optional.catalog"), async (req, res): Pr
           language: programsTable.language,
           duration: sql<string | null>`COALESCE(${programTranslationsTable.duration}, ${programsTable.duration})`,
           tuitionFee: programsTable.tuitionFee,
+          ...fullProgramFeeColumns,
           priceValidFrom: programsTable.priceValidFrom,
           priceValidUntil: programsTable.priceValidUntil,
           currency: programsTable.currency,
@@ -597,10 +601,12 @@ export function buildProgramFacetConditions(
     }
   }
   if (excludeKey !== "fee") {
+    const effectiveFee = courseFinderTuitionForPeriod(params.feePeriod);
+    if (params.feePeriod === "full-program") conditions.push(sql`${effectiveFee} IS NOT NULL`);
     const feeMinNum = parseNonNegativeInt(params.feeMin);
-    if (feeMinNum !== null) conditions.push(sql`COALESCE(${programsTable.discountedFee}, ${programsTable.tuitionFee}) >= ${feeMinNum}`);
+    if (feeMinNum !== null) conditions.push(sql`${effectiveFee} >= ${feeMinNum}`);
     const feeMaxNum = parseNonNegativeInt(params.feeMax);
-    if (feeMaxNum !== null) conditions.push(sql`COALESCE(${programsTable.discountedFee}, ${programsTable.tuitionFee}) <= ${feeMaxNum}`);
+    if (feeMaxNum !== null) conditions.push(sql`${effectiveFee} <= ${feeMaxNum}`);
   }
   if (excludeKey !== "search" && params.search) {
     const escaped = escapeLikePattern(params.search);
@@ -681,10 +687,10 @@ router.get("/course-finder/filters", crmAction("optional.catalog"), async (req, 
           db.selectDistinct({ field: programsTable.field }).from(programsTable).innerJoin(universitiesTable, join)
             .where(and(wField, sql`${programsTable.field} IS NOT NULL AND ${programsTable.field} != ''`)).orderBy(programsTable.field),
           db.select({
-            min: sql<number>`MIN(COALESCE(${programsTable.discountedFee}, ${programsTable.tuitionFee}))`,
-            max: sql<number>`MAX(COALESCE(${programsTable.discountedFee}, ${programsTable.tuitionFee}))`,
+            min: sql<number>`MIN(${courseFinderTuitionForPeriod(params.feePeriod)})`,
+            max: sql<number>`MAX(${courseFinderTuitionForPeriod(params.feePeriod)})`,
           }).from(programsTable).innerJoin(universitiesTable, join)
-            .where(and(wFee, sql`COALESCE(${programsTable.discountedFee}, ${programsTable.tuitionFee}) IS NOT NULL`)),
+            .where(and(wFee, sql`${courseFinderTuitionForPeriod(params.feePeriod)} IS NOT NULL`)),
         ]);
 
         const presentTypes = new Set(universityTypes.map(row => resolveUniversityType(row.type, types)));

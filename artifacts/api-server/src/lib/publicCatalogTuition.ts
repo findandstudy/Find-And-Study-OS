@@ -1,3 +1,5 @@
+import { fullProgramFeeKeys } from "./programFullFees";
+
 /** Public-page price projection. Catalogue values remain a labelled, unverified fallback. */
 export type PublicTuition = {
   amount: number;
@@ -31,7 +33,7 @@ type Legacy = {
 
 const LEGACY_FEE_FIELDS = [
   "tuitionFee", "discountedFee", "applicationFee", "enrollmentFee", "adaptationFee",
-  "advancedFee", "depositFee", "languageFee", "scholarship",
+  "advancedFee", "depositFee", "languageFee", "scholarship", ...fullProgramFeeKeys,
 ] as const;
 
 export function publicLegacyFeeValidity(row: Legacy, now = new Date()): "current" | "upcoming" | "expired" {

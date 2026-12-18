@@ -1,3 +1,5 @@
+import { FullProgramPrices } from "@/components/catalog/FullProgramPrices";
+import { fullProgramFeeFields, fullProgramFeePayload, fullProgramFeeWorkbook, type FullProgramFees } from "@/lib/programFullFees";
 import { useAppDialogs } from "@/components/AppDialogsProvider";
 import { TableRowActions } from "@/components/TableRowActions";
 import { CatalogFilterPanel, type CatalogFilterValues } from "@/components/catalog/CatalogFilterPanel";
@@ -277,7 +279,7 @@ type University = {
 };
 type UniversityOption = Pick<University, "id" | "name">;
 type ProgramTranslationSummary = { total: number; published: number; pending: number; failed: number; manual: number; target: number };
-type Program = { id: number; universityId: number; universityName?: string | null; name: string; description?: string | null; degree?: string | null; field?: string | null; language?: string | null; duration?: string | null; tuitionFee?: number | null; currency?: string | null; scholarship?: number | null; intakes?: string | null; requirements?: string | null; refundProcess?: string | null; commissionRate?: number | null; applicationFee?: number | null; enrollmentFee?: number | null; adaptationFee?: number | null; advancedFee?: number | null; depositFee?: number | null; serviceFeeAmount?: number | null; discountedFee?: number | null; languageFee?: number | null; feeType?: string | null; priceValidFrom?: string | null; priceValidUntil?: string | null; financeNotes?: string | null; universityApplicationPeriodId?: number | null; applicationsOpenOverrideAt?: string | null; applicationDeadlineOverrideAt?: string | null; classesStartOverrideOn?: string | null; classesEndOverrideOn?: string | null; minGpa?: number | null; minLanguageScore?: number | null; quota?: number | null; isActive: boolean; requiredEducationLevel?: string | null; minGradeValue?: number | null; gradeScale?: string | null; languageRequirements?: Array<{ test: string; overall: number }> | null; conditionalAdmission?: boolean | null; admissionSourceUrl?: string | null; admissionVerifiedAt?: string | null; admissionValidUntil?: string | null; sourceMetadata?: CatalogSourceMetadata; translationSummary?: ProgramTranslationSummary };
+type Program = FullProgramFees & { id: number; universityId: number; universityName?: string | null; name: string; description?: string | null; degree?: string | null; field?: string | null; language?: string | null; duration?: string | null; tuitionFee?: number | null; currency?: string | null; scholarship?: number | null; intakes?: string | null; requirements?: string | null; refundProcess?: string | null; commissionRate?: number | null; applicationFee?: number | null; enrollmentFee?: number | null; adaptationFee?: number | null; advancedFee?: number | null; depositFee?: number | null; serviceFeeAmount?: number | null; discountedFee?: number | null; languageFee?: number | null; feeType?: string | null; priceValidFrom?: string | null; priceValidUntil?: string | null; financeNotes?: string | null; universityApplicationPeriodId?: number | null; applicationsOpenOverrideAt?: string | null; applicationDeadlineOverrideAt?: string | null; classesStartOverrideOn?: string | null; classesEndOverrideOn?: string | null; minGpa?: number | null; minLanguageScore?: number | null; quota?: number | null; isActive: boolean; requiredEducationLevel?: string | null; minGradeValue?: number | null; gradeScale?: string | null; languageRequirements?: Array<{ test: string; overall: number }> | null; conditionalAdmission?: boolean | null; admissionSourceUrl?: string | null; admissionVerifiedAt?: string | null; admissionValidUntil?: string | null; sourceMetadata?: CatalogSourceMetadata; translationSummary?: ProgramTranslationSummary };
 
 type SourceFieldOption = readonly [key: string, label: string, group: string];
 
@@ -311,6 +313,7 @@ const SOURCE_FIELDS = {
   ],
   program: [
     ["name", "Program name", "Identity"], ["description", "Description", "Overview"], ["degree", "Degree", "Academics"], ["field", "Field", "Academics"], ["language", "Teaching language", "Academics"], ["duration", "Duration", "Academics"],
+    ...fullProgramFeeFields.map(([key, label]): [string, string, string] => [key, label, "Fees"]),
     ["tuitionFee", "Tuition fee", "Fees"], ["discountedFee", "Discounted fee", "Fees"], ["scholarship", "Scholarship", "Fees"], ["currency", "Currency", "Fees"], ["depositFee", "Deposit fee", "Fees"], ["applicationFee", "Application fee", "Fees"], ["enrollmentFee", "Enrolment fee", "Fees"], ["serviceFeeAmount", "Service fee", "Fees"], ["languageFee", "Language fee", "Fees"], ["feeType", "Fee period / type", "Fees"], ["additionalFees", "Additional fees", "Fees"],
     ["intakes", "Intakes", "Admissions"], ["requirements", "Requirements", "Admissions"], ["refundProcess", "Refund process", "Admissions"], ["quota", "Quota", "Admissions"], ["admissionRules", "Admission rules", "Admissions"],
     ["heroMedia", "Hero image / media", "Media"], ["gallery", "Image gallery", "Media"], ["highlights", "Highlights", "Page sections"], ["curriculum", "Curriculum", "Page sections"], ["admission", "Admissions", "Page sections"], ["fees", "Fees overview", "Page sections"],
@@ -2403,7 +2406,7 @@ function UniversitiesTab() {
 function ProgramsTab() {
   const { lang: uiLanguage } = useUiLanguage();
   const { label } = useCatalogFilterLanguage();
-  const { t } = useI18n();
+  const { lang, t } = useI18n();
   const { user } = useAuth();
   const { toast } = useToast();
   const qc = useQueryClient();
@@ -2614,6 +2617,7 @@ function ProgramsTab() {
         Degree: p.degree ?? "", Field: p.field ?? "", Language: p.language ?? "",
         Duration: p.duration ?? "", "Fee Type": p.feeType ?? "",
         "Tuition Fee": p.tuitionFee ?? "", Currency: p.currency ?? "",
+        ...fullProgramFeeWorkbook(p, true),
         "Commission %": p.commissionRate ?? "", "Scholarship": p.scholarship ?? "",
         Intakes: p.intakes ?? "", "Application Fee": p.applicationFee ?? "", "Enrolment Fee": p.enrollmentFee ?? "", "Adaptation Fee": p.adaptationFee ?? "", "Refund Process": p.refundProcess ?? "",
         "Advance Fee": p.advancedFee ?? "", "Deposit Fee": p.depositFee ?? "",
@@ -2675,6 +2679,7 @@ function ProgramsTab() {
         language: program.language,
         duration: program.duration,
         tuitionFee: program.tuitionFee,
+        ...fullProgramFeePayload(program),
         currency: program.currency,
         scholarship: program.scholarship,
         intakes: program.intakes,
@@ -2914,6 +2919,7 @@ function ProgramsTab() {
     { Column: "field", Required: "No", Notes: "Field of study (Engineering, Business, Arts, ...)." },
     { Column: "language", Required: "No", Notes: "Language of instruction (English, Turkish, ...)." },
     { Column: "duration", Required: "No", Notes: "Free text: '4 years', '2 years', '18 months'." },
+    { Column: fullProgramFeeFields.map(([key]) => key).join(" / "), Required: "No", Notes: "Full-program amounts. Blank keeps the existing amount; zero is explicit." },
     { Column: "tuitionFee", Required: "No", Notes: "Numeric value only (no currency symbol)." },
     { Column: "currency", Required: "When any fee is present", Notes: "ISO 4217 code such as PLN, USD, EUR, TRY or GBP. Blank is never converted to USD." },
     { Column: "scholarship", Required: "No", Notes: "Numeric — scholarship amount in the chosen currency." },
@@ -3141,7 +3147,7 @@ function ProgramsTab() {
                 <td className="px-4 py-2.5 text-muted-foreground text-xs">{p.universityName ?? uniMap[p.universityId]?.name ?? `#${p.universityId}`}</td>
                 <td className="px-4 py-2.5 text-muted-foreground text-xs">{p.degree || "—"}</td>
                 <td className="px-4 py-2.5 text-muted-foreground text-xs">{p.field || "—"}</td>
-                <td className="px-4 py-2.5 text-xs">{p.tuitionFee ? `${p.tuitionFee.toLocaleString()} ${p.currency ?? "USD"}` : "—"}</td>
+                <td className="px-4 py-2.5 text-xs">{p.tuitionFee == null ? "—" : `${p.tuitionFee.toLocaleString()} ${p.currency ?? ""}`.trim()}<FullProgramPrices program={p} compact /></td>
                 <td className="px-4 py-2.5 text-xs">{p.commissionRate != null ? `%${p.commissionRate}` : "—"}</td>
                 <td className="px-4 py-2.5 text-xs">
                   {p.quota != null
@@ -3234,7 +3240,7 @@ function ProgramsTab() {
                 </Select>
               </div>
               <div>
-                <Label>{t("catalogPage.annualFee")}</Label>
+                <Label>{t("courseFinderPage.tuitionFee")}</Label>
                 <Input className="mt-1" type="number" value={form?.tuitionFee ?? ""} onChange={e => setForm(f => ({ ...f, tuitionFee: e.target.value ? Number(e.target.value) : undefined }))} />
               </div>
               <div>
@@ -3251,12 +3257,22 @@ function ProgramsTab() {
                 <Select value={form?.feeType ?? ""} onValueChange={v => setForm(f => ({ ...f, feeType: v || null }))}>
                   <SelectTrigger className="mt-1"><SelectValue placeholder={t("catalogPage.select")} /></SelectTrigger>
                   <SelectContent>
-                    {activeOpts("fee_type").map(t => <SelectItem key={t} value={t}>{t}</SelectItem>)}
+                    {[...new Set([...activeOpts("fee_type"), "Full Program"])].map(t => <SelectItem key={t} value={t}>{t}</SelectItem>)}
                   </SelectContent>
                 </Select>
               </div>
               <div><Label>{t("catalogPage.scholarship")}</Label><Input className="mt-1" type="number" value={form?.scholarship ?? ""} onChange={e => setForm(f => ({ ...f, scholarship: e.target.value ? Number(e.target.value) : null }))} /></div>
               <div><Label>{t("catalogPage.commissionPercent")}</Label><Input className="mt-1" type="number" value={form?.commissionRate ?? ""} onChange={e => setForm(f => ({ ...f, commissionRate: e.target.value ? Number(e.target.value) : null }))} /></div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 rounded-lg border p-3 sm:grid-cols-2">
+              {fullProgramFeeFields.map(([key, en, tr]) => (
+                <div key={key}>
+                  <Label htmlFor={key}>{lang.startsWith("tr") ? tr : en}</Label>
+                  <Input id={key} className="mt-1" type="number" min="0" step="any" value={form?.[key] ?? ""}
+                    onChange={e => setForm(f => ({ ...f, [key]: e.target.value === "" ? null : Number(e.target.value) }))} />
+                </div>
+              ))}
             </div>
 
             <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 space-y-3">

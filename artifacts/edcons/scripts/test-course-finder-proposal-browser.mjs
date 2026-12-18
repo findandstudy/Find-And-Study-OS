@@ -61,7 +61,9 @@ async function run(locale, width, mode, role = "super_admin", forced = false) {
       const start = (pageNumber - 1) * limit;
       body = { meta: { page: pageNumber, limit, total, totalPages: Math.ceil(total / limit) },
         data: Array.from({ length: Math.min(limit, total - start) }, (_, i) => ({
-          ...program, id: start + i + 1, name: "Business " + (start + i + 1), currency: i === 1 ? "CAD" : "USD",
+          ...program,
+          ...(start + i === 0 ? { fullProgramTuitionFee: 18000, fullProgramServiceFee: 975 } : {}),
+          id: start + i + 1, name: "Business " + (start + i + 1), currency: i === 1 ? "CAD" : "USD",
         })) };
     } else if (p === "/api/settings/client") body = { companyName: "Example" };
     else if (p === "/api/settings/available-years") body = { years: [2026] };
@@ -107,8 +109,9 @@ async function run(locale, width, mode, role = "super_admin", forced = false) {
     }
     await clear.click();
     if (forced) {
+      assert.equal(await page.getByText(/Full Service Fee/).count(), 0);
       await page.getByRole("checkbox", { name: /Business 1$/ }).click();
-      assert.doesNotMatch(await readPdf(), /Service fee|First year|including visible fees/);
+      assert.doesNotMatch(await readPdf(), /Service fee|Full Service Fee|First year|including visible fees/);
       await clear.click();
       assert.equal(await adjust.count(), 0);
       assert.equal(await toolbar.getByRole("switch").count(), 0);
@@ -152,6 +155,8 @@ async function run(locale, width, mode, role = "super_admin", forced = false) {
       assert.ok(await toolbar.evaluate(el => el.scrollWidth <= el.clientWidth + 1), "toolbar overflow");
       if (locale === "en" && role === "super_admin") {
         await button("Grid view").click();
+        await page.getByText("Full Program Tuition Fee", { exact: true }).first().waitFor();
+        await page.getByText(/Full Service Fee.*975/).first().waitFor();
         await page.getByRole("checkbox", { name: /Business 1$/, checked: true }).waitFor();
         assert.match(await download.innerText(), /\(2\)/);
         await adjust.click();
@@ -160,12 +165,14 @@ async function run(locale, width, mode, role = "super_admin", forced = false) {
         const text = await readPdf();
         assert.match(text, /Service fee \$375/);
         assert.match(text, /Service fee CA\$175/);
+        assert.match(text, /Full Program Tuition Fee\s+\$18,000/);
+        assert.match(text, /Full Service Fee\s+\$975/);
         assert.match(text, /applicant eligibility has not been checked/);
         assert.doesNotMatch(text, /\$1,150/);
         await toolbar.getByRole("switch").click();
         assert.equal(await adjust.isDisabled(), true);
         const hidden = await readPdf();
-        assert.doesNotMatch(hidden, /Service fee|First year|incl. fees|including visible fees|\$375|\$175/);
+        assert.doesNotMatch(hidden, /Service fee|Full Service Fee|First year|incl. fees|including visible fees|\$375|\$175|\$975/);
         await toolbar.getByRole("switch").click();
         await adjust.click();
         assert.equal(await input.inputValue(), "");

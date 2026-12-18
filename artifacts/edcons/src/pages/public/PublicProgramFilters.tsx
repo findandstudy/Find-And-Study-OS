@@ -20,15 +20,17 @@ export type PublicProgramSelection = {
 type MultiKey = Exclude<keyof PublicProgramSelection, "feeMin" | "feeMax">;
 
 /** The existing public Programs controls, shared without owning query/business logic. */
-export function PublicProgramFilters({ filters, selection, onSelect, onFeeChange, search, onSearchChange, onClear, total, universityLocked = false, lockedLocationKeys = [], feeHint, applicantNationality }: {
+export function PublicProgramFilters({ filters, selection, onSelect, onFeeChange, search, onSearchChange, onClear, total, universityLocked = false, lockedLocationKeys = [], feeHint, applicantNationality, fullProgramFee, onFullProgramFeeChange }: {
   filters: PublicProgramFacets; selection: PublicProgramSelection;
+  fullProgramFee?: boolean;
+  onFullProgramFeeChange?: (value: boolean) => void;
   applicantNationality?: ReturnType<typeof useApplicantNationality>;
   onSelect: (key: MultiKey, values: string[]) => void;
   onFeeChange: (key: "feeMin" | "feeMax", value: string) => void;
   search: string; onSearchChange: (value: string) => void;
   onClear: () => void; total: number | null; universityLocked?: boolean; lockedLocationKeys?: MultiKey[]; feeHint?: string;
 }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const [showFilters, setShowFilters] = useState(Boolean(applicantNationality && !applicantNationality.ready));
   const [openNationality, setOpenNationality] = useState(false);
   const nationalityTrigger = useRef<HTMLButtonElement>(null);
@@ -43,7 +45,7 @@ export function PublicProgramFilters({ filters, selection, onSelect, onFeeChange
   const locked = new Set<MultiKey>(universityLocked ? ["country", "city", "universityType", "universityId"] : lockedLocationKeys);
   const allKeys: Array<keyof PublicProgramSelection> = ["country", "city", "universityType", "universityId", "level", "language", "field", "feeMin", "feeMax"];
   const activeKeys = allKeys.filter(key => !locked.has(key as MultiKey));
-  const activeCount = activeKeys.filter(key => selection[key].length > 0).length;
+  const activeCount = activeKeys.filter(key => selection[key].length > 0).length + Number(Boolean(fullProgramFee));
   const hasFilters = activeCount > 0 || search.length > 0;
   // Only the full directory has eight controls before tuition. Scoped catalogues
   // can end on a different column and keep their separate summary.
@@ -90,6 +92,10 @@ export function PublicProgramFilters({ filters, selection, onSelect, onFeeChange
               <span className="text-muted-foreground text-sm font-medium" aria-hidden="true">–</span>
               <Input type="number" value={selection.feeMax} onChange={e => onFeeChange("feeMax", e.target.value)} placeholder={filters.feeRange?.max != null ? t("programs.feeMaxValue", { value: String(filters.feeRange.max) }) : t("programs.feeMax")} aria-label={t("programs.feeMax")} className="h-9 text-sm flex-1 min-w-0 hover:border-primary/40" min="0" max={filters.feeRange?.max} />
             </div>
+            {onFullProgramFeeChange && <label className="flex items-center gap-2 text-xs">
+              <input type="checkbox" checked={fullProgramFee ?? false} onChange={e => onFullProgramFeeChange(e.target.checked)} />
+              {lang === "tr" ? "Tüm program ücreti" : "Full program fee"}
+            </label>}
             {feeHint && <p className="text-[11px] text-muted-foreground leading-relaxed">{feeHint}</p>}
           </div>
           {hasFilters && (

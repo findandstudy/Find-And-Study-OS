@@ -1,3 +1,4 @@
+import { FullProgramPrices } from "@/components/catalog/FullProgramPrices";
 import { ApplicationCalendarInfo } from "@/components/ApplicationCalendarInfo";
 import React, { useRef, type ReactNode } from "react";
 import { Award, BookOpen, Clock, DollarSign, ExternalLink, GraduationCap, Languages, MapPin } from "lucide-react";
@@ -119,6 +120,7 @@ export function PublicProgramDetailDialog({ open, onClose, program, tuitionConte
             <span className="min-w-0 break-words"><bdi>{[program.universityCity, program.universityCountry].filter(Boolean).join(", ")}</bdi></span>
           </div>}
 
+          <FullProgramPrices program={program} />
           {hasTuitionOverride ? tuitionContent : (effectiveFee || program.scholarship) ? (
             <div className="bg-gradient-to-r from-primary/5 to-emerald-500/5 rounded-xl p-4 border border-primary/10">
               {effectiveFee ? (

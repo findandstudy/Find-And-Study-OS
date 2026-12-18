@@ -1491,6 +1491,24 @@ export const ListProgramsQueryParams = zod.object({
   "limit": zod.coerce.number().int().optional()
 })
 
+export const listProgramsResponseDataItemFullProgramTuitionFeeMin = 0;
+
+export const listProgramsResponseDataItemFullProgramDiscountedFeeMin = 0;
+
+export const listProgramsResponseDataItemFullProgramLanguageFeeMin = 0;
+
+export const listProgramsResponseDataItemFullProgramApplicationFeeMin = 0;
+
+export const listProgramsResponseDataItemFullProgramEnrollmentFeeMin = 0;
+
+export const listProgramsResponseDataItemFullProgramAdaptationFeeMin = 0;
+
+export const listProgramsResponseDataItemFullProgramAdvancedFeeMin = 0;
+
+export const listProgramsResponseDataItemFullProgramServiceFeeMin = 0;
+
+
+
 export const ListProgramsResponse = zod.object({
   "data": zod.array(zod.object({
   "id": zod.number().int(),
@@ -1502,6 +1520,14 @@ export const ListProgramsResponse = zod.object({
   "language": zod.string().nullish(),
   "duration": zod.string().nullish(),
   "tuitionFee": zod.number().nullish(),
+  "fullProgramTuitionFee": zod.number().min(listProgramsResponseDataItemFullProgramTuitionFeeMin).nullish(),
+  "fullProgramDiscountedFee": zod.number().min(listProgramsResponseDataItemFullProgramDiscountedFeeMin).nullish(),
+  "fullProgramLanguageFee": zod.number().min(listProgramsResponseDataItemFullProgramLanguageFeeMin).nullish(),
+  "fullProgramApplicationFee": zod.number().min(listProgramsResponseDataItemFullProgramApplicationFeeMin).nullish(),
+  "fullProgramEnrollmentFee": zod.number().min(listProgramsResponseDataItemFullProgramEnrollmentFeeMin).nullish(),
+  "fullProgramAdaptationFee": zod.number().min(listProgramsResponseDataItemFullProgramAdaptationFeeMin).nullish(),
+  "fullProgramAdvancedFee": zod.number().min(listProgramsResponseDataItemFullProgramAdvancedFeeMin).nullish(),
+  "fullProgramServiceFee": zod.number().min(listProgramsResponseDataItemFullProgramServiceFeeMin).nullish(),
   "currency": zod.string().nullish(),
   "scholarship": zod.number().nullish(),
   "intakes": zod.string().nullish(),
@@ -1530,6 +1556,24 @@ export const ListProgramsResponse = zod.object({
 /**
  * @summary Create program
  */
+export const createProgramBodyFullProgramTuitionFeeMin = 0;
+
+export const createProgramBodyFullProgramDiscountedFeeMin = 0;
+
+export const createProgramBodyFullProgramLanguageFeeMin = 0;
+
+export const createProgramBodyFullProgramApplicationFeeMin = 0;
+
+export const createProgramBodyFullProgramEnrollmentFeeMin = 0;
+
+export const createProgramBodyFullProgramAdaptationFeeMin = 0;
+
+export const createProgramBodyFullProgramAdvancedFeeMin = 0;
+
+export const createProgramBodyFullProgramServiceFeeMin = 0;
+
+
+
 export const CreateProgramBody = zod.object({
   "universityId": zod.number().int(),
   "name": zod.string(),
@@ -1539,6 +1583,14 @@ export const CreateProgramBody = zod.object({
   "language": zod.string().nullish(),
   "duration": zod.string().nullish(),
   "tuitionFee": zod.number().nullish(),
+  "fullProgramTuitionFee": zod.number().min(createProgramBodyFullProgramTuitionFeeMin).nullish(),
+  "fullProgramDiscountedFee": zod.number().min(createProgramBodyFullProgramDiscountedFeeMin).nullish(),
+  "fullProgramLanguageFee": zod.number().min(createProgramBodyFullProgramLanguageFeeMin).nullish(),
+  "fullProgramApplicationFee": zod.number().min(createProgramBodyFullProgramApplicationFeeMin).nullish(),
+  "fullProgramEnrollmentFee": zod.number().min(createProgramBodyFullProgramEnrollmentFeeMin).nullish(),
+  "fullProgramAdaptationFee": zod.number().min(createProgramBodyFullProgramAdaptationFeeMin).nullish(),
+  "fullProgramAdvancedFee": zod.number().min(createProgramBodyFullProgramAdvancedFeeMin).nullish(),
+  "fullProgramServiceFee": zod.number().min(createProgramBodyFullProgramServiceFeeMin).nullish(),
   "currency": zod.string().nullish(),
   "scholarship": zod.number().nullish(),
   "intakes": zod.string().nullish(),
@@ -1555,6 +1607,24 @@ export const CreateProgramBody = zod.object({
   "isActive": zod.boolean()
 })
 
+export const createProgramResponseFullProgramTuitionFeeMin = 0;
+
+export const createProgramResponseFullProgramDiscountedFeeMin = 0;
+
+export const createProgramResponseFullProgramLanguageFeeMin = 0;
+
+export const createProgramResponseFullProgramApplicationFeeMin = 0;
+
+export const createProgramResponseFullProgramEnrollmentFeeMin = 0;
+
+export const createProgramResponseFullProgramAdaptationFeeMin = 0;
+
+export const createProgramResponseFullProgramAdvancedFeeMin = 0;
+
+export const createProgramResponseFullProgramServiceFeeMin = 0;
+
+
+
 export const CreateProgramResponse = zod.object({
   "id": zod.number().int(),
   "universityId": zod.number().int(),
@@ -1565,6 +1635,14 @@ export const CreateProgramResponse = zod.object({
   "language": zod.string().nullish(),
   "duration": zod.string().nullish(),
   "tuitionFee": zod.number().nullish(),
+  "fullProgramTuitionFee": zod.number().min(createProgramResponseFullProgramTuitionFeeMin).nullish(),
+  "fullProgramDiscountedFee": zod.number().min(createProgramResponseFullProgramDiscountedFeeMin).nullish(),
+  "fullProgramLanguageFee": zod.number().min(createProgramResponseFullProgramLanguageFeeMin).nullish(),
+  "fullProgramApplicationFee": zod.number().min(createProgramResponseFullProgramApplicationFeeMin).nullish(),
+  "fullProgramEnrollmentFee": zod.number().min(createProgramResponseFullProgramEnrollmentFeeMin).nullish(),
+  "fullProgramAdaptationFee": zod.number().min(createProgramResponseFullProgramAdaptationFeeMin).nullish(),
+  "fullProgramAdvancedFee": zod.number().min(createProgramResponseFullProgramAdvancedFeeMin).nullish(),
+  "fullProgramServiceFee": zod.number().min(createProgramResponseFullProgramServiceFeeMin).nullish(),
   "currency": zod.string().nullish(),
   "scholarship": zod.number().nullish(),
   "intakes": zod.string().nullish(),
@@ -1590,6 +1668,24 @@ export const GetProgramParams = zod.object({
   "id": zod.coerce.number().int()
 })
 
+export const getProgramResponseFullProgramTuitionFeeMin = 0;
+
+export const getProgramResponseFullProgramDiscountedFeeMin = 0;
+
+export const getProgramResponseFullProgramLanguageFeeMin = 0;
+
+export const getProgramResponseFullProgramApplicationFeeMin = 0;
+
+export const getProgramResponseFullProgramEnrollmentFeeMin = 0;
+
+export const getProgramResponseFullProgramAdaptationFeeMin = 0;
+
+export const getProgramResponseFullProgramAdvancedFeeMin = 0;
+
+export const getProgramResponseFullProgramServiceFeeMin = 0;
+
+
+
 export const GetProgramResponse = zod.object({
   "id": zod.number().int(),
   "universityId": zod.number().int(),
@@ -1600,6 +1696,14 @@ export const GetProgramResponse = zod.object({
   "language": zod.string().nullish(),
   "duration": zod.string().nullish(),
   "tuitionFee": zod.number().nullish(),
+  "fullProgramTuitionFee": zod.number().min(getProgramResponseFullProgramTuitionFeeMin).nullish(),
+  "fullProgramDiscountedFee": zod.number().min(getProgramResponseFullProgramDiscountedFeeMin).nullish(),
+  "fullProgramLanguageFee": zod.number().min(getProgramResponseFullProgramLanguageFeeMin).nullish(),
+  "fullProgramApplicationFee": zod.number().min(getProgramResponseFullProgramApplicationFeeMin).nullish(),
+  "fullProgramEnrollmentFee": zod.number().min(getProgramResponseFullProgramEnrollmentFeeMin).nullish(),
+  "fullProgramAdaptationFee": zod.number().min(getProgramResponseFullProgramAdaptationFeeMin).nullish(),
+  "fullProgramAdvancedFee": zod.number().min(getProgramResponseFullProgramAdvancedFeeMin).nullish(),
+  "fullProgramServiceFee": zod.number().min(getProgramResponseFullProgramServiceFeeMin).nullish(),
   "currency": zod.string().nullish(),
   "scholarship": zod.number().nullish(),
   "intakes": zod.string().nullish(),
@@ -1625,6 +1729,24 @@ export const UpdateProgramParams = zod.object({
   "id": zod.coerce.number().int()
 })
 
+export const updateProgramBodyFullProgramTuitionFeeMin = 0;
+
+export const updateProgramBodyFullProgramDiscountedFeeMin = 0;
+
+export const updateProgramBodyFullProgramLanguageFeeMin = 0;
+
+export const updateProgramBodyFullProgramApplicationFeeMin = 0;
+
+export const updateProgramBodyFullProgramEnrollmentFeeMin = 0;
+
+export const updateProgramBodyFullProgramAdaptationFeeMin = 0;
+
+export const updateProgramBodyFullProgramAdvancedFeeMin = 0;
+
+export const updateProgramBodyFullProgramServiceFeeMin = 0;
+
+
+
 export const UpdateProgramBody = zod.object({
   "name": zod.string().nullish(),
   "description": zod.string().nullish(),
@@ -1633,6 +1755,14 @@ export const UpdateProgramBody = zod.object({
   "language": zod.string().nullish(),
   "duration": zod.string().nullish(),
   "tuitionFee": zod.number().nullish(),
+  "fullProgramTuitionFee": zod.number().min(updateProgramBodyFullProgramTuitionFeeMin).nullish(),
+  "fullProgramDiscountedFee": zod.number().min(updateProgramBodyFullProgramDiscountedFeeMin).nullish(),
+  "fullProgramLanguageFee": zod.number().min(updateProgramBodyFullProgramLanguageFeeMin).nullish(),
+  "fullProgramApplicationFee": zod.number().min(updateProgramBodyFullProgramApplicationFeeMin).nullish(),
+  "fullProgramEnrollmentFee": zod.number().min(updateProgramBodyFullProgramEnrollmentFeeMin).nullish(),
+  "fullProgramAdaptationFee": zod.number().min(updateProgramBodyFullProgramAdaptationFeeMin).nullish(),
+  "fullProgramAdvancedFee": zod.number().min(updateProgramBodyFullProgramAdvancedFeeMin).nullish(),
+  "fullProgramServiceFee": zod.number().min(updateProgramBodyFullProgramServiceFeeMin).nullish(),
   "currency": zod.string().nullish(),
   "scholarship": zod.number().nullish(),
   "intakes": zod.string().nullish(),
@@ -1649,6 +1779,24 @@ export const UpdateProgramBody = zod.object({
   "isActive": zod.boolean().nullish()
 })
 
+export const updateProgramResponseFullProgramTuitionFeeMin = 0;
+
+export const updateProgramResponseFullProgramDiscountedFeeMin = 0;
+
+export const updateProgramResponseFullProgramLanguageFeeMin = 0;
+
+export const updateProgramResponseFullProgramApplicationFeeMin = 0;
+
+export const updateProgramResponseFullProgramEnrollmentFeeMin = 0;
+
+export const updateProgramResponseFullProgramAdaptationFeeMin = 0;
+
+export const updateProgramResponseFullProgramAdvancedFeeMin = 0;
+
+export const updateProgramResponseFullProgramServiceFeeMin = 0;
+
+
+
 export const UpdateProgramResponse = zod.object({
   "id": zod.number().int(),
   "universityId": zod.number().int(),
@@ -1659,6 +1807,14 @@ export const UpdateProgramResponse = zod.object({
   "language": zod.string().nullish(),
   "duration": zod.string().nullish(),
   "tuitionFee": zod.number().nullish(),
+  "fullProgramTuitionFee": zod.number().min(updateProgramResponseFullProgramTuitionFeeMin).nullish(),
+  "fullProgramDiscountedFee": zod.number().min(updateProgramResponseFullProgramDiscountedFeeMin).nullish(),
+  "fullProgramLanguageFee": zod.number().min(updateProgramResponseFullProgramLanguageFeeMin).nullish(),
+  "fullProgramApplicationFee": zod.number().min(updateProgramResponseFullProgramApplicationFeeMin).nullish(),
+  "fullProgramEnrollmentFee": zod.number().min(updateProgramResponseFullProgramEnrollmentFeeMin).nullish(),
+  "fullProgramAdaptationFee": zod.number().min(updateProgramResponseFullProgramAdaptationFeeMin).nullish(),
+  "fullProgramAdvancedFee": zod.number().min(updateProgramResponseFullProgramAdvancedFeeMin).nullish(),
+  "fullProgramServiceFee": zod.number().min(updateProgramResponseFullProgramServiceFeeMin).nullish(),
   "currency": zod.string().nullish(),
   "scholarship": zod.number().nullish(),
   "intakes": zod.string().nullish(),

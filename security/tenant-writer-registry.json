@@ -1209,8 +1209,8 @@
       "risk": "high",
       "owner": "Catalog & Content",
       "externalPilot": "quarantine",
-      "note": "Public render model cache only. The cache generation and public projection restrict reuse. No request-specific signed permission is stored in the shared model. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
-      "reviewSha256": "6955d9bfb870f562e24ba830fa242bd8126079eb705f546ea23f110617d0984b"
+      "note": "Public render model cache only. The cache generation and public projection restrict reuse. No request-specific signed permission is stored in the shared model. Staging only. See STAGING_CRM_ENFORCEMENT.md. Four public full-program fee fields added to the read projection. Existing validity and visibility policy remains in effect; no service fee or write path was added.",
+      "reviewSha256": "60d1f3dd7e073920684ddced4d0f0f4927f7cd40c25e7380ab5514a01a8c57d8"
     },
     {
       "path": "artifacts/api-server/src/lib/publicContentNetwork.ts",
@@ -1789,8 +1789,8 @@
       "risk": "medium",
       "owner": "Catalog & Content",
       "externalPilot": "quarantine",
-      "reviewSha256": "c7de2c7f4c8cf319ddc416b1955d9fc75ea438314c69516b597cff6c7d31e85a",
-      "note": "Create, edit, delete and import grants are locked separately. Bulk city and fact writes share a transaction, including catalog option recovery. Staging only."
+      "reviewSha256": "cb64567e2b2ed25291aac3a1f96408aa94ce63295a9430cdc59978c801a7cd1c",
+      "note": "Create, edit, delete and import grants are locked separately. Bulk city and fact writes share a transaction, including catalog option recovery. Staging only. Full-program inputs use the existing catalog.import manager gate, actor lock, transaction and matching rules. Null Excel amounts are skipped on existing rows; explicit zero is retained."
     },
     {
       "path": "artifacts/api-server/src/routes/channelAccounts.ts",
@@ -1869,8 +1869,8 @@
       "risk": "medium",
       "owner": "Catalog & Content",
       "externalPilot": "quarantine",
-      "reviewSha256": "4d7563aeaa889c8ad8385cec5e22a9a507e004d87330809c05c26960ee4d9a9c",
-      "note": "Self-application requires a unique active signed student. No implicit enrollment. Program and institution eligibility are checked again under lock. Wishlist mutations bind the current actor. Staging only."
+      "reviewSha256": "78045e426a6936086d19c32615ea549e25354d72d9c6ea02a25d9c2ecc868068",
+      "note": "Self-application requires a unique active signed student. No implicit enrollment. Program and institution eligibility are checked again under lock. Wishlist mutations bind the current actor. Staging only. Full-program period affects parameterized reads and cache keys only. Full Service Fee shares the service-fee response mask. No application or wishlist write changed."
     },
     {
       "path": "artifacts/api-server/src/routes/dataQuality.ts",
@@ -2298,8 +2298,8 @@
       "risk": "medium",
       "owner": "Catalog & Content",
       "externalPilot": "quarantine",
-      "reviewSha256": "4b9f523840c760d0fd44dc3e4a03f397ca49bedcd90423a340b49ed2de94733b",
-      "note": "Catalog permissions are revalidated under lock per operation. Bulk removal requires a super admin. Translation commands retain current actor verification. Staging only."
+      "reviewSha256": "51fa6efe810c24a6d8d82919bc367b1620876cbf3e8d389bb8cfad243b424be6",
+      "note": "Catalog permissions are revalidated under lock per operation. Bulk removal requires a super admin. Translation commands retain current actor verification. Staging only. Full-program values are finite and nonnegative and use the existing catalog create/edit grants, actor locks and currency validation. Read responses use the existing service-fee visibility."
     },
     {
       "path": "artifacts/api-server/src/routes/universityOnboarding.ts",

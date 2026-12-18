@@ -1,3 +1,5 @@
+import { FullProgramPrices } from "@/components/catalog/FullProgramPrices";
+import type { FullProgramFees } from "@/lib/programFullFees";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import type { ReactNode } from "react";
 import { Link } from "wouter";
@@ -9,7 +11,7 @@ import { normalizeCurrency } from "@/lib/currency";
 import { localizedCityName, localizedCountryName, localizedDegreeName, localizedDuration, localizedFieldName, localizedInstitutionName, localizedLanguageNames, localizedProgramDisplayName, localizedUniversityType } from "./detailPresentation";
 
 /** Only the public fields rendered by the shared catalogue card. */
-export interface PublicProgramCardData {
+export interface PublicProgramCardData extends FullProgramFees {
   id: number;
   name: string;
   canonicalPath: string;
@@ -163,6 +165,7 @@ export function PublicProgramCard({ program: prog, index: _index, onApply, onDet
       <div className="p-4 flex-1 flex flex-col gap-3 min-w-0">
         {programPath ? <Link href={programPath} className="block">{title}</Link> : title}
 
+        <FullProgramPrices program={prog} compact />
         {hasTuitionOverride ? tuitionContent : effectiveFee != null && (
           <div className="flex items-start gap-3">
             <div className="min-w-0 flex-1">

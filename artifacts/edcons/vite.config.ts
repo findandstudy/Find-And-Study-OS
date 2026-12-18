@@ -154,10 +154,8 @@ export default defineConfig({
           if (id.includes("/xlsx/")) return "vendor-excel";
           if (id.includes("/framer-motion/")) return "vendor-motion";
           if (id.includes("@dnd-kit/") || id.includes("@hello-pangea/dnd")) return "vendor-dnd";
-          // One icon chunk avoids dozens of latency-bound HTTP/1 requests in
-          // the local/mobile fallback path. Unlike the former Radix bucket it
-          // remains small and tree-shaken enough for the public budget.
-          if (id.includes("/lucide-react/") || id.includes("/react-icons/")) return "vendor-icons";
+          // Let Rollup share icons by their consuming routes. A single vendor
+          // icon chunk makes the public entry load every portal icon up front.
           // NOTE: recharts/d3/victory-vendor are deliberately NOT manually
           // chunked. Splitting them into a separate vendor chunk created a
           // circular chunk (vendor-charts <-> vendor-react) whose ES-module

@@ -495,3 +495,44 @@ test("proposal prices preserve cents and use printable currency labels", () => {
   assert.equal(formatProposalMoney(125, "TRY"), "TRY 125");
   assert.equal(formatProposalMoney(100, null), "—");
 });
+
+
+test("full program fee amounts appear separately from current tuition with zero preserved", async () => {
+  const { fullProgramFeeWorkbook } = await import("../src/lib/programFullFees");
+  const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const program = { ...sampleProgram, feeType: "Per Year", fullProgramTuitionFee: 19200, fullProgramLanguageFee: 0, fullProgramServiceFee: 750 };
+  const xlsx = await import("xlsx");
+  const workbook = xlsx.utils.book_new();
+  xlsx.utils.book_append_sheet(workbook, xlsx.utils.json_to_sheet([fullProgramFeeWorkbook(program, true)]), "Programs");
+  const restored = xlsx.read(xlsx.write(workbook, { bookType: "xlsx", type: "buffer" }));
+  const [cells] = xlsx.utils.sheet_to_json<Record<string, unknown>>(restored.Sheets.Programs!, { defval: "" });
+  assert.ok(cells);
+  assert.equal(cells["Full Program Language Fee"], 0);
+  assert.equal(cells["Full Program Adaptation Fee"], "");
+  assert.equal(cells["Full Service Fee"], 750);
+  assert.equal("Full Service Fee" in fullProgramFeeWorkbook(program, false), false);
+  const doc = await buildProposalPdf({ programs: [program] });
+  const pdf = await getDocument({ data: new Uint8Array(doc.output("arraybuffer")), disableWorker: true }).promise;
+  const pages = await Promise.all(Array.from({ length: pdf.numPages }, async (_, index) => {
+    const page = await pdf.getPage(index + 1);
+    return (await page.getTextContent()).items.map(item => "str" in item ? item.str : "").join(" ");
+  }));
+  assert.match(pages[0]!, /\$5,100/);
+  const text = pages.join(" ");
+  assert.match(text, /Full Program Tuition Fee\s+\$19,200/);
+  assert.match(text, /Full Program Language Fee\s+\$0\b/);
+  assert.match(text, /Full Service Fee\s+\$750\b/);
+  assert.doesNotMatch(text, /Full Program (?:Deposit|Adaptation) Fee/);
+
+  const hidden = await buildProposalPdf({ programs: [program], hideServiceFee: true });
+  const hiddenPdf = await getDocument({ data: new Uint8Array(hidden.output("arraybuffer")), disableWorker: true }).promise;
+  for (let index = 1; index <= hiddenPdf.numPages; index++) {
+    const page = await hiddenPdf.getPage(index);
+    const pageText = (await page.getTextContent()).items.map(item => "str" in item ? item.str : "").join(" ");
+    assert.doesNotMatch(pageText, /Full Service Fee|\$750\b/);
+  }
+
+  const options = { canAdjust: true, allowNegative: false };
+  assert.equal(prepareProposalFees([program], { USD: 50 }, { ...options, hidden: false })?.[0]?.fullProgramServiceFee, 750);
+  assert.equal(prepareProposalFees([program], {}, { ...options, hidden: true })?.[0]?.fullProgramServiceFee, null);
+});

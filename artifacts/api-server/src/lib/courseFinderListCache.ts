@@ -14,6 +14,7 @@ const COURSE_FINDER_LIST_KEYS = [
   "universityStatus",
   "feeMin",
   "feeMax",
+  "feePeriod",
   "enrollmentFee",
   "search",
   "sort",

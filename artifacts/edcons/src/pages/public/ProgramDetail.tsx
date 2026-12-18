@@ -1,3 +1,5 @@
+import { FullProgramPrices } from "@/components/catalog/FullProgramPrices";
+import type { FullProgramFees } from "@/lib/programFullFees";
 import { DetailLayout } from "./DetailLayout";
 import { programAdmissionsOpen } from "@/lib/programAdmissions";
 import { lazy, Suspense, useEffect, useContext, useState } from "react";
@@ -22,7 +24,7 @@ import { ArrowLeft, BookOpen, ArrowUpRight, Building2, GraduationCap, Clock3, La
 
 type ProgramDetailPayload = {
   editorial?: unknown;
-  data: {
+  data: FullProgramFees & {
     id: number;
     isActive?: boolean;
     tuition?: DetailTuition | null;
@@ -488,6 +490,7 @@ export default function ProgramDetail({ routeKey }: { routeKey: string }) {
         <div className="detail-wrap detail-split detail-program-fees-grid">
           <div><DetailHeading number="04" eyebrow={copy.program} title={detailContentTitle(editorial, "fees", t("courseFinderPage.tuitionFee"))} locale={lang} />{detailContentIntro(editorial, "fees")}{feeItems.some(item => item.verified) && <p className="detail-provenance">{copy.priceBasis}</p>}</div>
           <div className="detail-fee-panel">
+            <FullProgramPrices program={program} />
             <dl className="detail-fee-list">{feeItems.map((item, index) => <div key={item.id} className={[index === 0 ? "is-primary" : "", item.isFree ? "is-free" : ""].filter(Boolean).join(" ") || undefined}>
               <dt>{feeComponentLabel(item.componentType, t)}</dt>
               <dd><strong>{item.amount}</strong></dd>

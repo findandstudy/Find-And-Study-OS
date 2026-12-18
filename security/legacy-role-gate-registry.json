@@ -335,7 +335,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/catalog.ts",
-      "sha256": "c7de2c7f4c8cf319ddc416b1955d9fc75ea438314c69516b597cff6c7d31e85a",
+      "sha256": "cb64567e2b2ed25291aac3a1f96408aa94ce63295a9430cdc59978c801a7cd1c",
       "routeRegistrations": 36,
       "requireAuth": 34,
       "requireRole": 32,
@@ -346,7 +346,7 @@
       "publicRouteCandidates": 4,
       "enforcement": "corridor_migrated",
       "owner": "Platform Engineering",
-      "note": "Create, edit, delete and import grants are locked separately. Bulk city and fact writes share a transaction, including catalog option recovery. Staging only."
+      "note": "Create, edit, delete and import grants are locked separately. Bulk city and fact writes share a transaction, including catalog option recovery. Staging only. Full-program inputs use the existing catalog.import manager gate, actor lock, transaction and matching rules. Null Excel amounts are skipped on existing rows; explicit zero is retained."
     },
     {
       "path": "artifacts/api-server/src/routes/channelAccounts.ts",
@@ -455,7 +455,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/course-finder.ts",
-      "sha256": "4d7563aeaa889c8ad8385cec5e22a9a507e004d87330809c05c26960ee4d9a9c",
+      "sha256": "78045e426a6936086d19c32615ea549e25354d72d9c6ea02a25d9c2ecc868068",
       "routeRegistrations": 11,
       "requireAuth": 9,
       "requireRole": 3,
@@ -466,7 +466,7 @@
       "publicRouteCandidates": 3,
       "enforcement": "corridor_migrated",
       "owner": "Platform Engineering",
-      "note": "Self-application requires a unique active signed student. No implicit enrollment. Program and institution eligibility are checked again under lock. Wishlist mutations bind the current actor. Staging only."
+      "note": "Self-application requires a unique active signed student. No implicit enrollment. Program and institution eligibility are checked again under lock. Wishlist mutations bind the current actor. Staging only. Full-program period affects parameterized reads and cache keys only. Full Service Fee shares the service-fee response mask. No application or wishlist write changed."
     },
     {
       "path": "artifacts/api-server/src/routes/dataQuality.ts",
@@ -1025,7 +1025,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/public-catalog.ts",
-      "sha256": "aa41708ed97019a1285625cdbfd7cf756df4f9a4d0200aa2e04c35182dfdcc9d",
+      "sha256": "8cb3d985e5585036f53efbebe8c799d4b86d96ca248a68bf7cfc27f257566f53",
       "routeRegistrations": 2,
       "requireAuth": 0,
       "requireRole": 0,
@@ -1036,7 +1036,7 @@
       "publicRouteCandidates": 2,
       "enforcement": "public_reviewed",
       "owner": "Platform Engineering",
-      "note": "Two anonymous GET routes for public program and university details. Policy-filtered, bounded related items and explicit public fields. test-program-eligibility-postgres.ts verifies 200, 404 for hidden IDs, invalid identity and private field exclusions. test-public-catalog-route-contract.ts covers bounded projections."
+      "note": "Two anonymous GET routes for public program and university details. Policy-filtered, bounded related items and explicit public fields. test-program-eligibility-postgres.ts verifies 200, 404 for hidden IDs, invalid identity and private field exclusions. test-public-catalog-route-contract.ts covers bounded projections. Full-program projection is an explicit allowlist of tuition, discount, enrollment and language; validity checks still apply. No full service fee is returned."
     },
     {
       "path": "artifacts/api-server/src/routes/public-web.ts",
@@ -1310,7 +1310,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/universities.ts",
-      "sha256": "4b9f523840c760d0fd44dc3e4a03f397ca49bedcd90423a340b49ed2de94733b",
+      "sha256": "51fa6efe810c24a6d8d82919bc367b1620876cbf3e8d389bb8cfad243b424be6",
       "routeRegistrations": 27,
       "requireAuth": 21,
       "requireRole": 18,
@@ -1321,7 +1321,7 @@
       "publicRouteCandidates": 7,
       "enforcement": "corridor_migrated",
       "owner": "Platform Engineering",
-      "note": "Catalog permissions are revalidated under lock per operation. Bulk removal requires a super admin. Translation commands retain current actor verification. Staging only."
+      "note": "Catalog permissions are revalidated under lock per operation. Bulk removal requires a super admin. Translation commands retain current actor verification. Staging only. Full-program values are finite and nonnegative and use the existing catalog create/edit grants, actor locks and currency validation. Read responses use the existing service-fee visibility."
     },
     {
       "path": "artifacts/api-server/src/routes/universityContracts.ts",

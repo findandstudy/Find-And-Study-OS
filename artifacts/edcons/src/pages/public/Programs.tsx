@@ -146,6 +146,7 @@ export function ProgramCatalogue({ archive, archiveEvidence }: { archive?: Impor
   const [field, setField] = useState<string[]>(() => initialQueryValues("field"));
   const [feeMin, setFeeMin] = useState("");
   const [feeMax, setFeeMax] = useState("");
+  const [fullProgramFee, setFullProgramFee] = useState(false);
   const archiveLevels = archive ? archivedProgramLevels[archive.collection] : undefined;
   const fixedLevel = archiveLevels?.length ? archiveLevels : undefined;
   const visibleCountry = archive ? archivedProgramCountry : country;
@@ -251,8 +252,9 @@ export function ProgramCatalogue({ archive, archiveEvidence }: { archive?: Impor
     if (field.length) p.set("field", field.join(","));
     if (debouncedFeeMin) p.set("feeMin", debouncedFeeMin);
     if (debouncedFeeMax) p.set("feeMax", debouncedFeeMax);
+    if (fullProgramFee) p.set("feePeriod", "full-program");
     return p.toString();
-  }, [debouncedSearch, visibleCountry, city, universityType, universityId, visibleLevel, language, field, debouncedFeeMin, debouncedFeeMax, nationalitySearchParams, publicCollection]);
+  }, [debouncedSearch, visibleCountry, city, universityType, universityId, visibleLevel, language, field, debouncedFeeMin, debouncedFeeMax, fullProgramFee, nationalitySearchParams, publicCollection]);
 
   useEffect(() => {
     // Let the first result page settle before loading the seven cascading
@@ -344,6 +346,7 @@ export function ProgramCatalogue({ archive, archiveEvidence }: { archive?: Impor
     setLanguage([]);
     setField([]);
     setFeeMin("");
+    setFullProgramFee(false);
     setFeeMax("");
     setSearch("");
   }
@@ -372,6 +375,7 @@ export function ProgramCatalogue({ archive, archiveEvidence }: { archive?: Impor
             selection={{ country: visibleCountry, city, universityType, universityId, level: visibleLevel, language, field, feeMin, feeMax }}
             lockedLocationKeys={fixedKeys}
             onSelect={(key, values) => ({ country: setCountry, city: setCity, universityType: setUniversityType, universityId: setUniversityId, level: setLevel, language: setLanguage, field: setField })[key](values)}
+            fullProgramFee={fullProgramFee} onFullProgramFeeChange={setFullProgramFee}
             onFeeChange={(key, value) => key === "feeMin" ? setFeeMin(value) : setFeeMax(value)}
             search={search} onSearchChange={setSearch} onClear={clearAllFilters} total={visibleTotal}
           />

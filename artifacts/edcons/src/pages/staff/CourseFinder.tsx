@@ -1,3 +1,5 @@
+import { FullProgramPrices } from "@/components/catalog/FullProgramPrices";
+import { fullProgramFeeRows, fullProgramFeeWorkbook, fullServiceFeeLabel, type FullProgramFees } from "@/lib/programFullFees";
 import { useStudentIntakeBranch } from "@/components/useStudentIntakeBranch";
 import { useSeason } from "@/contexts/SeasonContext";
 import { TableRowActions } from "@/components/TableRowActions";
@@ -99,6 +101,14 @@ export type Program = {
   field?: string | null;
   language?: string | null;
   duration?: string | null;
+  fullProgramTuitionFee?: FullProgramFees["fullProgramTuitionFee"];
+  fullProgramDiscountedFee?: FullProgramFees["fullProgramDiscountedFee"];
+  fullProgramLanguageFee?: FullProgramFees["fullProgramLanguageFee"];
+  fullProgramApplicationFee?: FullProgramFees["fullProgramApplicationFee"];
+  fullProgramEnrollmentFee?: FullProgramFees["fullProgramEnrollmentFee"];
+  fullProgramAdaptationFee?: FullProgramFees["fullProgramAdaptationFee"];
+  fullProgramAdvancedFee?: FullProgramFees["fullProgramAdvancedFee"];
+  fullProgramServiceFee?: FullProgramFees["fullProgramServiceFee"];
   tuitionFee?: number | null;
   currency?: string | null;
   scholarship?: number | null;
@@ -245,6 +255,7 @@ export default function CourseFinder() {
   const debouncedSearch = useDebouncedValue(filters.search.trim(), 400);
   const debouncedFeeMin = useDebouncedValue(filters.feeMin, 400);
   const debouncedFeeMax = useDebouncedValue(filters.feeMax, 400);
+  const [fullProgramFee, setFullProgramFee] = useState(false);
   const [page, setPage] = useState(1);
   const [selectedProgram, setSelectedProgram] = useState<Program | null>(null);
   const [selectedUniversity, setSelectedUniversity] = useState<Program | null>(null);
@@ -317,8 +328,9 @@ export default function CourseFinder() {
     if (debouncedSearch) p.set("search", debouncedSearch);
     if (debouncedFeeMin) p.set("feeMin", debouncedFeeMin);
     if (debouncedFeeMax) p.set("feeMax", debouncedFeeMax);
+    if (fullProgramFee) p.set("feePeriod", "full-program");
     return p.toString();
-  }, [filters, debouncedSearch, debouncedFeeMin, debouncedFeeMax, nationalitySearchParams]);
+  }, [filters, debouncedSearch, debouncedFeeMin, debouncedFeeMax, nationalitySearchParams, fullProgramFee]);
 
   const { data: filterOptions } = useQuery<FilterOptions>({
     queryKey: ["course-finder-filters", filterParams],
@@ -640,10 +652,11 @@ export default function CourseFinder() {
     setColIntakes("");
     setColStatus("all");
     setFilters({ country: [], city: [], universityType: [], universityId: [], level: [], language: [], field: [], search: "", feeMin: "", feeMax: "" });
+    setFullProgramFee(false);
     setPage(1);
   }
 
-  const hasActiveFilters = filters.country.length || filters.city.length || filters.universityType.length || filters.universityId.length || filters.level.length || filters.language.length || filters.field.length || filters.search || filters.feeMin || filters.feeMax || colIntakes.trim() || colStatus !== "all";
+  const hasActiveFilters = filters.country.length || filters.city.length || filters.universityType.length || filters.universityId.length || filters.level.length || filters.language.length || filters.field.length || filters.search || filters.feeMin || filters.feeMax || fullProgramFee || colIntakes.trim() || colStatus !== "all";
 
   function handleSort(field: string) {
     setPage(1);
@@ -690,6 +703,7 @@ export default function CourseFinder() {
       "Language": p.language || "",
       "Duration": p.duration || "",
       "Tuition Fee": p.tuitionFee ?? "",
+      ...fullProgramFeeWorkbook(p, !!canViewServiceFee && !effectiveForceHideServiceFee),
       "Discounted Fee": p.discountedFee ?? "",
       "Currency": normalizeCourseFinderCurrency(p.currency),
       "Scholarship": p.scholarship ?? "",
@@ -830,6 +844,11 @@ export default function CourseFinder() {
                 />
               </div>
             </div>
+
+          <label className="flex items-center gap-2 text-xs">
+            <input type="checkbox" checked={fullProgramFee} onChange={e => { setFullProgramFee(e.target.checked); setPage(1); }} />
+            {lang === "tr" ? "Tüm program ücreti" : "Full program fee"}
+          </label>
 
           <div className="col-span-full flex min-w-0 flex-wrap items-center justify-end gap-2 self-end lg:col-span-3" data-testid="course-finder-results-toolbar">
               <div
@@ -1333,6 +1352,7 @@ function ProgramListViewBody({ programs, loading, wishlistIds, selectedIds, show
                           -{Math.round(((p.tuitionFee! - p.discountedFee!) / p.tuitionFee!) * 100)}%
                         </Badge>
                       )}
+                      <FullProgramPrices program={p} compact />
                       {p.enrollmentFee != null && p.enrollmentFee > 0 && (
                         <span className="block text-[10px] text-muted-foreground mt-1">
                           {t("catalogPage.enrollmentFee")}: {formatCurrency(p.enrollmentFee, cur)}
@@ -1358,7 +1378,10 @@ function ProgramListViewBody({ programs, loading, wishlistIds, selectedIds, show
                         {showServiceFee && (
                           <div className="flex items-center justify-between gap-3">
                             <span className="text-muted-foreground">{t("catalogPage.serviceFee")}</span>
-                            <span className="font-semibold text-amber-600 dark:text-amber-400">{formatCurrency(p.serviceFeeAmount, cur)}</span>
+                            <div className="text-right">
+                              <span className="font-semibold text-amber-600 dark:text-amber-400">{formatCurrency(p.serviceFeeAmount, cur)}</span>
+                              {p.fullProgramServiceFee != null && <p className="mt-1">{fullServiceFeeLabel(uiLanguage)} · {formatCurrency(p.fullProgramServiceFee, cur)}</p>}
+                            </div>
                           </div>
                         )}
                       </div>
@@ -1517,6 +1540,7 @@ function ProgramCardBody({ program: p, isWishlisted, onToggleWishlist, onInfo, o
         </div>
 
         {/* Deposit strip */}
+        <FullProgramPrices program={p} compact />
         {p.depositFee != null && p.depositFee > 0 && (
           <div className="flex items-center gap-2 bg-indigo-50 dark:bg-indigo-950/30 border border-indigo-200/60 dark:border-indigo-700/30 rounded-lg px-3 py-2 text-[11px] text-indigo-700 dark:text-indigo-400 font-medium">
             <Shield className="w-3.5 h-3.5 shrink-0" />
@@ -1608,6 +1632,9 @@ function ProgramCardBody({ program: p, isWishlisted, onToggleWishlist, onInfo, o
                     <DollarSign className="w-3 h-3 shrink-0" />{t("catalogPage.serviceFee")}
                   </span>
                   <span className="text-[13px] font-extrabold text-amber-600 dark:text-amber-400 truncate">{formatCurrency(p.serviceFeeAmount, cur)}</span>
+                  {p.fullProgramServiceFee != null && (
+                    <span className="text-[10px] text-amber-700 dark:text-amber-300">{fullServiceFeeLabel(uiLanguage)} · {formatCurrency(p.fullProgramServiceFee, cur)}</span>
+                  )}
                 </div>
               )}
             </div>
@@ -1817,6 +1844,7 @@ export function ProgramInfoDialog({ program: p, onClose, showCommission, agentSh
       icon: DollarSign,
       items: [
         { label: "Tuition Fee", value: formatCurrency(p.tuitionFee, cur) },
+        ...fullProgramFeeRows(p, uiLanguage, showApplicationFee, showServiceFee).map(row => ({ label: row.label, value: formatCurrency(row.amount, cur) })),
         ...(p.feeType ? [{ label: "Fee Type", value: p.feeType }] : []),
         ...(hasDiscount ? [{ label: "Discounted Fee", value: formatCurrency(p.discountedFee, cur), highlight: "amber" }] : []),
         ...(showApplicationFee ? [{ label: "Application Fee", value: formatCurrency(p.applicationFee, cur) }] : []),

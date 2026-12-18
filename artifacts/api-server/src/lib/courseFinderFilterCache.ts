@@ -11,6 +11,7 @@ const COURSE_FINDER_FILTER_KEYS = [
   "publicCollection",
   "feeMin",
   "feeMax",
+  "feePeriod",
   "enrollmentFee",
   "search",
 ] as const;
@@ -32,7 +33,7 @@ export function courseFinderParameterCacheKey(keys: readonly string[], params: R
     .join("&");
 }
 const multiValueFilters = ["country", "city", "universityType", "universityId", "level", "language", "field"];
-const singleValueFilters = ["programId", "locale", "search", "intake", "universityStatus", "feeMin", "feeMax", "enrollmentFee", "sort", "page", "limit", "scope", "publicCollection"];
+const singleValueFilters = ["programId", "locale", "search", "intake", "universityStatus", "feeMin", "feeMax", "feePeriod", "enrollmentFee", "sort", "page", "limit", "scope", "publicCollection"];
 const maxMultiValueLength = 4096;
 
 function isCatalogueId(value: string) {
@@ -61,6 +62,7 @@ export function parseCourseFinderFilters(query: Record<string, unknown>): Record
     if (value && key === "programId" && !isCatalogueId(value)) return null;
     if (value) result[key] = value;
   }
+  if (result.feePeriod !== undefined && result.feePeriod !== "full-program") return null;
   if (result.publicCollection !== undefined &&
       (result.publicCollection !== "medicine-dentistry" || result.scope?.toLowerCase() !== "public")) return null;
   return result;

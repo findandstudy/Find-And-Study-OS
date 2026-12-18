@@ -1,3 +1,4 @@
+import { fullProgramFeeKeys, readFullProgramFees } from "../lib/programFullFees";
 import { lockWriteActor } from "../lib/writeAuthority";
 import { crmAction } from "../lib/auth";
 import { writeAuditInTransaction } from "../lib/transactionAudit";
@@ -168,7 +169,7 @@ function programForViewer<T extends { financeNotes?: unknown; sourceMetadata?: u
 const INTERNAL_FIELDS = ["assignedStaffIds"];
 const PROG_PATCH_FIELDS = [
   "universityId", "name", "description", "degree", "field", "language", "duration",
-  "tuitionFee", "currency", "scholarship", "intakes", "requirements",
+  "tuitionFee", ...fullProgramFeeKeys, "currency", "scholarship", "intakes", "requirements",
   "commissionRate", "applicationFee", "advancedFee", "depositFee",
   "enrollmentFee", "adaptationFee", "serviceFeeAmount", "discountedFee", "languageFee", "feeType", "refundProcess",
   "priceValidFrom", "priceValidUntil", "financeNotes",
@@ -1044,6 +1045,7 @@ router.post("/programs", crmAction("catalog.create"), requireAuth, requireRole(.
   let normalizedProgramValidUntil: Date | null;
   let normalizedSourceMetadata;
   let normalizedCurrency: string | null;
+  let fullProgramFees: ReturnType<typeof readFullProgramFees>;
   let normalizedPeriodId: number | null;
   try {
     normalizedProgramLanguages = await normalizeLanguageRequirements(languageRequirements);
@@ -1052,9 +1054,10 @@ router.post("/programs", crmAction("catalog.create"), requireAuth, requireRole(.
     normalizedProgramValidUntil = normalizeAdmissionDate(admissionValidUntil, "admissionValidUntil");
     normalizedSourceMetadata = normalizeCatalogSourceMetadata("program", sourceMetadata);
     normalizedCurrency = normalizeCurrency(currency);
+    fullProgramFees = readFullProgramFees(req.body);
     normalizedPeriodId = await requireProgramPeriodScope(Number(universityId), universityApplicationPeriodId);
     await validateProgramCalendar({universityId:Number(universityId),universityApplicationPeriodId:normalizedPeriodId,applicationsOpenOverrideAt,applicationDeadlineOverrideAt,classesStartOverrideOn,classesEndOverrideOn});
-    const hasAnyFee = [tuitionFee, scholarship, applicationFee, enrollmentFee, adaptationFee, advancedFee, depositFee, serviceFeeAmount, discountedFee, languageFee]
+    const hasAnyFee = [tuitionFee, scholarship, applicationFee, enrollmentFee, adaptationFee, advancedFee, depositFee, serviceFeeAmount, discountedFee, languageFee, ...Object.values(fullProgramFees)]
       .some(value => value !== undefined && value !== null && value !== "");
     if (hasAnyFee && !normalizedCurrency) throw new Error("currency is required when a fee is provided");
     if (priceValidFrom && priceValidUntil && String(priceValidUntil) < String(priceValidFrom)) throw new Error("priceValidUntil cannot be before priceValidFrom");
@@ -1073,6 +1076,7 @@ router.post("/programs", crmAction("catalog.create"), requireAuth, requireRole(.
     universityId: Number(universityId), name, description: description || null, degree: degree || null, field: field || null,
     language: language || null, duration: duration || null,
     tuitionFee: n(tuitionFee), currency: normalizedCurrency,
+    ...fullProgramFees,
     scholarship: n(scholarship),
     intakes: intakes || null, requirements: requirements || null,
     commissionRate: n(commissionRate),
@@ -1390,6 +1394,7 @@ router.patch("/programs/:id", crmAction("catalog.edit"), requireAuth, requireRol
     if (updates.admissionValidUntil !== undefined) updates.admissionValidUntil = normalizeAdmissionDate(updates.admissionValidUntil, "admissionValidUntil");
     if (updates.sourceMetadata !== undefined) updates.sourceMetadata = normalizeCatalogSourceMetadata("program", updates.sourceMetadata);
     if (updates.currency !== undefined) updates.currency = normalizeCurrency(updates.currency);
+    Object.assign(updates, readFullProgramFees(updates));
     for (const key of ["applicationsOpenOverrideAt", "applicationDeadlineOverrideAt"] as const) {
       if (updates[key] !== undefined) updates[key] = optionalDateOnly(updates[key], key);
     }
@@ -1414,7 +1419,7 @@ router.patch("/programs/:id", crmAction("catalog.edit"), requireAuth, requireRol
       Number(updates.universityId ?? currentProgram.universityId),
       mergedProgram.universityApplicationPeriodId,
     );
-    const hasAnyFee = [mergedProgram.tuitionFee, mergedProgram.scholarship, mergedProgram.applicationFee, mergedProgram.enrollmentFee, mergedProgram.adaptationFee, mergedProgram.advancedFee, mergedProgram.depositFee, mergedProgram.serviceFeeAmount, mergedProgram.discountedFee, mergedProgram.languageFee]
+    const hasAnyFee = [mergedProgram.tuitionFee, mergedProgram.scholarship, mergedProgram.applicationFee, mergedProgram.enrollmentFee, mergedProgram.adaptationFee, mergedProgram.advancedFee, mergedProgram.depositFee, mergedProgram.serviceFeeAmount, mergedProgram.discountedFee, mergedProgram.languageFee, ...fullProgramFeeKeys.map(key => mergedProgram[key])]
       .some(value => value != null);
     if (hasAnyFee && !mergedProgram.currency) throw new Error("currency is required when a fee is provided");
     if (mergedProgram.priceValidFrom && mergedProgram.priceValidUntil && mergedProgram.priceValidUntil < mergedProgram.priceValidFrom) throw new Error("priceValidUntil cannot be before priceValidFrom");

@@ -1289,6 +1289,13 @@
       "when": 1797033600009,
       "tag": "0183_social_locale",
       "breakpoints": true
+    },
+    {
+      "idx": 184,
+      "version": "7",
+      "when": 1797033600010,
+      "tag": "0184_program_full_fees",
+      "breakpoints": true
     }
   ]
 }

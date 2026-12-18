@@ -3,6 +3,7 @@ import { normalizeCourseFinderCurrency } from "./courseFinderCurrency";
 export type ProposalFeeAdjustmentProgram = {
   currency?: string | null;
   serviceFeeAmount?: number | null;
+  fullProgramServiceFee?: number | null;
 };
 
 export type ProposalFeeAdjustmentContext = {
@@ -85,7 +86,7 @@ export function prepareProposalFees<T extends ProposalFeeAdjustmentProgram>(
   adjustments: ProposalAdjustments,
   options: { hidden: boolean; canAdjust: boolean; allowNegative: boolean },
 ): T[] | null {
-  if (options.hidden) return programs.map(program => ({ ...program, serviceFeeAmount: null }));
+  if (options.hidden) return programs.map(program => ({ ...program, serviceFeeAmount: null, fullProgramServiceFee: null }));
   const currencies = new Set(programs.map(program => normalizeCourseFinderCurrency(program.currency)));
   for (const [currency, amount] of Object.entries(adjustments)) {
     if (!options.canAdjust || !currencies.has(currency) || !Number.isSafeInteger(amount) ||

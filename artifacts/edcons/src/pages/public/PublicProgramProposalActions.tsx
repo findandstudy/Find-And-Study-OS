@@ -1,3 +1,4 @@
+import { fullProgramFeePayload } from "@/lib/programFullFees";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import { useState } from "react";
 import { Download, Loader2 } from "lucide-react";
@@ -21,6 +22,7 @@ type PdfSettings = ProposalBrandingSettings & {
 function proposalProgram(program: PublicProgramCardData): ProposalProgramData {
   return {
     id: program.id, name: program.name, degree: program.degree, field: program.field,
+    ...fullProgramFeePayload(program),
     language: program.language, duration: program.duration, tuitionFee: program.tuitionFee,
     discountedFee: program.discountedFee, currency: program.currency, scholarship: program.scholarship,
     intakes: program.intakes, enrollmentFee: program.enrollmentFee, feeType: program.feeType,

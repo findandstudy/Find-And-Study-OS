@@ -223,3 +223,82 @@ describe("collectUniversitiesToCreate — auto-create gating (PI-7)", () => {
     assert.deepEqual(out, []);
   });
 });
+
+
+describe("full program fee import", () => {
+  it("round-trips all seven export labels without changing legacy fees", async () => {
+    const { readFullProgramFees } = await import("../src/lib/programFullFees.js");
+    const row = normalizeProgramImportRow({
+      "Tuition Fee": 3200,
+      "Fee Type": "Per Year",
+      "Full Program Tuition Fee": 12800,
+      "Full Program Discounted Fee": "11900",
+      "Full Program Language Fee": 0,
+      "Full Program Application Fee": 40,
+      "Full Program Enrolment Fee": 160,
+      "Full Program Adaptation Fee": 100,
+      "Full Program Advance Fee": 500,
+      "Full Service Fee": 1500,
+      "Service Fee": 200,
+      "Deposit Fee": 1000,
+    });
+    assert.equal(row.tuitionFee, 3200);
+    assert.equal(row.feeType, "Per Year");
+    assert.equal(row.serviceFeeAmount, 200);
+    assert.deepEqual(readFullProgramFees(row), {
+      fullProgramTuitionFee: 12800,
+      fullProgramDiscountedFee: 11900,
+      fullProgramLanguageFee: 0,
+      fullProgramApplicationFee: 40,
+      fullProgramEnrollmentFee: 160,
+      fullProgramAdaptationFee: 100,
+      fullProgramAdvancedFee: 500,
+      fullProgramServiceFee: 1500,
+    });
+    assert.deepEqual(readFullProgramFees(normalizeProgramImportRow({ "Tuition Fee": 3200 })), {});
+  });
+
+  it("distinguishes missing, blank, zero and invalid amounts", async () => {
+    const { isBlankProgramFee, readFullProgramFees } = await import("../src/lib/programFullFees.js");
+    assert.equal(isBlankProgramFee(" "), true);
+    assert.equal(isBlankProgramFee(0), false);
+    assert.deepEqual(readFullProgramFees({ fullProgramTuitionFee: "", fullProgramLanguageFee: "0" }), {
+      fullProgramTuitionFee: null,
+      fullProgramLanguageFee: 0,
+    });
+    for (const amount of [-1, "not a fee", Infinity, 1e50, true]) {
+      assert.throws(() => readFullProgramFees({ fullProgramTuitionFee: amount }), /non-negative/);
+    }
+  });
+});
+
+
+it("keeps full-program quotes scoped by period, price validity and viewer", async () => {
+  const { courseFinderListCacheKey } = await import("../src/lib/courseFinderListCache.js");
+  const { courseFinderFilterCacheKey } = await import("../src/lib/courseFinderFilterCache.js");
+  const { sanitizeCourseFinderProgram } = await import("../src/lib/courseFinderVisibility.js");
+  const { programWithCurrentPublicFees } = await import("../src/lib/publicCatalogTuition.js");
+  const request = { feeMin: "1000" };
+  const fullProgramRequest = { ...request, feePeriod: "full-program" };
+  assert.notEqual(courseFinderListCacheKey(request), courseFinderListCacheKey(fullProgramRequest));
+  assert.notEqual(courseFinderFilterCacheKey(request), courseFinderFilterCacheKey(fullProgramRequest));
+  const program = {
+    priceValidUntil: "2026-06-30",
+    fullProgramTuitionFee: 9500,
+    fullProgramApplicationFee: 250,
+    fullProgramAdaptationFee: 500,
+    serviceFeeAmount: 100,
+    fullProgramServiceFee: 400,
+  };
+  const dto = sanitizeCourseFinderProgram(program, { internalFees: false, serviceFee: false, contacts: false });
+  assert.equal(dto.fullProgramTuitionFee, 9500);
+  assert.equal("fullProgramApplicationFee" in dto, false);
+  assert.equal("fullProgramAdaptationFee" in dto, false);
+  assert.equal("serviceFeeAmount" in dto, false);
+  assert.equal("fullProgramServiceFee" in dto, false);
+  const serviceViewer = sanitizeCourseFinderProgram(program, { internalFees: false, serviceFee: true, contacts: false });
+  assert.equal(serviceViewer.fullProgramServiceFee, 400);
+  assert.equal("fullProgramApplicationFee" in serviceViewer, false);
+  const expired = programWithCurrentPublicFees(dto, new Date("2026-07-01T00:00:00Z"));
+  assert.equal(expired.fullProgramTuitionFee, null);
+});

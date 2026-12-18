@@ -694,6 +694,10 @@ async function readProgramDetail(
       advancedFee: programsTable.advancedFee,
       depositFee: programsTable.depositFee,
       languageFee: programsTable.languageFee,
+      fullProgramTuitionFee: programsTable.fullProgramTuitionFee,
+      fullProgramDiscountedFee: programsTable.fullProgramDiscountedFee,
+      fullProgramEnrollmentFee: programsTable.fullProgramEnrollmentFee,
+      fullProgramLanguageFee: programsTable.fullProgramLanguageFee,
       currency: programsTable.currency,
       translatedLocale: programTranslationsTable.locale,
       universityId: universitiesTable.id,
@@ -917,6 +921,10 @@ async function readProgramDetail(
       advancedFee: currentFees.advancedFee,
       depositFee: currentFees.depositFee,
       languageFee: currentFees.languageFee,
+      fullProgramTuitionFee: currentFees.fullProgramTuitionFee,
+      fullProgramDiscountedFee: currentFees.fullProgramDiscountedFee,
+      fullProgramEnrollmentFee: currentFees.fullProgramEnrollmentFee,
+      fullProgramLanguageFee: currentFees.fullProgramLanguageFee,
       currency: program.currency,
       verifiedTuition: verifiedTuition
         ? {

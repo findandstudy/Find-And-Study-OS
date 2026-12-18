@@ -1,3 +1,4 @@
+import { fullProgramFeeKeys, isBlankProgramFee, isValidFullProgramFee, readFullProgramFees } from "../lib/programFullFees";
 import { lockWriteActor, WriteAuthorityChanged } from "../lib/writeAuthority";
 import { crmAction } from "../lib/auth";
 import { writeAuditInTransaction } from "../lib/transactionAudit";
@@ -999,7 +1000,7 @@ router.post("/universities/bulk", crmAction("catalog.import"), bulkJson, require
  */
 const PROGRAM_TEMPLATE_FIXED_COLUMNS = [
   "universityId", "universityName", "country", "name", "description", "degree", "field", "language",
-  "duration", "tuitionFee", "currency", "scholarship", "intakes",
+  "duration", "tuitionFee", "currency", "scholarship", "intakes", ...fullProgramFeeKeys,
   "requirements", "refundProcess", "commissionRate", "applicationFee", "enrollmentFee", "advancedFee",
   "adaptationFee", "depositFee", "serviceFeeAmount", "discountedFee", "languageFee",
   "priceValidFrom", "priceValidUntil", "financeNotes", "universityApplicationPeriodId",
@@ -1053,6 +1054,7 @@ router.get("/programs/import-template", crmAction("catalog.view", "course_finder
       { Column: "financeNotes", Required: "No", Notes: "Internal-only finance and commission note." },
       { Column: "intakes", Required: "No", Notes: "Comma-separated: 'Fall, Spring, Summer'." },
       { Column: "commissionRate / minGpa / minLanguageScore / quota", Required: "No", Notes: "Numeric." },
+      { Column: fullProgramFeeKeys.join(" / "), Required: "No", Notes: "Full-program amounts. Blank keeps an existing value; zero is explicit." },
       { Column: "feeType", Required: "No", Notes: "Free text: 'per year', 'per semester', 'one-time'." },
       { Column: "isActive", Required: "No", Notes: "Yes / No (defaults to Yes)." },
       { Column: "source.<field>.sourceName", Required: "No", Notes: "Official institution or provider for the catalogue field. The template includes every supported program source field." },
@@ -1135,13 +1137,16 @@ async function reviewProgramImport(rows: Record<string, unknown>[], executor: Pi
     if (seenKeys.has(key)) errors.push("Duplicate row in this file");
     seenKeys.add(key);
 
-    const feeColumns = ["tuitionFee", "scholarship", "applicationFee", "enrollmentFee", "adaptationFee", "advancedFee", "depositFee", "serviceFeeAmount", "discountedFee", "languageFee"];
+    const feeColumns = ["tuitionFee", "scholarship", "applicationFee", "enrollmentFee", "adaptationFee", "advancedFee", "depositFee", "serviceFeeAmount", "discountedFee", "languageFee", ...fullProgramFeeKeys];
     const hasFee = feeColumns.some((column) => row[column] !== undefined && row[column] !== null && row[column] !== "");
     const currency = String(row.currency || "").trim().toUpperCase();
     if (hasFee && !/^[A-Z]{3}$/.test(currency)) errors.push("A three-letter ISO currency is required when a fee is supplied");
     for (const column of feeColumns) {
       const value = row[column];
       if (value !== undefined && value !== null && value !== "" && !Number.isFinite(Number(value))) errors.push(`${column} must be numeric`);
+    }
+    for (const key of fullProgramFeeKeys) {
+      if (!isValidFullProgramFee(row[key])) errors.push(key + " must be a non-negative amount");
     }
     const validFrom = String(row.priceValidFrom || "").trim();
     const validUntil = String(row.priceValidUntil || "").trim();
@@ -1218,7 +1223,7 @@ router.post("/programs/bulk", crmAction("catalog.import"), requireAuth, requireR
   // to internal keys before any validation.
   const normalizedRows = normalizeProgramImportRows(rows) as typeof rows;
   for (const [index, row] of normalizedRows.entries()) {
-    const feeColumns = ["tuitionFee", "scholarship", "applicationFee", "enrollmentFee", "adaptationFee", "advancedFee", "depositFee", "serviceFeeAmount", "discountedFee", "languageFee"] as const;
+    const feeColumns = ["tuitionFee", "scholarship", "applicationFee", "enrollmentFee", "adaptationFee", "advancedFee", "depositFee", "serviceFeeAmount", "discountedFee", "languageFee", ...fullProgramFeeKeys] as const;
     const hasFee = feeColumns.some(column => { const value: unknown = row[column]; return value !== undefined && value !== null && value !== ""; });
     const normalizedCurrency = String(row.currency || "").trim().toUpperCase();
     if (hasFee && !/^[A-Z]{3}$/.test(normalizedCurrency)) {
@@ -1229,6 +1234,9 @@ router.post("/programs/bulk", crmAction("catalog.import"), requireAuth, requireR
       if (value !== undefined && value !== null && value !== "" && !Number.isFinite(Number(value))) {
         res.status(400).json({ error: `row ${index + 2}: ${column} must be numeric` }); return;
       }
+    }
+    for (const key of fullProgramFeeKeys) {
+      if (!isValidFullProgramFee(row[key])) { res.status(400).json({ error: key + " must be a non-negative amount" }); return; }
     }
     if (row.applicationsOpenOverrideAt && row.applicationDeadlineOverrideAt && row.applicationDeadlineOverrideAt < row.applicationsOpenOverrideAt) {
       res.status(400).json({ error: `row ${index + 2}: program application deadline override cannot be before opening` }); return;
@@ -1363,7 +1371,7 @@ router.post("/programs/bulk", crmAction("catalog.import"), requireAuth, requireR
     // as an unknown doc-column candidate.
     const NON_DOC_COLUMNS = new Set<string>([
       "universityId", "universityName", "name", "description", "degree", "field", "language",
-      "duration", "tuitionFee", "currency", "scholarship", "intakes",
+      "duration", "tuitionFee", "currency", "scholarship", "intakes", ...fullProgramFeeKeys,
       "requirements", "refundProcess", "commissionRate", "applicationFee", "enrollmentFee", "adaptationFee", "advancedFee",
       "depositFee", "serviceFeeAmount", "discountedFee", "languageFee",
       "feeType", "priceValidFrom", "priceValidUntil", "financeNotes", "universityApplicationPeriodId",
@@ -1429,7 +1437,7 @@ router.post("/programs/bulk", crmAction("catalog.import"), requireAuth, requireR
       if (documentCells.length > 0) docColsByRowIdx.set(rowIdx, documentCells);
       const numeric = (value: unknown) => value === undefined || value === null || value === "" ? null : Number(value);
       const currency = typeof r.currency === "string" ? r.currency.trim().toUpperCase() : "";
-      const hasAnyFee = ([r.tuitionFee, r.scholarship, r.applicationFee, r.enrollmentFee, r.adaptationFee, r.advancedFee, r.depositFee, r.serviceFeeAmount, r.discountedFee, r.languageFee] as unknown[])
+      const hasAnyFee = ([r.tuitionFee, r.scholarship, r.applicationFee, r.enrollmentFee, r.adaptationFee, r.advancedFee, r.depositFee, r.serviceFeeAmount, r.discountedFee, r.languageFee, ...fullProgramFeeKeys.map(key => r[key])] as unknown[])
         .some(value => value !== undefined && value !== null && value !== "");
       if (hasAnyFee && !/^[A-Z]{3}$/.test(currency)) {
         skipReasons.push({ row: rowIdx + 2, reason: "currency is required for fee rows and must be a three-letter ISO code (for example PLN)" });
@@ -1441,6 +1449,7 @@ router.post("/programs/bulk", crmAction("catalog.import"), requireAuth, requireR
         field: r.field ?? null, language: r.language ?? null,
         duration: r.duration ?? null,
         tuitionFee: numeric(r.tuitionFee),
+        ...readFullProgramFees(r),
         currency: currency || null,
         scholarship: numeric(r.scholarship),
         intakes: r.intakes ?? null, requirements: r.requirements ?? null, refundProcess: r.refundProcess ?? null,
@@ -1504,7 +1513,8 @@ router.post("/programs/bulk", crmAction("catalog.import"), requireAuth, requireR
       if (existingId) {
         const { universityId: _uid, sourceMetadata, ...fields } = val;
         const input = normalizedRows[origRowIdx];
-        const updates = Object.fromEntries(Object.entries(fields).filter(([key]) => Object.hasOwn(input, key)));
+        const updates = Object.fromEntries(Object.entries(fields).filter(([key]) => Object.hasOwn(input, key)
+          && (!fullProgramFeeKeys.some(fullProgramKey => fullProgramKey === key) || !isBlankProgramFee(input[key]))));
         await tx.update(programsTable).set({
           ...updates,
           ...(sourceMetadata && Object.keys(sourceMetadata).length > 0

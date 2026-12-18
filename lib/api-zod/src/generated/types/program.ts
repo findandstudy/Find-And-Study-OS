@@ -22,6 +22,46 @@ export interface Program {
   duration?: string | null;
   /** @nullable */
   tuitionFee?: number | null;
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  fullProgramTuitionFee?: number | null;
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  fullProgramDiscountedFee?: number | null;
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  fullProgramLanguageFee?: number | null;
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  fullProgramApplicationFee?: number | null;
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  fullProgramEnrollmentFee?: number | null;
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  fullProgramAdaptationFee?: number | null;
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  fullProgramAdvancedFee?: number | null;
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  fullProgramServiceFee?: number | null;
   /** @nullable */
   currency?: string | null;
   /** @nullable */

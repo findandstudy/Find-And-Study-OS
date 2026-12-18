@@ -1,10 +1,11 @@
+import { fullProgramFeeRows, type FullProgramFees } from "./programFullFees";
 import { formatProposalMoney, getProposalServiceFee } from "./proposalFeeAdjustment";
 import type { jsPDF } from "jspdf";
 import {drawVectorLogo,readVectorLogo,type VectorLogo} from "./proposalVectorLogo";
 type ProposalLogo = string | VectorLogo | null;
 import { normalizeCourseFinderCurrency as normalizeCurrency } from "./courseFinderCurrency";
 
-export type ProposalProgramData = {
+export type ProposalProgramData = FullProgramFees & {
   id: number;
   name: string;
   degree?: string | null;
@@ -1282,6 +1283,34 @@ export async function buildProposalPdf(options: ProposalOptions): Promise<jsPDF>
     );
     if (index === documentPages.length - 1) drawCallToAction(263);
   });
+
+  const fullProgramBreakdown = programs.map(program => ({ program, rows: fullProgramFeeRows(program, "en", true, !hideServiceFee) }))
+    .filter(({ rows }) => rows.length > 0);
+  let fullProgramY = 270;
+  for (const { program, rows } of fullProgramBreakdown) {
+    const title = doc.splitTextToSize(proposalPdfText(program.name), 166);
+    if (fullProgramY + rows.length * 5 + title.length * 5 + 8 > 265) {
+      doc.addPage();
+      drawHeader(doc.getNumberOfPages());
+      doc.setFont("helvetica", "bold");
+      setText(BODY);
+      doc.setFontSize(14);
+      doc.text("Full program fees", 15, 37);
+      fullProgramY = 47;
+    }
+    doc.setFont("helvetica", "bold");
+    setText(BODY);
+    doc.setFontSize(10);
+    doc.text(title, 15, fullProgramY);
+    fullProgramY += title.length * 5;
+    doc.setFont("helvetica", "normal");
+    for (const row of rows) {
+      doc.text(row.label, 15, fullProgramY);
+      doc.text(program.currency ? fmt(row.amount, program.currency) : row.amount.toLocaleString("en"), 195, fullProgramY, { align: "right" });
+      fullProgramY += 5;
+    }
+    fullProgramY += 8;
+  }
 
   const totalPages = doc.getNumberOfPages();
   for (let page = 1; page <= totalPages; page++) {
