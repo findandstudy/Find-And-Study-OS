@@ -2406,6 +2406,13 @@ function UniversitiesTab() {
 /* ═══════════════════════════════════════════════════════════
    PROGRAMS TAB
 ══════════════════════════════════════════════════════════ */
+function catalogProgramScholarship(program: Pick<Program, "tuitionFee" | "discountedFee" | "scholarship"> | null) {
+  const { tuitionFee, discountedFee, scholarship } = program ?? {};
+  if (tuitionFee == null || discountedFee == null) return scholarship ?? null;
+  if (!Number.isFinite(tuitionFee) || !Number.isFinite(discountedFee) || discountedFee < 0 || discountedFee > tuitionFee) return null;
+  return Number((tuitionFee - discountedFee).toFixed(2));
+}
+
 function ProgramsTab() {
   const { lang: uiLanguage } = useUiLanguage();
   const { label } = useCatalogFilterLanguage();
@@ -2785,12 +2792,17 @@ function ProgramsTab() {
     docReqsInitRef.current = key;
   }, [form]);
 
+  function updateProgramPrice(key: "tuitionFee" | "discountedFee", value: string) {
+    setForm(current => current && { ...current, [key]: value === "" ? null : Number(value), scholarship: null });
+  }
+
   const save = useMutation({
     mutationFn: async (f: Partial<Program>) => {
       const { documentRequirements: _drop, ...rest } = (f as any);
+      const payload = { ...rest, scholarship: catalogProgramScholarship(f) };
       const saved = f.id
-        ? await api(`/api/programs/${f.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(rest) })
-        : await api("/api/programs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(rest) });
+        ? await api(`/api/programs/${f.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) })
+        : await api("/api/programs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
       const programId = saved?.id ?? f.id;
       if (programId) {
         const requirements = PROGRAM_DOC_TYPE_KEYS
@@ -3255,8 +3267,12 @@ function ProgramsTab() {
                 </Select>
               </div>
               <div>
-                <Label>{t("courseFinderPage.tuitionFee")}</Label>
-                <Input className="mt-1" type="number" value={form?.tuitionFee ?? ""} onChange={e => setForm(f => ({ ...f, tuitionFee: e.target.value ? Number(e.target.value) : undefined }))} />
+                <Label htmlFor="catalog-program-tuition">{t("courseFinderPage.tuitionFee")}</Label>
+                <Input id="catalog-program-tuition" className="mt-1" type="number" value={form?.tuitionFee ?? ""} onChange={e => updateProgramPrice("tuitionFee", e.target.value)} />
+              </div>
+              <div>
+                <Label htmlFor="catalog-program-discounted-fee">{t("catalogPage.discountedFee")}</Label>
+                <Input id="catalog-program-discounted-fee" className="mt-1" type="number" value={form?.discountedFee ?? ""} onChange={e => updateProgramPrice("discountedFee", e.target.value)} />
               </div>
               <div>
                 <Label>{t("catalogPage.currency")}</Label>
@@ -3276,7 +3292,11 @@ function ProgramsTab() {
                   </SelectContent>
                 </Select>
               </div>
-              <div><Label>{t("catalogPage.scholarship")}</Label><Input className="mt-1" type="number" value={form?.scholarship ?? ""} onChange={e => setForm(f => ({ ...f, scholarship: e.target.value ? Number(e.target.value) : null }))} /></div>
+              <div>
+                <Label htmlFor="catalog-program-scholarship">{t("catalogPage.scholarship")}</Label>
+                <Input id="catalog-program-scholarship" className="mt-1" type="number" readOnly value={catalogProgramScholarship(form) ?? ""} />
+                <p className="mt-1 text-xs text-muted-foreground">{label("Tuition fee minus discounted fee", "Öğrenim ücreti eksi indirimli ücret")}</p>
+              </div>
               <div><Label>{t("catalogPage.commissionPercent")}</Label><Input className="mt-1" type="number" value={form?.commissionRate ?? ""} onChange={e => setForm(f => ({ ...f, commissionRate: e.target.value ? Number(e.target.value) : null }))} /></div>
             </div>
 
@@ -3361,10 +3381,6 @@ function ProgramsTab() {
                 <div>
                   <Label className="text-xs">{t("catalogPage.serviceFee")}</Label>
                   <Input className="mt-1" type="number" placeholder={t("catalogPage.zeroNone")} value={form?.serviceFeeAmount ?? ""} onChange={e => setForm(f => ({ ...f, serviceFeeAmount: e.target.value ? Number(e.target.value) : null }))} />
-                </div>
-                <div>
-                  <Label className="text-xs">{t("catalogPage.discountedFee")}</Label>
-                  <Input className="mt-1" type="number" placeholder={t("catalogPage.discountedAmount")} value={form?.discountedFee ?? ""} onChange={e => setForm(f => ({ ...f, discountedFee: e.target.value ? Number(e.target.value) : null }))} />
                 </div>
                 <div>
                   <Label className="text-xs">{t("catalogPage.languageFee")}</Label>
