@@ -747,10 +747,11 @@ export default function CourseFinder() {
           </div>
 
           <div className="grid grid-cols-1 min-[480px]:grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
-            <ApplicantNationalityFilter value={applicantNationality} allowCatalogueBrowsing={allowCatalogueBrowsing} triggerRef={nationalityTrigger} />
+            <ApplicantNationalityFilter value={applicantNationality} allowCatalogueBrowsing={allowCatalogueBrowsing} triggerRef={nationalityTrigger} wrapLabels />
             <div className="space-y-1">
               <Label className="text-xs text-muted-foreground">{t("courseFinderPage.country")}</Label>
               <MultiSelectFilter
+                wrapLabels
                 values={filters.country}
                 onChange={v => handleFilterChange("country", v)}
                 options={filterOptions?.countries?.map(c => ({ value: c, label: c })) || []}
@@ -761,6 +762,7 @@ export default function CourseFinder() {
             <div className="space-y-1">
               <Label className="text-xs text-muted-foreground">{t("courseFinderPage.city")}</Label>
               <MultiSelectFilter
+                wrapLabels
                 values={filters.city}
                 onChange={v => handleFilterChange("city", v)}
                 options={filterOptions?.cities?.map(c => ({ value: c, label: c })) || []}
@@ -771,6 +773,7 @@ export default function CourseFinder() {
             <div className="space-y-1">
               <Label className="text-xs text-muted-foreground">{t("courseFinderPage.universityType")}</Label>
               <MultiSelectFilter
+                wrapLabels
                 values={filters.universityType}
                 onChange={v => handleFilterChange("universityType", v)}
                 options={filterOptions?.universityTypes?.map(t => ({ value: t, label: t })) || []}
@@ -781,6 +784,7 @@ export default function CourseFinder() {
             <div className="space-y-1">
               <Label className="text-xs text-muted-foreground">{t("courseFinderPage.university")}</Label>
               <MultiSelectFilter
+                wrapLabels
                 values={filters.universityId}
                 onChange={v => handleFilterChange("universityId", v)}
                 options={filterOptions?.universities?.map(u => ({ value: String(u.id), label: u.name })) || []}
@@ -791,6 +795,7 @@ export default function CourseFinder() {
             <div className="space-y-1">
               <Label className="text-xs text-muted-foreground">{t("courseFinderPage.studyLevel")}</Label>
               <MultiSelectFilter
+                wrapLabels
                 values={filters.level}
                 onChange={v => handleFilterChange("level", v)}
                 options={filterOptions?.degrees?.map(d => ({ value: d, label: d })) || []}
@@ -801,6 +806,7 @@ export default function CourseFinder() {
             <div className="space-y-1">
               <Label className="text-xs text-muted-foreground">{t("courseFinderPage.language")}</Label>
               <MultiSelectFilter
+                wrapLabels
                 values={filters.language}
                 onChange={v => handleFilterChange("language", v)}
                 options={filterOptions?.languages?.map(l => ({ value: l, label: l })) || []}
@@ -811,6 +817,7 @@ export default function CourseFinder() {
             <div className="space-y-1">
               <Label className="text-xs text-muted-foreground">{t("courseFinderPage.field")}</Label>
               <MultiSelectFilter
+                wrapLabels
                 values={filters.field}
                 onChange={v => handleFilterChange("field", v)}
                 options={filterOptions?.fields?.map(f => ({ value: f, label: f })) || []}

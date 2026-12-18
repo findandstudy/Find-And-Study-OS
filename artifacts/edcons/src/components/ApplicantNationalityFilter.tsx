@@ -6,10 +6,11 @@ import type { useApplicantNationality } from "@/hooks/use-applicant-nationality"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandItem, CommandList } from "@/components/ui/command";
 
-export function ApplicantNationalityFilter({ value, appearance = "panel", allowCatalogueBrowsing = false, triggerRef }: {
+export function ApplicantNationalityFilter({ value, appearance = "panel", allowCatalogueBrowsing = false, wrapLabels = false, triggerRef }: {
   value: ReturnType<typeof useApplicantNationality>;
   appearance?: "panel" | "public";
   allowCatalogueBrowsing?: boolean;
+  wrapLabels?: boolean;
   triggerRef?: Ref<HTMLButtonElement>;
 }) {
   const id = useId();
@@ -37,8 +38,9 @@ export function ApplicantNationalityFilter({ value, appearance = "panel", allowC
       <PopoverTrigger asChild>
         <button ref={triggerRef} id={id} type="button" role="combobox" aria-required={!allowCatalogueBrowsing} aria-expanded={open && !disabled}
           aria-labelledby={`${id}-label`} aria-describedby={descriptionId} disabled={disabled} data-has-value={Boolean(value.code)}
-          className={`select-frame flex h-9 w-full items-center justify-between gap-2 px-3 text-sm transition-colors disabled:opacity-70 ${value.code ? "border-primary/30 bg-primary/10 text-primary font-medium hover:bg-primary/15" : "text-muted-foreground hover:bg-accent/50"}`}>
-          <span className="truncate text-start">{selected?.name ?? (value.code || emptyLabel)}</span>
+          className={`select-frame flex w-full items-center justify-between gap-2 px-3 text-sm transition-colors disabled:opacity-70 ${wrapLabels ? "min-h-9 py-1" : "h-9"} ${value.code ? "border-primary/30 bg-primary/10 text-primary font-medium hover:bg-primary/15" : "text-muted-foreground hover:bg-accent/50"}`}>
+          <span className={wrapLabels ? "min-w-0 whitespace-normal text-start" : "truncate text-start"}
+            style={wrapLabels ? { overflowWrap: "anywhere" } : undefined}>{selected?.name ?? (value.code || emptyLabel)}</span>
           <ChevronDown aria-hidden="true" className={`select-chevron motion-safe:transition-transform ${open ? "rotate-180" : ""}`} />
         </button>
       </PopoverTrigger>
@@ -61,7 +63,7 @@ export function ApplicantNationalityFilter({ value, appearance = "panel", allowC
                 <span aria-hidden="true" className={`w-3.5 h-3.5 rounded border flex items-center justify-center shrink-0 ${country.code === value.code ? "bg-primary border-primary" : "border-muted-foreground/40"}`}>
                   {country.code === value.code && <Check className="!w-2.5 !h-2.5 text-primary-foreground" />}
                 </span>
-                <span className="min-w-0 break-words">{country.name}</span>
+                <span className="min-w-0 break-words" style={wrapLabels ? { overflowWrap: "anywhere" } : undefined}>{country.name}</span>
               </CommandItem>)}
             </CommandGroup>
           </CommandList>

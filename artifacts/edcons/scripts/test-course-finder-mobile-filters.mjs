@@ -8,7 +8,8 @@ import path from 'node:path';
 const {chromium}=createRequire(new URL('../../api-server/package.json',import.meta.url))('playwright-core');
 const {build}=createRequire(new URL('../../api-server/package.json',import.meta.url))('esbuild');
 const root=fileURLToPath(new URL('../dist/public/',import.meta.url));
-await build({stdin:{contents:`import {useState} from 'react';import {createRoot} from 'react-dom/client';import * as Dialog from '@radix-ui/react-dialog';import {MultiSelectFilter} from './src/components/ui/multi-select-filter';function Fixture(){const [values,setValues]=useState([]),[small,setSmall]=useState([]);return <Dialog.Root defaultOpen><Dialog.Portal><Dialog.Overlay style={{position:'fixed',inset:0}}/><Dialog.Content style={{position:'fixed',top:'50%',left:'50%',transform:'translate(-50%,-50%)',width:'85%',maxWidth:400,padding:16,background:'white'}}><Dialog.Title>Filter dialog regression</Dialog.Title><Dialog.Description>TEST only</Dialog.Description><MultiSelectFilter values={values} onChange={setValues} options={Array.from({length:16},(_,n)=>({value:String(n),label:'Mark '+n}))} placeholder="Large catalog"/><MultiSelectFilter values={small} onChange={setSmall} options={[{value:'one',label:'One'},{value:'two',label:'Two'}]} placeholder="Small catalog"/></Dialog.Content></Dialog.Portal></Dialog.Root>}createRoot(document.getElementById('fixture')).render(<Fixture/>);`,resolveDir:fileURLToPath(new URL('../',import.meta.url)),loader:'tsx'},bundle:true,jsx:'automatic',outfile:'/tmp/mobile-filter-fixture.js',define:{'process.env.NODE_ENV':'"production"'}});
+const longLabels = process.argv.includes('--long-labels');
+if (!longLabels) await build({stdin:{contents:`import {useState} from 'react';import {createRoot} from 'react-dom/client';import * as Dialog from '@radix-ui/react-dialog';import {MultiSelectFilter} from './src/components/ui/multi-select-filter';function Fixture(){const [values,setValues]=useState([]),[small,setSmall]=useState([]);return <Dialog.Root defaultOpen><Dialog.Portal><Dialog.Overlay style={{position:'fixed',inset:0}}/><Dialog.Content style={{position:'fixed',top:'50%',left:'50%',transform:'translate(-50%,-50%)',width:'85%',maxWidth:400,padding:16,background:'white'}}><Dialog.Title>Filter dialog regression</Dialog.Title><Dialog.Description>TEST only</Dialog.Description><MultiSelectFilter values={values} onChange={setValues} options={Array.from({length:16},(_,n)=>({value:String(n),label:'Mark '+n}))} placeholder="Large catalog"/><MultiSelectFilter values={small} onChange={setSmall} options={[{value:'one',label:'One'},{value:'two',label:'Two'}]} placeholder="Small catalog"/></Dialog.Content></Dialog.Portal></Dialog.Root>}createRoot(document.getElementById('fixture')).render(<Fixture/>);`,resolveDir:fileURLToPath(new URL('../',import.meta.url)),loader:'tsx'},bundle:true,jsx:'automatic',outfile:'/tmp/mobile-filter-fixture.js',define:{'process.env.NODE_ENV':'"production"'}});
 const fixtureStyles=[...(await readFile(path.join(root,'index.html'),'utf8')).matchAll(/<link[^>]*href="([^"]+\.css)"/g)].map(m=>`<link rel="stylesheet" href="${m[1]}">`).join('');
 const server=createServer(async(req,res)=>{try{const url=new URL(req.url,'http://local'),pathname=url.pathname;
  if(pathname==='/filter-fixture'){res.setHeader('Content-Type','text/html');res.end(`<html dir="${url.searchParams.has('rtl')?'rtl':'ltr'}"><head><meta name="viewport" content="width=device-width,initial-scale=1">${fixtureStyles}</head><body><div id="fixture"></div><script src="/filter-fixture.js"></script></body></html>`);return;}
@@ -16,28 +17,42 @@ const server=createServer(async(req,res)=>{try{const url=new URL(req.url,'http:/
  const target=path.resolve(root,path.extname(pathname)?pathname.slice(1):'index.html');assert.ok(target.startsWith(root));res.setHeader('Content-Type',({'.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.woff2':'font/woff2'})[path.extname(target)]||'text/html');res.end(await readFile(target));}catch{res.writeHead(404).end();}});
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 const base=`http://127.0.0.1:${server.address().port}`;
-const browser=await chromium.launch({headless:true,executablePath:'/usr/bin/chromium'});
-await mkdir('/tmp/mobile-filters',{recursive:true});
+const browser=await chromium.launch({headless:true,executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || '/usr/bin/chromium'});
+if (!longLabels) await mkdir('/tmp/mobile-filters',{recursive:true});
 const keys=['country','city','universityType','universityId','level','language','field'];
 const facetKeys=['countries','cities','universityTypes','universities','degrees','languages','fields'];
 const labels=['Türkiye','İstanbul','Type','University','Level','Français','Field'];
 const searchLabels=['Turkiye','Istanbul','Type','University','Level','Francais','Field'];
-const facets=Object.fromEntries(facetKeys.map((key,i)=>[key,Array.from({length:12},(_,n)=>key==='universities'?{id:201+n,name:`${labels[i]} ${n} long catalog label`}:`${labels[i]} ${n} long catalog label`)]));
+const longSuffix = 'InternationalSchoolOfAppliedSciencesAndAdvancedProfessionalStudiesOfTheFictionalFederation'.repeat(2);
+const fixtures = labels.map(label => Array.from({ length: 12 }, (_, n) => `${label} ${n} ${longLabels ? longSuffix : 'long catalog label'}`));
+const facets=Object.fromEntries(facetKeys.map((key,i)=>[key,fixtures[i].map((label,n)=>key==='universities'?{id:201+n,name:label}:label)]));
 facets.feeRange={min:0,max:50000};
 const program={id:101,name:'TEST Mobile Engineering',universityId:201,universityName:facets.universities[0].name,country:facets.countries[0],city:facets.cities[0],degree:facets.degrees[0],language:facets.languages[0],field:facets.fields[0],duration:'4 Years',tuitionFee:10000,currency:'USD',feeType:'Per Year',universityType:facets.universityTypes[0],universityStatus:'open',tuition:{status:'unverified',amount:null,currency:null}};
-const countries=[{code:'PK',name:'Pakistan'},{code:'TR',name:'Türkiye'}];
+const countries=[{code:'PK',name:longLabels ? `Pakistan ${longSuffix}` : 'Pakistan'},{code:'TR',name:'Türkiye'}];
 const generalProgram = { ...program, id: 102, name: 'TEST General Catalogue' };
 let phase='start';
 async function inViewport(locator,width,height,detail){await locator.evaluate(e=>new Promise(resolve=>{let frames=0;const check=()=>{const r=e.getBoundingClientRect();if((r.left>=-1&&r.top>=-1&&r.right<=innerWidth+1&&r.bottom<=innerHeight+1)||++frames>=60)resolve();else requestAnimationFrame(check);};check();}));const box=await locator.boundingBox();assert.ok(box&&box.x>=-1&&box.y>=-1&&box.x+box.width<=width+1&&box.y+box.height<=height+1,`${detail}: ${JSON.stringify(box)} vs ${width}x${height}`);}
+async function assertReadable(locator, expected) {
+ const layout = await locator.evaluate(element => {
+  const range = document.createRange();
+  range.selectNodeContents(element);
+  return {text: element.textContent.trim(), width: element.clientWidth, contentWidth: element.scrollWidth, lines: range.getClientRects().length};
+ });
+ assert.equal(layout.text, expected);
+ assert.ok(layout.contentWidth <= layout.width + 1 && layout.lines > 1, `Label must wrap without clipping: ${JSON.stringify(layout)}`);
+}
 async function responseAfter(page,action,key,value){
  // Clearing can reuse the already validated TanStack Query cache in panel views.
  if(value===null){await action();await page.waitForTimeout(600);return;}
  const response=page.waitForResponse(r=>{const u=new URL(r.url());return u.pathname==='/api/course-finder'&&u.searchParams.get(key)===value;});await action();await response;
 }
 try{
- for(const [role,locale,width,height] of (process.env.MOBILE_FILTERS_DIALOG_ONLY?[]:[[null,'en',320,740],[null,'tr',390,844],[null,'ar',667,375],['student','tr',320,740],['agent','ar',390,844],['staff','en',320,740],['super_admin','en',667,375]]).filter(([role])=>(!process.argv.includes('--public-only')||!role)&&(!process.argv.includes('--panel-only')||!!role))){
+ const viewports = longLabels ? [['staff','en',1440,900],['staff','en',375,812]]
+  : [[null,'en',320,740],[null,'tr',390,844],[null,'ar',667,375],['student','tr',320,740],['agent','ar',390,844],['staff','en',320,740],['super_admin','en',667,375]];
+ for(const [role,locale,width,height] of (process.env.MOBILE_FILTERS_DIALOG_ONLY?[]:viewports).filter(([role])=>(!process.argv.includes('--public-only')||!role)&&(!process.argv.includes('--panel-only')||!!role))){
   phase=`${role||'public'}-${locale}-${width}`;
-  const page=await browser.newPage({viewport:{width,height},hasTouch:true,isMobile:true});page.setDefaultTimeout(12000);
+  const mobile = !longLabels || width < 480;
+  const page=await browser.newPage({viewport:{width,height},hasTouch:mobile,isMobile:mobile});page.setDefaultTimeout(12000);
   const errors=[],writes=[];page.on('pageerror',e=>errors.push(e.message));
   const checkSearchRetry = !role && locale === 'en';
   let failNextProgramSearch = checkSearchRetry;
@@ -99,12 +114,40 @@ try{
    await nationality.click();
    const search = page.locator('[data-nationality-menu] input');
    await search.fill('Paki');
+   if (longLabels) await assertReadable(page.locator('[data-nationality-menu] [data-value="PK"] span').last(), countries[0].name);
    await search.press('Enter');
   }
   await page.getByText(program.name,{exact:true}).first().waitFor();
   await page.getByText(generalProgram.name, { exact: true }).first().waitFor({ state: 'hidden' });
   if (!role) await resultSummary.waitFor();
   const grid=page.locator('[data-applicant-nationality]').locator('..');
+  if (longLabels) {
+   await assertReadable(nationality.locator('span').first(), countries[0].name);
+   for (const [i, key] of keys.entries()) {
+    phase = `long-labels-${width}:${key}`;
+    const trigger = grid.locator(':scope > div').nth(i+1).locator('button').first();
+    await trigger.click();
+    const menu = page.locator('[data-multi-select-menu]');
+    const search = menu.locator('input');
+    await inViewport(menu,width,height,phase);
+    for (const n of [0, 1]) {
+     await search.fill(`${searchLabels[i]} ${n}`);
+     const option = menu.getByRole('button', { name: fixtures[i][n], exact: true });
+     await assertReadable(option.locator('span').last(), fixtures[i][n]);
+     const currentValues = key === 'universityId' ? ['201','202'] : fixtures[i].slice(0,2);
+     await responseAfter(page, () => option.click(), key, currentValues.slice(0,n+1).join(','));
+     await assertReadable(trigger.locator('span > span').first(), fixtures[i].slice(0,n+1).join(', '));
+    }
+    await menu.getByRole('button',{name:'Clear all',exact:true}).click();
+    assert.equal(await menu.count(),0);
+   }
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+   assert.deepEqual(errors,[]);
+   assert.deepEqual(writes,[]);
+   console.log(JSON.stringify({surface:role,width,height,longLabels:8,multipleSelections:7,errors:0,writes:0}));
+   await page.close();
+   continue;
+  }
   // Seven ordinary filters follow the nationality field.
   for(let i=0;i<keys.length;i++){
    phase=`${role||'public'}-${width}:${keys[i]}`;
@@ -182,7 +225,7 @@ try{
   }
   console.log(JSON.stringify({surface:role||'public',locale,width,height,filters:7,feeBounds:true,programSearch:true,errors:0,writes:0}));await page.close();
  }
- for(const [mode,locale,width,height,scoped] of (process.env.MOBILE_FILTERS_DIALOG_ONLY||process.argv.includes('--public-only')||process.argv.includes('--panel-only')?[]:[['course_finder','en',320,740,false],['course_finder','en',667,375,false],['combined','ar',390,844,false],['course_finder','en',320,740,true]])){
+ for(const [mode,locale,width,height,scoped] of (longLabels||process.env.MOBILE_FILTERS_DIALOG_ONLY||process.argv.includes('--public-only')||process.argv.includes('--panel-only')?[]:[['course_finder','en',320,740,false],['course_finder','en',667,375,false],['combined','ar',390,844,false],['course_finder','en',320,740,true]])){
   phase=`embed-${mode}-${locale}-${width}-${scoped}`;
   let pkRequested=false;
 const html=await readFile(`/tmp/nationality-search-widget-${mode}${locale==='ar'?'-ar':''}.html`,'utf8');
@@ -210,7 +253,7 @@ await page.locator('#ew-nationality-search').press('Enter');await selectedList;a
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));assert.deepEqual(errors,[]);assert.deepEqual(writes,[]);
   await page.screenshot({path:`/tmp/mobile-filters/embed-${mode}-${locale}-${width}-${scoped}.png`,fullPage:true});console.log(JSON.stringify({surface:'embed',mode,locale,width,height,scoped,filters:6,programSearch:true,errors:0,writes:0}));await page.close();
  }
- for(const [width,height,rtl] of (process.argv.includes('--public-only')||process.argv.includes('--panel-only')?[]:[[320,740,false],[667,375,true]])){
+ for(const [width,height,rtl] of (longLabels||process.argv.includes('--public-only')||process.argv.includes('--panel-only')?[]:[[320,740,false],[667,375,true]])){
   phase=`dialog-${width}-${rtl}`;const page=await browser.newPage({viewport:{width,height},hasTouch:true,isMobile:true});page.setDefaultTimeout(12000);const errors=[];page.on('pageerror',e=>errors.push(e.message));await page.route('**/*',route=>new URL(route.request().url()).origin===base?route.continue():route.abort());
   await page.goto(base+'/filter-fixture'+(rtl?'?rtl':''));const dialog=page.getByRole('dialog'),large=dialog.getByRole('button',{name:'Large catalog',exact:true});await large.click();const menu=page.locator('[data-multi-select-menu]');await menu.waitFor();await inViewport(menu,width,height,phase);
   await menu.locator('input').fill('Mark 0');await menu.getByRole('button',{name:'Mark 0',exact:true}).click();await menu.locator('input').press('Escape');assert.equal(await menu.count(),0);assert.equal(await dialog.isVisible(),true,'Escape closes the filter without closing its modal');

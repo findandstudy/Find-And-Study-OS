@@ -14,6 +14,7 @@ interface MultiSelectFilterProps {
   noResultsText?: string;
   clearAllText?: string;
   selectedText?: (count: number) => string;
+  wrapLabels?: boolean;
 }
 
 export function MultiSelectFilter({
@@ -28,6 +29,7 @@ export function MultiSelectFilter({
   noResultsText = "No results",
   clearAllText = "Clear all",
   selectedText = (count) => `${count} selected`,
+  wrapLabels = false,
 }: MultiSelectFilterProps) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -168,11 +170,16 @@ export function MultiSelectFilter({
   const singleSelectedOption = values.length === 1
     ? options.find(o => o.value === values[0])
     : undefined;
+  const selectedLabels = wrapLabels && values.length > 1
+    ? new Map(options.map(option => [option.value, option.label]))
+    : undefined;
   const displayText = values.length === 0
     ? placeholder
     : values.length === 1
       ? (singleSelectedOption?.label || values[0])
-      : selectedText(values.length);
+      : selectedLabels
+        ? values.map(value => selectedLabels.get(value) ?? value).join(", ")
+        : selectedText(values.length);
 
   return (
     <div ref={ref} className={`relative ${className}`}>
@@ -181,15 +188,15 @@ export function MultiSelectFilter({
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
         onClick={() => setOpen(!open)}
-        className={`select-frame flex items-center justify-between w-full h-9 px-3 text-sm transition-colors ${
+        className={`select-frame flex items-center justify-between w-full px-3 text-sm transition-colors ${wrapLabels ? "min-h-9 py-1" : "h-9"} ${
           values.length > 0
             ? "bg-primary/10 border-primary/30 hover:bg-primary/15"
             : "hover:bg-accent/50"
         }`}
       >
-        <span className={`flex min-w-0 items-center gap-2 truncate text-start ${values.length === 0 ? "text-muted-foreground" : "text-primary font-medium"}`}>
+        <span className={`flex min-w-0 items-center gap-2 ${wrapLabels ? "whitespace-normal" : "truncate"} text-start ${values.length === 0 ? "text-muted-foreground" : "text-primary font-medium"}`}>
           {singleSelectedOption?.icon ? <span className="shrink-0" aria-hidden="true">{singleSelectedOption.icon}</span> : null}
-          {displayText}
+          {wrapLabels ? <span className="min-w-0" style={{ overflowWrap: "anywhere" }}>{displayText}</span> : displayText}
         </span>
         <div className="flex items-center gap-1 shrink-0 ms-1">
           {values.length > 0 && (
@@ -266,7 +273,8 @@ export function MultiSelectFilter({
                       {selected && <Check className="w-2.5 h-2.5 text-white" />}
                     </div>
                     {opt.icon ? <span className="shrink-0" aria-hidden="true">{opt.icon}</span> : null}
-                    <span className="truncate">{opt.label}</span>
+                    <span className={wrapLabels ? "min-w-0 whitespace-normal" : "truncate"}
+                      style={wrapLabels ? { overflowWrap: "anywhere" } : undefined}>{opt.label}</span>
                   </button>
                 );
               })
