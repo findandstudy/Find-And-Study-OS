@@ -926,6 +926,17 @@ async function loadTranslationSummaries(programIds: number[]): Promise<Map<numbe
 }
 
 router.get("/programs", crmAction("optional.catalog", "catalog.view"), async (req, res): Promise<void> => {
+  const selectedIds = req.query.ids;
+  let programIds: number[] | undefined;
+  if (selectedIds !== undefined) {
+    if (typeof selectedIds !== "string" || !/^[1-9]\d{0,9}(?:,[1-9]\d{0,9}){0,99}$/.test(selectedIds)) {
+      res.status(400).json({ error: "ids must contain between 1 and 100 positive program IDs" }); return;
+    }
+    programIds = [...new Set(selectedIds.split(",").map(Number))];
+    if (programIds.some(id => id > 2147483647)) {
+      res.status(400).json({ error: "Program ID is out of range" }); return;
+    }
+  }
   const { universityId, language, search, name, degree, field, status, page = "1", limit = "20" } = req.query as Record<string, string>;
   const locale = normalizeProgramLocale(req.query.locale);
   const localized = locale !== "en";
@@ -935,6 +946,7 @@ router.get("/programs", crmAction("optional.catalog", "catalog.view"), async (re
   const offset = (pageNum - 1) * limitNum;
 
   const conditions = await programReadConditions(req.user);
+  if (programIds) conditions.push(inArray(programsTable.id, programIds));
   if (req.user && MANAGER_ROLES.includes(req.user.role)) conditions.push(...adminCatalogConditions("programs", req.query));
   if (universityId && /^\d+$/.test(universityId)) conditions.push(eq(programsTable.universityId, parseInt(universityId, 10)));
   if (language) conditions.push(ilike(programsTable.language, language));

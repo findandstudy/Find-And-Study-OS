@@ -1310,7 +1310,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/universities.ts",
-      "sha256": "51fa6efe810c24a6d8d82919bc367b1620876cbf3e8d389bb8cfad243b424be6",
+      "sha256": "e8cc7069763279cb1f6ecf072be4d7a395a7f9cce85fc03303e68d514b173bce",
       "routeRegistrations": 27,
       "requireAuth": 21,
       "requireRole": 18,
@@ -1321,7 +1321,7 @@
       "publicRouteCandidates": 7,
       "enforcement": "corridor_migrated",
       "owner": "Platform Engineering",
-      "note": "Catalog permissions are revalidated under lock per operation. Bulk removal requires a super admin. Translation commands retain current actor verification. Staging only. Full-program values are finite and nonnegative and use the existing catalog create/edit grants, actor locks and currency validation. Read responses use the existing service-fee visibility."
+      "note": "Catalog permissions are revalidated under lock per operation. Bulk removal requires a super admin. Translation commands retain current actor verification. Staging only. Full-program values are finite and nonnegative and use the existing catalog create/edit grants, actor locks and currency validation. Read responses use the existing service-fee visibility. Selected program export adds a bounded, parameterized ID condition to the existing read policy and masked response. Invalid ID batches fail closed. No writer or route permission changes."
     },
     {
       "path": "artifacts/api-server/src/routes/universityContracts.ts",

@@ -1,3 +1,4 @@
+import { fetchSelectedPrograms } from "@/lib/catalogProgramExport";
 import { FullProgramPrices } from "@/components/catalog/FullProgramPrices";
 import { fullProgramFeeFields, fullProgramFeePayload, fullProgramFeeWorkbook, type FullProgramFees } from "@/lib/programFullFees";
 import { useAppDialogs } from "@/components/AppDialogsProvider";
@@ -2429,6 +2430,7 @@ function ProgramsTab() {
   const [delAllInProgress, setDelAllInProgress] = useState(false);
   const [translationProgram, setTranslationProgram] = useState<Program | null>(null);
   const [generatingPdf, setGeneratingPdf] = useState<"selected" | "results" | null>(null);
+  const [exporting, setExporting] = useState(false);
   const [advanced, setAdvanced] = useState<CatalogFilterValues>({});
 
   const { data: unisData } = useQuery({
@@ -2606,11 +2608,12 @@ function ProgramsTab() {
     } catch {} finally { setSelectingAll(false); }
   }
   async function runExport(onlySelected: boolean) {
+    if (exporting || (onlySelected && selected.size === 0)) return;
+    setExporting(true);
     try {
-      const params = programFilterParams();
-      const exportUrl = `/api/programs${params.size ? `?${params.toString()}` : ""}`;
-      let list = await fetchAllRows<Program>(exportUrl);
-      if (onlySelected) list = list.filter(p => selected.has(p.id));
+      const list = onlySelected
+        ? await fetchSelectedPrograms<Program>(selected, api)
+        : await fetchAllRows<Program>(`/api/programs?${programFilterParams()}`);
       const rows = list.map((p: Program) => ({
         Program: p.name, University: p.universityName ?? uniMap[p.universityId]?.name ?? "",
         Description: p.description ?? "",
@@ -2632,7 +2635,11 @@ function ProgramsTab() {
         ...catalogSourceColumns(p.sourceMetadata, SOURCE_FIELDS.program),
       }));
       await exportToExcel(rows, "Programs", `programs-${new Date().toISOString().slice(0, 10)}.xlsx`);
-    } catch {}
+    } catch {
+      toast({ title: t("exportImport.exportFailed"), variant: "destructive" });
+    } finally {
+      setExporting(false);
+    }
   }
 
   async function runProposalPdf(onlySelected: boolean) {
@@ -3037,7 +3044,7 @@ function ProgramsTab() {
           <Button variant="destructive" size="sm" className="h-8 rounded-full gap-1.5" onClick={() => setBulkDelOpen(true)}>
             <Trash2 className="h-4 w-4 mr-2" />{t("catalogPage.deleteSelected", { n: selected.size })}
           </Button>
-          <Button variant="outline" size="sm" className="h-8 rounded-full gap-1.5" onClick={() => runExport(true)}>
+          <Button variant="outline" size="sm" className="h-8 rounded-full gap-1.5" onClick={() => runExport(true)} disabled={exporting}>
             <Download className="h-4 w-4 mr-2" />{t("catalogPage.exportSelected", { n: selected.size })}
           </Button>
           <Button variant="outline" size="sm" className="h-8 rounded-full gap-1.5" onClick={() => runProposalPdf(true)} disabled={generatingPdf !== null}>
@@ -3051,7 +3058,7 @@ function ProgramsTab() {
           <Trash2 className="h-4 w-4" />{t("catalogPage.deleteAll")}
         </Button>
         <Button variant="outline" onClick={() => setBulkOpen(true)}><Upload className="h-4 w-4 mr-2" />{t("catalogPage.importExcel")}</Button>
-        <Button variant="outline" onClick={() => runExport(false)}><Download className="h-4 w-4 mr-2" />{t("catalogPage.exportExcel")}</Button>
+        <Button variant="outline" onClick={() => runExport(false)} disabled={exporting}><Download className="h-4 w-4 mr-2" />{t("catalogPage.exportExcel")}</Button>
         <Button variant="outline" onClick={() => runProposalPdf(false)} disabled={generatingPdf !== null || total === 0}>
           {generatingPdf === "results"
             ? <Loader2 className="h-4 w-4 mr-2 animate-spin" />
