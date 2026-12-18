@@ -2406,11 +2406,17 @@ function UniversitiesTab() {
 /* ═══════════════════════════════════════════════════════════
    PROGRAMS TAB
 ══════════════════════════════════════════════════════════ */
-function catalogProgramScholarship(program: Pick<Program, "tuitionFee" | "discountedFee" | "scholarship"> | null) {
-  const { tuitionFee, discountedFee, scholarship } = program ?? {};
-  if (tuitionFee == null || discountedFee == null) return scholarship ?? null;
+function catalogProgramScholarship(program: Pick<Program, "tuitionFee" | "discountedFee"> | null) {
+  const { tuitionFee, discountedFee } = program ?? {};
+  if (tuitionFee == null || discountedFee == null) return null;
   if (!Number.isFinite(tuitionFee) || !Number.isFinite(discountedFee) || discountedFee < 0 || discountedFee > tuitionFee) return null;
   return Number((tuitionFee - discountedFee).toFixed(2));
+}
+
+function hasCatalogPriceChange(program: Partial<Program>, original: Program | null) {
+  return !original || program.id !== original.id
+    || (program.tuitionFee ?? null) !== (original.tuitionFee ?? null)
+    || (program.discountedFee ?? null) !== (original.discountedFee ?? null);
 }
 
 function ProgramsTab() {
@@ -2427,6 +2433,8 @@ function ProgramsTab() {
   const [filterUni, setFilterUni] = useState("all");
   const dSearch = useDebounce(search);
   const [form, setForm] = useState<Partial<Program> | null>(null);
+  const originalProgram = useRef<Program | null>(null);
+  const priceChanged = form ? hasCatalogPriceChange(form, originalProgram.current) : false;
   const [bulkOpen, setBulkOpen] = useState(false);
   const [delId, setDelId] = useState<number | null>(null);
   const [sort, setSort] = useState<SortState>({ col: "name", dir: "asc" });
@@ -2793,13 +2801,15 @@ function ProgramsTab() {
   }, [form]);
 
   function updateProgramPrice(key: "tuitionFee" | "discountedFee", value: string) {
-    setForm(current => current && { ...current, [key]: value === "" ? null : Number(value), scholarship: null });
+    setForm(current => current && { ...current, [key]: value === "" ? null : Number(value) });
   }
 
   const save = useMutation({
     mutationFn: async (f: Partial<Program>) => {
-      const { documentRequirements: _drop, ...rest } = (f as any);
-      const payload = { ...rest, scholarship: catalogProgramScholarship(f) };
+      const { documentRequirements: _drop, tuitionFee, discountedFee, scholarship: _scholarship, ...rest } = (f as Partial<Program> & { documentRequirements?: unknown });
+      const payload = hasCatalogPriceChange(f, originalProgram.current)
+        ? { ...rest, tuitionFee, discountedFee, scholarship: catalogProgramScholarship(f) }
+        : rest;
       const saved = f.id
         ? await api(`/api/programs/${f.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) })
         : await api("/api/programs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
@@ -3095,7 +3105,7 @@ function ProgramsTab() {
             : <RefreshCw className="h-4 w-4 mr-2" />}
           {t("catalogPage.retryFailedTranslations")}
         </Button>
-        <Button onClick={() => setForm({ isActive: true, currency: "USD" })}><Plus className="h-4 w-4 mr-2" />{t("catalogPage.addProgram")}</Button>
+        <Button onClick={() => { originalProgram.current = null; setForm({ isActive: true, currency: "USD" }); }}><Plus className="h-4 w-4 mr-2" />{t("catalogPage.addProgram")}</Button>
       </div>
 
       <CatalogFilterPanel values={advanced} onApply={next => { setAdvanced(next); setPage(1); setSelected(new Set()); }} fields={[
@@ -3193,7 +3203,7 @@ function ProgramsTab() {
                 </td>
                 <td className="px-4 py-2.5 text-end">
                   <TableRowActions recordLabel={p.name}>
-                    <DropdownMenuItem onSelect={() => setForm(p)}><Pencil /> {t("common.edit")}</DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => { originalProgram.current = p; setForm(p); }}><Pencil /> {t("common.edit")}</DropdownMenuItem>
                     <DropdownMenuSeparator />
                     <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => setDelId(p.id)}><Trash2 /> {t("common.delete")}</DropdownMenuItem>
                   </TableRowActions>
@@ -3294,8 +3304,10 @@ function ProgramsTab() {
               </div>
               <div>
                 <Label htmlFor="catalog-program-scholarship">{t("catalogPage.scholarship")}</Label>
-                <Input id="catalog-program-scholarship" className="mt-1" type="number" readOnly value={catalogProgramScholarship(form) ?? ""} />
-                <p className="mt-1 text-xs text-muted-foreground">{label("Tuition fee minus discounted fee", "Öğrenim ücreti eksi indirimli ücret")}</p>
+                <Input id="catalog-program-scholarship" className="mt-1" type="number" readOnly value={(priceChanged ? catalogProgramScholarship(form) : form?.scholarship) ?? ""} />
+                <p className="mt-1 text-xs text-muted-foreground">{priceChanged
+                  ? label("Tuition fee minus discounted fee", "Öğrenim ücreti eksi indirimli ücret")
+                  : label("Recalculated when tuition or discounted fee changes", "Öğrenim ücreti veya indirimli ücret değiştiğinde yeniden hesaplanır")}</p>
               </div>
               <div><Label>{t("catalogPage.commissionPercent")}</Label><Input className="mt-1" type="number" value={form?.commissionRate ?? ""} onChange={e => setForm(f => ({ ...f, commissionRate: e.target.value ? Number(e.target.value) : null }))} /></div>
             </div>

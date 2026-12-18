@@ -47,9 +47,10 @@ async function verify(selection, viewport, checkScholarship = false) {
     if (url.pathname === "/api/universities/options") data = { data: [{ id: 7, name: longUniversity }] };
     if (url.pathname === "/api/countries") data = { data: [{ id: 1, name: longCountry }], meta: { total: 1 } };
     if (checkScholarship && url.pathname === "/api/programs/11" && request.method() === "PATCH") {
-      const { tuitionFee, discountedFee, scholarship } = request.postDataJSON();
-      pricing = { tuitionFee, discountedFee, scholarship };
-      edits.push(pricing);
+      const { tuitionFee, discountedFee, scholarship, quota } = request.postDataJSON();
+      const changes = Object.fromEntries(Object.entries({ tuitionFee, discountedFee, scholarship, quota }).filter(([, value]) => value !== undefined));
+      pricing = { ...pricing, ...changes };
+      edits.push(changes);
       return route.fulfill({ json: { ...programs[0], ...pricing } });
     }
     if (checkScholarship && request.method() === "POST" && ["/api/programs/bulk/preview", "/api/programs/bulk"].includes(url.pathname)) {
@@ -105,7 +106,15 @@ async function verify(selection, viewport, checkScholarship = false) {
       }
       await openEditor();
       assert.equal(await scholarship.getAttribute("readonly"), "");
-      assert.equal(await scholarship.inputValue(), "1000");
+      assert.equal(await scholarship.inputValue(), "12");
+      await tuition.fill("3600");
+      assert.equal(await scholarship.inputValue(), "1100");
+      await tuition.fill("3500");
+      assert.equal(await scholarship.inputValue(), "12");
+      await dialog.getByText("Quota", { exact: true }).locator("..").locator("input").fill("17");
+      await saveEditor();
+      await openEditor();
+      assert.equal(await scholarship.inputValue(), "12");
       await tuition.fill("4000.50");
       assert.equal(await scholarship.inputValue(), "1500.5");
       await saveEditor();
@@ -151,11 +160,13 @@ async function verify(selection, viewport, checkScholarship = false) {
       await tuition.clear();
       assert.equal(await scholarship.inputValue(), "");
       await saveEditor();
-      assert.deepEqual(edits, [
+      assert.deepEqual(edits.map(({ quota, ...prices }) => prices), [
+        {},
         { tuitionFee: 4000.5, discountedFee: 2500, scholarship: 1500.5 },
         { tuitionFee: 4000.5, discountedFee: 2800.2, scholarship: 1200.3 },
         { tuitionFee: null, discountedFee: 2800.2, scholarship: null },
       ]);
+      assert.equal(edits[0].quota, 17);
       console.log("PASS separate scholarship saves and selected XLSX export/import round trip");
       return;
     }
