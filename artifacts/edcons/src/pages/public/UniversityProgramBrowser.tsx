@@ -77,7 +77,7 @@ export function DetailProgramBrowser({ scope, admissionsOpen, previewPrograms = 
     setSelection(current => ({ ...current, [key]: value })); setPage(1);
   };
   return <div className="university-program-browser" role="region" aria-label={t("catalogDetail.availablePrograms")}>
-    <PublicProgramFilters filters={facets} selection={selection} onSelect={changeSelection} onFeeChange={changeSelection}
+    <PublicProgramFilters filters={facets} selection={selection} onSelect={changeSelection} onFeeChange={changeSelection} wrapLabels={scope.kind === "university"}
       search={search} onSearchChange={value => { setSearch(value); setPage(1); }} onClear={clear} total={result.meta.total}
       lockedLocationKeys={scope.kind === "university" ? ["country", "city", "universityType", "universityId"] : scope.kind === "city" ? ["country", "city"] : ["country"]}
       feeHint={detailCopy(lang).legacyPrice} />
