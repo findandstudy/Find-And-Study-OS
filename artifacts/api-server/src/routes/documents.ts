@@ -1,3 +1,4 @@
+import { inboxMediaSnapshot } from "../lib/inbox/documentIntakeScope";
 import { crmAction } from "../lib/auth";
 import { enqueueLegacyNotification, enqueueLegacyDocumentReconcile } from "../lib/legacyNotificationOutbox";
 import { areEquivalentDocTypes } from "@workspace/doc-equivalence";
@@ -647,6 +648,35 @@ router.post("/documents", crmAction("documents.upload"), requireAuth, requireAge
 
   res.status(201).json(doc);
 });
+
+// Deliberately separate from provider media and from the generic URL fallback.
+router.get("/documents/:id/inbox-copy/:conversation/:message/:index",
+  crmAction("documents.download"), requireAuth, requireRole(...STAFF_ROLES,...ADMIN_ROLES),
+  requireAgentStaffPermission("documents"), downloadDocument, async (req,res):Promise<void>=>{
+    res.setHeader("Cache-Control","private, no-store");
+    const miss=()=>{res.sendStatus(404)};
+    const id=recordId(req.params.id), conversation=recordId(req.params.conversation), message=recordId(req.params.message);
+    const index=String(req.params.index);
+    if(!id || !conversation || !message || !/^(?:[0-9]|[1-4][0-9]|50)$/.test(index))return miss();
+    const ctx=await inboxMediaSnapshot(req,message);
+    if(!ctx?.savedCopyStudentId || ctx.conversationId!==conversation)return miss();
+    const rows=await db.select({id:documentsTable.id,name:documentsTable.name,fileKey:documentsTable.fileKey,
+      mimeType:documentsTable.mimeType}).from(documentsTable).where(and(
+      eq(documentsTable.source,"inbox"),eq(documentsTable.studentId,ctx.savedCopyStudentId),
+      eq(documentsTable.sourceConversationId,conversation),eq(documentsTable.sourceMessageId,message),
+      eq(documentsTable.sourceAttachmentId,message+":"+index),isNull(documentsTable.applicationId),
+      isNull(documentsTable.leadId),isNull(documentsTable.deletedAt),await documentApplicationScope(req))).limit(2);
+    const doc=rows[0];
+    if(rows.length!==1 || doc.id!==id || !doc.fileKey)return miss();
+    const access=await documentOwnerAccess(req,ctx.savedCopyStudentId);
+    if(!access.ok)return miss();
+    const current=await inboxMediaSnapshot(req,message);
+    if(current?.revision!==ctx.revision || current?.savedCopyStudentId!==ctx.savedCopyStudentId)return miss();
+    await auditDocumentAccess(req,id,access.branchId,"file");
+    res.setHeader("X-Content-Type-Options","nosniff");
+    res.setHeader("Content-Disposition",'attachment; filename="'+encodeURIComponent(doc.name)+'"');
+    if(!await streamDocumentToResponse({fileKey:doc.fileKey,mimeType:doc.mimeType,fileData:null},res))return miss();
+  });
 
 router.get("/documents/:id/download", crmAction("documents.download"), requireAuth, requireAgentStaffPermission("documents"), downloadDocument, async (req, res): Promise<void> => {
   const id = recordId(req.params.id) ?? NaN;

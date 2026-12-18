@@ -55,14 +55,17 @@ async function sendWaApiRequest(
   url: string,
   accessToken: string,
   body: Record<string, unknown>,
+  singleAttempt = false,
 ): Promise<{ ok: true; data: unknown } | { ok: false; status: number; error: string }> {
-  const maxAttempts = 3;
+  // Inbox POSTs have no provider idempotency guarantee on a lost response.
+  const maxAttempts = singleAttempt ? 1 : 3;
   let last: { status: number; error: string } = { status: 0, error: "no_attempt" };
 
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     try {
       const res = await fetch(url, {
         method: "POST",
+        ...(singleAttempt ? {redirect:"error" as const, signal:AbortSignal.timeout(20000)} : {}),
         headers: {
           Authorization: `Bearer ${accessToken}`,
           "Content-Type": "application/json",
@@ -108,6 +111,7 @@ export async function sendWhatsAppText(opts: {
   config: WhatsAppConfig;
   toPhoneE164: string;
   text: string;
+  singleAttempt?: boolean;
 }): Promise<WhatsAppSendResult> {
   const { config, toPhoneE164, text } = opts;
 
@@ -130,7 +134,7 @@ export async function sendWhatsAppText(opts: {
     to: cleaned,
     type: "text",
     text: { body: text },
-  });
+  }, opts.singleAttempt);
   if (!result.ok) {
     return { ok: false, error: result.error, simulated: false };
   }
@@ -147,6 +151,7 @@ export async function sendWhatsAppTemplate(opts: {
   templateName: string;
   language: string;
   parameters?: string[];
+  singleAttempt?: boolean;
 }): Promise<WhatsAppSendResult> {
   const { config, toPhoneE164, templateName, language, parameters } = opts;
 
@@ -181,7 +186,7 @@ export async function sendWhatsAppTemplate(opts: {
       language: { code: language },
       ...(components ? { components } : {}),
     },
-  });
+  }, opts.singleAttempt);
   if (!result.ok) {
     return { ok: false, error: result.error, simulated: false };
   }
@@ -273,5 +278,5 @@ export function parseWhatsAppWebhook(payload: unknown): WhatsAppInbound[] {
 export function isWithin24hWindow(lastInboundAt: Date | null | undefined): boolean {
   if (!lastInboundAt) return false;
   const ms = Date.now() - new Date(lastInboundAt).getTime();
-  return ms < 24 * 60 * 60 * 1000;
+  return ms >= 0 && ms < 24 * 60 * 60 * 1000;
 }

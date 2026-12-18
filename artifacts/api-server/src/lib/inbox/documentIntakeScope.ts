@@ -133,6 +133,7 @@ export async function inboxMediaSnapshot(req: Request, messageId: number, forExt
     const revision = createHash("sha256").update(JSON.stringify([sourceIdentity(message), thread.id,
       thread.externalThreadId, thread.channelAccountId, thread.communicationPipelineId, assigned, contact.id, lead?.id, student?.id, contact.agentId, setupId])).digest("hex");
     return { metadata: message.metadata, conversationMetadata: thread.metadata, revision,
+      savedCopyStudentId: !setupId && grants.has("documents.view") && grants.has("documents.download") ? student?.id ?? null : null,
       conversationId: thread.id, channel: thread.channel, channelAccountId: thread.channelAccountId,
       communicationPipelineId: thread.communicationPipelineId };
   }).catch(error => {

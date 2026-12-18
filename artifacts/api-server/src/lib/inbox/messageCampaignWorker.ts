@@ -39,6 +39,7 @@ interface ClaimedRecipient {
   source_snapshot: unknown;
   campaign_created_at: Date;
   attempts: number;
+  claim_timestamp: string;
   template_id: number;
   created_by_id: number;
 }
@@ -107,6 +108,7 @@ async function claimRecipient(): Promise<ClaimedRecipient | null> {
               recipient.student_id,
               recipient.channel_account_id,
               recipient.attempts,
+              recipient.last_attempt_at::text AS claim_timestamp,
               (SELECT template_id FROM message_campaigns WHERE id = recipient.campaign_id) AS template_id,
               (SELECT created_by_id FROM message_campaigns WHERE id = recipient.campaign_id) AS created_by_id
   `);
@@ -164,31 +166,55 @@ function isRetryable(error: unknown): boolean {
 }
 
 async function processRecipient(recipient: ClaimedRecipient): Promise<void> {
+  const ownsClaim = and(
+    eq(messageCampaignRecipientsTable.id, recipient.id),
+    eq(messageCampaignRecipientsTable.status, "processing"),
+    eq(messageCampaignRecipientsTable.attempts, recipient.attempts),
+    sql`${messageCampaignRecipientsTable.lastAttemptAt} = ${recipient.claim_timestamp}::timestamptz`,
+  );
+  let providerMayHaveReceived = false;
+  let dispatchCheckStarted = false;
+  const assertClaim = async () => {
+    if (dispatchCheckStarted) throw new Error("campaign_send_already_started");
+    dispatchCheckStarted = true;
+    const { rows } = await pool.query(
+      `SELECT 1 FROM message_campaign_recipients r JOIN message_campaigns c ON c.id=r.campaign_id
+       WHERE r.id=$1 AND c.id=$2 AND r.status='processing' AND c.status='running'
+         AND r.attempts=$3 AND r.last_attempt_at=$4::timestamptz
+         AND r.last_attempt_at>=now()-interval '${STALE_PROCESSING_MINUTES} minutes'`,
+      [recipient.id, recipient.campaign_id, recipient.attempts, recipient.claim_timestamp],
+    );
+    if (!rows.length) throw new WhatsAppTemplateSendError(409, "campaign_scope_changed");
+    providerMayHaveReceived = true;
+  };
   const [active] = await db.update(messageCampaignsTable).set({ status: "running" })
     .where(and(eq(messageCampaignsTable.id, recipient.campaign_id), inArray(messageCampaignsTable.status, ["queued", "running"])))
     .returning({ id: messageCampaignsTable.id });
   if (!active) {
     await db.update(messageCampaignRecipientsTable).set({ status: "skipped", errorCode: "campaign_inactive" })
-      .where(eq(messageCampaignRecipientsTable.id, recipient.id));
+      .where(ownsClaim);
     return;
   }
   const [actor] = await db.select().from(usersTable).where(eq(usersTable.id, recipient.created_by_id)).limit(1);
   const [template] = await db.select({ id: messageTemplatesTable.id }).from(messageTemplatesTable).where(eq(messageTemplatesTable.id, recipient.template_id)).limit(1);
   if (!actor?.isActive || actor.deletedAt || !template) {
-    await db.update(messageCampaignRecipientsTable).set({ status: "failed", errorCode: "campaign_source_missing", errorDetail: "Campaign owner or template no longer exists." }).where(eq(messageCampaignRecipientsTable.id, recipient.id));
+    await db.update(messageCampaignRecipientsTable).set({ status: "failed", errorCode: "campaign_source_missing", errorDetail: "Campaign owner or template no longer exists." }).where(ownsClaim);
     await refreshCampaign(recipient.campaign_id);
     return;
   }
 
   try {
-    const snapshot = recipient.source_snapshot as { schemaVersion?: number; entityType?: string; entityId?: number; studentId?: number | null } | null;
+    const snapshot = recipient.source_snapshot as { provider?:string;directBinding?:string;schemaVersion?: number; entityType?: string; entityId?: number; studentId?: number | null } | null;
     const crm = recipient.entity_type !== "work" && snapshot?.schemaVersion === 1;
+    const direct=snapshot?.provider==="direct";
+    if((direct && (!crm || !/^[a-f0-9]{64}$/.test(snapshot.directBinding??""))) ||
+       (!direct && recipient.entity_type!=="work" && snapshot?.directBinding!=null))throw new WhatsAppTemplateSendError(409,"campaign_binding_missing");
     if ((crm && (snapshot.entityType !== recipient.entity_type || snapshot.entityId !== recipient.entity_id ||
       snapshot.studentId !== recipient.student_id)) || (recipient.entity_type === "agent" && !crm)) {
       throw new WhatsAppTemplateSendError(409, "campaign_binding_missing");
     }
     const result = recipient.entity_type === "work"
-      ? await sendWorkCampaignRecipient({actor:actor as AuthUser,recipientId:recipient.id,templateId:recipient.template_id,channelAccountId:recipient.channel_account_id ?? 0,phone:recipient.phone_e164 ?? "",snapshot:recipient.source_snapshot,createdAt:recipient.campaign_created_at})
+      ? await sendWorkCampaignRecipient({actor:actor as AuthUser,recipientId:recipient.id,templateId:recipient.template_id,channelAccountId:recipient.channel_account_id ?? 0,phone:recipient.phone_e164 ?? "",snapshot:recipient.source_snapshot,createdAt:recipient.campaign_created_at,beforeDispatch:assertClaim})
       : crm
         ? await sendCrmWhatsAppCampaignRecipient({
           actor: actor as AuthUser,
@@ -198,6 +224,7 @@ async function processRecipient(recipient: ClaimedRecipient): Promise<void> {
           templateId: recipient.template_id,
           expectedPhoneE164: recipient.phone_e164 ?? "",
           channelAccountId: recipient.channel_account_id ?? 0,
+          direct,directBinding:snapshot.directBinding,
           assertCampaignActive: async () => {
             const { rows } = await pool.query(
               `SELECT 1 FROM message_campaigns c
@@ -207,10 +234,14 @@ async function processRecipient(recipient: ClaimedRecipient): Promise<void> {
                WHERE c.id=$1 AND r.id=$2 AND c.status='running' AND r.status='processing'
                  AND c.channel='whatsapp' AND c.source_entity_type=r.entity_type AND c.template_id=$3
                  AND t.is_active=true AND lower(t.approval_status)='approved' AND t.channel IN ('whatsapp','all')
-                 AND a.id=$4 AND a.channel='whatsapp' AND a.provider='zernio' AND a.is_active=true`,
-              [recipient.campaign_id, recipient.id, recipient.template_id, recipient.channel_account_id],
+                 AND a.id=$4 AND a.channel='whatsapp' AND a.provider=$5 AND a.is_active=true
+                 AND r.channel_account_id=$4 AND COALESCE(c.metadata->>'provider','zernio')=$5
+                 AND ($5<>'direct' OR (c.metadata->>'directBinding'=$6 AND r.source_snapshot->>'directBinding'=$6
+                   AND r.source_snapshot->>'provider'='direct' AND c.metadata->>'channelAccountId'=$4::integer::text))`,
+              [recipient.campaign_id, recipient.id, recipient.template_id, recipient.channel_account_id,direct?"direct":"zernio",snapshot.directBinding??null],
             );
             if (!rows.length) throw new WhatsAppTemplateSendError(409, "campaign_scope_changed");
+            await assertClaim();
           },
         })
       : await sendWhatsAppTemplateToEntity({
@@ -220,7 +251,9 @@ async function processRecipient(recipient: ClaimedRecipient): Promise<void> {
       templateId: recipient.template_id,
       expectedPhoneE164: recipient.phone_e164 || undefined,
       channelAccountId: recipient.channel_account_id || undefined,
+      beforeSend: assertClaim,
     });
+    if (!providerMayHaveReceived) throw new Error("campaign_send_unconfirmed");
     await db.update(messageCampaignRecipientsTable).set({
       status: "sent",
       channelAccountId: result.channelAccountId,
@@ -233,18 +266,20 @@ async function processRecipient(recipient: ClaimedRecipient): Promise<void> {
       nextAttemptAt: null,
       errorCode: null,
       errorDetail: null,
-    }).where(eq(messageCampaignRecipientsTable.id, recipient.id));
+    }).where(ownsClaim);
   } catch (error) {
     const structured = error instanceof WhatsAppTemplateSendError ? error : null;
-    const shouldRetry = recipient.attempts < 3 && isRetryable(error);
+    const shouldRetry = !providerMayHaveReceived && recipient.attempts < 3 && isRetryable(error);
     await db.update(messageCampaignRecipientsTable).set({
       status: shouldRetry ? "retrying" : "failed",
       nextAttemptAt: shouldRetry ? retryDelay(recipient.attempts) : null,
       conversationId: structured?.conversationId || null,
       messageId: structured?.messageId || null,
-      errorCode: structured?.code || "unexpected_send_error",
-      errorDetail: structured?.detail || (error instanceof Error ? error.message : "Unknown send error"),
-    }).where(eq(messageCampaignRecipientsTable.id, recipient.id));
+      errorCode: providerMayHaveReceived ? "delivery_outcome_unknown" : structured?.code || "unexpected_send_error",
+      errorDetail: providerMayHaveReceived
+        ? "The provider may have accepted this message. Check the conversation or provider history before sending again."
+        : structured?.detail || (error instanceof Error ? error.message : "Unknown send error"),
+    }).where(ownsClaim);
   }
   await refreshCampaign(recipient.campaign_id);
 }
@@ -429,7 +464,7 @@ async function recoverStaleProcessing(): Promise<void> {
      WHERE status = 'processing'
        AND updated_at < now() - interval '${STALE_PROCESSING_MINUTES} minutes'
   `);
-  await pool.query(`
+  const recovered = await pool.query<{ campaign_id: number }>(`
     UPDATE message_campaign_recipients
        SET status = 'failed',
            next_attempt_at = NULL,
@@ -438,7 +473,11 @@ async function recoverStaleProcessing(): Promise<void> {
            updated_at = now()
      WHERE status = 'processing'
        AND last_attempt_at < now() - interval '${STALE_PROCESSING_MINUTES} minutes'
+    RETURNING campaign_id
   `);
+  for (const campaignId of new Set(recovered.rows.map(row => row.campaign_id))) {
+    await refreshCampaign(campaignId);
+  }
 }
 
 async function tick(): Promise<void> {

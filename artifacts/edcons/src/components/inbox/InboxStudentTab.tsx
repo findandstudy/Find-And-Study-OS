@@ -970,6 +970,8 @@ export function InboxStudentTab({
                 const stagedSourceAttachmentId = staged
                   ? `${staged.msgId}:${staged.attachIdx}`
                   : null;
+                const savedCopies = studentId && stagedSourceAttachmentId
+                  ? backendDocs.filter(doc=>doc.sourceAttachmentId===stagedSourceAttachmentId) : [];
                 const stagedAlreadyPersisted =
                   !!stagedSourceAttachmentId &&
                   persistedDocsForRequirement.some(
@@ -1016,6 +1018,12 @@ export function InboxStudentTab({
                           </span>
                         )}
                       </div>
+                      {staged && savedCopies.length===1 && stagedAlreadyPersisted && (
+                        <a className="text-xs underline" target="_blank" rel="noopener noreferrer"
+                          href={`/api/documents/${savedCopies[0].id}/inbox-copy/${conversationId}/${staged.msgId}/${staged.attachIdx}`}>
+                          {translateUi(uiLanguage,"Download")} · CRM
+                        </a>
+                      )}
                       {staged && !stagedAlreadyPersisted ? (
                         <button
                           type="button"

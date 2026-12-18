@@ -129,11 +129,11 @@ const university=(await admin.query("INSERT INTO universities(name,country,is_ac
 const program=(await admin.query("INSERT INTO programs(name,university_id,is_active) VALUES('Fixture Program',$1,true) RETURNING id",[university])).rows[0].id;
 await admin.query(
   `INSERT INTO social_content_briefs
-     (id,tenant_id,organization_id,title,objective,audience,content_kind,locales,channels,caption,tracking_key,status,created_by_legacy_user_id,reviewed_by_legacy_user_id,reviewed_at,destination_id,university_id,program_id)
+     (id,tenant_id,organization_id,title,objective,audience,content_kind,locales,channels,caption,tracking_key,status,created_by_legacy_user_id,reviewed_by_legacy_user_id,reviewed_at,destination_id,university_id,program_id,channel_copy)
    VALUES
-     ($1,$2,$3,'Approved test','Safety','Test','POST',ARRAY['tr'],ARRAY['facebook','linkedin'],'Test copy',$4,'APPROVED',$5,$6,now(),$11,$12,$13),
-     ($7,$2,$3,'Second approved test','Safety','Test','POST',ARRAY['tr'],ARRAY['facebook','linkedin'],'Second copy',$8,'APPROVED',$5,$6,now(),NULL,NULL,NULL),
-     ($9,$2,$3,'Creative draft','Safety','Test','POST',ARRAY['tr'],ARRAY['instagram'],'Draft copy',$10,'DRAFT',$5,NULL,NULL,NULL,NULL,NULL)`,
+     ($1,$2,$3,'Approved test','Safety','Test','POST',ARRAY['tr','en'],ARRAY['facebook','linkedin'],'Test copy',$4,'APPROVED',$5,$6,now(),$11,$12,$13,'{"facebook:en":"English only"}'),
+     ($7,$2,$3,'Second approved test','Safety','Test','POST',ARRAY['tr','en'],ARRAY['facebook','linkedin'],'Second copy',$8,'APPROVED',$5,$6,now(),NULL,NULL,NULL,'{"facebook:tr":"Merhaba","facebook:en":"Hello"}'),
+     ($9,$2,$3,'Creative draft','Safety','Test','POST',ARRAY['tr'],ARRAY['instagram'],'Draft copy',$10,'DRAFT',$5,NULL,NULL,NULL,NULL,NULL,'{}')`,
   [
     briefId,
     tenantId,
@@ -171,10 +171,10 @@ await admin.query(
 );
 await admin.query(
   `INSERT INTO social_publication_intents
-     (id,tenant_id,organization_id,brief_id,account_id,scheduled_for,status,idempotency_key,max_attempts,next_attempt_at,created_by_legacy_user_id,approved_by_legacy_user_id,tracking_key)
+     (id,tenant_id,organization_id,brief_id,account_id,scheduled_for,status,idempotency_key,max_attempts,next_attempt_at,created_by_legacy_user_id,approved_by_legacy_user_id,tracking_key,channel,copy_locale,caption_override)
    VALUES
-     ($1,$2,$3,$4,$5,now(),'APPROVED','social-test-intent-a',3,now(),$6,$7,'fas_'||replace($1::uuid::text,'-','')),
-     ($8,$2,$3,$4,$9,now(),'APPROVED','social-test-intent-b',3,now(),$6,$7,'fas_'||replace($8::uuid::text,'-',''))`,
+     ($1,$2,$3,$4,$5,now(),'APPROVED','social-test-intent-a',3,now(),$6,$7,'fas_'||replace($1::uuid::text,'-',''),'facebook','en','English only'),
+     ($8,$2,$3,$4,$9,now(),'APPROVED','social-test-intent-b',3,now(),$6,$7,'fas_'||replace($8::uuid::text,'-',''),NULL,NULL,NULL)`,
   [
     intentA,
     tenantId,
@@ -889,6 +889,11 @@ test("concurrent workers claim different jobs and record receipt-bound outcomes"
   assert.notEqual(first.id, second.id);
   assert.deepEqual(new Set([first.utm.source, second.utm.source]),new Set(["facebook","linkedin"]));
   assert.deepEqual(first.channels,[first.utm.source]);
+  for(const job of [first,second]) {
+    const localized=job.id===intentA;
+    assert.deepEqual(job.locales,localized?["en"]:["tr","en"]);
+    assert.equal(job.caption,localized?"English only":"Test copy");
+  }
   const check = (job: typeof first, worker = "social-worker-a") =>
     withSocialOperationsContext(makerUserId, "manage", (client, context) =>
       verifySocialPublication(client, context, job, worker));
@@ -1238,6 +1243,9 @@ test("authenticated social routes, 101+ jobs, scoped drafts, approvals, replay a
   const selected=await api(choosePath,{...pick,confirmOlderSource:true});
   assert.equal(String(selected.version),"3");
   await api(choosePath,{...pick,confirmOlderSource:true,requestKey:nextSocialId()},409);
+  const bilingual={title:"Example",objective:"Test",audience:"Test",contentKind:"POST",channels:["facebook"],locales:["tr","en"],channelCopy:{"facebook:tr":"Merhaba","facebook:en":"Hello"}};
+  await api("briefs",{...bilingual,requestKey:nextSocialId(),locales:["en"]},400);
+  await api("briefs",{...bilingual,requestKey:nextSocialId()},201);
   const draft=await api("briefs",{requestKey:nextSocialId(),title:"Video idea",objective:"Test",audience:"Test",contentKind:"VIDEO",channels:["youtube"],locales:["en"]},201);
   await api("briefs/"+draft.id+"/submit",{expectedVersion:String(draft.version),requestKey:nextSocialId()},400);
 
@@ -1266,6 +1274,18 @@ test("authenticated social routes, 101+ jobs, scoped drafts, approvals, replay a
   assert.equal(history.media_refs[0].kind,"video");assert.equal(history.previous_versions.length,6);
   assert.ok(JSON.stringify(history.previous_versions).length>30000);
   const plan={requestKey:nextSocialId(),briefId:secondBriefId,targets:[{accountId,channel:"facebook"},{accountId:accountBId,channel:"linkedin"}],scheduledFor:"2032-02-10T21:10:00Z",timeZone:"Europe/Istanbul"};
+  const options=(await api("briefs/"+secondBriefId+"/targets")).data.filter((t:any)=>t.accountId===accountId && t.channel==="facebook");
+  assert.deepEqual(options.map((t:any)=>t.caption).sort(),["Hello","Merhaba","Second copy"]);
+  const localPlan=(locale:string,hour:number)=>({...plan,targets:[{accountId,channel:"facebook",locale}],scheduledFor:"2032-02-11T"+hour+":00:00Z",requestKey:nextSocialId()});
+  await api("publications",localPlan("fr",10),409);
+  await api("publications",{...localPlan("en",10),targets:[{accountId,channel:"facebook",locale:"en",caption:"Merhaba"}]},409);
+  for(const [locale,hour,caption] of [["tr",10,"Merhaba"],["en",11,"Hello"]] as const){
+    const spec=localPlan(locale,hour);
+    const {id}=await api("publications",spec,201);
+    assert.equal((await api("publications",spec,201)).id,id);
+    assert.deepEqual((await admin.query("SELECT copy_locale,caption_override FROM social_publication_intents WHERE id=$1",[id])).rows,[{copy_locale:locale,caption_override:caption}]);
+    await assert.rejects(admin.query("UPDATE social_publication_intents SET copy_locale=NULL WHERE id=$1",[id]),{code:"23514"});
+  }
   await api("publications",{...plan,briefId,requestKey:nextSocialId()},409);
     const create=await api("publications",plan,201);
   assert.equal(create.targets.length,2);assert.notEqual(create.targets[0].tracking_key,create.targets[1].tracking_key);
@@ -1276,11 +1296,17 @@ test("authenticated social routes, 101+ jobs, scoped drafts, approvals, replay a
     scheduledFor:"2032-02-10T22:00:00Z",requestKey:nextSocialId()},201);
   assert.equal((await admin.query("SELECT status FROM social_publication_intents WHERE id=$1",[target.id])).rows[0].status,"CANCELED");
   await admin.query(`INSERT INTO social_publication_intents(id,tenant_id,organization_id,brief_id,account_id,scheduled_for,status,idempotency_key,max_attempts,created_by_legacy_user_id)
-    SELECT ('0199a101-0000-7000-8000-'||lpad(n::text,12,'0'))::uuid,$1,$2,$3,$4,'2032-03-02 05:00:00+00'::timestamptz+n*interval '1 minute','DRAFT','social-calendar-'||n,3,$5 FROM generate_series(1,101)n`,
-    [tenantId,organizationId,briefId,accountId,makerUserId]);
+    SELECT ('0199a101-0000-7000-8000-'||lpad(n::text,12,'0'))::uuid,$1,$2,CASE WHEN n=51 THEN $6::uuid ELSE $3::uuid END,$4,'2032-03-02 05:00:00+00'::timestamptz+(CASE WHEN n=51 THEN 50 ELSE n END)*interval '1 minute','DRAFT','social-calendar-'||n,3,$5 FROM generate_series(1,101)n`,
+    [tenantId,organizationId,briefId,accountId,makerUserId,secondBriefId]);
   await api("publications?from=2032-03-03&to=2032-03-01",undefined,400);
   const pages=[];
   for(const offset of [0,50,100])pages.push(await api("publications?from=2032-03-02&to=2032-03-02&limit=50&zone=Europe%2FIstanbul&offset="+offset));
+  assert.equal(pages[0].data[49].slot_conflict,true);
+  assert.equal(pages[1].data[0].slot_conflict,true);
+  assert.equal(pages.flatMap(p=>p.data).filter(r=>r.slot_conflict).length,2);
+  await admin.query("UPDATE social_publication_intents SET status='CANCELED' WHERE id=$1",[pages[1].data[0].id]);
+  const reloaded=await api("publications?from=2032-03-02&to=2032-03-02&limit=50&zone=Europe%2FIstanbul&offset=0");
+  assert.equal(reloaded.data[49].slot_conflict,false);
   assert.equal(pages[2].data[0].program_name,"Fixture Program");
   assert.equal(pages[2].data[0].destination_name,"Fixture Land");
   assert.equal(new Set(pages.flatMap(p=>p.data.map((r:any)=>r.id))).size,101);assert.equal(pages[2].more,false);

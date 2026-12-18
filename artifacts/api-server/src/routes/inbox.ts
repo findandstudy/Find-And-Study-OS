@@ -1,3 +1,4 @@
+import { deliverPrivateMedia, mediaProblem, supportsInstagramMedia, type LocalMedia } from "../lib/inbox/directMedia";
 import { crmAction } from "../lib/auth";
 import { intakeBranch, requireActiveBranch } from "../lib/branchAssignment";
 import { getEffectivePermissionSet } from "../lib/permissions";
@@ -56,6 +57,7 @@ import {
 } from "../lib/inbox/channels/whatsapp";
 import { sendMessengerText, type MessengerConfig } from "../lib/inbox/channels/messenger";
 import { sendInstagramText, type InstagramConfig } from "../lib/inbox/channels/instagram";
+import { sendTelegram, telegramQuote, telegramTarget, telegramFileMatches, telegramMime, downloadTelegram } from "../lib/inbox/channels/telegramDirect";
 import { isLiveIntegrationsEnabled } from "../lib/inbox/liveMode";
 import { directOrigin } from "../lib/originHelper";
 import { applyLeadAssignmentRules, cascadeLeadAssignment, cascadeStudentAssignment } from "../lib/leadAssignment";
@@ -183,6 +185,10 @@ import {
   readNestedZernioAttachmentMetadata,
 } from "../lib/inboxAttachmentMetadata";
 import { META_API_VERSION } from "../lib/inbox/channels/meta-shared";
+import { directLine } from "../lib/inbox/directLine";
+import { loadWhatsAppEntitySnapshot, sendWhatsAppTemplateToEntity, WhatsAppTemplateSendError } from "../lib/inbox/startWhatsAppTemplate";
+import { directPreview, catalog, manageDirect, directTemplates, exactTemplate } from "../lib/inbox/directTemplates";
+import { emailAutomationHumanAllowed } from "../lib/notifications/emailAutomationPolicy";
 import { isAgentSourcedAndBlockedForStaff } from "../lib/rbac/agentSourceScope";
 import {
   inboxAwaitingReplySql,
@@ -228,15 +234,17 @@ router.get(
       displayName: channelAccountsTable.displayName,
       externalAccountId: channelAccountsTable.externalAccountId,
       isDefault: channelAccountsTable.isDefault,
+      provider: channelAccountsTable.provider,
       metadata: channelAccountsTable.metadata,
     }).from(channelAccountsTable).where(and(
       eq(channelAccountsTable.channel, "whatsapp"),
-      eq(channelAccountsTable.provider, "zernio"),
+      req.query.includeDirect==="1" ? or(eq(channelAccountsTable.provider,"zernio"),
+        and(eq(channelAccountsTable.provider,"direct"),eq(channelAccountsTable.status,"active"))) : eq(channelAccountsTable.provider, "zernio"),
       eq(channelAccountsTable.isActive, true),
     )).orderBy(desc(channelAccountsTable.isDefault), asc(channelAccountsTable.displayName));
     const showUat = req.query.campaign === "crm" && crmCampaignUatEnabled();
     res.setHeader("Cache-Control", "private, no-store");
-    res.json({ accounts: accounts.filter(account => showUat || account.externalAccountId !== CRM_UAT_WHATSAPP_ACCOUNT) });
+    res.json({ accounts: accounts.filter(account => showUat || account.externalAccountId !== CRM_UAT_WHATSAPP_ACCOUNT).map(row=>row.provider==="direct"?{id:row.id,provider:row.provider,displayName:row.displayName,isDefault:false}:row) });
   },
 );
 const inboxMediaStorage = new ObjectStorageService();
@@ -732,6 +740,41 @@ function staffAssistId(raw: unknown): number | null {
 
 const staffAssistRoles = [...new Set([...STAFF_ROLES, ...ADMIN_ROLES])];
 
+// Navigation only. No contact lookup by typed phone, default account or provider fallback.
+router.get("/inbox/direct-threads", crmAction("inbox.member"), requireAuth, requireRole(...staffAssistRoles),
+  async (req, res, next) => {
+    res.setHeader("Cache-Control","private, no-store");
+    const kind=req.query.entityType;
+    const id=staffAssistId(req.query.entityId);
+    if(req.apiTokenAuth || !id || (kind!=="lead" && kind!=="student")){
+      res.json({threads:[]});return;
+    }
+    try {
+      const rows=await db.select({id:conversationsTable.id,channel:conversationsTable.channel,
+        accountId:channelAccountsTable.id,label:channelAccountsTable.displayName})
+        .from(conversationsTable)
+        .innerJoin(externalContactsTable,eq(externalContactsTable.id,conversationsTable.externalContactId))
+        .innerJoin(channelAccountsTable,eq(channelAccountsTable.id,conversationsTable.channelAccountId))
+        .where(and(ordinaryInboxConversation,inboxNonTestConversation,
+          eq(conversationsTable.isArchived,false),eq(externalContactsTable.isBlocked,false),
+          eq(kind==="lead"?externalContactsTable.leadId:externalContactsTable.studentId,id),
+          eq(channelAccountsTable.provider,"direct"),eq(channelAccountsTable.isActive,true),
+          eq(channelAccountsTable.status,"active"),isNotNull(channelAccountsTable.externalAccountId),
+          eq(channelAccountsTable.channel,conversationsTable.channel),
+          eq(externalContactsTable.channel,conversationsTable.channel),
+          inArray(conversationsTable.channel,Array.from(directChannels))))
+        .orderBy(desc(conversationsTable.lastMessageAt),desc(conversationsTable.id)).limit(12);
+      const threads=[];
+      for(const row of rows){
+        const scope=await loadStaffAssistScope(req,row.id);
+        if(!scope || scope.record.accountId!==row.accountId || scope.record.channel!==row.channel ||
+           scope.record.blocked || scope.record.archived || scope[kind]?.id!==id) continue;
+        threads.push({id:row.id,accountId:row.accountId,channel:row.channel,label:row.label});
+      }
+      res.json({threads});
+    } catch(error){ next(error); }
+  });
+
 router.get("/inbox/staff-digest", crmAction("inbox.member"), requireAuth, requireRole(...staffAssistRoles), async (req, res, next) => {
   res.setHeader("Cache-Control", "private, no-store");
   if (!staffInboxFeatures().digest) { res.sendStatus(404); return; }
@@ -968,6 +1011,22 @@ router.get(
     ];
     const att = allAtts[index];
     const rawUrl = att?.url ?? att?.fileUrl ?? "";
+    if(rawUrl==="telegram:attachment"){
+      try {
+        if(msg.channel!=="telegram"||!msg.channelAccountId||index!==0||!isLiveIntegrationsEnabled())throw Error();
+        const config=await resolveOutboundConfig<{botToken?:string;webhookSecret?:string}>("telegram",msg.channelAccountId,msg.communicationPipelineId);
+        const [bound]=await db.select().from(channelAccountsTable).where(eq(channelAccountsTable.id,msg.channelAccountId));
+        const file=(msg.metadata as any)?.telegramFile;
+        if(!config||!bound?.isActive||bound.channel!=="telegram"||bound.provider!=="direct"||!bound.externalAccountId||
+           !telegramFileMatches(file,bound.externalAccountId))throw Error();
+        const bytes=await downloadTelegram(config,bound.externalAccountId,file);
+        const checked=await validateWebChatMedia(bytes,file.name,file.mime);
+        if(!await stillVisible())return;
+        res.set({"Content-Type":checked.mimeType,"X-Content-Type-Options":"nosniff",
+          "Content-Disposition":contentDispositionWithFilename(checked.kind==="file"?"attachment":"inline",checked.filename)});
+        res.send(bytes);return;
+      }catch{res.status(404).json({error:"attachment_unavailable"});return}
+    }
 
     // Outbound composer uploads stay in our own object storage. Historical
     // rows contain a double-prefixed public URL; new rows use the authenticated
@@ -2827,13 +2886,190 @@ router.post(
   },
 );
 
-/**
- * Forward an existing message (content + attachments) to other conversations.
- * Body: { conversationIds: number[] } — max 10 targets per call.
- * Only Zernio-routed target conversations are supported (the shared transport
- * can deliver both text and re-hosted attachments); others fail per-target
- * with `unsupported_channel`. Meta-windowed channels enforce the 24h rule.
- */
+type DirectAttachment = { url: string; name?: string; type?: string; mimeType?: string; voiceNote?: boolean };
+type DirectConversation = typeof conversationsTable.$inferSelect;
+const directChannels = new Set(["whatsapp", "messenger", "instagram","telegram"]);
+
+async function boundConversationAllowed(req: Request, conversation: DirectConversation): Promise<boolean> {
+  if (req.apiTokenAuth || conversation.isArchived) return false;
+  try {
+    const scope = await loadStaffAssistScope(req, conversation.id);
+    return Boolean(scope && !scope.record.blocked && !scope.record.archived &&
+      scope.record.channel === conversation.channel &&
+      scope.record.contactId === conversation.externalContactId &&
+      scope.record.accountId === conversation.channelAccountId &&
+      scope.record.threadId === conversation.externalThreadId);
+  } catch {
+    // A scope lookup failure never opens another route to the recipient.
+    return false;
+  }
+}
+
+function hasUnresolvedMedia(meta: Record<string, any>) {
+  return ["image", "audio", "document", "video", "sticker"].some(k => meta.raw?.[k]?.id)
+    || Boolean(meta.attachments != null && !Array.isArray(meta.attachments));
+}
+
+async function prepareDirectFile(actor: number, files: DirectAttachment[], channel: string, text: string) {
+  if (!files.length) return null;
+  const problem = mediaProblem(channel, files.length, text);
+  if (problem) throw Error(problem);
+  const item = files[0];
+  if (!item || typeof item.url !== "string" || typeof item.name !== "string") throw Error("invalid_attachment");
+  // Never fetch an attachment URL. Only use the authenticated uploader's private object.
+  const key = resolveLocalInboxStorageKey(item.url, configuredInboxMediaHosts());
+  if (!key || key==="inbox/.." || key==="inbox/." || !/^inbox\/[\w.-]+$/.test(key) || !await callerOwnsObject(actor, "/objects/" + key))
+    throw Error("attachment_reupload_required");
+  const object = await inboxMediaStorage.getObjectEntityFile("/objects/" + key);
+  const [info] = await object.getMetadata();
+  const size = Number(info.size);
+  if (!Number.isSafeInteger(size) || size <= 0 || size > WEB_CHAT_MEDIA_MAX_BYTES) throw Error("invalid_attachment");
+  const [bytes] = await object.download();
+  if (bytes.length !== size) throw Error("invalid_attachment");
+  const verified = await validateWebChatMedia(bytes, item.name, String(info.contentType || item.mimeType || ""));
+  if (channel==="telegram" ? !telegramMime(verified.mimeType)
+      : channel === "instagram" ? !supportsInstagramMedia(verified.mimeType)
+      : !["image/jpeg","image/png","application/pdf","video/mp4","audio/mpeg"].includes(verified.mimeType))
+    throw Error("direct_media_unavailable");
+  const kind = verified.kind === "file" ? "document" : verified.kind;
+  const reason = mediaProblem(channel, 1, text, kind);
+  if (reason) throw Error(reason);
+  return { bytes, kind, mimeType: verified.mimeType, filename: verified.filename } as LocalMedia;
+}
+
+async function sendBoundDirect(conv: DirectConversation, req: Request, text: string,
+  files: DirectAttachment[], options: { forward?: number; reply?: number | null; retry?: number; previous?: Record<string,unknown>; telegramFile?: Parameters<typeof sendTelegram>[5] } = {}) {
+  const fail = (error: string, status = 409) => ({ ok:false, status, error, simulated:false, message:undefined });
+  const channel = conv.channel;
+  const actor = req.user!.id;
+  if (sandboxInboxSetupId(conv.metadata)) return fail('account_unavailable');
+  if (!directChannels.has(channel) || !conv.externalContactId || !conv.channelAccountId) return fail("missing_direct_target");
+  if (!await boundConversationAllowed(req, conv)) return fail("not_found", 404);
+  const tg=channel==="telegram";
+  if (!tg && !isWithin24hWindow(conv.lastInboundAt)) return fail("outside_24h_window");
+  if (!text.trim() && !files.length) return fail("empty_message", 400);
+  const [account] = await db.select().from(channelAccountsTable).where(eq(channelAccountsTable.id, conv.channelAccountId));
+  if (!account?.isActive || account.status !== "active" || account.provider !== "direct" || account.channel !== channel || !account.externalAccountId)
+    return fail("direct_account_unavailable");
+  const [contact] = await db.select().from(externalContactsTable).where(eq(externalContactsTable.id, conv.externalContactId));
+  if (!contact || contact.isBlocked || contact.channel !== channel) return fail("contact_blocked");
+  const wa = channel === "whatsapp";
+  const recipient = tg ? conv.externalThreadId : wa ? contact.phoneE164 : contact.externalId || conv.externalThreadId;
+  if (!recipient || (wa
+    ? !/^\+[1-9]\d{6,14}$/.test(recipient) || conv.externalThreadId !== recipient || contact.externalId !== recipient
+    : Boolean(conv.externalThreadId && conv.externalThreadId !== recipient))) return fail("recipient_mismatch");
+  const config = await resolveOutboundConfig<WhatsAppConfig & MessengerConfig & InstagramConfig & {botToken?:string;webhookSecret?:string}>(
+    channel, conv.channelAccountId, conv.communicationPipelineId);
+  const identity = tg ? account.externalAccountId : wa ? config?.phoneNumberId : channel === "instagram" ? config?.igBusinessAccountId || config?.pageId : config?.pageId;
+  if (!config || !identity || identity !== account.externalAccountId) return fail("direct_account_mismatch");
+  if(tg && (contact.channel!=="telegram" || !telegramTarget(identity,recipient,contact.externalId,config) ||
+      (options.retry && options.previous?.directRecipient!==recipient)))return fail("recipient_mismatch");
+  if(tg && text.length>(files.length?1024:4096))return fail(files.length?"caption_too_long":"message_too_long",422);
+  let quote:number|undefined;
+  if(tg && options.reply){
+    const [original]=await db.select().from(messagesTable).where(and(
+      eq(messagesTable.id,options.reply),eq(messagesTable.conversationId,conv.id),eq(messagesTable.channel,"telegram")));
+    quote=telegramQuote(original?.externalMessageId,identity,recipient)??undefined;
+    if(!quote)return fail("recipient_mismatch");
+  }
+  if (options.retry && !tg && options.previous?.directRecipient && options.previous.directRecipient!==recipient)
+    return fail("recipient_mismatch");
+  if (options.retry && channel==="instagram" && !files.length && options.previous?.directPage!==config.pageId)
+    return fail("invalid_instagram_target");
+  const reuse=options.telegramFile;
+  if(reuse && (!tg || !options.forward || !telegramFileMatches(reuse,identity) || files.length!==1 ||
+      files[0]?.url!=="telegram:attachment"))return fail("attachment_reupload_required");
+  const igFile = channel === "instagram" && files.length > 0;
+  if (igFile && (!config.pageId || !/^\d+$/.test(config.pageId) || !config.pageAccessToken ||
+      !contact.externalId || !/^\d+$/.test(contact.externalId))) return fail("invalid_instagram_target");
+  if (igFile && options.retry && (options.previous?.directPage !== config.pageId ||
+      options.previous?.directRecipient !== recipient)) return fail("invalid_instagram_target");
+  let file: LocalMedia | null;
+  try { file = reuse ? null : await prepareDirectFile(actor, files, channel, text); }
+  catch (e) {
+    const reason = e instanceof Error ? e.message : "";
+    return fail(["one_attachment_required","direct_media_unavailable","separate_caption_required","caption_too_long",
+      "attachment_reupload_required"].includes(reason) ? reason : "invalid_attachment", 422);
+  }
+  if (!tg && !isWithin24hWindow(conv.lastInboundAt)) return fail("outside_24h_window");
+  if (!await boundConversationAllowed(req, conv)) return fail("not_found", 404);
+  const [liveContact] = await db.select().from(externalContactsTable).where(eq(externalContactsTable.id, contact.id));
+  const [liveAccount] = await db.select().from(channelAccountsTable).where(eq(channelAccountsTable.id, account.id));
+  if (!liveContact || liveContact.isBlocked || liveContact.channel !== channel ||
+      liveContact.externalId !== contact.externalId || liveContact.phoneE164 !== contact.phoneE164 ||
+      !liveAccount?.isActive || liveAccount.status !== "active" || liveAccount.provider !== "direct" ||
+      liveAccount.channel !== channel || liveAccount.externalAccountId !== account.externalAccountId ||
+      liveAccount.configEncrypted !== account.configEncrypted) return fail("direct_target_changed");
+  const currentConfig = await resolveOutboundConfig<typeof config>(channel, account.id, conv.communicationPipelineId);
+  if (!currentConfig || ["phoneNumberId", "pageId", "igBusinessAccountId", "accessToken", "pageAccessToken", "botToken", "webhookSecret"]
+    .some(key => currentConfig[key as keyof typeof config] !== config[key as keyof typeof config])) {
+    return fail("direct_target_changed");
+  }
+  const meta = { ...(files.length ? {attachments:files} : {}),
+    directRecipient:recipient,...(reuse ? {telegramFile:reuse}:{}),
+    ...(options.forward ? { forwarded:true, forwardedFromMessageId:options.forward } : {}),
+    directAccount:account.id, directIdentity:identity,
+    ...(channel==="instagram" ? { directPage:config.pageId } : {}) };
+  const [pending] = options.retry
+    ? await db.update(messagesTable).set({status:"pending"}).where(and(
+        eq(messagesTable.id,options.retry),eq(messagesTable.conversationId,conv.id),eq(messagesTable.status,"failed"))).returning()
+    : await db.insert(messagesTable).values({conversationId:conv.id,senderId:actor,channel,
+        direction:"outbound",content:text || "[attachment]",status:"pending",metadata:meta,
+        ...(options.reply ? {replyToId:options.reply} : {})}).returning();
+  if (!pending) return fail("retry_conflict");
+  if (conv.botEnabled && !options.forward && !options.retry) {
+    await db.update(conversationsTable).set({botEnabled:false,botReplyCount:0}).where(eq(conversationsTable.id,conv.id));
+  }
+  let result: {ok:boolean;simulated:boolean;externalMessageId?:string;error?:string};
+  try {
+    if(tg) result=await sendTelegram(config,identity,recipient,text,file,reuse,isLiveIntegrationsEnabled(),quote);
+    else if (file) {
+      if (!isLiveIntegrationsEnabled()) result = {ok:true,simulated:true};
+      else {
+        const auth = wa ? config.accessToken : config.pageAccessToken;
+        if (!auth) throw Error("missing_config");
+        const externalMessageId = await deliverPrivateMedia({channel,recipient,account:identity,pageId:config.pageId,text,file}, async (path,data) => {
+          const multipart = data instanceof FormData;
+          const response = await fetch("https://graph.facebook.com/"+META_API_VERSION+"/"+path,{
+            method:"POST",redirect:"error",signal:AbortSignal.timeout(20000),
+            headers:{Authorization:"Bearer "+auth,...(multipart ? {} : {"Content-Type":"application/json"})},
+            body:multipart ? data : JSON.stringify(data)
+          });
+          if (!response.ok) throw Error("not_confirmed");
+          return response.json();
+        });
+        result={ok:true,simulated:false,externalMessageId};
+      }
+    } else if (wa) result=await sendWhatsAppText({singleAttempt:true,config,toPhoneE164:recipient,text});
+    else if (channel==="messenger") result=await sendMessengerText({singleAttempt:true,config,recipientId:recipient,text});
+    else result=await sendInstagramText({singleAttempt:true,config,recipientId:recipient,text});
+  } catch {
+    result={ok:false,simulated:false,error:"delivery_unconfirmed"};
+  }
+  const accepted=result.ok && (result.simulated || Boolean(result.externalMessageId));
+  const error=accepted ? undefined : "delivery_unconfirmed";
+  const [message] = await db.update(messagesTable).set({
+    status: accepted?"sent":"failed",externalMessageId:result.externalMessageId??null,
+    sentAt:accepted?new Date():null,failedReason:error??null,
+    metadata:{...((pending.metadata??{}) as Record<string,unknown>),...meta,simulated:result.simulated,...(error?{deliveryUnconfirmed:true}:{})}
+  }).where(eq(messagesTable.id,pending.id)).returning();
+  if (accepted) {
+    await db.update(conversationsTable).set({lastMessageAt:new Date(),lastMessagePreview:(text||"[attachment]").slice(0,200)})
+      .where(eq(conversationsTable.id,conv.id));
+    inboxBus.publish({type:"message",conversationId:conv.id,channel,assignedToId:conv.assignedToId??null,
+      unmatched:conv.unmatched,direction:"outbound"});
+  }
+  if (!accepted && !tg && !files.length && !options.retry && !options.forward) {
+    try {
+      await dispatchNotification({event:"inbox.send_failed", title:channel+" send failed for conversation #"+conv.id,
+        body:"Delivery unconfirmed", actionUrl:"/staff/messages?conversation="+conv.id,
+        icon:"alert", data:{conversationId:conv.id,channel,error}});
+    } catch { console.error("[INBOX] send_failed dispatch error"); }
+  }
+  return {ok:accepted,status:accepted?201:502,error,simulated:result.simulated,message};
+}
+
+// Forward via the bound account only. Validate each target separately.
 router.post(
   "/inbox/messages/:messageId/forward",
   crmAction("inbox.member"),
@@ -2858,18 +3094,26 @@ router.post(
       res.status(404).json({ error: "Message not found" });
       return;
     }
-    if (process.env.APP_BASE_URL === ZERNIO_SANDBOX_STAGING_ORIGIN) {
-      const [source] = await db.select({ metadata: conversationsTable.metadata }).from(conversationsTable)
-        .where(eq(conversationsTable.id, src.conversationId));
-      if (sandboxInboxSetupId(source?.metadata)) {
-        res.status(404).json({ error: "Message not found" });
-        return;
-      }
+    const [source] = await db.select().from(conversationsTable).where(eq(conversationsTable.id,src.conversationId));
+    if (!source || sandboxInboxSetupId(source.metadata) ||
+        await isConversationEntityBlocked(req.user!,src.conversationId) ||
+        !(await filterBulkAccessibleIds(req.user!.id,(ADMIN_ROLES as readonly string[]).includes(req.user!.role),[src.conversationId])).length ||
+        (source.channel !== "internal" && !await inboxMediaSnapshot(req, messageId))) {
+      res.status(404).json({error:"Message not found"});return;
     }
     const srcMeta = (src.metadata ?? {}) as {
+      telegramFile?:Parameters<typeof sendTelegram>[5];protectedContent?:boolean;
       attachment?: { url?: string; fileUrl?: string; type?: string; fileType?: string; name?: string; fileName?: string };
       attachments?: Array<{ url?: string; fileUrl?: string; type?: string; fileType?: string; name?: string; fileName?: string }>;
     };
+    if(srcMeta.protectedContent){res.status(403).json({error:"protected_content"});return}
+    if(srcMeta.telegramFile && source.channel!=="telegram"){
+      res.status(404).json({error:"Message not found"});return;
+    }
+    if (hasUnresolvedMedia(srcMeta) || (srcMeta.attachments ?? []).some(a=>!a || !(a.url || a.fileUrl)) ||
+        (srcMeta.attachment && !(srcMeta.attachment.url || srcMeta.attachment.fileUrl))) {
+      res.status(422).json({error:"attachment_reupload_required"});return;
+    }
     const attachments = [
       ...(srcMeta.attachment ? [srcMeta.attachment] : []),
       ...(srcMeta.attachments ?? []),
@@ -2886,58 +3130,56 @@ router.post(
       return;
     }
 
-    const results: Array<{ conversationId: number; ok: boolean; error?: string }> = [];
-    for (const targetId of conversationIds as number[]) {
-      const [conv] = await db.select().from(conversationsTable).where(eq(conversationsTable.id, targetId));
-      if (!conv) {
-        results.push({ conversationId: targetId, ok: false, error: "not_found" });
-        continue;
-      }
-
-      let zernioAcct: typeof channelAccountsTable.$inferSelect | undefined;
-      if (conv.channelAccountId != null) {
-        [zernioAcct] = await db
-          .select()
-          .from(channelAccountsTable)
-          .where(
-            and(
-              eq(channelAccountsTable.id, conv.channelAccountId),
-              eq(channelAccountsTable.provider, "zernio"),
-            ),
-          );
-      }
-      if (!zernioAcct) {
-        results.push({ conversationId: targetId, ok: false, error: "unsupported_channel" });
-        continue;
-      }
-      if (CHANNELS_WITH_24H_WINDOW.has(conv.channel) && !isWithin24hWindow(conv.lastInboundAt)) {
-        results.push({ conversationId: targetId, ok: false, error: "outside_24h_window" });
-        continue;
-      }
-
-      const result = await sendZernioConversationMessage({
-        conv: {
-          id: conv.id,
-          channel: conv.channel,
-          externalThreadId: conv.externalThreadId,
-          assignedToId: conv.assignedToId ?? null,
-          unmatched: conv.unmatched,
-        },
-        externalAccountId: zernioAcct.externalAccountId!,
-        senderId: req.user!.id,
-        content,
-        attachments: attachments.length > 0 ? attachments : undefined,
-      });
-
-      if (result.ok && result.message?.id) {
-        // Mark the new row as forwarded so the UI can show the label.
-        await pool.query(
-          `UPDATE messages SET metadata = coalesce(metadata, '{}'::jsonb) || $1::jsonb WHERE id = $2`,
-          [JSON.stringify({ forwarded: true, forwardedFromMessageId: messageId }), result.message.id],
-        );
-        results.push({ conversationId: targetId, ok: true });
-      } else {
-        results.push({ conversationId: targetId, ok: false, error: result.precondition ?? result.error ?? "send_failed" });
+    const ids = [...new Set(conversationIds as number[])];
+    const results: Array<{conversationId:number;ok:boolean;error?:string;simulated?:boolean}> = [];
+    for (const targetId of ids) {
+      try {
+        const [conv] = await db.select().from(conversationsTable).where(eq(conversationsTable.id,targetId));
+        if (!conv || targetId === src.conversationId || sandboxInboxSetupId(conv.metadata) ||
+            await isConversationEntityBlocked(req.user!,targetId) || !await boundConversationAllowed(req, conv)) {
+          results.push({conversationId:targetId,ok:false,error:"not_found"}); continue;
+        }
+        const [account] = conv.channelAccountId == null ? [] :
+          await db.select().from(channelAccountsTable).where(eq(channelAccountsTable.id,conv.channelAccountId));
+        const channel = conv.channel==="facebook"?"messenger":conv.channel;
+        if (!account?.isActive || !account.externalAccountId ||
+          (account.channel==="facebook"?"messenger":account.channel)!==channel) {
+          results.push({conversationId:targetId,ok:false,error:"account_unavailable"}); continue;
+        }
+        if (CHANNELS_WITH_24H_WINDOW.has(channel) && !isWithin24hWindow(conv.lastInboundAt)) {
+          results.push({conversationId:targetId,ok:false,error:"outside_24h_window"}); continue;
+        }
+        if(attachments.some(a=>a.url==="telegram:attachment") &&
+          (!srcMeta.telegramFile||channel!=="telegram"||account.provider!=="direct"||source.channelAccountId!==account.id)){
+          results.push({conversationId:targetId,ok:false,error:"attachment_reupload_required"});continue;
+        }
+        if (account.provider==="direct" && directChannels.has(conv.channel)) {
+          const outcome=await sendBoundDirect(conv,req,content??"",attachments,{forward:messageId,telegramFile:srcMeta.telegramFile});
+          results.push({conversationId:targetId,ok:outcome.ok,error:outcome.error,simulated:outcome.simulated});
+          continue;
+        }
+        if (account.provider!=="zernio" || !conv.externalThreadId) {
+          results.push({conversationId:targetId,ok:false,error:"unsupported_channel"}); continue;
+        }
+        if (conv.externalContactId) {
+          const [contact]=await db.select().from(externalContactsTable).where(eq(externalContactsTable.id,conv.externalContactId));
+          if (!contact || contact.isBlocked) {
+            results.push({conversationId:targetId,ok:false,error:"contact_blocked"}); continue;
+          }
+        }
+        const result=await sendZernioConversationMessage({
+          conv:{id:conv.id,channel:conv.channel,externalThreadId:conv.externalThreadId,
+            assignedToId:conv.assignedToId??null,unmatched:conv.unmatched},
+          externalAccountId:account.externalAccountId,senderId:req.user!.id,content,
+          attachments:attachments.length?attachments:undefined
+        });
+        if(result.ok && result.message?.id){
+          await pool.query("UPDATE messages SET metadata = coalesce(metadata, '{}'::jsonb) || $1::jsonb WHERE id = $2",
+            [JSON.stringify({forwarded:true,forwardedFromMessageId:messageId}),result.message.id]);
+          results.push({conversationId:targetId,ok:!result.error,simulated:result.simulated,error:result.error?"partial_delivery":undefined});
+        }else results.push({conversationId:targetId,ok:false,error:result.precondition??"delivery_unconfirmed"});
+      } catch {
+        results.push({conversationId:targetId,ok:false,error:"delivery_unconfirmed"});
       }
     }
 
@@ -3088,6 +3330,7 @@ router.post(
     const replyToId: number | null = (typeof replyToMessageId === "number" && replyToMessageId > 0) ? replyToMessageId : null;
     let content = rawContent ?? "";
     const hasContent = Boolean(content.trim());
+    if (bodyAttachments != null && !Array.isArray(bodyAttachments)) {res.status(400).json({error:"invalid_attachment"});return}
     const hasAttachments = Array.isArray(bodyAttachments) && bodyAttachments.length > 0;
     if (!id || (!hasContent && !hasAttachments)) {
       res.status(400).json({ error: "content or attachments is required" });
@@ -3110,6 +3353,7 @@ router.post(
       }
     }
 
+    if (await isConversationEntityBlocked(req.user!,id)) {res.status(404).json({error:"not_found"});return}
     if (hasContent) {
       const rendered = await renderConversationTemplateContent(id, content);
       if (rendered.missingVariables.length > 0) {
@@ -3121,6 +3365,38 @@ router.post(
         return;
       }
       content = rendered.content;
+    }
+
+    if(req.body.quickDirect!==undefined && !directChannels.has(conv.channel)){
+      res.status(409).json({error:"direct_target_changed"});return;
+    }
+    let expectedZernio: string | undefined;
+    if (directChannels.has(conv.channel)) {
+      const [bound] = conv.channelAccountId == null ? [] : await db.select().from(channelAccountsTable)
+        .where(eq(channelAccountsTable.id,conv.channelAccountId));
+      const quick=req.body.quickDirect;
+      if(quick!==undefined){
+        const kind=quick?.entityType;
+        if(!quick || req.apiTokenAuth || (kind!=="lead"&&kind!=="student") || !Number.isSafeInteger(quick.entityId) ||
+           bound?.provider!=="direct" || bound.id!==quick.accountId || quick.channel!==conv.channel ||
+           hasAttachments || replyToId){res.status(409).json({error:"direct_target_changed"});return}
+        const scope=await loadStaffAssistScope(req,id);
+        if(!scope || scope.record.accountId!==bound.id || scope.record.blocked || scope.record.archived ||
+           scope.record.contactId!==conv.externalContactId || scope.record.channel!==conv.channel ||
+           (kind==="lead"?scope.lead:scope.student)?.id!==quick.entityId){
+          res.status(409).json({error:"direct_target_changed"});return;
+        }
+      }
+      if (bound?.provider !== "zernio") {
+        const outcome=await sendBoundDirect(conv,req,content,bodyAttachments??[],{reply:replyToId});
+        res.status(outcome.status).json(outcome);
+        return;
+      }
+      if (!bound.isActive || !bound.externalAccountId || !conv.externalThreadId ||
+        (bound.channel==="facebook"?"messenger":bound.channel)!==conv.channel) {
+        res.status(409).json({error:"account_unavailable"});return;
+      }
+      expectedZernio=bound.externalAccountId;
     }
 
     // Human takeover: a staff member manually replying disables the intake bot
@@ -3147,6 +3423,9 @@ router.post(
         );
 
       if (zernioAcct) {
+        if (expectedZernio && (!zernioAcct.isActive || zernioAcct.externalAccountId!==expectedZernio)) {
+          res.status(409).json({error:"account_unavailable"});return;
+        }
         // Meta-windowed channels enforce the 24h free-text rule regardless of
         // whether the account is Zernio-hosted or direct (same policy as the
         // direct-API branches below and the quick-contact route).
@@ -3190,183 +3469,13 @@ router.post(
         if (replyToId && result.message?.id) {
           await pool.query(`UPDATE messages SET reply_to_id = $1 WHERE id = $2`, [replyToId, result.message.id]);
         }
-        res.status(result.ok ? 201 : 502).json({ message: result.message, error: result.error });
+        if(result.ok && result.error){res.status(409).json({error:"partial_delivery"});return}
+        res.status(result.ok ? 201 : 502).json({ message: result.message, simulated:result.simulated, error: result.ok ? undefined : "delivery_unconfirmed" });
         return;
       }
     }
 
-    if (conv.channel === "whatsapp") {
-      if (!isWithin24hWindow(conv.lastInboundAt)) {
-        res.status(409).json({
-          error: "outside_24h_window",
-          message: "Free-form replies are only allowed within 24h of the last inbound message. Use a template.",
-        });
-        return;
-      }
-      if (!conv.externalContactId) {
-        res.status(400).json({ error: "Conversation has no external contact" });
-        return;
-      }
-      const [contact] = await db.select().from(externalContactsTable).where(eq(externalContactsTable.id, conv.externalContactId));
-      if (!contact?.phoneE164) {
-        res.status(400).json({ error: "Contact has no E.164 phone" });
-        return;
-      }
-      const cfg: WhatsAppConfig = (await resolveOutboundConfig<WhatsAppConfig>("whatsapp", conv.channelAccountId, conv.communicationPipelineId)) || {};
-
-      // Persist a 'pending' row first so the client can observe lifecycle.
-      const [pending] = await db
-        .insert(messagesTable)
-        .values({
-          conversationId: id,
-          senderId: req.user!.id,
-          content,
-          channel: "whatsapp",
-          direction: "outbound",
-          status: "pending",
-          metadata: {},
-          ...(replyToId ? { replyToId } : {}),
-        })
-        .returning();
-
-      const result = await sendWhatsAppText({ config: cfg, toPhoneE164: contact.phoneE164, text: content });
-
-      const [msg] = await db
-        .update(messagesTable)
-        .set({
-          status: result.ok ? "sent" : "failed",
-          externalMessageId: result.externalMessageId || null,
-          failedReason: result.ok ? null : result.error || "send_failed",
-          sentAt: result.ok ? new Date() : null,
-          metadata: { simulated: result.simulated, ...(result.ok ? {} : { error: result.error }) },
-        })
-        .where(eq(messagesTable.id, pending.id))
-        .returning();
-
-      if (result.ok) {
-        await db
-          .update(conversationsTable)
-          .set({ lastMessageAt: new Date(), lastMessagePreview: content.slice(0, 200) })
-          .where(eq(conversationsTable.id, id));
-        inboxBus.publish({
-          type: "message",
-          conversationId: id,
-          channel: "whatsapp",
-          assignedToId: conv.assignedToId ?? null,
-          unmatched: conv.unmatched,
-          direction: "outbound",
-        });
-      } else {
-        // Notify staff of send failure (in_app + email per default rule).
-        try {
-          await dispatchNotification({
-            event: "inbox.send_failed",
-            title: `WhatsApp send failed for conversation #${id}`,
-            body: result.error || "Send failed",
-            actionUrl: `/staff/messages?conversation=${id}`,
-            icon: "alert",
-            data: { conversationId: id, channel: "whatsapp", error: result.error },
-          });
-        } catch (err) {
-          console.error("[INBOX] send_failed dispatch error:", err);
-        }
-      }
-      res.status(result.ok ? 201 : 502).json({ message: msg, simulated: result.simulated, error: result.error });
-      return;
-    }
-
-    if (conv.channel === "messenger" || conv.channel === "instagram") {
-      if (!isWithin24hWindow(conv.lastInboundAt)) {
-        res.status(409).json({
-          error: "outside_24h_window",
-          message: "Free-form replies are only allowed within 24h of the last inbound message.",
-        });
-        return;
-      }
-      if (!conv.externalContactId) {
-        res.status(400).json({ error: "Conversation has no external contact" });
-        return;
-      }
-      const [contact] = await db.select().from(externalContactsTable).where(eq(externalContactsTable.id, conv.externalContactId));
-      // The recipient is the user's page-/IG-scoped id, stored as externalId.
-      const recipientId = contact?.externalId || conv.externalThreadId || "";
-      if (!recipientId) {
-        res.status(400).json({ error: "Conversation has no recipient id" });
-        return;
-      }
-      const metaCfg = (await resolveOutboundConfig<MessengerConfig & InstagramConfig>(conv.channel, conv.channelAccountId, conv.communicationPipelineId)) || {};
-
-      // Persist a 'pending' row first so the client can observe lifecycle.
-      const [pending] = await db
-        .insert(messagesTable)
-        .values({
-          conversationId: id,
-          senderId: req.user!.id,
-          content,
-          channel: conv.channel,
-          direction: "outbound",
-          status: "pending",
-          metadata: {},
-          ...(replyToId ? { replyToId } : {}),
-        })
-        .returning();
-
-      const result =
-        conv.channel === "messenger"
-          ? await sendMessengerText({
-              config: metaCfg as MessengerConfig,
-              recipientId,
-              text: content,
-            })
-          : await sendInstagramText({
-              config: metaCfg as InstagramConfig,
-              recipientId,
-              text: content,
-            });
-
-      const [msg] = await db
-        .update(messagesTable)
-        .set({
-          status: result.ok ? "sent" : "failed",
-          externalMessageId: result.externalMessageId || null,
-          failedReason: result.ok ? null : result.error || "send_failed",
-          sentAt: result.ok ? new Date() : null,
-          metadata: { simulated: result.simulated, ...(result.ok ? {} : { error: result.error }) },
-        })
-        .where(eq(messagesTable.id, pending.id))
-        .returning();
-
-      if (result.ok) {
-        await db
-          .update(conversationsTable)
-          .set({ lastMessageAt: new Date(), lastMessagePreview: content.slice(0, 200) })
-          .where(eq(conversationsTable.id, id));
-        inboxBus.publish({
-          type: "message",
-          conversationId: id,
-          channel: conv.channel,
-          assignedToId: conv.assignedToId ?? null,
-          unmatched: conv.unmatched,
-          direction: "outbound",
-        });
-      } else {
-        try {
-          await dispatchNotification({
-            event: "inbox.send_failed",
-            title: `${conv.channel} send failed for conversation #${id}`,
-            body: result.error || "Send failed",
-            actionUrl: `/staff/messages?conversation=${id}`,
-            icon: "alert",
-            data: { conversationId: id, channel: conv.channel, error: result.error },
-          });
-        } catch (err) {
-          console.error("[INBOX] send_failed dispatch error:", err);
-        }
-      }
-      res.status(result.ok ? 201 : 502).json({ message: msg, simulated: result.simulated, error: result.error });
-      return;
-    }
-
+    if (expectedZernio) {res.status(409).json({error:"account_unavailable"});return}
     if (conv.channel === "web_chat") {
       const attachments = hasAttachments
         ? readWebChatAttachments({ attachments: bodyAttachments })
@@ -3567,7 +3676,42 @@ router.post(
     let externalMessageId: string | undefined;
     let handled = false;
 
+    if (await isConversationEntityBlocked(req.user!,conv.id) || sandboxInboxSetupId(conv.metadata)) {
+      res.status(404).json({error:"not_found"});return;
+    }
+    if (meta.template || meta.deliveryUnconfirmed || meta.partialDelivery || hasUnresolvedMedia(meta) ||
+       (msg.content==="[attachment]" && !attachments?.length) || (meta.attachment && !attachments?.length)) {
+      res.status(409).json({error:"delivery_unconfirmed"});return;
+    }
+    if (conv.externalContactId) {
+      const [person]=await db.select().from(externalContactsTable).where(eq(externalContactsTable.id,conv.externalContactId));
+      if (!person || person.isBlocked) {res.status(409).json({error:"contact_blocked"});return}
+    }
+    if (CHANNELS_WITH_24H_WINDOW.has(conv.channel==="facebook"?"messenger":conv.channel) &&
+        !isWithin24hWindow(conv.lastInboundAt)) {
+      res.status(409).json({error:"outside_24h_window"});return;
+    }
+    const [binding]=conv.channelAccountId==null?[]:await db.select().from(channelAccountsTable)
+      .where(eq(channelAccountsTable.id,conv.channelAccountId));
+    if (conv.channelAccountId!=null && (!binding?.isActive ||
+      (binding.channel==="facebook"?"messenger":binding.channel)!==(conv.channel==="facebook"?"messenger":conv.channel))) {
+      res.status(409).json({error:"account_unavailable"});return;
+    }
+    if ((meta.directAccount && (binding?.provider!=="direct" || meta.directAccount!==binding.id ||
+          meta.directIdentity!==binding.externalAccountId || msg.channel!==conv.channel)) ||
+        (meta.zernioAccount && (binding?.provider!=="zernio" || meta.zernioAccount!==binding.externalAccountId))) {
+      res.status(409).json({error:"account_unavailable"});return;
+    }
+    if (meta.directAccount || (attachments?.length && binding?.provider!=="zernio")) {
+      if (!meta.directAccount) {res.status(409).json({error:"attachment_reupload_required"});return}
+      const outcome=await sendBoundDirect(conv,req,text??"",attachments??[],{retry:msgId,previous:meta,reply:msg.replyToId});
+      res.status(outcome.ok?200:outcome.status).json(outcome);return;
+    }
+
     const zernioAcct = await resolveZernioAccount(conv.channelAccountId);
+    if (binding?.provider==="zernio" && (!zernioAcct || zernioAcct.externalAccountId!==binding.externalAccountId || !conv.externalThreadId)) {
+      res.status(409).json({error:"account_unavailable"});return;
+    }
     if (zernioAcct && conv.externalThreadId) {
       handled = true;
       const outcome = await sendViaZernio({
@@ -3635,7 +3779,7 @@ router.post(
         externalMessageId: externalMessageId || msg.externalMessageId,
         failedReason: ok ? null : error || "send_failed",
         sentAt: ok ? new Date() : null,
-        metadata: { ...meta, retriedAt: new Date().toISOString(), ...(ok ? {} : { error }) },
+        metadata: { ...meta, retriedAt: new Date().toISOString(), ...(error ? { error, deliveryUnconfirmed:true, partialDelivery:ok } : {}) },
       })
       .where(eq(messagesTable.id, msgId))
       .returning();
@@ -3650,6 +3794,7 @@ router.post(
         direction: "outbound",
       });
     }
+    if(ok && error){res.status(409).json({error:"partial_delivery"});return}
     res.status(ok ? 200 : 502).json({ message: updated, error });
   },
 );
@@ -3840,11 +3985,12 @@ router.get(
     const entityId = req.query.entityId ? parseInt(String(req.query.entityId), 10) : 0;
 
     let account: EntityWhatsAppTarget | null = null;
+    let directRows: Awaited<ReturnType<typeof directTemplates>> = null;
     let templateContext: MessageTemplateVariableContext = {};
 
     if (conversationId) {
       const [conv] = await db
-        .select({ channel: conversationsTable.channel, channelAccountId: conversationsTable.channelAccountId })
+        .select()
         .from(conversationsTable)
         .where(eq(conversationsTable.id, conversationId));
       if (!conv || conv.channel !== "whatsapp") {
@@ -3855,8 +4001,21 @@ router.get(
         res.status(404).json({ error: "whatsapp_conversation_not_found" });
         return;
       }
-      const resolved = await resolveZernioWhatsAppAccount(conv.channelAccountId);
-      account = resolved ? { ...resolved, conversationId } : null;
+      const [line]=conv.channelAccountId==null?[]:await db.select().from(channelAccountsTable)
+        .where(eq(channelAccountsTable.id,conv.channelAccountId));
+      if(!line?.isActive || line.channel!=="whatsapp" || !line.externalAccountId){
+        res.status(409).json({error:"account_unavailable"});return;
+      }
+      if(line.provider==="direct"){
+        if (!await boundConversationAllowed(req,conv)) {res.status(404).json({error:"whatsapp_conversation_not_found"});return}
+        const config=await resolveOutboundConfig<WhatsAppConfig>("whatsapp",line.id,conv.communicationPipelineId);
+        directRows=config && await directTemplates(config,line.externalAccountId);
+        if(!directRows){res.status(502).json({error:"template_availability_check_failed"});return}
+        account={id:line.id,displayName:line.displayName,isDefault:line.isDefault,externalAccountId:line.externalAccountId,conversationId};
+      } else if(line.provider==="zernio"){
+        const resolved = await resolveZernioWhatsAppAccount(line.id);
+        account = resolved?.id===line.id ? { ...resolved, conversationId } : null;
+      }
       templateContext = await loadConversationTemplateVariableContext(conversationId);
     } else if ((entityType === "lead" || entityType === "student" || entityType === "application") && entityId) {
       let entityAgentId: number | null | undefined;
@@ -3902,7 +4061,22 @@ router.get(
         res.status(404).json({ error: "entity_not_found" });
         return;
       }
-      account = await resolveEntityWhatsAppTarget(contactCondition);
+      const selected=req.query.channelAccountId==null?undefined:staffAssistId(req.query.channelAccountId);
+      if(selected===null){res.status(400).json({error:"invalid_line"});return}
+      if(req.query.provider==="direct"){
+        if (req.apiTokenAuth || req.impersonatedSession) {res.status(403).json({error:"direct_human_session_required"});return}
+        try {
+          await loadWhatsAppEntitySnapshot(req.user!,entityType as MessageTemplateEntityType,entityId,true);
+        } catch (error) {
+          if (error instanceof WhatsAppTemplateSendError) {res.status(error.status).json({error:error.code});return}
+          throw error;
+        }
+        const line=await directLine(selected??0);
+        if(!line){res.status(409).json({error:"account_unavailable"});return}
+        account={...line.account,conversationId:null};
+        directRows=await directTemplates(line.config,line.account.externalAccountId);
+        if(!directRows){res.status(502).json({error:"template_availability_check_failed"});return}
+      } else account = await resolveEntityWhatsAppTarget(contactCondition,selected);
       templateContext = await loadEntityTemplateVariableContext(
         entityType as MessageTemplateEntityType,
         entityId,
@@ -3917,7 +4091,7 @@ router.get(
       return;
     }
 
-    const provider = await listZernioWhatsAppTemplates(account.externalAccountId);
+    const provider = directRows ? {ok:true,templates:[]} : await listZernioWhatsAppTemplates(account.externalAccountId);
     if (!provider.ok) {
       res.status(502).json({
         error: "template_availability_check_failed",
@@ -3937,7 +4111,8 @@ router.get(
       .orderBy(messageTemplatesTable.category, messageTemplatesTable.name);
 
     const data = localTemplates.flatMap((template) => {
-      const remote = findApprovedZernioTemplate(
+      if (template.name?.startsWith("[Meta ") && (!directRows || !template.name.startsWith("[Meta "+account.id+"] "))) return [];
+      const remote = directRows ? exactTemplate(directRows,template) : findApprovedZernioTemplate(
         provider.templates,
         template.externalTemplateName || "",
         template.language,
@@ -4034,10 +4209,16 @@ router.post(
       return;
     }
 
-    // Route through Zernio for Zernio-hosted numbers; fall back to Meta Cloud
-    // only when the account is not Zernio (which currently never applies — we
-    // have no direct Meta Cloud credentials).
-    const zernioAcctForTpl = await resolveZernioAccount(conv.channelAccountId);
+    const [line]=conv.channelAccountId==null?[]:await db.select().from(channelAccountsTable)
+      .where(eq(channelAccountsTable.id,conv.channelAccountId));
+    if(!line?.isActive || !line.externalAccountId || line.channel!=="whatsapp" ||
+       !tpl.isActive || !["whatsapp","all"].includes(tpl.channel) || sandboxInboxSetupId(conv.metadata)){
+      res.status(409).json({error:"account_unavailable"});return;
+    }
+    const zernioAcctForTpl = line.provider==="zernio" ? await resolveZernioAccount(line.id) : null;
+    if(line.provider!=="direct" && (!zernioAcctForTpl || zernioAcctForTpl.externalAccountId!==line.externalAccountId)){
+      res.status(409).json({error:"account_unavailable"});return;
+    }
     let result: { ok: boolean; externalMessageId?: string; error?: string; simulated: boolean; broadcastId?: string };
     if (zernioAcctForTpl) {
       // Zernio has no per-conversation template endpoint — templates go out
@@ -4076,14 +4257,30 @@ router.post(
       });
       result = { ok: zr.ok, externalMessageId: zr.externalMessageId, error: zr.error, broadcastId: zr.broadcastId, simulated: false };
     } else {
-      const cfg: WhatsAppConfig = (await resolveOutboundConfig<WhatsAppConfig>("whatsapp", conv.channelAccountId, conv.communicationPipelineId)) || {};
+      if (!await boundConversationAllowed(req, conv)) {res.status(404).json({error:"not_found"});return}
+      const cfg=await resolveOutboundConfig<WhatsAppConfig>("whatsapp",line.id,conv.communicationPipelineId);
+      const rows=cfg && await directTemplates(cfg,line.externalAccountId);
+      if(!cfg || !rows){res.status(502).json({error:"template_availability_check_failed"});return}
+      const approved=exactTemplate(rows,tpl);
+      if(!approved || approved.variableCount!==providedParams.length){
+        res.status(409).json({error:"template_not_approved_for_account"});return;
+      }
+      const [current]=await db.select().from(conversationsTable).where(eq(conversationsTable.id,id));
+      const [peer]=await db.select().from(externalContactsTable).where(eq(externalContactsTable.id,contact.id));
+      const fresh=await resolveOutboundConfig<WhatsAppConfig>("whatsapp",line.id,conv.communicationPipelineId);
+      if(current?.channelAccountId!==line.id || current.channel!=="whatsapp" || current.externalContactId!==contact.id ||
+          current.externalThreadId!==contact.phoneE164 || peer?.externalId!==contact.phoneE164 ||
+          current.communicationPipelineId!==conv.communicationPipelineId || sandboxInboxSetupId(current.metadata) ||
+          !peer || peer.isBlocked || peer.phoneE164!==contact.phoneE164 || !fresh || fresh.phoneNumberId!==cfg.phoneNumberId ||
+          fresh.accessToken!==cfg.accessToken || fresh.businessAccountId!==cfg.businessAccountId ||
+          !await boundConversationAllowed(req, current)){
+        res.status(409).json({error:"account_unavailable"});return;
+      }
       result = await sendWhatsAppTemplate({
-        config: cfg,
-        toPhoneE164: contact.phoneE164,
-        templateName: tpl.externalTemplateName,
-        language: tpl.language || "en",
-        parameters: providedParams,
+        singleAttempt:true,config:fresh,toPhoneE164:contact.phoneE164,templateName:approved.name,
+        language:approved.language,parameters:providedParams,
       });
+      if (!result.ok || !result.externalMessageId?.trim()) result={ok:false,simulated:false,error:"delivery_unconfirmed"};
     }
 
     const renderedContent = providedParams.reduce<string>(
@@ -4106,6 +4303,7 @@ router.post(
         metadata: {
           simulated: result.simulated,
           template: tpl.externalTemplateName,
+          ...(line.provider==="direct" && !result.ok ? {deliveryUnconfirmed:true} : {}),
           // Broadcast is asynchronous — the delivery/read webhook is matched
           // back to this message via the Zernio broadcast id.
           ...(result.broadcastId ? { broadcastId: result.broadcastId } : {}),
@@ -4201,7 +4399,7 @@ router.get(
       const [existing] = await db
         .select()
         .from(messageTemplatesTable)
-        .where(and(eq(messageTemplatesTable.externalTemplateName, tpl.name), eq(messageTemplatesTable.language, tpl.language)));
+        .where(and(eq(messageTemplatesTable.externalTemplateName, tpl.name), eq(messageTemplatesTable.language, tpl.language),sql`${messageTemplatesTable.name} NOT LIKE '[Meta %'`));
       if (existing) {
         await db
           .update(messageTemplatesTable)
@@ -4235,6 +4433,52 @@ router.get(
     res.json({ data: templates });
   },
 );
+
+async function directTemplateAuthority(req: Request): Promise<boolean> {
+  try {
+    if (!await emailAutomationHumanAllowed(req)) return false;
+    await db.transaction(tx => lockWriteActor(tx, req, ["settings.view", "settings.edit"]));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function verifyDirectTemplateLine(req: Request, line: NonNullable<Awaited<ReturnType<typeof directLine>>>) {
+  if (!await directTemplateAuthority(req)) return false;
+  const current = await directLine(line.account.id);
+  return Boolean(current && current.account.externalAccountId === line.account.externalAccountId &&
+    current.config.businessAccountId === line.config.businessAccountId && current.config.accessToken === line.config.accessToken);
+}
+
+router.post("/inbox/direct-templates/sync",crmAction("settings.edit"),requireAuth,requireRole(...ADMIN_ROLES),
+  requirePermission("settings.view", "settings.edit"),async(req,res):Promise<void>=>{
+  if (!await directTemplateAuthority(req)) {res.status(403).json({error:"direct_template_authority_changed"});return}
+  const line=await directLine(req.body?.channelAccountId);
+  const rows=line && await catalog(line.config,line.account.externalAccountId);
+  if(!line||!rows){res.status(409).json({error:"direct_catalog_unavailable"});return}
+  if (!await verifyDirectTemplateLine(req,line)) {res.status(403).json({error:"direct_template_authority_changed"});return}
+  const prefix="[Meta "+line.account.id+"] ";
+  await db.transaction(async tx=>{
+    await lockWriteActor(tx, req, ["settings.view", "settings.edit"]);
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${prefix},0))`);
+    const cached=await tx.select().from(messageTemplatesTable).where(and(eq(messageTemplatesTable.channel,"whatsapp"),
+      sql`${messageTemplatesTable.name} LIKE ${prefix+"%"}`));
+    for(const row of cached){
+      const remote=rows.find(t=>t.name===row.externalTemplateName && t.language===row.language && t.bodyText===row.content);
+      await tx.update(messageTemplatesTable).set({approvalStatus:remote?.status.toLowerCase()??"unavailable"})
+        .where(eq(messageTemplatesTable.id,row.id));
+    }
+    for(const t of rows){
+      if(t.status!=="APPROVED"||cached.some(row=>row.externalTemplateName===t.name && row.language===t.language && row.content===t.bodyText))continue;
+      await tx.insert(messageTemplatesTable).values({channel:"whatsapp",name:prefix+t.name,category:t.category,
+        content:t.bodyText,externalTemplateName:t.name,language:t.language,approvalStatus:"approved",
+        variables:defaultNumericTemplateMappings(t.variableCount),createdById:req.user!.id});
+    }
+    await writeAuditInTransaction(tx,req.user!.id,"sync_direct_templates","channel_account",line.account.id,{count:rows.length},req.ip);
+  });
+  res.json({data:rows});
+});
 
 router.post(
   "/inbox/whatsapp-templates",
@@ -4344,6 +4588,28 @@ router.post(
       return;
     }
 
+    if(req.body.provider==="direct"){
+      if (!await directTemplateAuthority(req)) {res.status(403).json({error:"direct_template_authority_changed"});return}
+      const extras={header:req.body.headerText,footer:normalizedFooterText,replies:normalizedQuickReplies.map(b=>b.text)};
+      const preview=directPreview(normalizedBodyText,extras);
+      if(!ADMIN_ROLES.includes(req.user!.role)||mode!=="custom"||!preview){
+        res.status(400).json({error:"direct_template_invalid"});return;
+      }
+      const line=await directLine(channelAccountId??0);
+      if(!line){res.status(409).json({error:"account_unavailable"});return}
+      await logAudit(req.user!.id,"direct_template_create_requested","channel_account",line.account.id,{name,language},req.ip);
+      const ok=await manageDirect(line.config,line.account.externalAccountId,{method:"POST",name,language,
+        ...extras,category:category??"utility",body:normalizedBodyText,examples:normalizedExamples},()=>verifyDirectTemplateLine(req,line));
+      if(!ok){res.status(409).json({error:"template_change_unconfirmed"});return}
+      await db.transaction(async tx=>{
+        await lockWriteActor(tx, req, ["settings.view", "settings.edit"]);
+        const [created]=await tx.insert(messageTemplatesTable).values({name:"[Meta "+line.account.id+"] "+name,
+          category:category??"utility",content:preview,channel:"whatsapp",language,externalTemplateName:name,
+          approvalStatus:"pending",variables:normalizedMappings,createdById:req.user!.id}).returning();
+        await writeAuditInTransaction(tx,req.user!.id,"create_direct_template","message_template",created.id,{accountId:line.account.id},req.ip);
+      });
+      res.status(201).json({ok:true});return;
+    }
     const account = await resolveZernioWhatsAppAccount(channelAccountId);
     if (!account) {
       res.status(400).json({ error: "No Zernio-hosted WhatsApp channel account configured" });
@@ -4417,6 +4683,19 @@ router.delete(
       return;
     }
 
+    if(req.query.provider==="direct"){
+      if (!await directTemplateAuthority(req)) {res.status(403).json({error:"direct_template_authority_changed"});return}
+      const line=ADMIN_ROLES.includes(req.user!.role)?await directLine(staffAssistId(req.query.channelAccountId)??0):null;
+      if(!line || typeof req.query.remoteId!=="string" || typeof req.query.language!=="string"){
+        res.status(409).json({error:"invalid_direct_target"});return;
+      }
+      await logAudit(req.user!.id,"direct_template_delete_requested","channel_account",line.account.id,{templateName,language:req.query.language},req.ip);
+      const ok=await manageDirect(line.config,line.account.externalAccountId,{method:"DELETE",name:templateName,
+        id:req.query.remoteId,language:req.query.language},()=>verifyDirectTemplateLine(req,line));
+      if(!ok){res.status(409).json({error:"template_change_unconfirmed"});return}
+      await logAudit(req.user!.id,"direct_template_deleted","channel_account",line.account.id,{templateName,language:req.query.language},req.ip);
+      res.json({ok:true});return;
+    }
     // Resolve the exact local row before contacting Zernio. This is the only
     // proof accepted for a local-only cleanup when the provider status is
     // "unknown"; callers cannot use a name alone to hide an approved template.
@@ -6277,6 +6556,21 @@ router.post(
         return;
       }
 
+      if(rawChannelAccountId!=null && !staffAssistId(String(rawChannelAccountId))){
+        res.status(400).json({error:"invalid_line"});return;
+      }
+      if(req.body.provider==="direct"){
+        if (req.apiTokenAuth || req.impersonatedSession) {res.status(403).json({error:"direct_human_session_required"});return}
+        try {
+          const result=await sendWhatsAppTemplateToEntity({actor:req.user!,entityType:entityType as MessageTemplateEntityType,
+            entityId,templateId,channelAccountId,direct:true,expectedPhoneE164:phoneE164,parameters:providedParams,requestIp:req.ip});
+          res.status(201).json({conversationId:result.conversationId,alreadyExists:result.alreadyExists});
+        }catch(e){
+          if(e instanceof WhatsAppTemplateSendError)res.status(e.status).json({error:e.code});
+          else res.status(502).json({error:"delivery_unconfirmed"});
+        }
+        return;
+      }
       // ── 3. Resolve recipient line + provider proof ─────────────────────────
       // Existing contacts stay on the line where they wrote to us. New contacts
       // use the configured default line. Never infer approval from the global

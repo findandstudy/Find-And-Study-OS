@@ -645,7 +645,7 @@ router.put("/pipeline-stages/:entityType", crmAction("settings.edit"), requireAu
       .where(and(
         inArray(channelAccountsTable.id, requestedAccountIds),
         eq(channelAccountsTable.channel, "whatsapp"),
-        eq(channelAccountsTable.provider, "zernio"),
+        inArray(channelAccountsTable.provider, ["zernio","direct"]),
         eq(channelAccountsTable.isActive, true),
         isNotNull(channelAccountsTable.externalAccountId),
         sql`btrim(coalesce(${channelAccountsTable.externalAccountId}, '')) <> ''`,

@@ -46,7 +46,7 @@ function serializeRow(row: typeof channelAccountsTable.$inferSelect): Record<str
     status: row.status, isActive: row.isActive, isDefault: row.isDefault,
     brandLabel: typeof metadata.brandLabel === "string" ? metadata.brandLabel : null,
     brandColor: typeof metadata.brandColor === "string" ? metadata.brandColor : null,
-    capabilities: accountCapabilities(row.channel, row.provider),
+    capabilities: accountCapabilities(row.channel, row.provider, Boolean(safeConfig(row).webhookSecret)),
     lastSeenAt: row.lastSeenAt, createdAt: row.createdAt, updatedAt: row.updatedAt };
 }
 function brandMetadata(data: Record<string, unknown>, previous: unknown = {}): Record<string, unknown> {
@@ -147,7 +147,7 @@ router.put("/channel-accounts/:id", requireAuth, requireRole(...ADMIN_ROLES), hu
     const [row] = await tx.update(channelAccountsTable).set({
       displayName: data.displayName === undefined ? current.displayName : accountText(data.displayName, 120, "ACCOUNT_NAME_REQUIRED"),
       configEncrypted: serializeAccountConfig(config), externalAccountId, metadata: brandMetadata(data, current.metadata),
-      ...(accountCapabilities(channel, provider).configurationOnly ? { isActive: false, status: "inactive" } : {}),
+      ...(accountCapabilities(channel, provider,Boolean(config.webhookSecret)).configurationOnly ? { isActive: false, status: "inactive" } : {}),
     }).where(eq(channelAccountsTable.id, id)).returning();
     await writeAccountAudit(tx, req, "update_channel_account", id, { channel, provider });
     return row;
@@ -166,7 +166,7 @@ router.patch("/channel-accounts/:id/toggle-active", requireAuth, requireRole(...
     const [current] = await tx.select().from(channelAccountsTable).where(eq(channelAccountsTable.id, id)).for("update");
     if (!current) throw new ChannelAccountInputError("ACCOUNT_NOT_FOUND", 404);
     const active = !current.isActive;
-    if (active && accountCapabilities(channel, provider).configurationOnly) throw new ChannelAccountInputError("ACCOUNT_DELIVERY_UNSUPPORTED", 409);
+    if (active && accountCapabilities(channel, provider,Boolean(safeConfig(current).webhookSecret)).configurationOnly) throw new ChannelAccountInputError("ACCOUNT_DELIVERY_UNSUPPORTED", 409);
     if (active) {
       const config = managedAccountConfig(channel, provider, undefined, safeConfig(current));
       const externalId = managedExternalId(channel, provider, config, provider === "zernio" ? current.externalAccountId : undefined);

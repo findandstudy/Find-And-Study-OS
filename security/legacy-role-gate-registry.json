@@ -8,14 +8,14 @@
     "defaultEnforcement": "legacy_quarantine"
   },
   "totals": {
-    "routeRegistrations": 1146,
-    "requireAuth": 876,
-    "requireRole": 551,
-    "requirePermission": 201,
+    "routeRegistrations": 1150,
+    "requireAuth": 879,
+    "requireRole": 554,
+    "requirePermission": 202,
     "requireScope": 0,
-    "directRoleChecks": 69,
+    "directRoleChecks": 71,
     "authOnlyRouteCandidates": 152,
-    "publicRouteCandidates": 373
+    "publicRouteCandidates": 374
   },
   "files": [
     {
@@ -350,7 +350,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/channelAccounts.ts",
-      "sha256": "995b748eae9173b91d70a4d943143bbf62158d758d5b84fddfdaedb880520c66",
+      "sha256": "aee43db82190c5a895fbed17eb85eced322c2123e0355284312260dd1fc3544c",
       "routeRegistrations": 7,
       "requireAuth": 8,
       "requireRole": 7,
@@ -361,7 +361,7 @@
       "publicRouteCandidates": 0,
       "enforcement": "corridor_migrated",
       "owner": "Platform Engineering",
-      "note": "Staging CRM. Channel credentials use the shared permission guard and account policy. CRM identity is not a channel credential. See test-staging-route-policy and STAGING_CRM_ENFORCEMENT.md."
+      "note": "Staging CRM. Channel credentials use the shared permission guard and account policy. CRM identity is not a channel credential. See test-staging-route-policy and STAGING_CRM_ENFORCEMENT.md. D07 isolated review. Telegram activation requires a matching bot identity and webhook secret. Existing human session, settings grant, serialized uniqueness and safe projection remain."
     },
     {
       "path": "artifacts/api-server/src/routes/cms.ts",
@@ -530,10 +530,10 @@
     },
     {
       "path": "artifacts/api-server/src/routes/documents.ts",
-      "sha256": "ba59544de7e3cad72773bdda59c5e5f06ace2901882bbebd8419752294b47f55",
-      "routeRegistrations": 14,
-      "requireAuth": 14,
-      "requireRole": 6,
+      "sha256": "8685f81e8e26d118b496f1aa8cecd9da90f568314d1b2aea0684e1e604f39844",
+      "routeRegistrations": 15,
+      "requireAuth": 15,
+      "requireRole": 7,
       "requirePermission": 1,
       "requireScope": 0,
       "directRoleChecks": 4,
@@ -541,7 +541,7 @@
       "publicRouteCandidates": 1,
       "enforcement": "corridor_migrated",
       "owner": "Platform Engineering",
-      "note": "Staging CRM. Signed URLs check document, expiry, signature, approval and deletion. Authenticated operations use separate document actions and current object scope. See test-staging-route-policy and STAGING_CRM_ENFORCEMENT.md."
+      "note": "Staging CRM. Signed URLs check document, expiry, signature, approval and deletion. Authenticated operations use separate document actions and current object scope. See test-staging-route-policy and STAGING_CRM_ENFORCEMENT.md. D07 isolated review. Saved copy requires current inbox and student document authorization, exact message/index/document binding, repeated scope read, audited private stream and no redirect."
     },
     {
       "path": "artifacts/api-server/src/routes/education-records.ts",
@@ -665,18 +665,18 @@
     },
     {
       "path": "artifacts/api-server/src/routes/inbox.ts",
-      "sha256": "23b15744308f695566243d2ae23681aa702ed23f05a28b1bfd0d2a5a140d6578",
-      "routeRegistrations": 62,
-      "requireAuth": 63,
-      "requireRole": 61,
-      "requirePermission": 12,
+      "sha256": "5cb412d53250cfd9d3a1c9c2d5c370dd6688a84bdf4ae900fe674b65bb886262",
+      "routeRegistrations": 64,
+      "requireAuth": 65,
+      "requireRole": 63,
+      "requirePermission": 13,
       "requireScope": 0,
-      "directRoleChecks": 5,
+      "directRoleChecks": 7,
       "authOnlyRouteCandidates": 1,
       "publicRouteCandidates": 0,
       "enforcement": "corridor_migrated",
       "owner": "Platform Engineering",
-      "note": "Staging CRM. Membership, configuration, document upload and intake commands have separate authority. Shared contact details cannot transfer ownership of attachments. See test-staging-route-policy and STAGING_CRM_ENFORCEMENT.md."
+      "note": "Staging CRM. Membership, configuration, document upload and intake commands have separate authority. Shared contact details cannot transfer ownership of attachments. See test-staging-route-policy and STAGING_CRM_ENFORCEMENT.md. D07 isolated review. Direct and forwarded recipients require current conversation scope, including template availability. Bound send checks active account, peer and config again after attachment loading. Direct template mutations recheck human admin settings grants and line identity."
     },
     {
       "path": "artifacts/api-server/src/routes/index.ts",
@@ -770,7 +770,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/messageCampaigns.ts",
-      "sha256": "cf0e1eea4d86cb924f445303fa1d580a78d423e4564fdf76ed1027fd8f700f00",
+      "sha256": "f30c2b14e70dd3448790b5e5aca2b120c051efae46f9d76cb8ff7017a771d391",
       "routeRegistrations": 7,
       "requireAuth": 8,
       "requireRole": 7,
@@ -781,7 +781,7 @@
       "publicRouteCandidates": 0,
       "enforcement": "corridor_migrated",
       "owner": "Platform Engineering",
-      "note": "Staging CRM. Audience selection and recipient revalidation are scoped to CRM entities. Delivery still uses channel and provider policy. See test-staging-route-policy and STAGING_CRM_ENFORCEMENT.md."
+      "note": "Staging CRM. Audience selection and recipient revalidation are scoped to CRM entities. Delivery still uses channel and provider policy. See test-staging-route-policy and STAGING_CRM_ENFORCEMENT.md. D07 isolated review. Direct batch requires a scoped audience, explicit provider and a line-specific template proof. Request key and sender binding survive retry."
     },
     {
       "path": "artifacts/api-server/src/routes/messages.ts",
@@ -905,7 +905,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/pipeline.ts",
-      "sha256": "d46812006cbf9418f005d9fe4fdbdd2cbcef76c61e75fabfd25fc64f15adeb91",
+      "sha256": "ac4614859645a2e283763919bea101bbafbf3ac843dcfb539f4a1921ddecb77a",
       "routeRegistrations": 5,
       "requireAuth": 6,
       "requireRole": 5,
@@ -916,7 +916,7 @@
       "publicRouteCandidates": 0,
       "enforcement": "corridor_migrated",
       "owner": "Platform Engineering",
-      "note": "Empty read paths return defaults without inserting records. Stage changes lock current settings access. Global notice history and automatic trigger changes require central authority. Staging only."
+      "note": "Empty read paths return defaults without inserting records. Stage changes lock current settings access. Global notice history and automatic trigger changes require central authority. Staging only. D07 isolated review. Adds direct to allowed sender providers after existing role and stage policy validation. Sending requires the direct policy stamp."
     },
     {
       "path": "artifacts/api-server/src/routes/popups.ts",
@@ -1160,7 +1160,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/socialOperations.ts",
-      "sha256": "6ec2ae72b10e559fdb332306f8db5aa47700029cbc72b3cc4be0a5025ab9a361",
+      "sha256": "716fc461da9ca7b55eba16a3ba89828cc28bf22aa500da98517d234dfb116bb4",
       "routeRegistrations": 29,
       "requireAuth": 30,
       "requireRole": 0,
@@ -1171,7 +1171,7 @@
       "publicRouteCandidates": 0,
       "enforcement": "corridor_migrated",
       "owner": "Growth & Social",
-      "note": "Staging CRM. Social actions require the relevant package and workflow approval. The preview identity cannot publish. See test-staging-route-policy and STAGING_CRM_ENFORCEMENT.md. Scoped brief locks bind submission and approval to the expected version. Reusing older creative output requires an explicit selection. Only an unlinked, disconnected account can be linked within its scope. Verify rechecks worker scope, account revision, enabled integration and external identity before recording evidence."
+      "note": "Staging CRM. Social actions require the relevant package and workflow approval. The preview identity cannot publish. See test-staging-route-policy and STAGING_CRM_ENFORCEMENT.md. Scoped brief locks bind submission and approval to the expected version. Reusing older creative output requires an explicit selection. Only an unlinked, disconnected account can be linked within its scope. Verify rechecks worker scope, account revision, enabled integration and external identity before recording evidence. Local C review vs 11b7eba9: conflict EXISTS uses matching tenant, organization, account and time. Target variants use scoped approved copy. DRAFT creation validates locale and stores the server-selected caption. Interactive grants, separate approval and replay checks retained."
     },
     {
       "path": "artifacts/api-server/src/routes/staffCards.ts",
@@ -1400,18 +1400,18 @@
     },
     {
       "path": "artifacts/api-server/src/routes/webhooks.ts",
-      "sha256": "91a12a19ad8fbf4dd7bdae887c26f567fbd4d1f9d5fb30e10b49e53c9e86c636",
-      "routeRegistrations": 7,
+      "sha256": "f6d1311591e4411a15ab9a5dc8c74a4236d681881c87050996ef50fadb6e682c",
+      "routeRegistrations": 8,
       "requireAuth": 0,
       "requireRole": 0,
       "requirePermission": 0,
       "requireScope": 0,
       "directRoleChecks": 0,
       "authOnlyRouteCandidates": 0,
-      "publicRouteCandidates": 7,
+      "publicRouteCandidates": 8,
       "enforcement": "public_reviewed",
       "owner": "Platform Engineering",
-      "note": "Seven public callbacks, no user session or role grant. Challenge tokens, signed raw delivery per direct receiver, locked active Zernio identity, authenticated form replay receipts. Staging delivery and access fixtures cover the receiver boundary. Downstream workers remain separately gated."
+      "note": "Seven public callbacks, no user session or role grant. Challenge tokens, signed raw delivery per direct receiver, locked active Zernio identity, authenticated form replay receipts. Staging delivery and access fixtures cover the receiver boundary. Downstream workers remain separately gated. D07 isolated review. Telegram ingress uses a bounded body, active bot/account binding and constant-time webhook secret validation before processing normalized private-chat events."
     },
     {
       "path": "artifacts/api-server/src/routes/website-detail-content.ts",

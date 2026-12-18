@@ -51,20 +51,8 @@ export function ReportPeriod({
     </div>
   );
 }
-export function spendAmount(code: string, minor: string, language?: string) {
-  try {
-    const f = new Intl.NumberFormat(language, {
-      style: "currency",
-      currency: code,
-      currencyDisplay: "code",
-    });
-    return f.format(
-      Number(minor) / 10 ** (f.resolvedOptions().maximumFractionDigits ?? 2),
-    );
-  } catch {
-    return "—";
-  }
-}
+import { displaySpend as spendAmount } from "./socialChannelPlan";
+export { spendAmount };
 export function Outcomes({
   tr,
   rows,

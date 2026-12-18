@@ -6,6 +6,7 @@ export type PreviewData = {
   campaign_key?: string | null;
   account_name?: string;
   channel?: string | null;
+  copy_locale?: string | null;
   channels?: string[];
   provider?: string;
   channel_copy?: Record<string, string>;
@@ -13,15 +14,8 @@ export type PreviewData = {
   time_zone?: string | null;
   content_kind?: string;
 };
-const platforms: Record<string, string> = {
-  linkedin: "LinkedIn",
-  instagram: "Instagram",
-  facebook: "Facebook",
-  x: "X",
-  youtube: "YouTube",
-  tiktok: "TikTok",
-  meta: "Meta",
-};
+import { names } from "./socialChannelPlan";
+const platforms: Record<string,string> = {...names,meta:"Meta"};
 
 export function SocialPreview({
   item,
@@ -42,20 +36,21 @@ export function SocialPreview({
   const options = item.variants?.length
     ? item.variants
     : (item.channels?.length
-        ? item.channels
+        ? [...item.channels,...Object.keys(item.channel_copy??{}).filter(key=>key.includes(':') && item.channels?.includes(key.split(':')[0]))]
         : [item.channel ?? item.provider ?? ""]
       ).map((channel) => ({
         channel,
         text: item.channel_copy?.[channel] ?? item.caption,
       }));
-  const { channel, text } =
+  const { channel:variant, text } =
     options.find((x) => x.channel === selection) ?? options[0];
+  const [channel,locale]=variant.split(":");
   const portrait =
     ["REEL", "STORY"].includes(item.content_kind ?? "") || channel === "tiktok";
   const mediaFirst = portrait || ["youtube", "instagram"].includes(channel);
   const zone = item.time_zone ?? "UTC";
   const copy = (
-    <p dir="auto" className="whitespace-pre-wrap px-4 py-3">
+    <p dir="auto" className={channel==="blog" ? "whitespace-pre-wrap px-5 py-4 font-serif leading-relaxed" : "whitespace-pre-wrap px-4 py-3"}>
       {text || translateUi(lang, "No caption")}
     </p>
   );
@@ -79,16 +74,16 @@ export function SocialPreview({
                   className="rounded-full border px-3 py-1 text-xs aria-pressed:bg-primary aria-pressed:text-primary-foreground"
                   key={o.channel}
                   onClick={() => select(o.channel)}
-                  aria-pressed={channel === o.channel}
+                  aria-pressed={variant === o.channel}
                 >
-                  {platforms[o.channel] ?? o.channel}
+                  {platforms[o.channel.split(":")[0]] ?? o.channel} {o.channel.split(":")[1]}
                 </button>
               ))}
             </div>
           )}
           <article
             aria-label={translateUi(lang, "Preview")}
-            className="overflow-hidden rounded-xl border bg-background shadow-sm"
+            data-channel={channel} className="overflow-hidden rounded-xl border bg-background shadow-sm"
           >
             <header className="flex items-center gap-3 px-4 pt-3 pb-2">
               <span
@@ -102,7 +97,7 @@ export function SocialPreview({
                   {account}
                 </p>
                 <div className="text-xs text-muted-foreground">
-                  {platforms[channel] ?? channel}
+                  {platforms[channel] ?? channel} {locale ?? item.copy_locale}
                   {when && (
                     <time dateTime={when}>
                       {" "}
@@ -128,7 +123,7 @@ export function SocialPreview({
                 const url = "/api/social/media/" + a.id + "/content";
                 const style =
                   "mx-auto w-full object-contain " +
-                  (portrait ? "aspect-[9/16] max-h-[28rem]" : "max-h-96");
+                  (portrait ? "aspect-[9/16] max-h-[28rem]" : channel==="youtube" ? "aspect-video" : channel==="instagram" ? "aspect-square" : "max-h-96");
                 return (
                   <figure key={a.id} className="bg-muted/40">
                     {a.kind === "video" ? (

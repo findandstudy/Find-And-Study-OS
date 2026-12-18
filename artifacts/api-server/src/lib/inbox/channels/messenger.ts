@@ -37,9 +37,11 @@ export async function sendMessengerText(opts: {
   config: MessengerConfig;
   recipientId: string;
   text: string;
+  singleAttempt?: boolean;
 }): Promise<MessengerSendResult> {
   const { config, recipientId, text } = opts;
   return sendMetaText({
+    singleAttempt: opts.singleAttempt,
     pageAccessToken: config.pageAccessToken,
     recipientId,
     text,

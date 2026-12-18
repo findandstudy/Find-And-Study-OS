@@ -419,8 +419,8 @@
       "risk": "high",
       "owner": "Communications",
       "externalPilot": "quarantine",
-      "note": "The adapter parses the verified channel payload and hands off replies to the provider boundary. It does not choose a CRM owner. No real outbound delivery in staging. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
-      "reviewSha256": "2b8dcc9a8948cc8227d761f61b9b600652875c08ddc05a413611e845a6e0bb18"
+      "note": "The adapter parses the verified channel payload and hands off replies to the provider boundary. It does not choose a CRM owner. No real outbound delivery in staging. Staging only. See STAGING_CRM_ENFORCEMENT.md. D07 isolated review. Single-attempt option passes through to the bound Meta text transport; sender selection is unchanged.",
+      "reviewSha256": "0be750b440e2790c28a7c7cead31d00b7d42a75459efee57e593fb14deee87b3"
     },
     {
       "path": "artifacts/api-server/src/lib/inbox/channels/messenger.ts",
@@ -429,8 +429,8 @@
       "risk": "high",
       "owner": "Communications",
       "externalPilot": "quarantine",
-      "note": "The page-specific Messenger adapter uses the configured account transport. Webhook identity and the shared disabled outbound boundary are independent of display role. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
-      "reviewSha256": "d75e34eb368a14573eb66af936eb2a312a7568d6fcebd8d4825d112d6c18a257"
+      "note": "The page-specific Messenger adapter uses the configured account transport. Webhook identity and the shared disabled outbound boundary are independent of display role. Staging only. See STAGING_CRM_ENFORCEMENT.md. D07 isolated review. Single-attempt option passes through to the Page-bound transport; sender selection is unchanged.",
+      "reviewSha256": "c19feb3831c263a9992eb4c6b67d76f9395a7b8a2c1d30effa8dda0001625479"
     },
     {
       "path": "artifacts/api-server/src/lib/inbox/channels/whatsapp.ts",
@@ -439,8 +439,8 @@
       "risk": "high",
       "owner": "Communications",
       "externalPilot": "quarantine",
-      "note": "The WhatsApp adapter checks payload signature and routes through the account transport. Template and free-form delivery retain the outbound kill switch and separate conversation policy. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
-      "reviewSha256": "798c59a34324d4e3fc7454c083e799f428bf0b7f9e90d9ced3eda6be2f3a1ba2"
+      "note": "The WhatsApp adapter checks payload signature and routes through the account transport. Template and free-form delivery retain the outbound kill switch and separate conversation policy. Staging only. See STAGING_CRM_ENFORCEMENT.md. Local A review vs 11b7eba9: the 24h predicate excludes future timestamps. Missing, invalid and expired timestamps stay closed. No change to authorization, transport or storage. D07 isolated review. Bound inbox calls opt into one timed POST, refuse redirects, and preserve the sending switch.",
+      "reviewSha256": "6d3a130c7bb795d1a8a68c4cb66e99d86d13dbc3d61bc7c279103e42cb431c33"
     },
     {
       "path": "artifacts/api-server/src/lib/inbox/dormBookingFollowupWorker.ts",
@@ -529,8 +529,8 @@
       "risk": "high",
       "owner": "Communications",
       "externalPilot": "quarantine",
-      "note": "Delivery claims queued recipients, delegates to the scoped template sender and records the outcome. A claimed entry is not permission to send to a changed recipient. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
-      "reviewSha256": "eb9ac6764feea045219c910a3f04bfc0001838bb571318ce7530f9e62b8da6bd"
+      "note": "Delivery claims queued recipients, delegates to the scoped template sender and records the outcome. A claimed entry is not permission to send to a changed recipient. Staging only. See STAGING_CRM_ENFORCEMENT.md. D07 isolated review. Claim includes the full database timestamp and attempt. Current campaign/provider/recipient guard precedes delivery, and result updates require the same claim. Unknown outcomes are excluded from retry.",
+      "reviewSha256": "6befacf9e7a8af5093e59c0767eb56b9b990d5e33f5a9bf4a9ec0fb4beedcf93"
     },
     {
       "path": "artifacts/api-server/src/lib/inbox/outboundMessage.ts",
@@ -539,8 +539,8 @@
       "risk": "high",
       "owner": "Communications",
       "externalPilot": "quarantine",
-      "note": "Conversation messaging binds to the selected account, thread and sender. Actual transport passes the shared provider switch. No ambient portal submission. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
-      "reviewSha256": "89b9ea9f93877ea7c309b37377dfff62d3baa750780275ca23cb20b6872bbf3d"
+      "note": "Conversation messaging binds to the selected account, thread and sender. Actual transport passes the shared provider switch. No ambient portal submission. Staging only. See STAGING_CRM_ENFORCEMENT.md. D07 isolated review. Keep attachment metadata and the selected Zernio account on the outbound result. Simulation, partial delivery and ambiguous delivery remain explicit.",
+      "reviewSha256": "7061c3687b06b9dafe7cd7e44092899dcf3b987e8bb85b9ced04dbeb66000d63"
     },
     {
       "path": "artifacts/api-server/src/lib/inbox/processInbound.ts",
@@ -569,8 +569,8 @@
       "risk": "high",
       "owner": "Communications",
       "externalPilot": "quarantine",
-      "note": "Resolves the CRM entity and destination at execution, including campaign and pipeline snapshots. Revalidation occurs before the account-bound template transport. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
-      "reviewSha256": "181fa20df517457ee96c0a90348484c1a99cafe16ecce8157b1c3ea2c9e8da52"
+      "note": "Resolves the CRM entity and destination at execution, including campaign and pipeline snapshots. Revalidation occurs before the account-bound template transport. Staging only. See STAGING_CRM_ENFORCEMENT.md. D07 isolated review. Explicit line proof and linked person/phone binding. Direct first contact checks branch visibility before preparation and dispatch. CRM or board authority and the active thread remain pinned. Direct failure does not fall back to Zernio.",
+      "reviewSha256": "e781f5af27a62bdcd81248733ae96428317be34659a6475d7639666b90b05332"
     },
     {
       "path": "artifacts/api-server/src/lib/inbox/zernioSend.ts",
@@ -739,8 +739,8 @@
       "risk": "high",
       "owner": "Admissions Platform",
       "externalPilot": "quarantine",
-      "note": "Configuration changes require human authority. Checks the recipient, template and channel for that pipeline kind. Work boards cannot target agents. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
-      "reviewSha256": "8cff10d915b3145582125d9becf99924fa6494329e057574d12fa43068b9cb08"
+      "note": "Configuration changes require human authority. Checks the recipient, template and channel for that pipeline kind. Work boards cannot target agents. Staging only. See STAGING_CRM_ENFORCEMENT.md. D07 isolated review. Human administrator sets the channel. Direct policy stamp binds sender identity and approved template. Old unstamped policies retain Zernio.",
+      "reviewSha256": "7ec08b6f813a9cf6d235920bd10ba871f01b50a88dd9bb0ac8081294340709a5"
     },
     {
       "path": "artifacts/api-server/src/lib/notifications/pipelineNotices.ts",
@@ -749,8 +749,8 @@
       "risk": "critical",
       "owner": "Admissions Platform",
       "externalPilot": "quarantine",
-      "note": "Pipeline notifications require current tenant, stage, entity and audience scope. Lease expiry, context drift, channel state and tenant-bound recovery checked before provider dispatch. Staging test-postgres-pipeline-notices covers cross-tenant recovery, changes to actor branch and expired claims with synthetic delivery. External pilot stays closed.",
-      "reviewSha256": "240ee04bbd34abbb3f45607361df5c3783591e65ccd90d85da9745ef565f9924"
+      "note": "Pipeline notifications require current tenant, stage, entity and audience scope. Lease expiry, context drift, channel state and tenant-bound recovery checked before provider dispatch. Staging test-postgres-pipeline-notices covers cross-tenant recovery, changes to actor branch and expired claims with synthetic delivery. External pilot stays closed. D07 isolated review. Re-read intent, recipient and sender under the same claim before delivery. Direct requires a matching policy stamp and linked subject.",
+      "reviewSha256": "e0883a667a0e42e45d2a7a36ec0811d595096b39407b3e3030d46dc79618eab1"
     },
     {
       "path": "artifacts/api-server/src/lib/notifications/smtpTestEmail.ts",
@@ -1324,13 +1324,13 @@
     },
     {
       "path": "artifacts/api-server/src/lib/socialPublicationQueue.ts",
-      "reviewSha256": "0ecf8c153066457d9434d287abaf18467e44cbc1005a4fde63cd35703c83d2f0",
+      "reviewSha256": "02ea0a145c241790ca90d95efcac3a4d6cbf6af8460e433fa774b810b841305c",
       "ownership": "external_integration",
       "enforcement": "receipt_guarded",
       "risk": "critical",
       "owner": "Growth & Social",
       "externalPilot": "quarantine",
-      "note": "Publication claims are lane-isolated, lease-bound, idempotent and receipt-backed; live publishing remains default-off. Claim and dispatch exclude unresolved delivery for the same tenant, organization, account and brief. Publication scope also checks the enabled integration and account compatibility."
+      "note": "Publication claims are lane-isolated, lease-bound, idempotent and receipt-backed; live publishing remains default-off. Claim and dispatch exclude unresolved delivery for the same tenant, organization, account and brief. Publication scope also checks the enabled integration and account compatibility. Local C review vs 11b7eba9: only the SELECT projection binds locales to the frozen intent or retains the legacy list. Tenant, organization, media, approval, lease and full claim recheck unchanged."
     },
     {
       "path": "artifacts/api-server/src/lib/socialPublisherAdapter.ts",
@@ -1799,8 +1799,8 @@
       "risk": "critical",
       "owner": "Platform Security",
       "externalPilot": "quarantine",
-      "note": "Active human admin with current settings permissions, serialized channel management and transactional audit. test-channel-account-routes and test-critical-writes-postgres cover denial, provider isolation and rollback. No external pilot.",
-      "reviewSha256": "995b748eae9173b91d70a4d943143bbf62158d758d5b84fddfdaedb880520c66"
+      "note": "Active human admin with current settings permissions, serialized channel management and transactional audit. test-channel-account-routes and test-critical-writes-postgres cover denial, provider isolation and rollback. No external pilot. D07 isolated review. Telegram activation requires a matching bot identity and webhook secret. Existing human session, settings grant, serialized uniqueness and safe projection remain.",
+      "reviewSha256": "aee43db82190c5a895fbed17eb85eced322c2123e0355284312260dd1fc3544c"
     },
     {
       "path": "artifacts/api-server/src/routes/cms.ts",
@@ -1899,8 +1899,8 @@
       "risk": "critical",
       "owner": "Evidence & Storage",
       "externalPilot": "quarantine",
-      "note": "Student and application branches are checked for file access, with branch-specific access and write receipts (test-staging-agency-boundaries-postgres and test-document-delete-integrity-postgres). Local row writes verify current session or precise upload token, live permissions, student and application bindings and locked agency assignments. test-document-delete-integrity-postgres and test-document-hardening-postgres cover transfer races, revoked membership, scope failures, mixed batches and audit rollback. Document approval locks the matching application and current reviewer, compares the document revision, and records the exact response with its stage audit. Intake-only tokens cannot approve. Downstream workers remain separately quarantined. No external pilot. Signed URLs check document, expiry, signature, approval and deletion. Authenticated operations use separate document actions and current object scope.",
-      "reviewSha256": "ba59544de7e3cad72773bdda59c5e5f06ace2901882bbebd8419752294b47f55"
+      "note": "Student and application branches are checked for file access, with branch-specific access and write receipts (test-staging-agency-boundaries-postgres and test-document-delete-integrity-postgres). Local row writes verify current session or precise upload token, live permissions, student and application bindings and locked agency assignments. test-document-delete-integrity-postgres and test-document-hardening-postgres cover transfer races, revoked membership, scope failures, mixed batches and audit rollback. Document approval locks the matching application and current reviewer, compares the document revision, and records the exact response with its stage audit. Intake-only tokens cannot approve. Downstream workers remain separately quarantined. No external pilot. Signed URLs check document, expiry, signature, approval and deletion. Authenticated operations use separate document actions and current object scope. D07 isolated review. Saved copy requires current inbox and student document authorization, exact message/index/document binding, repeated scope read, audited private stream and no redirect.",
+      "reviewSha256": "8685f81e8e26d118b496f1aa8cecd9da90f568314d1b2aea0684e1e604f39844"
     },
     {
       "path": "artifacts/api-server/src/routes/education-records.ts",
@@ -1969,8 +1969,8 @@
       "risk": "high",
       "owner": "Platform Engineering",
       "externalPilot": "quarantine",
-      "note": "Membership, configuration, document upload and intake commands have separate authority. Shared contact details cannot transfer ownership of attachments. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
-      "reviewSha256": "23b15744308f695566243d2ae23681aa702ed23f05a28b1bfd0d2a5a140d6578"
+      "note": "Membership, configuration, document upload and intake commands have separate authority. Shared contact details cannot transfer ownership of attachments. Staging only. See STAGING_CRM_ENFORCEMENT.md. D07 isolated review. Direct and forwarded recipients require current conversation scope, including template availability. Bound send checks active account, peer and config again after attachment loading. Direct template mutations recheck human admin settings grants and line identity.",
+      "reviewSha256": "5cb412d53250cfd9d3a1c9c2d5c370dd6688a84bdf4ae900fe674b65bb886262"
     },
     {
       "path": "artifacts/api-server/src/routes/institutionAdmissions.ts",
@@ -2019,8 +2019,8 @@
       "risk": "high",
       "owner": "Communications",
       "externalPilot": "quarantine",
-      "note": "Audience selection and recipient revalidation are scoped to CRM entities. Delivery still uses channel and provider policy. Staging only. See STAGING_CRM_ENFORCEMENT.md.",
-      "reviewSha256": "cf0e1eea4d86cb924f445303fa1d580a78d423e4564fdf76ed1027fd8f700f00"
+      "note": "Audience selection and recipient revalidation are scoped to CRM entities. Delivery still uses channel and provider policy. Staging only. See STAGING_CRM_ENFORCEMENT.md. D07 isolated review. Direct batch requires a scoped audience, explicit provider and a line-specific template proof. Request key and sender binding survive retry.",
+      "reviewSha256": "f30c2b14e70dd3448790b5e5aca2b120c051efae46f9d76cb8ff7017a771d391"
     },
     {
       "path": "artifacts/api-server/src/routes/messages.ts",
@@ -2069,8 +2069,8 @@
       "risk": "medium",
       "owner": "Catalog & Content",
       "externalPilot": "quarantine",
-      "reviewSha256": "d46812006cbf9418f005d9fe4fdbdd2cbcef76c61e75fabfd25fc64f15adeb91",
-      "note": "Empty read paths return defaults without inserting records. Stage changes lock current settings access. Global notice history and automatic trigger changes require central authority. Staging only."
+      "reviewSha256": "ac4614859645a2e283763919bea101bbafbf3ac843dcfb539f4a1921ddecb77a",
+      "note": "Empty read paths return defaults without inserting records. Stage changes lock current settings access. Global notice history and automatic trigger changes require central authority. Staging only. D07 isolated review. Adds direct to allowed sender providers after existing role and stage policy validation. Sending requires the direct policy stamp."
     },
     {
       "path": "artifacts/api-server/src/routes/popups.ts",
@@ -2218,8 +2218,8 @@
       "risk": "critical",
       "owner": "Growth & Social",
       "externalPilot": "quarantine",
-      "note": "Interactive transactions check the live direct user, scope and grant before and after work. Approval rechecks a distinct active creator. Media ownership, receipt replay and provider separation tested using isolated staging DB. No live provider enabled. Scoped brief locks bind submission and approval to the expected version. Reusing older creative output requires an explicit selection. Only an unlinked, disconnected account can be linked within its scope. Verify rechecks worker scope, account revision, enabled integration and external identity before recording evidence.",
-      "reviewSha256": "6ec2ae72b10e559fdb332306f8db5aa47700029cbc72b3cc4be0a5025ab9a361"
+      "note": "Interactive transactions check the live direct user, scope and grant before and after work. Approval rechecks a distinct active creator. Media ownership, receipt replay and provider separation tested using isolated staging DB. No live provider enabled. Scoped brief locks bind submission and approval to the expected version. Reusing older creative output requires an explicit selection. Only an unlinked, disconnected account can be linked within its scope. Verify rechecks worker scope, account revision, enabled integration and external identity before recording evidence. Local C review vs 11b7eba9: conflict EXISTS uses matching tenant, organization, account and time. Target variants use scoped approved copy. DRAFT creation validates locale and stores the server-selected caption. Interactive grants, separate approval and replay checks retained.",
+      "reviewSha256": "716fc461da9ca7b55eba16a3ba89828cc28bf22aa500da98517d234dfb116bb4"
     },
     {
       "path": "artifacts/api-server/src/routes/staffCards.ts",
@@ -2358,8 +2358,8 @@
       "risk": "high",
       "owner": "Communications",
       "externalPilot": "quarantine",
-      "note": "Direct registration requires a matching verified account per target before any insert. Zernio and form registration recheck locked integration identity and status. Staging synthetic mixed-batch and replay checks. Ingress only, downstream handlers reviewed separately.",
-      "reviewSha256": "91a12a19ad8fbf4dd7bdae887c26f567fbd4d1f9d5fb30e10b49e53c9e86c636"
+      "note": "Direct registration requires a matching verified account per target before any insert. Zernio and form registration recheck locked integration identity and status. Staging synthetic mixed-batch and replay checks. Ingress only, downstream handlers reviewed separately. D07 isolated review. Telegram ingress uses a bounded body, active bot/account binding and constant-time webhook secret validation before processing normalized private-chat events.",
+      "reviewSha256": "f6d1311591e4411a15ab9a5dc8c74a4236d681881c87050996ef50fadb6e682c"
     },
     {
       "path": "artifacts/api-server/src/routes/website-detail-content.ts",
@@ -2583,12 +2583,13 @@
     },
     {
       "path": "artifacts/api-server/src/lib/workMessageCampaigns.ts",
-      "reviewSha256": "5e9dc529dfddec0eb6daa2eab4761ab13e0d0b3484b4e8bc55e4014425c054b7",
+      "reviewSha256": "38e595b405c5896e428a5a4c723debc121df8f74f1db1a04ae910bf069352820",
       "ownership": "mixed_legacy",
       "enforcement": "runtime_scoped",
       "risk": "high",
       "owner": "Platform Engineering / Communications",
-      "externalPilot": "quarantine"
+      "externalPilot": "quarantine",
+      "note": "undefinedD07 isolated review. Bind tenant, board, card revision, phone, approved line, opt-in and claim; recheck before provider dispatch."
     },
     {
       "path": "artifacts/api-server/src/lib/workEmailCampaigns.ts",
@@ -2859,6 +2860,16 @@
       "owner": "Platform Engineering / Communications",
       "externalPilot": "quarantine",
       "note": "Isolated Work namespace, tenant RLS, opt-in and current branch checks. Unique per-event schedule claims. Delivery through existing template and recipient gates only."
+    },
+    {
+      "path": "artifacts/api-server/src/lib/inbox/directLine.ts",
+      "ownership": "external_integration",
+      "enforcement": "runtime_scoped",
+      "risk": "high",
+      "owner": "Communications",
+      "externalPilot": "quarantine",
+      "note": "D07 isolated review. Explicit active direct account, matching number and business account, exact template approval, subject authorization callback and a single bounded request. Ambiguous receipts stay unresolved.",
+      "reviewSha256": "a5f7f8d30de8b5fc07c6ca80d817b89d95d0988f2d63b370144c88fa468e9b72"
     }
   ]
 }

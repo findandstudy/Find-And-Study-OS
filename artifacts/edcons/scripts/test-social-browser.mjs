@@ -25,38 +25,47 @@ try {
       });
     const errors = [],
       calls = [],
-      writes = [];
+      writes = [], draftWrites=[];
     page.on("pageerror", (e) => errors.push(e.message));
     page.setDefaultTimeout(10000);
     const brief = {
       id: crypto.randomUUID(),
-      channel_copy: { linkedin: "LinkedIn caption" },
+      channel_copy: { instagram: "Instagram caption", linkedin: "LinkedIn caption" },
       title: "Study in Istanbul",
-      channels: ["facebook", "linkedin"],
+      channels: ["facebook", "instagram", "linkedin"],
       status: "APPROVED",
       locales: ["tr"],
       content_kind: "POST",
-      media_refs: [],
+      media_refs: [{kind:"image",ref:"synthetic-cover"}],
       caption: "Test copy",
       version: "1",
     };
-    const accounts = ["meta", "linkedin"].map((provider, i) => ({
+    const accounts = ["meta", "instagram", "linkedin"].map((provider, i) => ({
       id: crypto.randomUUID(),
       provider,
       display_name: "Account " + i,
       status: "VERIFIED", integration_ready:true, integration_key:"fixture_"+i, account_key:"test_"+i,
-      account_kind: "PAGE",
+      account_kind: i===1 ? "PROFILE" : "PAGE",
     }));
     const publications = Array.from({ length: 101 }, (_, i) => ({
       id: crypto.randomUUID(),
       title: "Publication " + (i + 1),
+      slot_conflict:i===4||i===100?true:undefined,
+      account_id: i===4||i===100 ? accounts[1].id : i===2||i===3 ? accounts[0].id : crypto.randomUUID(),
       program_name: "Test program " + (i + 1),
       delivery_blocked: i === 100,
-      account_name: "Account 0",
-      channel: "facebook",
+      account_name: i===1 ? "Account 1" : "Account 0",
+      channel: i===1 ? "instagram" : "facebook",
+      last_error_code: i===1 ? "FIXTURE_RETRY" : null,
       time_zone: "UTC",
       scheduled_for: "2031-04-01T15:00:00Z",
-      status: "DRAFT",
+      status: i===0 ? "PUBLISHED" : i===1 ? "FAILED" : "DRAFT",
+    }));
+    let targetMode="ok", targetReads=0, releaseTargets, targetStarted;
+    const waitingForTarget=new Promise(resolve=>{targetStarted=resolve});
+    const targetRows=accounts.map((a,i)=>({
+      accountId:a.id, name:a.display_name, channel:brief.channels[i],
+      caption:brief.channel_copy[brief.channels[i]]??brief.caption,
     }));
     let ads = 0, creativeReads = 0, creativeUnavailable = true;
     let fixtureReady = false, checks = 0;
@@ -99,6 +108,14 @@ try {
 
       if (p.startsWith("/api/social/")) {
         calls.push(p);
+        if(p.endsWith("/catalog")){
+          const item={destination:[11,"Demo country",null],university:[22,"Demo school","11"],program:[33,"Demo course","22"]}[url.searchParams.get("kind")];
+          return route.fulfill({json:{data:item && url.searchParams.get("parent")===item[2]?[{id:item[0],name:item[1]}]:[],more:false}});
+        }
+        if(p.endsWith("/briefs")&&route.request().method()==="POST"){
+          draftWrites.push(route.request().postDataJSON());
+          return route.fulfill({json:{id:crypto.randomUUID()}});
+        }
         const offset = Number(url.searchParams.get("offset") ?? 0);
         json = { data: [] };
         if (p.endsWith("/creative-requests")) {
@@ -145,6 +162,7 @@ try {
                 title: "Video draft",
                 status: "DRAFT",
                 content_kind: "VIDEO",
+                media_refs: [],
                 channels: ["youtube"],
                 created_by_legacy_user_id: 97123,
               },
@@ -153,15 +171,14 @@ try {
           };
         if (p.endsWith("/accounts")) json = { data: [...accounts,{...accounts[0],id:crypto.randomUUID(),account_key:"empty:test",integration_ready:false,integration_key:null,status:"DISCONNECTED"}] };
         if(p.endsWith("/account-integrations")) json={data:[{key:"instagram",name:"Instagram",category:"social"}]};
-        if (p.endsWith("/targets"))
-          json = {
-            data: accounts.map((a, i) => ({
-              accountId: a.id,
-              name: a.display_name,
-              channel: i ? "linkedin" : "facebook",
-              caption: i ? "LinkedIn caption" : "Test copy",
-            })),
-          };
+        if (p.endsWith("/targets")) {
+          targetReads++;
+          if (targetMode==="slow") await new Promise(resolve=>{releaseTargets=resolve;targetStarted()});
+          if (targetMode==="error") return route.fulfill({status:503,json:{error:"FIXTURE_UNAVAILABLE"}});
+          json = {data:targetMode==="empty" ? [] : targetMode==="lost" ? targetRows.slice(1)
+            : targetMode==="changed" ? targetRows.map((t,i)=>i===1 ? {...t,caption:"New Instagram text"} : t)
+            : targetMode==="locale" ? [...targetRows,...["tr","en"].map(locale=>({...targetRows[0],locale,caption:locale==="tr"?"Merhaba":"Hello"}))] : targetRows};
+        }
         if (p.endsWith("/publications"))
           json = {
             data: publications.slice(offset, offset + 50),
@@ -214,6 +231,60 @@ try {
           await page.close();
           continue;
         }
+        await page.getByRole("button",{name:"New brief",exact:true}).click();
+        const editor=page.getByRole("dialog");
+        for(const [label,id] of [["Destination","11"],["University","22"],["Program","33"]]){
+          await editor.getByRole("combobox",{name:label,exact:true}).selectOption(id);
+        }
+        await editor.getByText(/Media needed for publication/).waitFor();
+        await editor.getByRole("button",{name:"Facebook",exact:true}).click();
+        await editor.locator("summary").filter({hasText:"Other channels"}).click();
+        await editor.getByText(/Threads · Pinterest/).waitFor();
+        assert.equal(await editor.getByRole("button",{name:"Threads"}).count(),0);
+        await editor.locator("summary").filter({hasText:"Channel versions"}).click();
+        await editor.getByRole("button",{name:"en · Curriculum"}).first().click();
+        await editor.getByRole("button",{name:"tr · Application dates"}).first().click();
+        for(const [lang,text] of [["tr","Merhaba"],["en","Hello"]]){
+          await editor.locator("summary").filter({hasText:"Facebook · "+lang}).click();
+          await editor.getByLabel("facebook:"+lang,{exact:true}).fill(text);
+        }
+        await editor.locator("summary").filter({hasText:"Preview"}).click();
+        const draft=editor.getByRole("article",{name:"Preview"});
+        await draft.getByText(/Explore the curriculum/).waitFor();
+        await editor.getByRole("button",{name:"Facebook",exact:true}).last().click();
+        await draft.getByText(/Başvuru tarihleri/).waitFor();
+        assert.equal(await draft.getByText(/Explore the curriculum/).count(),0);
+        for(const width of [375,820,1440]){
+          await page.setViewportSize({width,height:900});
+          assert.ok(await editor.evaluate(el=>el.scrollWidth<=el.clientWidth+2),"brief overflow "+width);
+        }
+        await editor.getByRole("button",{name:"Cancel",exact:true}).click();
+        await editor.waitFor({state:"hidden"});
+        assert.equal(writes.length,0);
+        assert.equal(await page.getByText("Another plan uses this account and time").count(),3);
+        assert.equal(draftWrites.length,0);
+        await page.getByRole("button",{name:"New brief",exact:true}).click();
+        for(const label of ["Title","Objective","Audience"]){
+          await editor.getByText(label,{exact:true}).first().locator("..").locator("input,textarea").first().fill("Demo "+label);
+        }
+        await editor.getByRole("button",{name:"Create draft",exact:true}).click();
+        await editor.waitFor({state:"hidden"});
+        assert.equal(draftWrites.length,1);
+        const saved=draftWrites[0];
+        assert.deepEqual([saved.destinationId,saved.universityId,saved.programId],[11,22,33]);
+        assert.deepEqual(saved.locales,["tr","en"]);
+        assert.equal(saved.channelCopy["facebook:tr"],"Merhaba");
+        assert.equal(saved.channelCopy["facebook:en"],"Hello");
+        assert.match(saved.channelCopy.facebook,/Başvuru tarihleri/);
+        assert.match(saved.channelCopy.instagram,/Demo course.*Demo school.*Demo country/);
+        assert.equal(saved.utm.medium,"social");
+        console.log("CATALOG_OK local languages preview conflict widths mock save scoped ids");
+        const entry = n => page.getByRole("tabpanel").getByRole("article").filter({has:page.getByText("Publication "+n,{exact:true})});
+        await entry(1).getByText("Published",{exact:true}).waitFor();
+        await entry(2).getByText("Failed",{exact:true}).waitFor();
+        await entry(2).getByText("Account 1",{exact:true}).waitFor();
+        await entry(2).getByText("FIXTURE_RETRY",{exact:true}).waitFor();
+        assert.equal(await entry(1).getByText("FIXTURE_RETRY").count(),0);
         const dates = page.getByRole("tabpanel").locator('input[type="date"]');
         await page.getByRole("button",{name:"Week",exact:true}).click();
         assert.equal(Date.parse(await dates.last().inputValue())-Date.parse(await dates.first().inputValue()),6*86400000);
@@ -228,11 +299,15 @@ try {
         await page.getByRole("button", { name: "Plan publication" }).click();
         const dialog = page.getByRole("dialog");
         await dialog.locator("select").first().selectOption(brief.id);
-        for (const check of await dialog.getByRole("checkbox").all())
-          await check.check();
-        await dialog.getByText("Account 0", { exact: false }).waitFor();
-        await dialog.getByRole("checkbox").first().check();
-        await dialog.getByRole("checkbox").last().check();
+        const account = n => dialog.getByRole("checkbox",{name:new RegExp("Account "+n)});
+        await account(0).check();
+        await account(1).check();
+        await dialog.getByText("Test copy",{exact:true}).waitFor();
+        await dialog.getByText("Instagram caption",{exact:true}).waitFor();
+        for(const width of [320,390,820,1440]){
+          await page.setViewportSize({width,height:800});
+          assert.ok(await dialog.evaluate(e=>e.scrollWidth<=e.clientWidth+2),"planning overflow "+width);
+        }
         const when = dialog.locator("input[type=datetime-local]");
         const save = dialog.getByRole("button", { name: "Create draft" });
         for (const time of ["2030-03-10T02:30", "2030-11-03T01:30"]) {
@@ -240,11 +315,84 @@ try {
           assert.ok(await save.isDisabled());
         }
         await when.fill("2030-11-03T09:30");
+        targetMode="slow";
+        await save.click();
+        await dialog.getByText("Checking accounts…").waitFor({timeout:5000});
+        assert.ok(await save.isDisabled());
+        assert.equal(writes.length,0);
+        await waitingForTarget;
+        assert.ok(releaseTargets);
+        targetMode="error";
+        releaseTargets();
+        await dialog.getByText(/Could not check accounts/).waitFor({timeout:5000});
+        assert.ok(await save.isDisabled());
+        assert.equal(await dialog.getByRole("checkbox").count(),0);
+        targetMode="lost";
+        await dialog.getByRole("button",{name:"Retry"}).click();
+        await dialog.getByText(/Account or caption changed/).waitFor({timeout:5000});
+        assert.equal(await account(0).count(),0);
+        assert.ok(await account(1).isChecked());
+        assert.equal(writes.length,0);
+        targetMode="changed";
+        await save.click();
+        await dialog.getByText(/Accounts · 0\/20/).waitFor({timeout:5000});
+        assert.ok(await save.isDisabled());
+        assert.equal(writes.length,0);
+        await account(1).check();
+        await dialog.getByText("New Instagram text").waitFor();
+        targetMode="empty";
+        await save.click();
+        await dialog.getByText("No eligible accounts").waitFor({timeout:5000});
+        assert.ok(await save.isDisabled());
+        assert.equal(writes.length,0);
+        const reads = targetReads;
+        await dialog.getByRole("button",{name:"Cancel",exact:true}).click();
+        targetMode="ok";
+        await page.getByRole("button",{name:"Plan publication"}).click();
+        await dialog.locator("select").first().selectOption(brief.id);
+        await account(0).waitFor({timeout:5000});
+        assert.ok(targetReads>reads);
+        assert.ok(!await account(0).isChecked() && !await account(1).isChecked());
+        await account(0).check();
+        await account(1).check();
+        await when.fill("2030-11-03T09:30");
         await save.click();
         await dialog.waitFor({ state: "hidden" });
         assert.equal(writes.length, 1);
-        assert.equal(writes[0].targets.length, 2);
+        assert.deepEqual(writes[0].targets,targetRows.slice(0,2).map(({accountId,channel})=>({accountId,channel})));
+        assert.equal(writes[0].timeZone,"America/New_York");
+        console.log("PLAN_OK refresh delay retry removal caption empty reopen multi-account DST mobile");
         assert.equal(writes[0].scheduledFor, "2030-11-03T14:30:00.000Z");
+        // Retain the original Facebook + LinkedIn draft scenario alongside Facebook + Instagram.
+        await page.getByRole("button",{name:"Plan publication"}).click();
+        await dialog.locator("select").first().selectOption(brief.id);
+        await account(2).waitFor();
+        assert.equal(await dialog.getByRole("checkbox").count(), 3);
+        for (const check of await dialog.getByRole("checkbox").all()) await check.check();
+        await dialog.getByText("LinkedIn caption",{exact:true}).waitFor();
+        await account(1).uncheck();
+        await when.fill("2030-11-03T09:30");
+        await save.click();
+        await dialog.waitFor({state:"hidden"});
+        assert.equal(writes.length,2);
+        assert.deepEqual(writes[1].targets,[targetRows[0],targetRows[2]].map(({accountId,channel})=>({accountId,channel})));
+        assert.equal(writes[1].scheduledFor,"2030-11-03T14:30:00.000Z");
+        console.log("LEGACY_PAIR_OK Facebook LinkedIn");
+        targetMode="locale";
+        await page.getByRole("button",{name:"Plan publication"}).click();
+        await dialog.locator("select").first().selectOption(brief.id);
+        const languageChoice=lang=>dialog.getByRole("checkbox",{name:new RegExp("facebook "+lang,"i")});
+        await languageChoice("en").check();
+        await dialog.getByText("Hello",{exact:true}).waitFor();
+        await languageChoice("tr").check();
+        assert.equal(await languageChoice("en").isChecked(),false);
+        await dialog.getByText("Merhaba",{exact:true}).waitFor();
+        await when.fill("2030-11-03T10:30");
+        await save.click();
+        await dialog.waitFor({state:"hidden"});
+        assert.deepEqual(writes[2].targets,[{accountId:targetRows[0].accountId,channel:"facebook",locale:"tr"}]);
+        targetMode="ok";
+        console.log("LANGUAGE_OK");
         await page.getByRole("tab", { name: "Content", exact: true }).click();
         const content = page.getByRole("tabpanel");
         await content
@@ -253,6 +401,12 @@ try {
           .click();
         const preview = content.getByRole("article", { name: "Preview" });
         await preview.getByText("Test copy").waitFor();
+        await content.getByRole("button",{name:"Instagram",exact:true}).click();
+        await preview.getByText("Instagram caption").waitFor();
+        assert.equal(await preview.getByText("Test copy").count(),0);
+        await content.getByRole("button",{name:"Facebook",exact:true}).click();
+        await preview.getByText("Test copy").waitFor();
+        assert.equal(await preview.getByText("Instagram caption").count(),0);
         await content
           .getByRole("button", { name: "LinkedIn", exact: true })
           .click();

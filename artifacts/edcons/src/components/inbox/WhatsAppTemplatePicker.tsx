@@ -42,6 +42,7 @@ interface WhatsAppTemplatePickerProps {
   conversationId?: number | null;
   entityType?: "lead" | "student" | "application";
   entityId?: number | null;
+  sender?: {id:number;provider?:string|null};
   /** Optional approved template to preselect (used by the composer slash menu). */
   initialTemplateId?: number | null;
   /**
@@ -60,6 +61,7 @@ export function WhatsAppTemplatePicker({
   conversationId,
   entityType,
   entityId,
+  sender,
   initialTemplateId,
   onSend,
   onInsertDraft,
@@ -88,6 +90,7 @@ export function WhatsAppTemplatePicker({
         endpoint = `/api/inbox/whatsapp-templates/available?conversationId=${conversationId}`;
       } else if (entityType && entityId) {
         endpoint = `/api/inbox/whatsapp-templates/available?entityType=${encodeURIComponent(entityType)}&entityId=${entityId}`;
+        if(sender)endpoint+="&channelAccountId="+sender.id+"&provider="+(sender.provider==="direct"?"direct":"zernio");
       }
       const r = await customFetch(endpoint);
       const loaded = (r as any)?.data || [];
@@ -130,7 +133,7 @@ export function WhatsAppTemplatePicker({
       setTargetAccount(null);
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, initialTemplateId, conversationId, entityType, entityId]);
+  }, [open, initialTemplateId, conversationId, entityType, entityId, sender?.id, sender?.provider]);
 
   function handleOpenChange(isOpen: boolean) {
     // Only reached via Dialog's own close gestures (Escape / overlay click).

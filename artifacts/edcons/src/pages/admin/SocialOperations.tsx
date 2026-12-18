@@ -4,7 +4,8 @@ import {SocialCatalogPlan,type SocialSelection} from "./SocialCatalogPlan";
 import { SocialPreview, type PreviewData } from "./SocialPreview";
 import { AdminPageActions, AdminPageDescription, AdminPageHeader, AdminPageTitle } from "@/components/layout/AdminPage";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
-import { useMemo, useState } from "react";
+import { reconcileSelection, type PlanTarget, type Selection } from "./socialPlanning";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { customFetch } from "@workspace/api-client-react";
 import { useAuth } from "@/hooks/use-auth";
@@ -294,15 +295,7 @@ type Integration = {
   category: string;
 };
 
-const CHANNELS = [
-  "instagram",
-  "facebook",
-  "linkedin",
-  "youtube",
-  "tiktok",
-  "x",
-  "blog",
-] as const;
+import { channels as CHANNELS, names, formats, researchOnly, captionIdeas, formatIssue } from "./socialChannelPlan";
 const CONTENT_KINDS = [
   "POST",
   "STORY",
@@ -404,8 +397,17 @@ export default function SocialOperations() {
   const [briefPage,setBriefPage]=useState(0),[publicationPage,setPublicationPage]=useState(0),[creativePage,setCreativePage]=useState(0);
   const [filter,setFilter]=useState<SocialSelection>({});
   const [variants,setVariants]=useState<Record<string,string>>({});
+  const languages = [...new Set(briefForm.locales.split(",").map(l=>l.trim()).filter(l=>/^[a-z]{2}(?:-[A-Z]{2})?$/.test(l)))];
+  const activeVariants=Object.fromEntries(Object.entries(variants).filter(([key,text])=>{
+    const [ch,lang]=key.split(":");
+    return text.trim() && briefForm.channels.includes(ch) &&
+      (!lang || (briefForm.contentKind!=="AD_CREATIVE" && languages.includes(lang)));
+  }).map(([k,v])=>[k,v.trim()]));
   const [replacement,replace]=useState<SocialPublication|null>(null);
-  const [targets,choose]=useState<Record<string,string>>({});
+  const [targets,choose]=useState<Selection>({});
+  const [planScope,setPlanScope]=useState("");
+  const [selectionChanged,notifyChange]=useState(false);
+  const activePlan=useRef(false);
   const [zone,setZone]=useState(currentZone);
   const [publicationForm, setPublicationForm] = useState({
     briefId: "",
@@ -440,11 +442,36 @@ export default function SocialOperations() {
   if(filter.destination)filters.set("destinationId",String(filter.destination.id));
   if(filter.university)filters.set("universityId",String(filter.university.id));
   if(filter.program)filters.set("programId",String(filter.program.id));
-  const eligible=useQuery<{data:{accountId:string;name:string;caption:string|null;channel:string}[]}>({
+  const planActive = enabled && publicationOpen && scope === planScope &&
+    context.data?.mode === "manage" && hasPermission("social.manage");
+  useLayoutEffect(() => {
+    activePlan.current = planActive;
+    if (publicationOpen && !planActive) {
+      setPublicationOpen(false);
+      choose({});
+      replace(null);
+    }
+    return () => { activePlan.current = false; };
+  }, [planActive, publicationOpen, scope]);
+  const eligible=useQuery<{data:PlanTarget[]}>({
     queryKey:["social-operations","targets",scope,publicationForm.briefId],
-    queryFn:()=>customFetch("/api/social/briefs/"+publicationForm.briefId+"/targets"),
-    enabled:enabled && publicationOpen&&!!publicationForm.briefId,retry:false
+    queryFn:({signal})=>customFetch("/api/social/briefs/"+publicationForm.briefId+"/targets",{signal}),
+    enabled:planActive && !!publicationForm.briefId, retry:false,
+    staleTime:0, gcTime:0, refetchOnWindowFocus:"always",
   });
+  const targetsReady = planActive && !!publicationForm.briefId && eligible.isSuccess &&
+    eligible.fetchStatus === "idle" && Array.isArray(eligible.data.data);
+  const available = targetsReady ? eligible.data!.data.filter(
+    row => !replacement || replacement.account_id === row.accountId
+  ) : [];
+  useEffect(() => {
+    if (!targetsReady || !eligible.data) return;
+    const next = reconcileSelection(targets, eligible.data.data, replacement?.account_id);
+    if (Object.keys(next).length < Object.keys(targets).length) notifyChange(true);
+    if (next !== targets) choose(next);
+  }, [targetsReady, eligible.data, replacement, targets]);
+  const selectionValid = targetsReady && Object.keys(targets).length > 0 &&
+    Object.keys(targets).length <= 20 && reconcileSelection(targets, available) === targets;
   const scheduled=resolveSchedule(publicationForm.scheduledFor,zone);
   const overview = useQuery<SocialOverview>({
     queryKey: ["social-operations", "overview",scope,filters.toString()],
@@ -504,6 +531,7 @@ export default function SocialOperations() {
       queryClient.invalidateQueries({
         queryKey: ["social-operations", "overview"],
       }),
+      queryClient.invalidateQueries({queryKey:["social-operations","targets",scope]}),
       queryClient.invalidateQueries({
         queryKey: ["social-operations", "accounts"],
       }),
@@ -528,7 +556,7 @@ export default function SocialOperations() {
         method: "POST",
         body: JSON.stringify({
           requestKey: requestKey("social-brief-create"),
-          channelCopy:Object.fromEntries(Object.entries(variants).filter(([ch,text])=>briefForm.channels.includes(ch)&&text.trim())),
+          channelCopy:activeVariants,
           destinationId:catalog.destination?.id,universityId:catalog.university?.id,programId:catalog.program?.id,
           heygen:["VIDEO","REEL"].includes(briefForm.contentKind)&&(avatar.avatarId||avatar.voiceId||avatar.script)?avatar:undefined,
           title: briefForm.title,
@@ -703,17 +731,26 @@ export default function SocialOperations() {
   });
 
   const createPublication = useMutation({
-    mutationFn: () =>
-      customFetch("/api/social/publications", {
+    retry: false,
+    mutationFn: async () => {
+      const changed = translateUi(uiLanguage, "Review the available accounts again.", "Uygun hesapları tekrar kontrol edin.");
+      if (!scheduled || !selectionValid || !activePlan.current) throw new Error(changed);
+      // Never silently submit a smaller set if eligibility changed mid-plan.
+      const fresh = await eligible.refetch({throwOnError:true});
+      if (!activePlan.current || !fresh.isSuccess || fresh.fetchStatus !== "idle" ||
+          !Array.isArray(fresh.data.data) || reconcileSelection(targets,fresh.data.data,replacement?.account_id) !== targets)
+        throw new Error(changed);
+      return customFetch("/api/social/publications", {
         method: "POST",
         body: JSON.stringify({
           briefId: publicationForm.briefId,
-          targets:Object.entries(targets).map(([accountId,channel])=>({accountId,channel})),
+          targets:Object.entries(targets).map(([accountId,{channel,locale}])=>({accountId,channel,locale})),
           timeZone:zone, scheduledFor:scheduled,replaceId:replacement?.id,
           maxAttempts: publicationForm.maxAttempts,
           requestKey: requestKey("social-publication-create"),
         }),
-      }),
+      });
+    },
     onSuccess: async () => {
       setPublicationOpen(false);choose({});replace(null);setPublicationPage(0);
       setPublicationForm({
@@ -947,7 +984,8 @@ export default function SocialOperations() {
 
   const briefs = overview.data?.briefs ?? [];
   function startPlan(row?:SocialPublication){
-    replace(row??null);setZone(row?.time_zone??currentZone);choose(row?.channel?{[row.account_id]:row.channel}:{});
+    setPlanScope(scope);notifyChange(false);
+    replace(row??null);setZone(row?.time_zone??currentZone);choose(row?.channel?{[row.account_id]:{channel:row.channel,locale:row.copy_locale??undefined}}:{});
     setPublicationForm({briefId:row?.brief_id??"",scheduledFor:"",maxAttempts:row?.max_attempts??5});
     setPublicationOpen(true);
   }
@@ -963,6 +1001,10 @@ export default function SocialOperations() {
   const canManage =
     context.data?.mode === "manage" && hasPermission("social.manage");
   const canApprove = hasPermission("social.approve");
+  const captionContext = [catalog.program?.name, catalog.university?.name,catalog.destination?.name].filter(Boolean).join(" · ") || briefForm.title;
+  const draftIssues=briefForm.channels.map(channel=>({
+    channel, issue:formatIssue(channel,briefForm.contentKind,briefMediaAssets.map(a=>a.media_kind))
+  })).filter(r=>r.issue);
   const briefMediaValid = useMemo(() => {
     const videos = briefMediaAssets.filter(
       (asset) => asset.media_kind === "video",
@@ -1724,7 +1766,7 @@ export default function SocialOperations() {
                             {publication.attempt_count}/
                             {publication.max_attempts}
                           </p>
-                          <p className="text-xs">{publication.channel} · {new Date(publication.scheduled_for).toLocaleString(uiLanguage,{timeZone:publication.time_zone})} {publication.time_zone}</p>
+                          <p className="text-xs">{publication.channel} {publication.copy_locale} · {new Date(publication.scheduled_for).toLocaleString(uiLanguage,{timeZone:publication.time_zone})} {publication.time_zone}</p>
                         {publication.tracking_key&&<code className="break-all text-xs">utm_content={publication.tracking_key}</code>}
                         {canManage&&publication.created_by_legacy_user_id===user?.id&&publication.attempt_count===0&&["DRAFT","PENDING_APPROVAL","APPROVED","QUEUED"].includes(publication.status)&&<Button variant="link" size="sm" onClick={()=>startPlan(publication)}>{translateUi(uiLanguage, "Reschedule", "Yeniden planla")}</Button>}
                         {publication.delivery_blocked && <p className="text-amber-700">{translateUi(uiLanguage, "On hold until prior non-delivery is confirmed.", "Önceki yayının teslim edilmediği doğrulanana kadar beklemede.")}</p>}
@@ -2457,14 +2499,14 @@ export default function SocialOperations() {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={publicationOpen} onOpenChange={setPublicationOpen}>
+      <Dialog open={planActive} onOpenChange={open=>{if (!createPublication.isPending) setPublicationOpen(open)}}>
         <DialogContent className="max-h-[90dvh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>
               {tr ? translateUi(uiLanguage, "Yeni yayın taslağı") : translateUi(uiLanguage, "New publication draft")}
             </DialogTitle>
           </DialogHeader>
-          <div className="space-y-4 py-2">
+          <fieldset disabled={createPublication.isPending} className="min-w-0 space-y-4 py-2">
             <div>
               <Label>{tr ? translateUi(uiLanguage, "Onaylı içerik") : translateUi(uiLanguage, "Approved content")}</Label>
 
@@ -2474,15 +2516,20 @@ export default function SocialOperations() {
                   <option value="">—</option>{briefs.filter(b=>b.status==="APPROVED"&&b.content_kind!=="AD_CREATIVE").map(b=><option key={b.id} value={b.id}>{b.title}</option>)}
                 </select></>}
               </div>
-              {publicationForm.briefId&&<fieldset className="space-y-2"><legend className="text-sm font-semibold">{translateUi(uiLanguage, "Accounts", "Hesaplar")} · {Object.keys(targets).length}/20</legend>
-                {eligible.isError?<Button variant="link" onClick={()=>void eligible.refetch()}>{translateUi(uiLanguage, "Retry", "Tekrar dene")}</Button>:eligible.isPending?"…":!eligible.data.data.length?<p>{translateUi(uiLanguage, "No eligible accounts", "Uygun hesap yok")}</p>:null}
-                {eligible.data?.data.filter(a=>!replacement||replacement.account_id===a.accountId).map(a=>
-                <label className="block rounded-lg border p-3 text-sm" key={a.accountId+a.channel}>
-                  <input type="checkbox" className="me-2" checked={targets[a.accountId]===a.channel}
+              {publicationForm.briefId&&<fieldset className="min-w-0 space-y-2">
+                <legend className="text-sm font-semibold">{translateUi(uiLanguage, "Accounts", "Hesaplar")} · {Object.keys(targets).length}/20</legend>
+                {selectionChanged && <p role="status" className="text-sm text-amber-700">{translateUi(uiLanguage,"Account or caption changed. Review the remaining selection.","Hesap veya metin değişti. Kalan seçimleri kontrol edin.")}</p>}
+                {eligible.isError ? <div role="alert">{translateUi(uiLanguage,"Could not check accounts.","Hesaplar kontrol edilemedi.")}
+                  <Button type="button" variant="link" onClick={()=>void eligible.refetch()}>{translateUi(uiLanguage, "Retry", "Tekrar dene")}</Button></div>
+                  : !targetsReady ? <p role="status">{translateUi(uiLanguage,"Checking accounts…","Hesaplar kontrol ediliyor…")}</p>
+                  : !available.length ? <p>{translateUi(uiLanguage,"No eligible accounts","Uygun hesap yok")}</p> : null}
+                {available.map(a=>
+                <label className="block rounded-lg border p-3 text-sm [overflow-wrap:anywhere]" key={a.accountId+":"+a.channel+":"+(a.locale??"")}>
+                  <input type="checkbox" className="me-2" checked={targets[a.accountId]?.channel===a.channel && targets[a.accountId]?.locale===a.locale}
                    disabled={!targets[a.accountId]&&Object.keys(targets).length>=20}
-                   onChange={e=>{const t={...targets};if(e.target.checked)t[a.accountId]=a.channel;else delete t[a.accountId];choose(t)}}/>
-                  {a.name} · {a.channel}
-                  {targets[a.accountId]===a.channel&&<p className="mt-2 whitespace-pre-wrap break-words text-muted-foreground">{a.caption}</p>}
+                   onChange={e=>{const t={...targets};if(e.target.checked)t[a.accountId]=a;else delete t[a.accountId];choose(t)}}/>
+                  {a.name} · {a.channel} {a.locale ?? (available.some(t=>t.accountId===a.accountId && t.channel===a.channel && t.locale) ? translateUi(uiLanguage,"Default","Varsayılan") : "")}
+                  {targets[a.accountId]?.channel===a.channel&&targets[a.accountId]?.locale===a.locale&&<span className="mt-2 block whitespace-pre-wrap text-muted-foreground">{a.caption}</span>}
                 </label>)}
               </fieldset>}
               <Zone tr={tr} zone={zone} change={setZone}/>
@@ -2522,16 +2569,16 @@ export default function SocialOperations() {
                 }
               />
             </div>
-          </div>
+          </fieldset>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setPublicationOpen(false)}>
+            <Button variant="outline" disabled={createPublication.isPending} onClick={() => setPublicationOpen(false)}>
               {tr ? translateUi(uiLanguage, "İptal") : translateUi(uiLanguage, "Cancel")}
             </Button>
             <Button
               disabled={
                 createPublication.isPending ||
                 !publicationForm.briefId ||
-                !scheduled || !Object.keys(targets).length || !eligible.data?.data || Object.entries(targets).some(([id,ch])=>!eligible.data.data.some(a=>a.accountId===id&&a.channel===ch))
+                !scheduled || !selectionValid
               }
               onClick={() => createPublication.mutate()}
             >
@@ -2628,6 +2675,8 @@ export default function SocialOperations() {
                   <button
                     type="button"
                     key={channel}
+                    aria-pressed={briefForm.channels.includes(channel)}
+                    title={formats[channel].join(" · ")}
                     onClick={() =>
                       setBriefForm((current) => ({
                         ...current,
@@ -2640,12 +2689,26 @@ export default function SocialOperations() {
                     }
                     className={`rounded-full border px-3 py-1.5 text-xs ${briefForm.channels.includes(channel) ? "border-primary bg-primary/10 text-primary" : "text-muted-foreground"}`}
                   >
-                    {channel}
+                    {names[channel]}
                   </button>
                 ))}
               </div>
             </div>
             <div className="sm:col-span-2">
+              {draftIssues.length>0 && <div role="status" className="mb-3 space-y-1 rounded-lg border border-amber-300 p-3 text-sm">
+                {draftIssues.map(({channel,issue})=><p key={channel}><strong>{names[channel as keyof typeof names]}</strong> · {
+                  issue==="format" ? translateUi(uiLanguage,"Choose a compatible format","Uyumlu biçim seçin")+" ("+formats[channel as keyof typeof formats]?.join(", ")+")":
+                  issue==="ad" ? translateUi(uiLanguage,"For ad review only","Yalnız reklam incelemesi için"):
+                  issue==="video" ? translateUi(uiLanguage,"Add one video before review","İncelemeden önce bir video ekleyin"):
+                  issue==="mix" ? translateUi(uiLanguage,"Check the number and types of files","Dosya sayısını ve türlerini kontrol edin"):
+                  translateUi(uiLanguage,"Media needed for publication","Yayın için medya gerekli")
+                }</p>)}
+              </div>}
+              <details className="mb-3 text-xs text-muted-foreground">
+                <summary className="cursor-pointer">{translateUi(uiLanguage,"Other channels · planning only","Diğer kanallar · yalnızca planlama")}</summary>
+                <p className="mt-2">{researchOnly.join(" · ")}</p>
+                <p>{translateUi(uiLanguage,"Publishing support has not been verified.","Yayın desteği henüz doğrulanmadı.")}</p>
+              </details>
               <Label>{tr ? translateUi(uiLanguage, "Medya dosyaları") : translateUi(uiLanguage, "Media files")}</Label>
               <div className="mt-2 rounded-xl border border-dashed p-4">
                 <label className="flex cursor-pointer items-center justify-center gap-2 rounded-lg bg-muted/60 px-4 py-3 text-sm font-medium hover:bg-muted">
@@ -2715,9 +2778,38 @@ export default function SocialOperations() {
             </div>
             <details className="sm:col-span-2">
                 <summary className="cursor-pointer text-sm font-semibold">{translateUi(uiLanguage, "Channel versions", "Kanala özel metinler")}</summary>
-                {briefForm.channels.map(ch=><label key={ch} className="mt-2 block text-sm">{ch}
-                  <Textarea value={variants[ch]??""} maxLength={1500} placeholder={briefForm.caption}
-                  onChange={e=>setVariants({...variants,[ch]:e.target.value})}/></label>)}
+                <p className="my-2 text-xs text-muted-foreground">{translateUi(uiLanguage,"Choose one version per account for each plan. Templates are editable and do not use AI.","Her plan için hesap başına bir sürüm seçin. Şablonlar düzenlenebilir ve yapay zekâ kullanmaz.")}</p>
+                {briefForm.channels.map(ch=><div key={ch} className="mt-3 text-sm">
+                  <label>{names[ch as keyof typeof names]}
+                    <Textarea dir="auto" value={variants[ch]??""} maxLength={1500} placeholder={briefForm.caption}
+                      onChange={e=>setVariants({...variants,[ch]:e.target.value})}/>
+                  </label>
+                  {!variants[ch] && <div className="flex flex-wrap gap-2 mt-1">
+                    {[...new Set(briefForm.locales.split(",").map(l=>l.trim()).filter(Boolean))].map(lang=>
+                      captionIdeas(lang,captionContext).map((text,index)=>
+                        <button key={lang+index} type="button" title={text} disabled={text.length>1500}
+                         className="rounded border px-2 py-1 text-xs hover:bg-muted"
+                         onClick={()=>setVariants({...variants,[ch]:text})}>{lang} · {index===0?translateUi(uiLanguage,"Curriculum","Dersler"):translateUi(uiLanguage,"Application dates","Başvuru tarihleri")}</button>))}
+                  </div>}
+                  {briefForm.contentKind!=="AD_CREATIVE" && languages.map(lang=>{
+                    const key=ch+":"+lang;
+                    return <details key={key} className="mt-2 rounded border p-2">
+                      <summary className="cursor-pointer">{names[ch as keyof typeof names]} · {lang} {variants[key]?.trim()?"✓":""}</summary>
+                      <Textarea dir="auto" aria-label={key} maxLength={1500} value={variants[key]??""}
+                        onChange={e=>setVariants({...variants,[key]:e.target.value})}/>
+                      {!variants[key] && captionIdeas(lang,captionContext).map((text,i)=>
+                        <button key={i} type="button" title={text} disabled={text.length>1500}
+                          className="me-2 rounded border px-2 py-1 text-xs"
+                          onClick={()=>setVariants({...variants,[key]:text})}>
+                          {i===0?translateUi(uiLanguage,"Curriculum","Dersler"):translateUi(uiLanguage,"Application dates","Başvuru tarihleri")}
+                        </button>)}
+                    </details>
+                  })}
+                </div>)}
+                {briefForm.channels.length>0 && <SocialPreview tr={tr} label={briefForm.title || briefForm.channels.join(" · ")}
+                  item={{caption:briefForm.caption,channels:briefForm.channels,content_kind:briefForm.contentKind,
+                    channel_copy:activeVariants,
+                    preview_assets:briefMediaAssets.map(m=>({id:m.id,kind:m.media_kind,name:m.original_file_name}))}}/>}
               </details>
             <div>
               <Label>{translateUi(uiLanguage, "Campaign key")}</Label>

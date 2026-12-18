@@ -46,6 +46,7 @@ export function normalizeInboxDownloadFilename(name: string): string {
  */
 export function shouldProxyInboxAttachment(rawUrl: string): boolean {
   const value = String(rawUrl ?? "").trim();
+  if (value==="telegram:attachment") return true;
   if (!value) return false;
 
   try {

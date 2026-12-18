@@ -1,5 +1,5 @@
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
@@ -159,6 +159,25 @@ export function QuickContactDialog({
   const [subject, setSubject] = useState("");
   const [sending, setSending] = useState(false);
 
+  const [target,setTarget]=useState<number|null>(null);
+  const [draft,setDraft]=useState("");
+  const [uncertain,setUncertain]=useState(false);
+  const directLock=useRef(false);
+  const [direct,setDirect]=useState<{key:string;threads:{id:number;accountId:number;channel:string;label:string}[]} | null>(null);
+  const directKey=open && !isAgentSide && (entityType==="lead" || entityType==="student")
+    ? "entityType="+entityType+"&entityId="+entityId : "";
+  useEffect(()=>{
+    setDirect(null);setDraft("");setTarget(null);setUncertain(false);
+    if(!directKey)return;
+    const abort=new AbortController();
+    fetch(BASE+"/api/inbox/direct-threads?"+directKey,{credentials:"include",signal:abort.signal})
+      .then(r=>r.ok?r.json():null)
+      .then(data=>{
+        if(!abort.signal.aborted && Array.isArray(data?.threads))setDirect({key:directKey,threads:data.threads});
+      }).catch(()=>{});
+    return ()=>abort.abort();
+  },[directKey]);
+
   // 24h window state for WhatsApp channel
   const [windowStatus, setWindowStatus] = useState<{
     hasConversation: boolean;
@@ -207,6 +226,26 @@ export function QuickContactDialog({
       default:
         return code || t("quickContact.failedToSend");
     }
+  }
+
+  const selected=directKey && direct?.key===directKey ? direct.threads.find(t=>t.id===target) : undefined;
+  async function sendSelected(){
+    if(!selected || !draft.trim() || directLock.current || uncertain)return;
+    directLock.current=true;setSending(true);
+    try{
+      const response=await fetch(BASE+"/api/inbox/conversations/"+selected.id+"/messages",{
+        credentials:"include",method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({content:draft.trim(),quickDirect:{entityType,entityId,channel:selected.channel,accountId:selected.accountId}})});
+      const result=await response.json();
+      if(!response.ok || !result.ok || result.simulated || !result.message?.externalMessageId){
+        if(result.error==="outside_24h_window"){
+          toast({title:t("quickContact.wa24hWindowOutside"),variant:"destructive"});return;
+        }
+        throw Error();
+      }
+      setDraft("");toast({title:t("quickContact.messageSent")});onClose();
+    }catch{setUncertain(true)}
+    finally{setSending(false);directLock.current=false}
   }
 
   async function handleSend() {
@@ -284,6 +323,20 @@ export function QuickContactDialog({
     }
   }
 
+  if(selected)return <Dialog open={open} onOpenChange={o=>{if(!o&&!sending)onClose()}}>
+    <DialogContent className="sm:max-w-lg">
+      <DialogHeader><DialogTitle>{name} · {selected.channel} · {selected.label} #{selected.id}</DialogTitle></DialogHeader>
+      <Textarea autoFocus aria-label={t("quickContact.message")} value={draft} disabled={sending||uncertain}
+        onChange={e=>setDraft(e.target.value)}/>
+      {uncertain && <p role="alert">{uiLanguage==="tr"?"Gönderim doğrulanamadı. Tekrarlamadan önce sohbeti kontrol edin.":"Delivery unconfirmed. Check the conversation before retrying."}</p>}
+      <DialogFooter>
+        <Button variant="outline" disabled={sending} onClick={()=>{setDraft("");setTarget(null);setUncertain(false)}}>{t("common.cancel")}</Button>
+        <Button variant="outline" disabled={sending} onClick={()=>{onClose();navigate("/staff/messages?conversation="+selected.id)}}>{t("quickContact.openConversation")}</Button>
+        <Button disabled={!draft.trim()||sending||uncertain} onClick={sendSelected}>{t("common.send")}</Button>
+      </DialogFooter>
+    </DialogContent>
+  </Dialog>;
+
   const isWa = channel === "whatsapp";
   const waOutside = isWa && windowStatus !== null && !windowStatus.isWithin24h;
 
@@ -301,7 +354,7 @@ export function QuickContactDialog({
           <div className="space-y-4">
             <div>
               <Label className="text-xs text-muted-foreground mb-2 block">{t("quickContact.channel")}</Label>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 {CHANNELS.filter(ch => {
                   if (ch.key === "internal") return true;
                   if (ch.key === "email" && hideEmail) return false;
@@ -323,7 +376,7 @@ export function QuickContactDialog({
                       onClick={() => { if (!disabled) setChannel(ch.key); }}
                     >
                       <ch.icon className="w-3.5 h-3.5 mr-1" />
-                      {t(ch.labelKey)}
+                      {t(ch.labelKey)}{!isAgentSide && (ch.key==="whatsapp"||ch.key==="instagram")?" · Zernio":""}
                     </Badge>
                   );
                 })}
@@ -344,6 +397,25 @@ export function QuickContactDialog({
                 <><MessageSquare className="w-3.5 h-3.5" /> {t("quickContact.internalMessageTo", { name })}</>
               )}
             </div>
+
+            {directKey && direct?.key===directKey && direct.threads.length>0 && (
+              <div>
+                <Label>{uiLanguage==="tr"?"Doğrudan sohbetler":"Direct conversations"}</Label>
+                <div className="flex flex-wrap gap-2">
+                  {direct.threads.map(thread=>(
+                    <div key={thread.id}>
+                    <Button type="button" size="sm" variant="outline"
+                      disabled={sending || tplSending || Boolean(message.trim() || subject.trim())}
+                      onClick={()=>{onClose();navigate("/staff/messages?conversation="+thread.id)}}>
+                      <span className="truncate">{({whatsapp:"WhatsApp",instagram:"Instagram",telegram:"Telegram",messenger:"Messenger"} as Record<string,string>)[thread.channel]} · {thread.label} #{thread.id}</span>
+                    </Button>
+                    <Button type="button" disabled={sending||tplSending||!!message.trim()||!!subject.trim()}
+                      size="sm" onClick={()=>setTarget(thread.id)}>{t("common.send")}</Button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* WhatsApp 24h window banner */}
             {isWa && windowLoading && (

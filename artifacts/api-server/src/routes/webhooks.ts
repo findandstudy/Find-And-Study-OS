@@ -5,6 +5,8 @@ import { db, integrationsTable, channelAccountsTable } from "@workspace/db";
 import { eq, and, inArray, sql } from "drizzle-orm";
 import { signedWhatsAppSender } from "../lib/inbox/identityResolver";
 import { processInboundMessage } from "../lib/inbox/processInbound";
+import { telegramAuth, telegramInbound } from "../lib/inbox/channels/telegramDirect";
+import { isLiveIntegrationsEnabled } from "../lib/inbox/liveMode";
 import { maybeAutoReply } from "../lib/inbox/botAutoReply";
 import { verifyWhatsAppSignature, parseWhatsAppWebhook, type WhatsAppConfig } from "../lib/inbox/channels/whatsapp";
 import { parseWebFormPayload, parseWebFormReplayEnvelope, verifyWebFormReplaySignature } from "../lib/inbox/channels/webForm";
@@ -48,6 +50,28 @@ const router: IRouter = Router();
  * (Sprint 1 / C3 — body-size hardening).
  */
 const rawJson = express.raw({ type: "application/json", limit: "1mb" });
+
+// Explicit opt-in only. No account creation, default account, webhook registration or automatic reply.
+router.post("/webhooks/telegram/:bot", webhookLimiter, rawJson, async (req:Request,res:Response):Promise<void>=>{
+  const bot=String(req.params.bot);
+  const header=req.get("X-Telegram-Bot-Api-Secret-Token");
+  if(!isLiveIntegrationsEnabled()){res.sendStatus(503);return}
+  if(!/^[1-9]\d{4,15}$/.test(bot)||!header){res.sendStatus(401);return}
+  try{
+    const rows=await db.select().from(channelAccountsTable).where(and(
+      eq(channelAccountsTable.channel,"telegram"),eq(channelAccountsTable.provider,"direct"),
+      eq(channelAccountsTable.externalAccountId,bot))).limit(2);
+    const account=rows[0];
+    if(rows.length!==1||!account?.isActive||account.status!=="active"||
+       !telegramAuth(parseAccountConfig(account.configEncrypted),bot,header)){res.sendStatus(401);return}
+    if(!Buffer.isBuffer(req.body)){res.sendStatus(400);return}
+    let update:unknown;
+    try { update=JSON.parse(req.body.toString("utf8")) }catch{res.sendStatus(400);return}
+    const inbound=telegramInbound(bot,account.id,update);
+    if(inbound)await processInboundMessage(inbound);
+    res.sendStatus(204);
+  }catch{res.sendStatus(503)}
+});
 
 /**
  * Captures the raw body for ANY content-type (json, x-www-form-urlencoded, multipart, text)

@@ -239,7 +239,7 @@ async function readPublication(
   }>(
     `SELECT intent.id,intent.tenant_id,intent.organization_id,account.provider,
             account.account_key,account.integration_key,account.account_kind,intent.channel,intent.time_zone,brief.title,coalesce(intent.caption_override,brief.caption) AS caption,
-            brief.content_kind,brief.locales,brief.channels,brief.media_refs,brief.utm,
+            brief.content_kind,CASE WHEN intent.copy_locale IS NULL THEN brief.locales ELSE ARRAY[intent.copy_locale] END AS locales,brief.channels,brief.media_refs,brief.utm,
             coalesce(intent.tracking_key,brief.tracking_key) AS tracking_key,intent.scheduled_for,intent.attempt_count,intent.max_attempts,
             intent.brief_id,intent.account_id,account.external_account_ref_hash,
             account.verification_receipt_hash,brief.reviewed_by_legacy_user_id,intent.approved_by_legacy_user_id

@@ -47,7 +47,7 @@ export function integrationAccountsCopy(lang: string) {
     adminRequired: copy("Account management requires a non-impersonated admin session.", "Hesap yönetimi, kullanıcı taklidi olmayan bir yönetici oturumu gerektirir."),
     channel: copy("Channel", "Kanal"),
     zernioHint: copy("Uses the API key and webhook secret in Zernio's existing configuration. Enter the exact connected account ID from Zernio; no automatic provider connection is performed here.", "Zernio'nun mevcut yapılandırmasındaki API anahtarı ve webhook sırrını kullanır. Zernio'daki bağlı hesabın tam kimliğini girin; burada sağlayıcıya otomatik bağlantı kurulmaz."),
-    nativeHint: copy("Configuration only — native Telegram/SMS message delivery and incoming-message webhooks are not connected. Activation and connection testing are unavailable.", "Yalnız yapılandırma — yerel Telegram/SMS mesaj gönderimi ve gelen mesaj webhook'ları bağlı değildir. Aktifleştirme ve bağlantı testi kullanılamaz."),
+    nativeHint: copy("SMS configuration only. Activation and connection testing are unavailable.", "SMS yalnızca yapılandırılabilir. Etkinleştirme ve bağlantı testi kapalı."),
     configurationOnly: copy("Configuration only", "Yalnız yapılandırma"),
     inactiveHint: copy("New accounts are saved inactive. Saving does not send a message or verify credentials.", "Yeni hesaplar pasif kaydedilir. Kaydetmek mesaj göndermez veya bağlantıyı doğrulamaz."),
     immutable: copy("Channel and provider account ID cannot change after creation; existing conversations keep their routing.", "Kanal ve sağlayıcı hesap kimliği oluşturulduktan sonra değiştirilemez; mevcut konuşmaların yönlendirmesi korunur."),

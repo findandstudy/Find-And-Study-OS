@@ -2,7 +2,7 @@ import type { Request } from "express";
 import type {PoolClient} from 'pg';
 import { pool } from "@workspace/db";
 import { emailAutomationHumanAllowed } from "./emailAutomationPolicy";
-import { canonicalNotice, pipelineNoticePolicy } from "./pipelineNoticePolicy";
+import { canonicalNotice, pipelineNoticePolicy, noticeLineStamp } from "./pipelineNoticePolicy";
 import { NOTICE_VARIABLES, type NoticeKind } from "./pipelineNoticeContext";
 import {
   canonicalMessageTemplateVariable,
@@ -53,10 +53,17 @@ export async function configurePipelineNotice(
       throw Error("EMAIL_APPROVED_TEMPLATE_AND_VERIFIED_SENDER_REQUIRED");
   } else {
     const r = await client.query(
-      `SELECT t.content,t.variables FROM message_templates t CROSS JOIN channel_accounts a WHERE t.id=$1 AND t.is_active AND lower(t.approval_status)='approved' AND t.channel IN ('whatsapp','all') AND btrim(t.external_template_name)<>'' AND a.id=$2 AND a.is_active AND a.channel='whatsapp' AND a.provider='zernio' AND btrim(a.external_account_id)<>''`,
+      `SELECT t.name,t.external_template_name,t.language,t.content,t.variables,a.provider,a.status,a.external_account_id,a.config_encrypted FROM message_templates t CROSS JOIN channel_accounts a WHERE t.id=$1 AND t.is_active AND lower(t.approval_status)='approved' AND t.channel IN ('whatsapp','all') AND btrim(t.external_template_name)<>'' AND a.id=$2 AND a.is_active AND a.channel='whatsapp' AND a.provider IN ('zernio','direct') AND btrim(a.external_account_id)<>''`,
       [policy.templateId, policy.channelAccountId],
     );
     const t = r.rows[0];
+    delete policy.directStamp;
+    if(t?.provider==="direct"){
+      const stamp=noticeLineStamp(t,policy.channelAccountId!,policy.templateId!);
+      if(!stamp)throw Error("EMAIL_APPROVED_TEMPLATE_AND_VERIFIED_SENDER_REQUIRED");
+      policy.directStamp=stamp;
+    }else if(t?.name?.startsWith("[Meta ") || raw.directStamp && raw.channelAccountId===old?.channelAccountId)
+      throw Error("EMAIL_APPROVED_TEMPLATE_AND_VERIFIED_SENDER_REQUIRED");
     const keys = t
       ? [
           ...extractNamedMessageTemplateVariables(t.content ?? ""),

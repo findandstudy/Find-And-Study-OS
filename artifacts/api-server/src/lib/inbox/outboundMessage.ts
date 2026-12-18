@@ -37,6 +37,7 @@ export interface ZernioConversationSendParams {
 }
 
 export interface ZernioConversationSendResult {
+  simulated?: boolean;
   ok: boolean;
   /** Set for precondition failures that happen BEFORE a message row exists. */
   precondition?: "zernio_api_key_not_configured" | "zernio_no_external_thread";
@@ -69,7 +70,7 @@ export async function sendZernioConversationMessage(
       channel: conv.channel,
       direction: "outbound",
       status: "pending",
-      metadata: hasAttachments ? { attachments } : {},
+      metadata: {zernioAccount:externalAccountId,...(hasAttachments ? { attachments } : {})},
     })
     .returning();
 
@@ -89,9 +90,11 @@ export async function sendZernioConversationMessage(
       externalMessageId: outcome.externalMessageId || null,
       failedReason: sendOk ? null : sendError || "send_failed",
       sentAt: sendOk ? new Date() : null,
-      metadata: sendOk
-        ? (hasAttachments ? { attachments } : {})
-        : { error: sendError },
+      metadata: {
+        zernioAccount:externalAccountId,...(hasAttachments ? { attachments } : {}),
+        ...(outcome.simulated ? {simulated:true} : {}),
+        ...(sendError ? {error:sendError,partialDelivery:sendOk,deliveryUnconfirmed:true} : {}),
+      },
     })
     .where(eq(messagesTable.id, pending.id))
     .returning();
@@ -128,5 +131,5 @@ export async function sendZernioConversationMessage(
     }
   }
 
-  return { ok: sendOk, message: msg, error: sendError };
+  return { ok: sendOk, message: msg, simulated:outcome.simulated, error: sendError };
 }

@@ -598,7 +598,7 @@ export function IntegrationsManager() {
                   <p className="text-xs text-muted-foreground mt-3 line-clamp-2">{defDesc(def)}</p>
 
                   {def.key === "smtp" && <p className="text-xs text-muted-foreground mt-2">{accountCopy.emailHint}</p>}
-                  {(def.key === "telegram" || def.key === "sms_twilio") && <p className="text-xs text-muted-foreground mt-2">{accountCopy.nativeHint}</p>}
+                  {def.key === "sms_twilio" && <p className="text-xs text-muted-foreground mt-2">{accountCopy.nativeHint}</p>}
                   <div className="flex flex-wrap items-center gap-2 mt-3">
                     <Button
                       size="sm"
@@ -919,11 +919,11 @@ function ChannelAccountsDialog({
 
   const ca = (k: string, vars?: Record<string, any>) => t(`integrationsManager.channelAccounts.${k}`, vars);
   const listPath = accountListPath(scope);
-  const configurationOnly = scope.provider === "direct" && (channel === "telegram" || channel === "sms");
+  const configurationOnly = scope.provider === "direct" && channel === "sms";
   const accountFields: FieldDef[] = scope.provider === "zernio"
     ? []
     : channel === "telegram"
-      ? [{ key: "botToken", label: copy.botToken, type: "password", required: true }, { key: "defaultChatId", label: copy.defaultChatId, type: "text" }]
+      ? [{ key: "botToken", label: copy.botToken, type: "password", required: true }, { key:"webhookSecret", label:"Telegram webhook secret (32–256)", type:"password" }, { key: "defaultChatId", label: copy.defaultChatId, type: "text" }]
       : channel === "sms"
         ? [{ key: "accountSid", label: copy.accountSid, type: "text", required: true }, { key: "authToken", label: copy.authToken, type: "password", required: true }, { key: "fromNumber", label: copy.fromNumber, type: "text", required: true, placeholder: "+1234567890" }]
         : def.fields;
@@ -1004,7 +1004,7 @@ function ChannelAccountsDialog({
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ channel, provider: scope.provider, displayName: displayName.trim(), brandLabel: brandLabel.trim(), brandColor, config,
-            ...(scope.provider === "zernio" ? { externalAccountId: externalAccountId.trim(), isActive: false } : configurationOnly ? { isActive: false } : {}) }),
+            ...(scope.provider === "zernio" ? { externalAccountId: externalAccountId.trim(), isActive: false } : configurationOnly || channel==="telegram" ? { isActive: false } : {}) }),
         });
       } else {
         await customFetch(`/api/channel-accounts/${editingId}`, {
@@ -1083,7 +1083,10 @@ function ChannelAccountsDialog({
           </DialogTitle>
         </DialogHeader>
 
+        {channel==="telegram" && scope.provider==="direct" && <p className="text-xs text-muted-foreground">/api/webhooks/telegram/{"{bot_id}"} · {copy.copy("Private chats only. Set a separate webhook secret before activation. Saving does not register a webhook.", "Yalnız özel sohbetler. Etkinleştirmeden önce ayrı webhook sırrı belirleyin. Kaydetmek webhook kaydı oluşturmaz.")}</p>}
         {scope.provider === "zernio" && <p className="text-xs text-muted-foreground">{copy.zernioHint}</p>}
+        {scope.provider==="direct" && channel==="telegram" && accounts.some(acc=>acc.capabilities?.configurationOnly) &&
+          <p data-testid="account-configuration-only" className="text-xs text-muted-foreground">{copy.copy("Accounts without a webhook secret stay inactive.", "Webhook sırrı olmayan hesaplar pasif kalır.")}</p>}
         {configurationOnly && <p className="rounded-lg border border-amber-300 p-3 text-xs text-muted-foreground" data-testid="account-configuration-only">{copy.nativeHint}</p>}
         {!canManage && <p role="status" className="text-xs text-muted-foreground">{copy.adminRequired}</p>}
 
@@ -1133,7 +1136,7 @@ function ChannelAccountsDialog({
                   <div className="flex items-center gap-1.5 mt-2 flex-wrap">
                     {!acc.isDefault && (
                       <Button size="sm" variant="outline" className="h-7 text-xs rounded-lg gap-1"
-                        data-testid={`account-default-${acc.id}`} disabled={!canManage || busyId !== null || configurationOnly || acc.capabilities?.configurationOnly} onClick={() => setDefault(acc.id)}>
+                        data-testid={`account-default-${acc.id}`} disabled={!canManage || busyId !== null || configurationOnly || (channel==="telegram" && scope.provider==="direct") || acc.capabilities?.configurationOnly} onClick={() => setDefault(acc.id)}>
                         <Star className="w-3 h-3" /> {ca("setDefault")}
                       </Button>
                     )}
@@ -1233,7 +1236,7 @@ function ChannelAccountsDialog({
             {accountFields.map((field) => (
               <div key={field.key}>
                 <Label htmlFor={`channel-account-${field.key}`} className="text-xs flex items-center gap-1">
-                  {configurationOnly || scope.provider === "zernio" ? field.label : resolveFieldLabel(def, field, t)}
+                  {configurationOnly || channel==="telegram" || scope.provider === "zernio" ? field.label : resolveFieldLabel(def, field, t)}
                   {field.required && <span className="text-red-500">*</span>}
                 </Label>
                 <div className="relative mt-1">

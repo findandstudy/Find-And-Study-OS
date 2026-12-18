@@ -22,6 +22,7 @@ import {
 import { createCrmEmailCampaign } from "../lib/inbox/crmEmailCampaigns";
 import { approvedCampaignEmailOptions } from "../lib/workEmailCampaigns";
 import { WorkError } from "../lib/workPipelines";
+import { proveDirect } from "../lib/inbox/directLine";
 import { resolveApprovedZernioTemplate } from "../lib/inbox/zernioTemplates";
 import { listCampaignChannels } from "../lib/inbox/campaignChannels";
 import {
@@ -55,6 +56,7 @@ const createCampaignSchema = z.object({
   entityIds: z.array(z.coerce.number().int().min(1).max(2_147_483_647)).min(1).max(500),
   requestId: z.string().uuid().transform(value => value.toLowerCase()).optional(),
   templateId: z.coerce.number().int().positive(),
+  provider: z.enum(["direct","zernio"]).optional(),
   channelAccountId: z.coerce.number().int().positive(),
   scheduledAt: z.coerce.date().optional(),
 });
@@ -206,14 +208,22 @@ router.post(
     }).from(channelAccountsTable).where(and(
       eq(channelAccountsTable.id, channelAccountId),
       eq(channelAccountsTable.channel, "whatsapp"),
-      eq(channelAccountsTable.provider, "zernio"),
+      eq(channelAccountsTable.provider, parsed.data.provider??"zernio"),
       eq(channelAccountsTable.isActive, true),
     )).limit(1);
     if (!account?.externalAccountId) {
       res.status(400).json({ error: "whatsapp_account_not_available" });
       return;
     }
-    if (account.externalAccountId === CRM_UAT_WHATSAPP_ACCOUNT || template.externalTemplateName === CRM_UAT_WHATSAPP_TEMPLATE) {
+    let directBinding:string|undefined;
+    if(parsed.data.provider==="direct"){
+      if(!requestId || account.externalAccountId===CRM_UAT_WHATSAPP_ACCOUNT || template.externalTemplateName===CRM_UAT_WHATSAPP_TEMPLATE){
+        res.status(409).json({error:"invalid_direct_campaign"});return;
+      }
+      const proof=await proveDirect(account.id,template);
+      if(!proof.ok){res.status(409).json({error:"template_not_approved_for_whatsapp_account"});return}
+      directBinding=proof.binding;
+    } else if (account.externalAccountId === CRM_UAT_WHATSAPP_ACCOUNT || template.externalTemplateName === CRM_UAT_WHATSAPP_TEMPLATE) {
       if (!crmCampaignUatEnabled() || !requestId ||
           account.externalAccountId !== CRM_UAT_WHATSAPP_ACCOUNT ||
           template.externalTemplateName !== CRM_UAT_WHATSAPP_TEMPLATE ||
@@ -248,7 +258,7 @@ router.post(
         leadId: entityType === "lead" ? id : null,
         studentId, applicationId: entityType === "application" ? id : null,
         displayName, phoneE164: phone, status: errorCode ? "skipped" : "queued", errorCode,
-        sourceSnapshot: { schemaVersion: 1, entityType, entityId: id, studentId },
+        sourceSnapshot: { schemaVersion: 1, entityType, entityId: id, studentId, ...(directBinding?{provider:"direct",directBinding}:{}) },
       };
     });
 
@@ -279,6 +289,7 @@ router.post(
           skippedCount,
           metadata: {
             requestHash,
+            ...(directBinding?{provider:"direct",directBinding}:{}),
             initialSummary: { total: recipients.length, queued: queuedCount, skipped: skippedCount },
             templateName: template.externalTemplateName,
             channelAccountId: account.id,

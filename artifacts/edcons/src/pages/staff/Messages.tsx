@@ -1,3 +1,4 @@
+import { replyPolicy } from "@/components/inbox/replyPolicy";
 import { TemplateLibraryTools, TemplateRowSelection, useTemplateLibraryTools } from "@/components/TemplateLibraryTools";
 import { EmailAutomationManager } from "@/components/notifications/EmailAutomationManager";
 import { NotificationRulesManager } from "@/components/NotificationRulesManager";
@@ -190,6 +191,8 @@ interface Message {
   metadata?: {
     attachment?: MessageAttachment;
     attachments?: MessageAttachment[];
+    deliveryUnconfirmed?: boolean;
+    partialDelivery?: boolean;
     botSent?: boolean;
     model?: string;
     language?: string;
@@ -211,6 +214,9 @@ interface UserResult {
 
 const SANDBOX_MEDIA_ACCEPT = "image/jpeg,image/png,audio/mpeg,audio/ogg,audio/aac,audio/mp4,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx";
 
+const IG_DIRECT_TYPES = ["image/jpeg","image/png","application/pdf","video/mp4","video/webm","video/quicktime","audio/mp4","audio/wav","audio/aac"];
+const TG_DIRECT_TYPES = ["image/jpeg","image/png","application/pdf","video/mp4","audio/mpeg","audio/mp4","audio/ogg"];
+const WA_FB_DIRECT_TYPES = ["image/jpeg","image/png","application/pdf","video/mp4","audio/mpeg"];
 const INBOX_MEDIA_ACCEPT = [
   "image/jpeg", "image/png", "image/webp",
   "video/mp4", "video/webm", "video/quicktime", "video/3gpp",
@@ -675,7 +681,7 @@ function InboxTab() {
   const [newWaConvSending, setNewWaConvSending] = useState(false);
 
   useEffect(() => {
-    void customFetch("/api/inbox/whatsapp-accounts").then((response: any) => {
+    void customFetch("/api/inbox/whatsapp-accounts?includeDirect=1").then((response: any) => {
       const rows = Array.isArray(response?.accounts) ? response.accounts : [];
       setWhatsAppAccounts(rows);
       setNewWaConvAccountId((current) => current || String(rows.find((row: InboxChannelAccountSummary) => row.isDefault)?.id || rows[0]?.id || ""));
@@ -698,16 +704,33 @@ function InboxTab() {
   const [hoveredMsgId, setHoveredMsgId] = useState<number | null>(null);
   const emojiPaletteRef = useRef<HTMLDivElement>(null);
 
+  const directInstagram = !isSandboxConversation && detail?.conversation.channel === "instagram"
+    && detail.conversation.channelAccount?.provider === "direct";
+  const directTelegram = !isSandboxConversation && detail?.conversation.channel==="telegram"
+    && detail.conversation.channelAccount?.provider==="direct";
+  const directWaFb = !isSandboxConversation && detail?.conversation.channelAccount?.provider==="direct"
+    && ["whatsapp","messenger"].includes(detail.conversation.channel);
+  const singleDirect = directInstagram || directTelegram || directWaFb;
   const addPendingFiles = useCallback((incoming: File[]) => {
     if (composer.current.blocked || composer.current.windowClosed || sendLock.current) return;
     if (isSandboxConversation && (incoming.length !== 1 || composer.current.pendingFiles.length)) {
       toast({ title: sandbox.copy("Attach one file per test message.", "Test mesajına tek dosya ekleyebilirsin."), variant: "destructive" });
       return;
     }
+    if (singleDirect && (incoming.length !== 1 || composer.current.pendingFiles.length)) {
+      toast({ title: sandbox.copy("Attach one file at a time.", "Tek seferde bir dosya ekleyin."), variant: "destructive" });
+      return;
+    }
     const accepted: File[] = [];
     const errors: string[] = [];
     for (const file of incoming) {
-      const error = inboxMediaValidationError(file, detail?.conversation.channel === "web_chat" || isSandboxConversation)
+      const error = (directInstagram && !IG_DIRECT_TYPES.includes(file.type.toLowerCase())
+        ? sandbox.copy("Unsupported Instagram file type.", "Instagram bu dosya türünü desteklemiyor.") : null)
+        || (directTelegram && !TG_DIRECT_TYPES.includes(file.type.toLowerCase())
+          ? sandbox.copy("Unsupported Telegram file type.", "Telegram için bu dosya türü desteklenmiyor.") : null)
+        || (directWaFb && !WA_FB_DIRECT_TYPES.includes(file.type.toLowerCase())
+          ? sandbox.copy("Unsupported file type. Use JPEG, PNG, PDF, MP4 or MP3.", "JPEG, PNG, PDF, MP4 veya MP3 kullanın.") : null)
+        || inboxMediaValidationError(file, detail?.conversation.channel === "web_chat" || isSandboxConversation || singleDirect)
         || (isSandboxConversation && (file.type.startsWith("video/") || ["audio/wav", "image/webp"].includes(file.type)
           || (file.type === "audio/webm" && !file.name.startsWith("voice-note-")))
           ? sandbox.copy("Unsupported test attachment", "Test hattında bu dosya türü desteklenmiyor") : null);
@@ -724,7 +747,7 @@ function InboxTab() {
         variant: "destructive",
       });
     }
-  }, [detail?.conversation.channel, isSandboxConversation, toast, uiLanguage]);
+  }, [detail?.conversation.channel, directInstagram, directTelegram, directWaFb, singleDirect, isSandboxConversation, toast, uiLanguage]);
 
   const voiceRecorder = useOggVoiceRecorder(
     useCallback((file: File) => addPendingFiles([file]), [addPendingFiles]),
@@ -1561,11 +1584,41 @@ function InboxTab() {
     }
   }
 
+  function deliveryHint(code?: string) {
+    const hints: Record<string,[string,string]> = {
+      protected_content:["Protected messages cannot be forwarded.","Korumalı mesajlar yönlendirilemez."],
+      message_too_long:["Shorten the message to 4096 characters.","Mesajı 4096 karaktere kısaltın."],
+      recipient_mismatch:["Check the account and private chat.","Hesabı ve özel sohbeti kontrol edin."],
+      invalid_instagram_target:["Check the Instagram page and recipient.","Instagram sayfasını ve alıcıyı kontrol edin."],
+      one_attachment_required:["Send one file at a time.","Dosyaları tek tek gönderin."],
+      separate_caption_required:["Send the file and text separately.","Dosyayı ve metni ayrı gönderin."],
+      direct_media_unavailable:["This channel or format does not support direct attachments.","Bu kanal veya dosya türünde doğrudan ek gönderimi desteklenmiyor."],
+      attachment_reupload_required:["Upload your own copy of the file first.","Dosyayı önce kendiniz yükleyin."],
+      invalid_attachment:["Check file type and size (max 5 MB).","Dosya türünü ve boyutunu kontrol edin (en fazla 5 MB)."],
+      caption_too_long:["Shorten the caption to 1024 characters.","Açıklamayı 1024 karaktere kısaltın."],
+      delivery_unconfirmed:["Delivery uncertain. Check the conversation before resending.","Teslim belirsiz. Tekrar göndermeden önce sohbeti kontrol edin."],
+      partial_delivery:["Only part was sent. Check before resending.","Kısmen gönderildi. Tekrar göndermeden önce kontrol edin."],
+      contact_blocked:["Contact unavailable.","Kişiye ulaşılamıyor."],
+      outside_24h_window:["Reply window closed.","Yanıt süresi doldu."],
+      account_unavailable:["Account unavailable.","Hesap kullanılamıyor."],
+    };
+    const entry=code && Object.hasOwn(hints,code) ? hints[code] : undefined;
+    return entry?.[String(uiLanguage).startsWith("tr") ? 1 : 0] ?? translateUi(uiLanguage,"Failed to send");
+  }
+
   async function sendReply(skipReview = false) {
     const text = reply.trim();
     if (!selectedId || detail?.conversation.id !== selectedId || contactBlocked || metaReplyWindowClosed
       || voiceRecorder.isRecording || sendLock.current || (!text && pendingFiles.length === 0)
       || (!skipReview && activeReplyReview)) return;
+    if (singleDirect && pendingFiles.length && text.length>1024) {
+      toast({title:deliveryHint("caption_too_long"),variant:"destructive"});return;
+    }
+    if ((directInstagram || (directWaFb && (detail.conversation.channel==="messenger" ||
+        pendingFiles[0]?.type.startsWith("audio/")))) && text && pendingFiles.length) {
+      toast({ title: deliveryHint("separate_caption_required"), variant: "destructive" });
+      return;
+    }
     const conversationId = selectedId;
     const isCurrent = () => composer.current.selectedId === conversationId && composer.current.reply.trim() === text
       && composer.current.pendingFiles === pendingFiles && composer.current.replyToMsg === replyToMsg
@@ -1630,8 +1683,8 @@ function InboxTab() {
     } catch (err: any) {
       const body = err?.body ?? err?.data;
       if (body?.error === "outside_24h_window" && composer.current.selectedId === conversationId) {
-        toast({ title: t("messagesPage.outsideWindow"), description: t("messagesPage.useTemplateInstead"), variant: "destructive" });
-        await openTemplateDialog();
+        toast({ title: t("messagesPage.outsideWindow"), description: t(replyPolicy(detail?.conversation.channel).windowHint), variant: "destructive" });
+        if (replyPolicy(detail?.conversation.channel).templates && !isSandboxConversation) await openTemplateDialog();
       } else if (body?.error === "template_variables_missing") {
         toast({
           title: t("messagesPage.failedToSendTemplate"),
@@ -1639,7 +1692,7 @@ function InboxTab() {
           variant: "destructive",
         });
       } else {
-        toast({ title: body?.error || translateUi(uiLanguage, "Failed to send"), variant: "destructive" });
+        toast({ title: deliveryHint(body?.error), variant: "destructive" });
       }
     } finally {
       sendLock.current = false;
@@ -1657,7 +1710,7 @@ function InboxTab() {
     if (!selectedId || contactBlocked || metaReplyWindowClosed) {
       toast({
         title: contactBlocked ? t("messagesPage.contactBlocked") : t("messagesPage.outsideWindow"),
-        description: contactBlocked ? t("messagesPage.blockedReplyPlaceholder") : t("messagesPage.useTemplateInstead"),
+        description: contactBlocked ? t("messagesPage.blockedReplyPlaceholder") : t(replyPolicy(detail?.conversation.channel).windowHint),
         variant: "destructive",
       });
       return;
@@ -1704,12 +1757,12 @@ function InboxTab() {
       if (body?.error === "outside_24h_window") {
         toast({
           title: t("messagesPage.outsideWindow"),
-          description: t("messagesPage.useTemplateInstead"),
+          description: t(replyPolicy(detail?.conversation.channel).windowHint),
           variant: "destructive",
         });
       } else {
         toast({
-          title: body?.error || err?.message || t("messagesPage.failedToSend"),
+          title: deliveryHint(body?.error),
           variant: "destructive",
         });
       }
@@ -1945,6 +1998,7 @@ function InboxTab() {
           entityId: newWaConvSelected.entityId,
           templateId,
           parameters,
+          provider: whatsAppAccounts.find(a=>String(a.id)===newWaConvAccountId)?.provider,
           channelAccountId: newWaConvAccountId ? Number(newWaConvAccountId) : undefined,
         }),
       });
@@ -2161,7 +2215,7 @@ function InboxTab() {
       await customFetch(`/api/inbox/messages/${id}/retry`, { method: "POST" });
       toast({ title: t("inbox.retry.success") });
     } catch (err: any) {
-      toast({ title: err?.body?.error || t("inbox.retry.failed"), variant: "destructive" });
+      toast({ title: deliveryHint(err?.body?.error), variant: "destructive" });
     } finally {
       setRetryingId(null);
     }
@@ -2267,7 +2321,7 @@ function InboxTab() {
     || sandboxConversationId !== selectedId || !sandbox.chat?.configured
     || sandbox.chat.setupId !== conv?.metadata?.sandboxSetupId || !!conv?.isArchived : Boolean(
     detail &&
-    (conv?.channel === "whatsapp" || conv?.channel === "messenger" || conv?.channel === "instagram") &&
+    replyPolicy(conv?.channel).windowed &&
     !detail.withinWindow
   );
   const ext = detail?.externalContact;
@@ -3209,7 +3263,7 @@ function InboxTab() {
                 </div>
               )}
 
-              {!isSandboxConversation && (conv.channel === "whatsapp" || conv.channel === "messenger" || conv.channel === "instagram") && !detail.withinWindow && (
+              {!isSandboxConversation && replyPolicy(conv.channel).windowed && !detail.withinWindow && (
                 <div className="m-3 p-3 rounded-lg border border-orange-300 bg-orange-50 flex items-center gap-2">
                   <Clock className="w-4 h-4 text-orange-700" />
                   <p className="text-xs text-orange-900 flex-1">
@@ -3527,14 +3581,19 @@ function InboxTab() {
                               <Clock className="w-2.5 h-2.5" />
                             </span>
                           )}
-                          {out && (m.status === "sent" || m.status === "delivered" || m.status === "read") && (
+                          {out && !m.metadata?.partialDelivery && (m.status === "sent" || m.status === "delivered" || m.status === "read") && (
                             <span className="inline-flex items-center" title={t(`inbox.status.${m.status}`)}>
                               {m.status === "sent" ? <Check className="w-3 h-3" /> : <CheckCheck className={`w-3 h-3 ${m.status === "read" ? "text-sky-300" : ""}`} />}
                             </span>
                           )}
                           {m.metadata?.simulated && <span className="opacity-80">• {t("inbox.status.simulated")}</span>}
                         </div>
-                        {out && m.status === "failed" && (
+                        {out && (m.metadata?.deliveryUnconfirmed || m.metadata?.partialDelivery) && (
+                          <div role="status" className="mt-1 text-xs font-medium">
+                            {deliveryHint(m.metadata.partialDelivery ? "partial_delivery" : "delivery_unconfirmed")}
+                          </div>
+                        )}
+                        {out && m.status === "failed" && !m.metadata?.deliveryUnconfirmed && !m.metadata?.partialDelivery && (
                           <button
                             type="button"
                             onClick={() => retryMessage(m.id)}
@@ -3598,7 +3657,7 @@ function InboxTab() {
                           onDraft={(value) => { setReply(value); setReplyReview(null); }}
                           blocked={contactBlocked} windowClosed={metaReplyWindowClosed}
                           busy={sending || uploading || voiceRecorder.isRecording}
-                          onTemplate={conv.channel === "whatsapp" ? openTemplateDialog : undefined} />
+                          onTemplate={replyPolicy(conv.channel).templates ? openTemplateDialog : undefined} />
                       )}
                       {activeReplyReview && (
                         <StaffInboxReviewNotice review={activeReplyReview}
@@ -3631,8 +3690,8 @@ function InboxTab() {
                       ref={fileInputRef}
                       type="file"
                       className="hidden"
-                      multiple={!isSandboxConversation}
-                      accept={isSandboxConversation ? SANDBOX_MEDIA_ACCEPT : INBOX_MEDIA_ACCEPT}
+                      multiple={!isSandboxConversation && !singleDirect}
+                      accept={isSandboxConversation ? SANDBOX_MEDIA_ACCEPT : directInstagram ? IG_DIRECT_TYPES.join(",") : directTelegram ? TG_DIRECT_TYPES.join(",") : directWaFb ? WA_FB_DIRECT_TYPES.join(",") : INBOX_MEDIA_ACCEPT}
                       onChange={(e) => {
                         const files = Array.from(e.target.files ?? []);
                         if (files.length > 0) addPendingFiles(files);
@@ -3835,20 +3894,29 @@ function InboxTab() {
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({ conversationIds: Array.from(forwardTargets) }),
                   });
-                  const results: Array<{ conversationId: number; ok: boolean; error?: string }> = r?.results ?? [];
+                  const results: Array<{ conversationId: number; ok: boolean; error?: string; simulated?: boolean }> = r?.results ?? [];
+                  if (!Array.isArray(results) || !results.length) throw Error("missing outcomes");
                   const okCount = results.filter((x) => x.ok).length;
                   const failCount = results.length - okCount;
+                  const failures = results.filter(x=>!x.ok).map(x=>{
+                    const target=convs.find(c=>c.id===x.conversationId);
+                    return (target?.externalContact?.displayName || target?.title || "#"+x.conversationId)+" — "+deliveryHint(x.error);
+                  });
+                  if(results.some(x=>x.simulated)) {
+                    toast({title:t("messagesPage.sentSimulated"),description:failures.join(" · ") || t("messagesPage.outboundSimulated")});
+                  } else
                   if (failCount === 0) {
                     toast({ title: t("inbox.forward.sent", { count: String(okCount) }) });
                   } else {
                     toast({
                       title: t("inbox.forward.partial", { ok: String(okCount), failed: String(failCount) }),
+                      description:failures.join(" · "),
                       variant: okCount > 0 ? "default" : "destructive",
                     });
                   }
                   setForwardMsgId(null);
-                } catch {
-                  toast({ title: t("inbox.forward.error"), variant: "destructive" });
+                } catch (err: any) {
+                  toast({ title: t("inbox.forward.error"), description: deliveryHint(err?.body?.error ?? "delivery_unconfirmed"), variant: "destructive" });
                 } finally {
                   setForwardSending(false);
                 }
@@ -4154,7 +4222,7 @@ function InboxTab() {
                       <SelectItem key={account.id} value={String(account.id)}>
                         <span className="inline-flex items-center gap-2">
                           <span className="h-2 w-2 rounded-full" style={{ backgroundColor: brand?.color }} />
-                          {brand?.label || account.displayName}{account.isDefault ? ` · ${t("messagesPage.systemDefault")}` : ""}
+                          {account.provider==="direct"?"Meta · ":"Zernio · "}{brand?.label || account.displayName}{account.isDefault ? ` · ${t("messagesPage.systemDefault")}` : ""}
                         </span>
                       </SelectItem>
                     );
@@ -4213,6 +4281,8 @@ function InboxTab() {
       {/* ── "Yeni sohbet" template picker (after person selected) ── */}
       <WhatsAppTemplatePicker
         open={newWaConvTplOpen}
+        key={newWaConvAccountId}
+        sender={whatsAppAccounts.find(a=>String(a.id)===newWaConvAccountId)}
         entityType={newWaConvSelected?.entityType === "lead" || newWaConvSelected?.entityType === "student"
           ? newWaConvSelected.entityType
           : undefined}
@@ -5361,6 +5431,28 @@ function TemplatesTab() {
 
   const [waSyncing, setWaSyncing] = useState(false);
   const [waSyncError, setWaSyncError] = useState<string | null>(null);
+  type MetaRow={id:string;name:string;language:string;bodyText:string;status:string};
+  const [metaLines,setMetaLines]=useState<InboxChannelAccountSummary[]>([]);
+  const [metaLine,setMetaLine]=useState("");
+  const [remoteRows,setRemoteRows]=useState<MetaRow[]>([]);
+  useEffect(()=>{
+    if(isTemplateAdmin)void customFetch("/api/inbox/whatsapp-accounts?includeDirect=1")
+      .then((r:any)=>setMetaLines((r.accounts??[]).filter((a:InboxChannelAccountSummary)=>a.provider==="direct")))
+      .catch(()=>setMetaLines([]));
+  },[isTemplateAdmin]);
+  async function refreshMeta(remove?:MetaRow){
+    if(!metaLine||waSyncing)return;
+    if(remove && !window.confirm("Meta · "+metaLines.find(a=>String(a.id)===metaLine)?.displayName+" · "+remove.name+" ("+remove.language+") · "+tx("messagesPage.delete")+"?"))return;
+    setWaSyncing(true);setWaSyncError(null);setRemoteRows([]);
+    try{
+      if(remove)await customFetch("/api/inbox/whatsapp-templates/"+encodeURIComponent(remove.name)+"?"+
+        new URLSearchParams({provider:"direct",channelAccountId:metaLine,language:remove.language,remoteId:remove.id}),{method:"DELETE"});
+      const response:any=await customFetch("/api/inbox/direct-templates/sync",{method:"POST",
+        headers:{"Content-Type":"application/json"},body:JSON.stringify({channelAccountId:Number(metaLine)})});
+      setRemoteRows(response.data);await fetchTemplates();
+    }catch{setWaSyncError(uiLanguage==="tr"?"Sonuç doğrulanamadı. Tekrarlamadan önce listeyi yenileyin.":"Unconfirmed. Refresh before retrying.")}
+    finally{setWaSyncing(false)}
+  }
   const [waTplOpen, setWaTplOpen] = useState(false);
   const [waDeleteConfirm, setWaDeleteConfirm] = useState<number | null>(null);
   const [waDeleting, setWaDeleting] = useState(false);
@@ -5370,6 +5462,7 @@ function TemplatesTab() {
   const [waLanguage, setWaLanguage] = useState("en");
   const [waCategory, setWaCategory] = useState("utility");
   const [waBodyText, setWaBodyText] = useState("");
+  const [waHeader,setWaHeader]=useState("");
   const [waFooterText, setWaFooterText] = useState("");
   const [waVariableMappings, setWaVariableMappings] = useState<string[]>([]);
   const [waVariableExamples, setWaVariableExamples] = useState<string[]>([]);
@@ -5431,7 +5524,7 @@ function TemplatesTab() {
     setWaLanguage("en");
     setWaCategory("utility");
     setWaBodyText("");
-    setWaFooterText("");
+    setWaHeader("");setWaFooterText("");
     setWaVariableMappings([]);
     setWaVariableExamples([]);
     setWaQuickReplies([]);
@@ -5493,11 +5586,13 @@ function TemplatesTab() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          ...(metaLine?{provider:"direct",channelAccountId:Number(metaLine)}:{}),
           mode: waMode,
           name: waName.trim(),
           language: waLanguage,
           category: waCategory,
           bodyText: waMode === "custom" ? waBodyText.trim() : undefined,
+          headerText: metaLine ? waHeader.trim() || undefined : undefined,
           footerText: waMode === "custom" ? (waFooterText.trim() || undefined) : undefined,
           variableMappings: waMode === "custom" ? waVariableMappings : undefined,
           bodyExamples: waMode === "custom" ? waVariableExamples.map((value) => value.trim()) : undefined,
@@ -5509,7 +5604,7 @@ function TemplatesTab() {
       });
       toast({ title: tx("messagesPage.whatsappTemplateSubmitted") });
       setWaTplOpen(false);
-      fetchTemplates();
+      if(metaLine)await refreshMeta();else fetchTemplates();
     } catch (err: any) {
       toast({ title: err?.body?.error || tx("messagesPage.whatsappTemplateSubmitFailed"), variant: "destructive" });
     } finally {
@@ -5638,7 +5733,7 @@ function TemplatesTab() {
   }
 
   const quickTools = useTemplateLibraryTools(templates.filter(t=>!t.externalTemplateName && t.channel!=="email" && !t.isVersionedEmail));
-  const waTools = useTemplateLibraryTools(templates.filter(t=>!!t.externalTemplateName));
+  const waTools = useTemplateLibraryTools(templates.filter(t=>!!t.externalTemplateName && !t.name.startsWith("[Meta ")));
   const cannedFiltered = quickTools.visible;
   const waFiltered = waTools.visible;
   const grouped = cannedFiltered.reduce<Record<string, Template[]>>((acc,t)=>{(acc[t.category] = acc[t.category] || []).push(t);return acc;},{});
@@ -5824,7 +5919,12 @@ function TemplatesTab() {
             </p>
           </div>
           <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <Button variant="outline" onClick={syncWhatsAppTemplates} disabled={waSyncing} className="rounded-xl gap-2">
+            {isTemplateAdmin && <select aria-label={tx("messagesPage.senderLine")} disabled={waSyncing||waSaving||waTplOpen}
+              value={metaLine} onChange={e=>{setMetaLine(e.target.value);setWaSyncError(null);setRemoteRows([])}}>
+              <option value="">Zernio</option>
+              {metaLines.map(a=><option key={a.id} value={a.id}>Meta · {a.displayName}</option>)}
+            </select>}
+            <Button variant="outline" onClick={metaLine?()=>refreshMeta():syncWhatsAppTemplates} disabled={waSyncing} className="rounded-xl gap-2">
               {waSyncing ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
               {tx("messagesPage.refresh")}
             </Button>
@@ -5834,14 +5934,20 @@ function TemplatesTab() {
           </div>
         </div>
 
-        {libraryTools(waTools)}
+        {metaLine ? <div className="space-y-2">
+          <p>{uiLanguage==="tr"?"Meta · Metin başlığı, altbilgi ve en fazla üç hızlı yanıt ekleyebilirsiniz. Güncel durum için yenileyin.":"Meta · Add a text header, footer and up to three quick replies. Refresh to check approval."}</p>
+          {remoteRows.map(row=><div className="border rounded-xl p-4" key={row.id}>
+            <strong>{row.name} · {row.language} · {row.status}</strong><p style={{whiteSpace:"pre-line"}}>{row.bodyText}</p>
+            <Button disabled={waSyncing} variant="outline" onClick={()=>refreshMeta(row)}>{tx("messagesPage.delete")}</Button>
+          </div>)}
+        </div> : libraryTools(waTools)}
         {waSyncError && (
           <div className="mb-4 p-3 rounded-lg border border-amber-300 bg-amber-50 text-xs text-amber-900">
             {waSyncError}
           </div>
         )}
 
-        {waFiltered.length === 0 ? (
+        {metaLine ? null : waFiltered.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-12 text-muted-foreground">
             <FileText className="w-10 h-10 mb-3 opacity-20" />
             <p className="font-medium text-sm">{tx("messagesPage.noWhatsappTemplatesFound")}</p>
@@ -5926,7 +6032,7 @@ function TemplatesTab() {
               <Button type="button" variant={waMode === "custom" ? "default" : "outline"} size="sm" className="rounded-lg" onClick={() => setWaMode("custom")}>
                 {tx("messagesPage.waModeCustom")}
               </Button>
-              <Button type="button" variant={waMode === "library" ? "default" : "outline"} size="sm" className="rounded-lg" onClick={() => setWaMode("library")}>
+              <Button type="button" disabled={!!metaLine} variant={waMode === "library" ? "default" : "outline"} size="sm" className="rounded-lg" onClick={() => setWaMode("library")}>
                 {tx("messagesPage.waModeLibrary")}
               </Button>
             </div>
@@ -5956,7 +6062,7 @@ function TemplatesTab() {
                 <SelectContent>
                   <SelectItem value="utility">{translateUi(uiLanguage, "Utility")}</SelectItem>
                   <SelectItem value="marketing">{translateUi(uiLanguage, "Marketing")}</SelectItem>
-                  <SelectItem value="authentication">{translateUi(uiLanguage, "Authentication")}</SelectItem>
+                  <SelectItem disabled={!!metaLine} value="authentication">{translateUi(uiLanguage, "Authentication")}</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -6040,8 +6146,10 @@ function TemplatesTab() {
                   </div>
                 )}
                 <div className="space-y-2">
+                  {metaLine && <><Label htmlFor="wa-meta-header">Meta · {translateUi(uiLanguage,"Header","Başlık")}</Label>
+                  <Input id="wa-meta-header" maxLength={60} value={waHeader} onChange={e=>setWaHeader(e.target.value)}/></>}
                   <Label>{tx("messagesPage.waFooterOptional")}</Label>
-                  <Input value={waFooterText} onChange={e => setWaFooterText(e.target.value)} className="rounded-xl" />
+                  <Input maxLength={metaLine?60:undefined} value={waFooterText} onChange={e => setWaFooterText(e.target.value)} className="rounded-xl" />
                 </div>
                 <div className="space-y-2 rounded-xl border bg-muted/20 p-3">
                   <div className="flex items-start justify-between gap-3">

@@ -1282,6 +1282,13 @@
       "when": 1797033600008,
       "tag": "0182_social_ad_plan",
       "breakpoints": true
+    },
+    {
+      "idx": 183,
+      "version": "7",
+      "when": 1797033600009,
+      "tag": "0183_social_locale",
+      "breakpoints": true
     }
   ]
 }

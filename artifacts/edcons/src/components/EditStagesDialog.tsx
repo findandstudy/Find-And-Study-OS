@@ -154,6 +154,7 @@ interface ApprovedTemplate {
 }
 
 interface WhatsAppAccount {
+  provider?:string;
   id: number;
   displayName: string;
   isDefault: boolean;
@@ -498,7 +499,7 @@ function StageEditForm({
                 ?? null,
               channelAccountId: stage.automaticMessage?.channelAccountId
                 ?? whatsappAccounts.find((account) => account.isDefault)?.id
-                ?? whatsappAccounts[0]?.id
+                ?? whatsappAccounts.find(a=>a.provider==="zernio")?.id
                 ?? null,
               originTypes: stage.automaticMessage?.originTypes ?? ["direct"],
             } : null,
@@ -554,7 +555,7 @@ function StageEditForm({
                 <SelectContent>
                   {whatsappAccounts.map((account) => (
                     <SelectItem key={account.id} value={String(account.id)}>
-                      {(account.metadata?.brandLabel || account.displayName)}
+                      {account.provider==="direct"?"Meta · ":"Zernio · "}{(account.metadata?.brandLabel || account.displayName)}
                       {account.isDefault ? ` · ${t("editStages.automaticMessageDefaultSender")}` : ""}
                     </SelectItem>
                   ))}
@@ -773,7 +774,7 @@ export function EditStagesDialog({ open, onClose, stages, onSave, isSaving, enti
     setAutomaticMessageOptionsError(null);
     void Promise.all([
       customFetch("/api/message-templates?channel=whatsapp&activeOnly=true"),
-      customFetch("/api/inbox/whatsapp-accounts"),
+      customFetch("/api/inbox/whatsapp-accounts?includeDirect=1"),
     ])
       .then(([templateResponse, accountResponse]: any[]) => {
         const templateRows = templateResponse?.data ?? templateResponse ?? [];

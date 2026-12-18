@@ -18,7 +18,11 @@ const statuses: Record<string, string> = {
   RUNNING: "In progress",
   PROCESSING: "In progress",
 };
+import { collisions } from "./socialChannelPlan";
 type Row = {
+  slot_conflict?: boolean;
+  copy_locale?: string | null;
+  account_id: string;
   id: string;
   title: string;
   account_name: string;
@@ -190,6 +194,7 @@ export function SocialCalendar({
       !!scope && !!window.from && !!window.to && window.to >= window.from,
     retry: false,
   });
+  const overlaps = collisions(events.data?.data ?? []);
   const days = new Map<string, Row[]>();
   for (const r of events.data?.data ?? []) {
     const day = localValue(Date.parse(r.scheduled_for), zone).slice(0, 10);
@@ -315,7 +320,7 @@ export function SocialCalendar({
                   <div className="flex justify-between gap-2 font-medium text-primary">
                     <span>
                       {localValue(Date.parse(r.scheduled_for), zone).slice(-5)}{" "}
-                      · {r.channel ?? r.provider}
+                      · {r.channel ?? r.provider} {r.copy_locale}
                     </span>
                     <span>
                       {statuses[r.status]
@@ -325,6 +330,9 @@ export function SocialCalendar({
                   </div>
                   <h4 className="text-sm font-medium">{r.title}</h4>
                   <p>{r.account_name}</p>
+                  {(r.slot_conflict ?? overlaps.has(r.id)) && <p className="font-medium text-amber-700">
+                    {translateUi(uiLanguage,"Another plan uses this account and time","Aynı hesap ve saatte başka plan var")}
+                  </p>}
                   <p className="text-muted-foreground">
                     {[r.destination_name, r.university_name, r.program_name].filter(Boolean).join(" · ")}
                   </p>

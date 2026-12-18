@@ -53,10 +53,13 @@ test("worker claims exactly one due recipient without cross-worker races", () =>
 
 test("recipient identity and provider approval are rechecked immediately before send", () => {
   const phoneGuard = sender.indexOf("recipient_phone_changed");
-  const approvalCheck = sender.indexOf("const availability = await resolveApprovedZernioTemplate");
+  const directApproval = sender.indexOf("await proveDirect(account.id,template)");
+  const approvalCheck = sender.indexOf("proof ?? await resolveApprovedZernioTemplate");
+  const directSend = sender.indexOf("await dispatchDirect(proof");
   const providerSend = sender.indexOf("await sendZernioTemplate");
   assert.ok(phoneGuard > 0, "campaign phone snapshot must be enforced");
   assert.ok(approvalCheck > phoneGuard, "line-specific approval must follow recipient resolution");
+  assert.ok(directApproval > phoneGuard && directSend > approvalCheck, "direct send must follow bound-line approval");
   assert.ok(providerSend > approvalCheck, "provider send must happen only after exact-line approval");
   assert.match(worker, /expectedPhoneE164: recipient\.phone_e164 \|\| undefined/);
 });

@@ -14,6 +14,7 @@ export type PipelineNoticePolicy = {
   configuredById: number;
   templateId?: number;
   channelAccountId?: number;
+  directStamp?: string;
   templateVersionId?: number;
   senderAccountId?: number;
   originTypes: string[];
@@ -46,6 +47,7 @@ export function pipelineNoticePolicy(
     typeof n === "number" && Number.isSafeInteger(n) && n > 0 && n < 1e9;
   if (
     v.enabled !== true ||
+    (v.directStamp !== undefined && (channel!=="whatsapp" || typeof v.directStamp!=="string" || !/^[a-f0-9]{64}$/.test(v.directStamp))) ||
     v.policyVersion !== 2 ||
     !PIPELINE_RECIPIENTS.includes(v.recipientType as PipelineRecipient) ||
     !positive(v.configuredById) ||
@@ -72,9 +74,18 @@ export function pipelineNoticePolicy(
       : {
           templateId: Number(v.templateId),
           channelAccountId: Number(v.channelAccountId),
+          ...(typeof v.directStamp==="string"?{directStamp:v.directStamp}:{}),
         }),
     originTypes: [...new Set(v.originTypes as string[])],
   };
+}
+// Only the configuration path issues this fingerprint. No provider credentials in the policy.
+export function noticeLineStamp(row:any, accountId:number, templateId:number) {
+  if(row?.provider!=="direct" || row.status!=="active" ||
+     !row.name?.startsWith("[Meta "+accountId+"] ") || !row.config_encrypted || !row.external_account_id)
+    return null;
+  return noticeHash(["wa-notice-1",accountId,templateId,row.external_account_id,row.config_encrypted,
+    row.external_template_name,row.language,row.content,row.variables]);
 }
 export function preferenceAllows(event: string, preferences: unknown): boolean {
   return notificationPreferenceAllows(event, preferences);

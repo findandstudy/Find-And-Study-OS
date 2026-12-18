@@ -8,7 +8,7 @@ const FIELDS: Record<ManagedChannel, readonly string[]> = {
   whatsapp: ["phoneNumberId", "accessToken", "businessAccountId", "webhookVerifyToken", "appSecret"],
   messenger: ["pageId", "pageAccessToken", "webhookVerifyToken", "appSecret"],
   instagram: ["igBusinessAccountId", "pageId", "pageAccessToken", "webhookVerifyToken", "appSecret"],
-  telegram: ["botToken", "defaultChatId"],
+  telegram: ["botToken", "defaultChatId", "webhookSecret"],
   sms: ["accountSid", "authToken", "fromNumber"],
 };
 export class ChannelAccountInputError extends Error {
@@ -58,6 +58,8 @@ export function managedAccountConfig(channel: ManagedChannel, provider: AccountP
     throw new ChannelAccountInputError("TELEGRAM_BOT_TOKEN_INVALID");
   }
   if (merged.defaultChatId && !/^(?:-?\d{1,20}|@[A-Za-z0-9_]{5,32})$/.test(merged.defaultChatId)) throw new ChannelAccountInputError("TELEGRAM_CHAT_ID_INVALID");
+  if (channel==="telegram" && merged.webhookSecret && (!/^[\w-]{32,256}$/.test(merged.webhookSecret) ||
+      merged.webhookSecret===merged.botToken?.split(":")[1])) throw new ChannelAccountInputError("TELEGRAM_WEBHOOK_SECRET_INVALID");
   if (channel === "sms" && provider === "direct") {
     if (!/^AC[a-fA-F0-9]{32}$/.test(merged.accountSid ?? "") || !/^[a-fA-F0-9]{32}$/.test(merged.authToken ?? "")
       || !/^\+[1-9]\d{7,14}$/.test(merged.fromNumber ?? "")) throw new ChannelAccountInputError("TWILIO_CONFIG_INVALID");
@@ -89,12 +91,20 @@ export function managedExternalId(channel: ManagedChannel, provider: AccountProv
   return config.igBusinessAccountId || config.pageId || null;
 }
 export function assertAccountActivation(channel: ManagedChannel, provider: AccountProvider, config: Record<string, string>, externalId: string | null): void {
+  if (channel==="telegram" && provider==="direct") {
+    if (!externalId || !/^[1-9]\d{4,15}$/.test(externalId) || !config.botToken?.startsWith(externalId+":") ||
+        !/^[\w-]{32,256}$/.test(config.webhookSecret??"")) throw new ChannelAccountInputError("ACCOUNT_CREDENTIALS_REQUIRED",409);
+    return;
+  }
   if (accountCapabilities(channel, provider).configurationOnly) throw new ChannelAccountInputError("ACCOUNT_DELIVERY_UNSUPPORTED", 409);
   if (!externalId || (provider === "direct" && !(channel === "whatsapp" ? config.accessToken : config.pageAccessToken))) {
     throw new ChannelAccountInputError("ACCOUNT_CREDENTIALS_REQUIRED", 409);
   }
 }
-export function accountCapabilities(channel: string, provider: string) {
+export function accountCapabilities(channel: string, provider: string, telegramConfigured=false) {
+  if(channel==="telegram" && provider==="direct" && telegramConfigured)
+    return {inboxSupported:true,configurationOnly:false,webhookPath:"/api/webhooks/telegram/:bot",
+      verificationSupported:false,verificationDoesNotSendMessage:true,credentialsSource:"account"};
   if (channel === "facebook" && provider === "zernio") channel = "messenger";
   const nativeNotificationOnly = provider === "direct" && (channel === "telegram" || channel === "sms");
   return { inboxSupported: !nativeNotificationOnly && (META_CHANNELS.has(channel) || (provider === "zernio" && channel === "telegram")), configurationOnly: nativeNotificationOnly,

@@ -8,6 +8,7 @@ import {
   type Notice,
 } from "./pipelineNoticeContext";
 import { noticeHash } from "./pipelineNoticePolicy";
+import { noticeLineStamp } from "./pipelineNoticePolicy";
 import { stageEmailRuntime, stageWhatsAppRuntime } from "./stageEmailPolicy";
 import { renderApprovedEmailVersion } from "./emailTemplateLibrary";
 import { resolveEmailSenderAccount } from "./emailSenderAccounts";
@@ -96,13 +97,18 @@ export async function boundPipelineNotice(c: any, n: Intent) {
     return { ...binding, rendered };
   }
   const r = await c.query(
-    `SELECT t.id,t.content,t.variables,t.external_template_name,t.language,a.external_account_id,a.config_encrypted FROM message_templates t CROSS JOIN channel_accounts a
+    `SELECT t.id,t.name,a.provider,a.status,t.content,t.variables,t.external_template_name,t.language,a.external_account_id,a.config_encrypted FROM message_templates t CROSS JOIN channel_accounts a
  WHERE t.id=$1 AND t.is_active AND lower(t.approval_status)='approved' AND t.channel IN ('whatsapp','all') AND btrim(t.external_template_name)<>''
- AND a.id=$2 AND a.is_active AND a.channel='whatsapp' AND a.provider='zernio' AND btrim(a.external_account_id)<>''`,
-    [binding.policy.templateId, binding.policy.channelAccountId],
+ AND a.id=$2 AND a.is_active AND a.channel='whatsapp' AND a.provider=$3 AND btrim(a.external_account_id)<>''`,
+    [binding.policy.templateId, binding.policy.channelAccountId,binding.policy.directStamp?"direct":"zernio"],
   );
   if (!r.rows[0]) return { code: "NOTICE_TEMPLATE_OR_SENDER_INVALID" } as const;
-  return { ...binding, transportHash: noticeHash(r.rows[0]) };
+  const {name,provider,status,...legacy}=r.rows[0];
+  if(binding.policy.directStamp){
+    if(!binding.contact || noticeLineStamp(r.rows[0], binding.policy.channelAccountId!,binding.policy.templateId!)!==binding.policy.directStamp)
+      return {code:"NOTICE_TEMPLATE_OR_SENDER_INVALID"} as const;
+  }
+  return { ...binding, transportHash: noticeHash(binding.policy.directStamp?r.rows[0]:legacy) };
 }
 const fingerprint = (b: any) =>
   noticeHash({
@@ -229,6 +235,7 @@ export async function processPipelineNotices(
       const result = await (mockWhatsApp ?? sendPipelineWhatsAppSnapshot)({
         actor: { ...actor, replitId: actor.replitId ?? "" },
         noticeId: Number(n.id),
+        directNotice:!!b.policy.directStamp,
         recipientKey: noticeHash({
           tenant: n.tenant_id,
           board: n.board_id,

@@ -21,6 +21,7 @@ import {
   crmCampaignUatEnabled,
   isWorkCampaignUatRecipient,
 } from "./inbox/crmCampaignUat";
+import { proveDirect } from "./inbox/directLine";
 import { resolveApprovedZernioTemplate } from "./inbox/zernioTemplates";
 import {
   sendPipelineWhatsAppSnapshot,
@@ -42,6 +43,8 @@ export const workCampaignInput = z
       )
       .min(1)
       .max(200),
+    provider:z.enum(["direct","zernio"]).optional(),
+    allowFirstContact:z.literal(true).optional(),
     templateId: z.number().int().positive(),
     channelAccountId: z.number().int().positive(),
   })
@@ -53,6 +56,8 @@ export const workCampaignInput = z
 const snapshotSchema = z
   .object({
     schemaVersion: z.literal(1),
+    firstContact:z.literal(true).optional(),
+    directBinding:z.string().regex(/^[a-f0-9]{64}$/).optional(),
     tenantId: WP_UUID,
     boardId: WP_UUID,
     cardId: WP_UUID,
@@ -107,6 +112,7 @@ export async function createWorkMessageCampaign(
 ) {
   boardId = WP_UUID.parse(boardId).toLowerCase();
   const input = workCampaignInput.parse(raw);
+  if(input.allowFirstContact && input.provider!=="direct")throw new WorkError(409,"Direct line required");
   const hash = createHash("sha256")
     .update(JSON.stringify({ boardId, ...input }))
     .digest("hex");
@@ -115,14 +121,14 @@ export async function createWorkMessageCampaign(
     const rows = await audience(c, t, actor, boardId, input.cards);
     const template = (
       await c.query(
-        "SELECT name,external_template_name,language FROM message_templates WHERE id=$1 AND is_active=true AND channel IN ('whatsapp','all') AND lower(approval_status)='approved'",
+        "SELECT name,external_template_name,language,content,variables FROM message_templates WHERE id=$1 AND is_active=true AND channel IN ('whatsapp','all') AND lower(approval_status)='approved'",
         [input.templateId],
       )
     ).rows[0];
     const account = (
       await c.query(
-        "SELECT external_account_id FROM channel_accounts WHERE id=$1 AND channel='whatsapp' AND provider='zernio' AND is_active=true",
-        [input.channelAccountId],
+        "SELECT external_account_id FROM channel_accounts WHERE id=$1 AND channel='whatsapp' AND provider=$2 AND is_active=true",
+        [input.channelAccountId,input.provider??"zernio"],
       )
     ).rows[0];
     if (!template?.external_template_name || !account?.external_account_id)
@@ -137,7 +143,16 @@ export async function createWorkMessageCampaign(
     return { template, account, isUat };
   });
   // No database locks are held while checking provider-side approval.
-  if (!preflight.isUat) {
+  let directBinding:string|undefined;
+  if(input.provider==="direct"){
+    if(preflight.isUat)throw new WorkError(409,"Test line unavailable");
+    const t=preflight.template;
+    const proof=await proveDirect(input.channelAccountId,{id:input.templateId,externalTemplateName:t.external_template_name,
+      language:t.language,content:t.content,variables:t.variables});
+    if(!proof.ok || proof.line.account.externalAccountId!==preflight.account.external_account_id)
+      throw new WorkError(409,"Direct template unavailable");
+    directBinding=proof.binding;
+  }else if (!preflight.isUat) {
     const available = await verifyApproval({
       externalAccountId: preflight.account.external_account_id,
       templateName: preflight.template.external_template_name,
@@ -169,15 +184,15 @@ export async function createWorkMessageCampaign(
       };
     }
     const templates = await c.query(
-      "SELECT name,external_template_name,language FROM message_templates WHERE id=$1 AND is_active=true AND channel IN ('whatsapp','all') AND lower(approval_status)='approved'",
+      "SELECT name,external_template_name,language,content,variables FROM message_templates WHERE id=$1 AND is_active=true AND channel IN ('whatsapp','all') AND lower(approval_status)='approved'",
       [input.templateId],
     );
     const template = templates.rows[0];
     if (!template?.external_template_name)
       throw new WorkError(409, "Approved template required");
     const accounts = await c.query(
-      "SELECT external_account_id FROM channel_accounts WHERE id=$1 AND channel='whatsapp' AND provider='zernio' AND is_active=true",
-      [input.channelAccountId],
+      "SELECT external_account_id FROM channel_accounts WHERE id=$1 AND channel='whatsapp' AND provider=$2 AND is_active=true",
+      [input.channelAccountId,input.provider??"zernio"],
     );
     if (!accounts.rows[0]?.external_account_id)
       throw new WorkError(409, "Active WhatsApp sender required");
@@ -185,6 +200,8 @@ export async function createWorkMessageCampaign(
       template.external_template_name !==
         preflight.template.external_template_name ||
       template.language !== preflight.template.language ||
+      (directBinding && (template.content!==preflight.template.content ||
+        JSON.stringify(template.variables)!==JSON.stringify(preflight.template.variables))) ||
       accounts.rows[0].external_account_id !==
         preflight.account.external_account_id
     )
@@ -198,7 +215,9 @@ export async function createWorkMessageCampaign(
       const phone = row.document.phone.trim().startsWith("+")
         ? toE164(row.document.phone)
         : null;
-      const reason = !phone
+      const firstContact=!!directBinding && !!input.allowFirstContact && row.document.source?.conversationId==null &&
+        row.document.source?.kind!=="channel";
+      const reason = directBinding && !row.document.source?.conversationId && !firstContact ? "missing_direct_conversation" : !phone
         ? "no_phone"
         : seen.has(phone)
           ? "duplicate_recipient"
@@ -211,6 +230,8 @@ export async function createWorkMessageCampaign(
         reason,
         snapshot: {
           schemaVersion: 1,
+          ...(directBinding?{directBinding}:{}),
+          ...(firstContact?{firstContact:true}:{}),
           tenantId: t,
           boardId,
           cardId: row.document.id,
@@ -234,6 +255,8 @@ export async function createWorkMessageCampaign(
         JSON.stringify({
           requestHash: hash,
           channelAccountId: input.channelAccountId,
+          ...(directBinding?{directBinding}:{}),
+          ...(input.allowFirstContact?{allowFirstContact:true}:{}),
           boardId,
           tenantId: t,
         }),
@@ -284,6 +307,7 @@ export async function sendWorkCampaignRecipient(
     phone: string;
     snapshot: unknown;
     createdAt: Date | string;
+    beforeDispatch?: () => Promise<void>;
   },
   deliver = sendPipelineWhatsAppSnapshot,
 ) {
@@ -294,6 +318,7 @@ export async function sendWorkCampaignRecipient(
   if (!parsed.success)
     throw new WhatsAppTemplateSendError(409, "pipeline_contact_scope_changed");
   const ref = parsed.data;
+  if(ref.firstContact && !ref.directBinding)throw new WhatsAppTemplateSendError(409,"campaign_binding_missing");
   const resolve = () =>
     workTx(async (c, t) => {
       if (t !== ref.tenantId) throw new WorkError(404, "Recipient unavailable");
@@ -307,6 +332,19 @@ export async function sendWorkCampaignRecipient(
         [input.phone],
       );
       if (blocked.rowCount) throw new WorkError(409, "Contact is blocked");
+      if(ref.directBinding){
+        const bound=await c.query(`SELECT 1 FROM message_campaign_recipients r JOIN message_campaigns c ON c.id=r.campaign_id
+          JOIN message_templates t ON t.id=c.template_id
+          WHERE r.id=$1 AND r.status='processing' AND c.status='running' AND c.created_by_id=$2 AND c.template_id=$3
+          AND r.channel_account_id=$4 AND c.metadata->>'directBinding'=$5 AND r.source_snapshot->>'directBinding'=$5
+          AND (CASE WHEN $6::boolean THEN r.source_snapshot->'firstContact'='true'::jsonb
+                AND c.metadata->'allowFirstContact'='true'::jsonb ELSE NOT (r.source_snapshot ? 'firstContact') END)
+          AND r.entity_type='work' AND t.is_active AND lower(t.approval_status)='approved'`,
+          [input.recipientId,input.actor.id,input.templateId,input.channelAccountId,ref.directBinding,!!ref.firstContact]);
+        if(!bound.rowCount || (ref.firstContact
+          ? row.document.source?.conversationId!=null || row.document.source?.kind==="channel"
+          : !row.document.source?.conversationId))throw new WorkError(409,"Direct campaign unavailable");
+      }
       return row.document;
     });
   try {
@@ -315,6 +353,8 @@ export async function sendWorkCampaignRecipient(
       actor: input.actor,
       noticeId: input.recipientId,
       sourceKind: "work_campaign",
+      directBinding:ref.directBinding,
+      firstContact:ref.firstContact,
       recipientKey: `work:${ref.tenantId}:${ref.boardId}:${ref.cardId}`,
       phone: input.phone,
       name: card.contactName || card.title,
@@ -336,6 +376,7 @@ export async function sendWorkCampaignRecipient(
       },
       beforeSend: async () => {
         await resolve();
+        await input.beforeDispatch?.();
       },
     });
   } catch (error) {

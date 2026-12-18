@@ -100,7 +100,7 @@ const briefBodySchema = z
     requestKey: requestKeySchema,
     destinationId:z.number().int().positive().optional(),universityId:z.number().int().positive().optional(),programId:z.number().int().positive().optional(),
     heygen:z.optional(avatarPlan),
-    channelCopy:z.record(z.string().regex(/^[a-z]{1,20}$/),z.string().trim().min(1).max(1500)).optional(),
+    channelCopy:z.record(z.string().regex(/^[a-z]{1,20}(?::[a-z]{2}(?:-[A-Z]{2})?)?$/),z.string().trim().min(1).max(1500)).optional(),
     title: z.string().trim().min(1).max(240),
     objective: z.string().trim().min(1).max(2000),
     audience: z.string().trim().min(1).max(1000),
@@ -136,7 +136,11 @@ const briefBodySchema = z
   })
   .strict()
   .superRefine((value, context) => {
-    if(Object.keys(value.channelCopy??{}).some(c=>!value.channels.some(item=>item===c)))context.addIssue({code:z.ZodIssueCode.custom,message:"Unknown channel"});
+    if(Object.keys(value.channelCopy??{}).some(key=>{
+      const [channel, locale]=key.split(":");
+      return !value.channels.some(item=>item===channel) ||
+        (locale && (value.contentKind==="AD_CREATIVE" || !value.locales.includes(locale)));
+    }))context.addIssue({code:z.ZodIssueCode.custom,message:"Unknown channel"});
     if((value.universityId&&!value.destinationId)||(value.programId&&!value.universityId)||(value.heygen&&!["VIDEO","REEL"].includes(value.contentKind)))
       context.addIssue({code:z.ZodIssueCode.custom,message:"Invalid planning context"});
     if (new Set(value.mediaAssetIds).size !== value.mediaAssetIds.length)
@@ -307,7 +311,7 @@ const creativeListQuerySchema = z
   .strict();
 const briefRevision = { expectedVersion: z.string().regex(/^[1-9][0-9]{0,17}$/) };
 const submitBodySchema = z.object({ requestKey: requestKeySchema }).strict();
-const targetSchema=z.object({accountId:uuidSchema,channel:channelSchema.optional(),caption:z.string().trim().min(1).max(10000).optional()}).strict();
+const targetSchema=z.object({accountId:uuidSchema,locale:z.string().regex(/^[a-z]{2}(?:-[A-Z]{2})?$/).optional(),channel:channelSchema.optional(),caption:z.string().trim().min(1).max(10000).optional()}).strict();
 const publicationBase=z.object({briefId:uuidSchema,scheduledFor:z.string().datetime({offset:true}),replaceId:uuidSchema.optional(),
   timeZone:z.string().max(64).optional(),maxAttempts:z.number().int().min(1).max(12).default(5),requestKey:requestKeySchema}).strict();
 const publicationBodySchema=z.union([publicationBase.merge(targetSchema),publicationBase.extend({
@@ -1974,7 +1978,13 @@ router.get(
         async (client, context) =>
           (
             await client.query(
-              `SELECT intent.id,intent.brief_id,intent.account_id,intent.scheduled_for,
+              `SELECT intent.id,intent.brief_id,intent.account_id,intent.scheduled_for,intent.copy_locale,
+                      (intent.status NOT IN ('CANCELED','REJECTED','PUBLISHED') AND EXISTS (
+                        SELECT 1 FROM social_publication_intents peer
+                        WHERE peer.tenant_id=intent.tenant_id AND peer.organization_id=intent.organization_id
+                          AND peer.account_id=intent.account_id AND peer.scheduled_for=intent.scheduled_for
+                          AND peer.id<>intent.id AND peer.status NOT IN ('CANCELED','REJECTED','PUBLISHED')
+                      )) AS slot_conflict,
                       intent.status,intent.attempt_count,intent.max_attempts,intent.next_attempt_at,
                       (intent.status IN ('APPROVED','FAILED','QUEUED') AND ${unresolvedPublicationSQL}) AS delivery_blocked,
                       (SELECT name FROM countries WHERE id=brief.destination_id) AS destination_name,
@@ -2047,13 +2057,13 @@ router.post(
           const rows=[];
           for(const target of targets.sort((a,b)=>a.accountId.localeCompare(b.accountId))){
           const source = await client.query<{
-            brief_status: string; provider:string; account_kind:string; channels:string[]; version:string; channel_copy:Record<string,string>; external_account_ref_hash:string|null;
+            brief_status: string; provider:string; account_kind:string; channels:string[]; locales:string[]; version:string; channel_copy:Record<string,string>; external_account_ref_hash:string|null;
             account_status: string;
             content_kind: string;
             media_refs: Array<{ kind: "image" | "video"; ref: string }>;
           }>(
             `SELECT brief.status AS brief_status,account.status AS account_status,
-                    account.account_kind,account.external_account_ref_hash,account.provider,brief.channels,brief.version,brief.channel_copy,brief.content_kind,brief.media_refs
+                    account.account_kind,account.external_account_ref_hash,account.provider,brief.channels,brief.locales,brief.version,brief.channel_copy,brief.content_kind,brief.media_refs
              FROM social_content_briefs brief
              JOIN social_accounts account ON account.tenant_id=brief.tenant_id
                AND account.organization_id=brief.organization_id AND account.id=$4 AND ${accountIntegrationSQL("account")} AND account.verification_receipt_hash IS NOT NULL AND length(trim(account.integration_key))>0
@@ -2074,7 +2084,8 @@ router.post(
             throw new Error("SOCIAL_PUBLICATION_ACCOUNT_NOT_VERIFIED");
           const data=source.rows[0];
           const channel=deliveryChannel({...data,channel:target.channel});
-          if(target.caption && data.channel_copy[channel]!==target.caption)throw new Error("SOCIAL_COPY_NOT_APPROVED");
+          const copy=data.channel_copy[target.locale ? channel+":"+target.locale : channel];
+          if((target.locale && (!data.locales.includes(target.locale)||!copy)) || (target.caption && copy!==target.caption))throw new Error("SOCIAL_COPY_NOT_APPROVED");
           if(!data.external_account_ref_hash)throw new Error("SOCIAL_ACCOUNT_NOT_VERIFIED");
           const existing=await client.query(`SELECT 1 FROM social_publication_intents i
             WHERE tenant_id=$1 AND organization_id=$2 AND brief_id=$3 AND account_id=$4
@@ -2085,8 +2096,8 @@ router.post(
           const created = (
             await client.query(
               `INSERT INTO social_publication_intents
-                 (id,tenant_id,organization_id,brief_id,account_id,scheduled_for,status,idempotency_key,max_attempts,created_by_legacy_user_id,channel,time_zone,caption_override,brief_version,target_hash,tracking_key)
-               VALUES ($1,$2,$3,$4,$5,$6,'DRAFT',$7,$8,$9,$10,$11,$12,$13,$14,$15)
+                 (id,tenant_id,organization_id,brief_id,account_id,scheduled_for,status,idempotency_key,max_attempts,created_by_legacy_user_id,channel,time_zone,caption_override,brief_version,target_hash,tracking_key,copy_locale)
+               VALUES ($1,$2,$3,$4,$5,$6,'DRAFT',$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
                RETURNING *`,
               [
                 id,
@@ -2094,7 +2105,7 @@ router.post(
                 context.organizationId,
                 body.data.briefId,
                 target.accountId,
-                when,id,plan.maxAttempts,context.legacyUserId,channel,zone,data.channel_copy[channel]??null,data.version,data.external_account_ref_hash,socialTrackingKey(id),
+                when,id,plan.maxAttempts,context.legacyUserId,channel,zone,copy??null,data.version,data.external_account_ref_hash,socialTrackingKey(id),target.locale??null,
               ],
             )
           ).rows[0];
@@ -2650,7 +2661,10 @@ router.get("/social/briefs/:id/targets",requireAuth,requirePermission("social.vi
     [ctx.tenantId,ctx.organizationId,id.data])).rows;
   return rows.flatMap(r=>[...new Set<string>(r.channels)].flatMap(channel=>{
    try{deliveryChannel({...r,channel})}catch{return []}
-   return [{accountId:r.id,name:r.display_name,channel,caption:r.channel_copy[channel]??r.caption}];
+   const base={accountId:r.id,name:r.display_name,channel,caption:r.channel_copy[channel]??r.caption};
+   return [base,...Object.entries(r.channel_copy as Record<string,string>)
+     .filter(([key])=>key.startsWith(channel+":"))
+     .map(([key,caption])=>({...base,locale:key.slice(channel.length+1),caption}))];
   }));
  });
  res.setHeader("Cache-Control","private, no-store");res.json({data:choices});

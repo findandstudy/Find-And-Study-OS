@@ -31,7 +31,7 @@ export function WorkStageNotifications({
   });
   const accounts = useQuery({
     queryKey: ["work-notice", "wa-accounts"],
-    queryFn: () => customFetch("/api/inbox/whatsapp-accounts") as Promise<any>,
+    queryFn: () => customFetch("/api/inbox/whatsapp-accounts?includeDirect=1") as Promise<any>,
     retry: false,
   });
   const rows = templates.data?.data ?? templates.data ?? [];
@@ -124,7 +124,7 @@ export function WorkStageNotifications({
                   </option>
                   {(accounts.data?.accounts ?? []).map((r: any) => (
                     <option key={r.id} value={r.id}>
-                      {r.displayName}
+                      {r.provider==="direct"?"Meta · ":"Zernio · "}{r.displayName}
                     </option>
                   ))}
                 </select>

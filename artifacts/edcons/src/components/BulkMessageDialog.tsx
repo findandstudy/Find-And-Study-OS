@@ -40,6 +40,7 @@ interface CampaignResult {
 }
 
 interface WhatsAppAccount {
+  provider?:string;
   id: number;
   displayName: string;
   isDefault: boolean;
@@ -209,6 +210,7 @@ function WhatsAppBulkMessageDialog({
   const tx = (key: string, vars?: Record<string, string | number>) => t(`bulkMessageDialog.${key}`, vars);
   const [templates, setTemplates] = useState<ApprovedTemplate[]>([]);
   const [accounts, setAccounts] = useState<WhatsAppAccount[]>([]);
+  const [firstApproval,setFirstApproval]=useState("");
   const [channelAccountId, setChannelAccountId] = useState<string>("");
   const [templateId, setTemplateId] = useState<number | null>(null);
   const [campaignName, setCampaignName] = useState("");
@@ -226,7 +228,7 @@ function WhatsAppBulkMessageDialog({
     setResult(null);
     void Promise.all([
       customFetch("/api/message-templates?channel=whatsapp&activeOnly=true&campaign=crm"),
-      customFetch("/api/inbox/whatsapp-accounts?campaign=crm"),
+      customFetch("/api/inbox/whatsapp-accounts?campaign=crm&includeDirect=1"),
     ])
       .then(([response, accountResponse]: any[]) => {
         if (cancelled) return;
@@ -254,15 +256,20 @@ function WhatsAppBulkMessageDialog({
     return () => { cancelled = true; };
   }, [open]);
 
+  const firstScope=entityType==="work" && accounts.some(a=>String(a.id)===channelAccountId && a.provider==="direct")
+    ? JSON.stringify([channelAccountId,templateId,workSelection]) : "";
+  useEffect(()=>setFirstApproval(""),[open,firstScope]);
   const filteredTemplates = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    if (!needle) return templates;
-    return templates.filter((template) => (
+    const direct=accounts.find(a=>String(a.id)===channelAccountId)?.provider==="direct";
+    const visible=templates.filter(t=>direct?t.name.startsWith("[Meta "+channelAccountId+"] "):!t.name.startsWith("[Meta "));
+    if (!needle) return visible;
+    return visible.filter((template) => (
       template.name.toLowerCase().includes(needle)
       || String(template.externalTemplateName || "").toLowerCase().includes(needle)
       || String(template.content || "").toLowerCase().includes(needle)
     ));
-  }, [query, templates]);
+  }, [query, templates,accounts,channelAccountId]);
 
   const selectedTemplate = templates.find((template) => template.id === templateId) || null;
   const uniqueEntityIds = useMemo(() => [...new Set(entityIds)], [entityIds]);
@@ -286,9 +293,11 @@ function WhatsAppBulkMessageDialog({
         body: JSON.stringify({
           name: campaignName.trim() || undefined,
           requestId,
+          ...(firstScope && firstApproval===firstScope?{allowFirstContact:true}:{}),
           ...(entityType === "work" ? { cards: workSelection?.cards } : { entityType, entityIds: uniqueEntityIds }),
           templateId,
           channelAccountId: Number(channelAccountId),
+          ...(accounts.find(a=>String(a.id)===channelAccountId)?.provider==="direct"?{provider:"direct"}:{}),
         }),
       }) as CampaignResult;
       setResult(response);
@@ -360,19 +369,26 @@ function WhatsAppBulkMessageDialog({
 
             <div className="space-y-2">
               <Label>{tx("senderLine")}</Label>
-              <Select value={channelAccountId} onValueChange={setChannelAccountId}>
+              <Select value={channelAccountId} onValueChange={id=>{setChannelAccountId(id);setTemplateId(null)}}>
                 <SelectTrigger><SelectValue placeholder={tx("selectSenderLine")} /></SelectTrigger>
                 <SelectContent>
                   {accounts.map((account) => (
                     <SelectItem key={account.id} value={String(account.id)}>
                       <span className="inline-flex items-center gap-2">
                         <span className="h-2 w-2 rounded-full" style={{ backgroundColor: account.metadata?.brandColor || "#143591" }} />
-                        {account.metadata?.brandLabel || account.displayName}{account.isDefault ? ` · ${tx("systemDefault")}` : ""}
+                        {account.provider==="direct"?"Meta · ":"Zernio · "}{account.metadata?.brandLabel || account.displayName}{account.isDefault ? ` · ${tx("systemDefault")}` : ""}
                       </span>
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
+              {firstScope && templateId && <label className="flex items-start gap-2 text-xs">
+                <input type="checkbox" disabled={sending} checked={firstApproval===firstScope}
+                  onChange={e=>setFirstApproval(e.target.checked?firstScope:"")}/>
+                {document.documentElement.lang.startsWith("tr")
+                  ?"Sohbeti olmayan kartlar için ilk WhatsApp mesajına izin veriyorum. Alıcıların iletişim iznini kontrol ettim."
+                  :"Include cards without a conversation. I have checked recipient consent for the first WhatsApp message."}
+              </label>}
             </div>
 
             <div className="space-y-2">

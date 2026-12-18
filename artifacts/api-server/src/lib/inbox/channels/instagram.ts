@@ -38,9 +38,11 @@ export async function sendInstagramText(opts: {
   config: InstagramConfig;
   recipientId: string;
   text: string;
+  singleAttempt?: boolean;
 }): Promise<InstagramSendResult> {
   const { config, recipientId, text } = opts;
   return sendMetaText({
+    singleAttempt: opts.singleAttempt,
     pageAccessToken: config.pageAccessToken,
     recipientId,
     text,

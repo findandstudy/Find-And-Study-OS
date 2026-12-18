@@ -159,14 +159,17 @@ async function sendMetaGraphRequest(
   url: string,
   accessToken: string,
   body: Record<string, unknown>,
+  singleAttempt = false,
 ): Promise<{ ok: true; data: unknown } | { ok: false; status: number; error: string }> {
-  const maxAttempts = 3;
+  // Inbox POSTs have no provider idempotency guarantee on a lost response.
+  const maxAttempts = singleAttempt ? 1 : 3;
   let last: { status: number; error: string } = { status: 0, error: "no_attempt" };
 
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     try {
       const res = await fetch(url, {
         method: "POST",
+        ...(singleAttempt ? {redirect:"error" as const, signal:AbortSignal.timeout(20000)} : {}),
         headers: {
           Authorization: `Bearer ${accessToken}`,
           "Content-Type": "application/json",
@@ -225,6 +228,7 @@ export async function sendMetaText(opts: {
   recipientId: string;
   text: string;
   simulatedPrefix: string;
+  singleAttempt?: boolean;
   notConfiguredError: string;
   logLabel: string;
 }): Promise<MetaSendResult> {
@@ -250,7 +254,7 @@ export async function sendMetaText(opts: {
     recipient: { id: recipientId },
     messaging_type: "RESPONSE",
     message: { text },
-  });
+  }, opts.singleAttempt);
   if (!result.ok) {
     console.error(`[${logLabel}] send failed:`, result.error);
     return { ok: false, error: result.error, simulated: false };
