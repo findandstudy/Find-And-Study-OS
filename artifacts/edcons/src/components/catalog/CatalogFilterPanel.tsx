@@ -1,12 +1,36 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { SlidersHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useI18n } from "@/hooks/use-i18n";
+import "./catalog-filter-select.css";
 
 type Option = { value: string; label: string };
 type Field = { key: string; label: string; options?: Option[]; number?: boolean; requires?: string; emptyLabel?: string };
 export type CatalogFilterValues = Record<string, string>;
+
+export function CatalogFilterSelect({ id, label, value, options, onChange }: {
+  id?: string;
+  label?: string;
+  value: string;
+  options: Option[];
+  onChange: (value: string) => void;
+}) {
+  // Radix reserves the empty value, while the catalog uses it for "All".
+  return (
+    <Select value={`option:${value}`} onValueChange={next => onChange(next.slice("option:".length))}>
+      <SelectTrigger className="catalog-filter-trigger" id={id} aria-label={label} type="button">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent className="catalog-filter-menu" align="start" collisionPadding={8}>
+        {options.map(option => (
+          <SelectItem key={option.value} value={`option:${option.value}`}>{option.label}</SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
 
 export function CatalogFilterPanel({ fields, values, onApply }: {
   fields: Field[];
@@ -14,6 +38,7 @@ export function CatalogFilterPanel({ fields, values, onApply }: {
   onApply: (values: CatalogFilterValues) => void;
 }) {
   const { t, lang } = useI18n();
+  const fieldId = useId();
   const [draft, setDraft] = useState(values);
   const [expanded, setExpanded] = useState(false);
   const n = Object.values(values).filter(Boolean).length;
@@ -35,21 +60,19 @@ export function CatalogFilterPanel({ fields, values, onApply }: {
         ])));
       }}>
         {fields.map(field => (
-          <label key={field.key} className="min-w-36 flex-1 basis-40 space-y-1 text-xs font-medium">
-            <span>{field.label}</span>
+          <div key={field.key} className="min-w-36 flex-1 basis-40 space-y-1 text-xs font-medium">
+            <label htmlFor={`${fieldId}-${field.key}`}>{field.label}</label>
             {field.options ? (
-              <select className="select-frame w-full" value={draft[field.key] ?? ""}
-                onChange={e => setDraft(current => ({ ...current, [field.key]: e.target.value }))}>
-                <option value="">{field.emptyLabel ?? t("common.all")}</option>
-                {field.options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-              </select>
+              <CatalogFilterSelect id={`${fieldId}-${field.key}`} value={draft[field.key] ?? ""}
+                options={[{ value: "", label: field.emptyLabel ?? t("common.all") }, ...field.options]}
+                onChange={value => setDraft(current => ({ ...current, [field.key]: value }))} />
             ) : (
-              <Input className="h-9" type={field.number ? "number" : "text"} min={field.number ? 0 : undefined}
+              <Input id={`${fieldId}-${field.key}`} className="h-9" type={field.number ? "number" : "text"} min={field.number ? 0 : undefined}
                 max={field.number ? 999999999 : undefined} step={field.number ? "0.01" : undefined}
                 disabled={Boolean(field.requires && !draft[field.requires])} value={draft[field.key] ?? ""}
                 onChange={e => setDraft(current => ({ ...current, [field.key]: e.target.value }))} />
             )}
-          </label>
+          </div>
         ))}
         <div className="flex flex-wrap gap-2">
           <Button size="sm" type="submit">{lang === "tr" ? "Filtrele" : "Apply filters"}</Button>

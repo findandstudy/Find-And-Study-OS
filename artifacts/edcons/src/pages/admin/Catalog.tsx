@@ -3,7 +3,7 @@ import { FullProgramPrices } from "@/components/catalog/FullProgramPrices";
 import { fullProgramFeeFields, fullProgramFeePayload, fullProgramFeeWorkbook, type FullProgramFees } from "@/lib/programFullFees";
 import { useAppDialogs } from "@/components/AppDialogsProvider";
 import { TableRowActions } from "@/components/TableRowActions";
-import { CatalogFilterPanel, type CatalogFilterValues } from "@/components/catalog/CatalogFilterPanel";
+import { CatalogFilterPanel, CatalogFilterSelect, type CatalogFilterValues } from "@/components/catalog/CatalogFilterPanel";
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { GradeValueInput } from "@/components/GpaInput";
 import { GradeCatalogPanel } from "@/components/GradeCatalogPanel";
@@ -1376,6 +1376,8 @@ function CitiesTab() {
         </div>
         <SearchableSelect
           value={filterCountry}
+          wrapItems
+          wrapLabel
           onValueChange={v => { setFilterCountry(v); setPage(1); setSelected(new Set()); }}
           placeholder={t("catalogPage.allCountries")}
           className="w-[200px]"
@@ -2970,6 +2972,8 @@ function ProgramsTab() {
         </div>
         <SearchableSelect
           value={filterUni}
+          wrapItems
+          wrapLabel
           onValueChange={v => {
             setFilterUni(v);
             setPage(1);
@@ -2988,6 +2992,8 @@ function ProgramsTab() {
         />
         <SearchableSelect
           value={fDegree || "all"}
+          wrapItems
+          wrapLabel
           onValueChange={v => {
             setFDegree(v === "all" ? "" : v);
             setPage(1);
@@ -3003,6 +3009,8 @@ function ProgramsTab() {
         />
         <SearchableSelect
           value={fLanguage || "all"}
+          wrapItems
+          wrapLabel
           onValueChange={v => {
             setFLanguage(v === "all" ? "" : v);
             setPage(1);
@@ -3943,14 +3951,11 @@ function OptionsTab() {
   return (
     <>
     <div className="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-[200px_minmax(0,1fr)] xl:grid-cols-[220px_minmax(0,1fr)]">
-      {isWeather && <select
-        aria-label={t("adminCatalog.optionsTitle")}
-        value={activeCategory}
-        onChange={event => { setActiveCategory(event.target.value); setAddMode(false); setEditItem(null); }}
-        className="select-frame h-10 w-full md:hidden"
-      >
-        {OPTIONS_PANEL_CATEGORIES.map(cat => <option key={cat.key} value={cat.key}>{optionTitle(cat)}</option>)}
-      </select>}
+      {isWeather && <div className="md:hidden">
+        <CatalogFilterSelect label={t("adminCatalog.optionsTitle")} value={activeCategory}
+          onChange={value => { setActiveCategory(value); setAddMode(false); setEditItem(null); }}
+          options={OPTIONS_PANEL_CATEGORIES.map(cat => ({ value: cat.key, label: optionTitle(cat) }))} />
+      </div>}
       <div className={cn("space-y-1", isWeather && "hidden md:block")}>
         {OPTIONS_PANEL_CATEGORIES.map(cat => (
           <button
@@ -5130,15 +5135,13 @@ function WeatherOptionsPanel() {
             <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input value={citySearch} onChange={event => { setCitySearch(event.target.value); setCityPage(1); }} placeholder={t("adminCatalog.weatherCitySearch")} className="ps-9" />
           </div>
-          <Select value={cityStatus} onValueChange={value => { setCityStatus(value); setCityPage(1); }}>
-            <SelectTrigger aria-label={t("adminCatalog.weatherCityStatusFilter")}><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">{t("adminCatalog.weatherCityStatusAll")}</SelectItem>
-              {(["fresh", "due", "never_synced", "missing_coordinates", "failed", "stale_error"] as WeatherCityRow["status"][]).map(value => (
-                <SelectItem key={value} value={value}>{weatherStatusLabel(value)}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <CatalogFilterSelect label={t("adminCatalog.weatherCityStatusFilter")} value={cityStatus}
+            onChange={value => { setCityStatus(value); setCityPage(1); }}
+            options={[
+              { value: "all", label: t("adminCatalog.weatherCityStatusAll") },
+              ...(["fresh", "due", "never_synced", "missing_coordinates", "failed", "stale_error"] as WeatherCityRow["status"][])
+                .map(value => ({ value, label: weatherStatusLabel(value) })),
+            ]} />
         </div>
 
         {citiesQuery.isError ? (

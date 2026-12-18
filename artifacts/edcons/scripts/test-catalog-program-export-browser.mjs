@@ -9,6 +9,8 @@ const xlsx = require("xlsx");
 const { chromium } = createRequire(new URL("../../api-server/package.json", import.meta.url))("playwright-core");
 const origin = "http://127.0.0.1:4182";
 const root = path.resolve(fileURLToPath(new URL("../dist/public/", import.meta.url)));
+const longUniversity = "Fictional International University of Applied Sciences and Advanced Research";
+const longCountry = "FictionalFederationOfInternationalResearchAndAppliedScienceRegions";
 const programs = [
   { id: 11, name: "Fictional Business", fullProgramServiceFee: 0 },
   { id: 22, name: "Fictional Design", fullProgramServiceFee: 275 },
@@ -16,9 +18,10 @@ const programs = [
 ].map(program => ({ ...program, universityId: 7, universityName: "Fictional University", tuitionFee: 3500, currency: "USD", isActive: true }));
 const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || "/usr/bin/chromium" });
 
-async function verify(selection) {
-  const page = await browser.newPage({ acceptDownloads: true, serviceWorkers: "block" });
+async function verify(selection, viewport) {
+  const page = await browser.newPage({ acceptDownloads: true, serviceWorkers: "block", viewport });
   const exportRequests = [];
+  const listRequests = [];
   await page.addInitScript(() => localStorage.setItem("edcons_lang", "en"));
   await page.route("**/*", async route => {
     const request = route.request();
@@ -38,7 +41,8 @@ async function verify(selection) {
     if (url.pathname === "/api/settings/available-years") data = { years: [2026] };
     if (url.pathname === "/api/settings/client") data = { companyName: "Fictional" };
     if (url.pathname === "/api/notification-preferences") data = { preferences: { popup: false } };
-    if (url.pathname === "/api/universities/options") data = { data: [{ id: 7, name: "Fictional University" }] };
+    if (url.pathname === "/api/universities/options") data = { data: [{ id: 7, name: longUniversity }] };
+    if (url.pathname === "/api/countries") data = { data: [{ id: 1, name: longCountry }], meta: { total: 1 } };
     if (url.pathname === "/api/programs") {
       const rawIds = url.searchParams.get("ids");
       if (rawIds != null) {
@@ -50,6 +54,7 @@ async function verify(selection) {
           exportRequests.push([...url.searchParams.entries()]);
           return route.fulfill({ status: 400, json: { error: "Unscoped export request" } });
         }
+        listRequests.push(Object.fromEntries(url.searchParams));
         data = { data: programs, meta: { total: 152834, totalPages: 5095, page: 1, limit: 30 } };
       }
     }
@@ -64,6 +69,54 @@ async function verify(selection) {
   try {
     await page.goto(origin + "/admin/catalog");
     await page.getByRole("tab", { name: "Programs", exact: true }).click();
+    if (!selection) {
+      async function assertWrapped(locator) {
+        assert.equal(await locator.evaluate(element => {
+          const style = getComputedStyle(element);
+          return element.scrollWidth <= element.clientWidth + 1
+            && element.getBoundingClientRect().height > parseFloat(style.lineHeight) * 1.5;
+        }), true);
+      }
+      async function assertInsideViewport(locator) {
+        assert.equal(await locator.evaluate(element => {
+          const rect = element.getBoundingClientRect();
+          return rect.left >= 0 && rect.right <= document.documentElement.clientWidth;
+        }), true);
+      }
+      await page.getByRole("button", { name: "All Universities", exact: true }).click();
+      const universityOption = page.getByRole("button", { name: longUniversity, exact: true });
+      await universityOption.waitFor();
+      await assertInsideViewport(universityOption);
+      await assertWrapped(universityOption.locator("span").first());
+      await universityOption.click();
+      await assertWrapped(page.getByRole("button", { name: longUniversity, exact: true }).locator("span").first());
+
+      await page.getByText("Advanced filters", { exact: true }).click();
+      const country = page.getByRole("combobox", { name: "Country", exact: true });
+      await country.press("Space");
+      const countryOption = page.getByRole("option", { name: longCountry, exact: true });
+      await countryOption.waitFor();
+      await assertInsideViewport(page.getByRole("listbox"));
+      await assertWrapped(countryOption.locator("span").last());
+      await countryOption.focus();
+      await countryOption.press("Enter");
+      await assertWrapped(country.locator("span").first());
+      assert.equal(listRequests.some(request => request.country === longCountry), false);
+      await Promise.all([
+        page.waitForResponse(response => new URL(response.url()).searchParams.get("country") === longCountry),
+        page.getByRole("button", { name: "Apply filters", exact: true }).click(),
+      ]);
+      await page.getByRole("button", { name: "Clear filters", exact: true }).click();
+      assert.equal((await country.innerText()).trim(), "All");
+      await page.getByRole("tab", { name: "Options", exact: true }).click();
+      await page.getByText("Advanced filters", { exact: true }).click();
+      const order = page.getByRole("combobox", { name: "Order", exact: true });
+      await order.press("Space");
+      await page.getByRole("option", { name: "Name (A–Z)", exact: true }).click();
+      assert.equal((await order.innerText()).trim(), "Name (A–Z)");
+      console.log("PASS catalogue dropdowns:", viewport.width, "px, label wrapping, keyboard, apply and clear");
+      return;
+    }
     for (const program of selection) await page.getByRole("checkbox", { name: "Select row " + program.name, exact: true }).click();
     const [download] = await Promise.all([
       page.waitForEvent("download"),
@@ -87,6 +140,8 @@ async function verify(selection) {
 try {
   await verify([programs[1]]);
   await verify([programs[2], programs[0]]);
+  await verify(null, { width: 1440, height: 900 });
+  await verify(null, { width: 375, height: 812 });
 } finally {
   await browser.close();
 }

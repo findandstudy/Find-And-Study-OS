@@ -24,6 +24,8 @@ interface SearchableSelectProps {
   minDropdownWidth?: number;
   /** When true, item labels wrap to multiple lines instead of truncating (default false). */
   wrapItems?: boolean;
+  /** Wrap the selected label and keep the dropdown within the viewport. */
+  wrapLabel?: boolean;
 }
 
 export function SearchableSelect({
@@ -41,13 +43,14 @@ export function SearchableSelect({
   disabled = false,
   minDropdownWidth = 240,
   wrapItems = false,
+  wrapLabel = false,
 }: SearchableSelectProps) {
   const { lang: uiLanguage } = useUiLanguage();
   const emitChange = onChange ?? onValueChange ?? (() => {});
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [openUp, setOpenUp] = useState(false);
-  const [pos, setPos] = useState<{ top: number; left: number; width: number } | null>(null);
+  const [pos, setPos] = useState<{ top: number; left: number; width: number; maxHeight?: number } | null>(null);
   // The element we portal into: dialog content (keeps Radix FocusScope happy)
   // or document.body for standalone usage.
   const [portalTarget, setPortalTarget] = useState<Element | null>(null);
@@ -96,7 +99,7 @@ export function SearchableSelect({
       if (!ref.current) return;
       const rect = ref.current.getBoundingClientRect();
       const spaceBelow = window.innerHeight - rect.bottom;
-      const up = spaceBelow < 320;
+      const up = spaceBelow < 320 && (!wrapLabel || rect.top > spaceBelow);
       // We portal INTO the Radix dialog content when inside a dialog. That
       // element uses translate(-50%,-50%) for centering, and a transformed
       // ancestor becomes the containing block for our position:fixed dropdown —
@@ -110,13 +113,18 @@ export function SearchableSelect({
       const originTop = host ? host.top : 0;
       const originLeft = host ? host.left : 0;
       const top = (up ? rect.top : rect.bottom) - originTop;
-      const left = rect.left - originLeft;
-      const width = rect.width;
+      const margin = 8;
+      const viewportWidth = document.documentElement.clientWidth;
+      const width = Math.max(rect.width, minDropdownWidth);
+      const fittedWidth = wrapLabel ? Math.min(width, viewportWidth - margin * 2) : width;
+      const viewportLeft = wrapLabel ? Math.max(margin, Math.min(rect.left, viewportWidth - fittedWidth - margin)) : rect.left;
+      const left = viewportLeft - originLeft;
+      const maxHeight = wrapLabel ? Math.max(0, (up ? rect.top : spaceBelow) - margin - 4) : undefined;
       setOpenUp(prev => (prev === up ? prev : up));
       setPos(prev =>
-        prev && prev.top === top && prev.left === left && prev.width === width
+        prev && prev.top === top && prev.left === left && prev.width === fittedWidth && prev.maxHeight === maxHeight
           ? prev
-          : { top, left, width },
+          : { top, left, width: fittedWidth, maxHeight },
       );
     }
     update();
@@ -126,7 +134,7 @@ export function SearchableSelect({
       window.removeEventListener("scroll", update, true);
       window.removeEventListener("resize", update);
     };
-  }, [open, portalTarget]);
+  }, [open, portalTarget, wrapLabel, minDropdownWidth]);
 
   // Reset search when dropdown closes.
   useEffect(() => {
@@ -202,12 +210,15 @@ export function SearchableSelect({
                           : "hover:bg-primary/10 text-foreground"
                       }`}
                     >
-                      <span className={wrapItems ? "flex-1 whitespace-normal break-words text-start" : "truncate flex-1"}>
+                      <span className={wrapItems ? "min-w-0 flex-1 whitespace-normal text-start" : "truncate flex-1"}
+                        style={wrapItems ? { overflowWrap: "anywhere" } : undefined}>
                         {opt.node ?? (
-                          <span className="inline-flex items-center gap-1.5">
-                            {opt.icon}
-                            {opt.label}
-                          </span>
+                          opt.icon ? (
+                            <span className={wrapItems ? "flex items-center gap-1.5" : "inline-flex items-center gap-1.5"}>
+                              {opt.icon}
+                              <span className="min-w-0">{opt.label}</span>
+                            </span>
+                          ) : opt.label
                         )}
                       </span>
                       {isSelected && <Check className="w-3.5 h-3.5 shrink-0" />}
@@ -229,19 +240,24 @@ export function SearchableSelect({
         type="button"
         disabled={disabled}
         onClick={() => !disabled && setOpen(!open)}
-        className={`select-frame flex items-center justify-between w-full h-10 px-3 text-sm transition-colors ${
+        className={`select-frame flex items-center justify-between w-full px-3 text-sm transition-colors ${
+          wrapLabel ? "min-h-10 py-2" : "h-10"
+        } ${
           disabled
             ? "border-input bg-muted/50 text-muted-foreground cursor-not-allowed"
             : "hover:bg-accent/30"
         }`}
       >
-        <span className={`truncate text-start ${selected ? "text-foreground" : "text-muted-foreground"}`}>
+        <span className={`${wrapLabel ? "min-w-0 whitespace-normal" : "truncate"} text-start ${selected ? "text-foreground" : "text-muted-foreground"}`}
+          style={wrapLabel ? { overflowWrap: "anywhere" } : undefined}>
           {selected
             ? (selected.node ?? (
-                <span className="inline-flex items-center gap-1.5">
-                  {selected.icon}
-                  {selected.label}
-                </span>
+                selected.icon ? (
+                  <span className={wrapLabel ? "flex items-center gap-1.5" : "inline-flex items-center gap-1.5"}>
+                    {selected.icon}
+                    <span className="min-w-0">{selected.label}</span>
+                  </span>
+                ) : selected.label
               ))
             : placeholder}
         </span>
@@ -278,12 +294,13 @@ export function SearchableSelect({
             position: "fixed",
             top: openUp ? pos.top - 4 : pos.top + 4,
             left: pos.left,
-            width: Math.max(pos.width, minDropdownWidth),
+            width: pos.width,
+            maxHeight: pos.maxHeight,
             transform: openUp ? "translateY(-100%)" : "translateY(0)",
             pointerEvents: "auto",
             zIndex: 9999,
           }}
-          className="bg-popover border border-border rounded-md shadow-lg overflow-hidden animate-in fade-in-0 zoom-in-95"
+          className={`bg-popover border border-border rounded-md shadow-lg overflow-hidden animate-in fade-in-0 zoom-in-95 ${wrapLabel ? "flex flex-col" : ""}`}
         >
           {dropdownContent}
         </div>,

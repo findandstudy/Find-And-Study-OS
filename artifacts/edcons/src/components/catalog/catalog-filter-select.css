@@ -1,0 +1,22 @@
+.catalog-filter-trigger.select-frame {
+  height: auto;
+  min-height: 2.25rem;
+  white-space: normal;
+}
+
+.catalog-filter-trigger > span:first-child,
+.catalog-filter-menu [role="option"] > span:last-child {
+  min-width: 0;
+  overflow: visible;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.catalog-filter-menu {
+  width: min(max(18rem, var(--radix-select-trigger-width)), var(--radix-select-content-available-width));
+  min-width: 0;
+}
+
+.catalog-filter-menu [data-radix-select-viewport] {
+  min-width: 0;
+}
