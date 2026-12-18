@@ -167,10 +167,26 @@ export function normalizeProgramImportRow(
   return out;
 }
 
+function programImportPrice(value: unknown): number | null {
+  if (typeof value !== "number" && (typeof value !== "string" || !value.trim())) return null;
+  const amount = Number(value);
+  return amount >= 0 && Number.isFinite(Math.fround(amount)) ? amount : null;
+}
+
 export function normalizeProgramImportRows(
   rows: Record<string, unknown>[],
 ): Record<string, unknown>[] {
-  return rows.map(normalizeProgramImportRow);
+  return rows.map(rawRow => {
+    const row = normalizeProgramImportRow(rawRow);
+    if (row.scholarship != null && row.scholarship !== "") return row;
+
+    const tuition = programImportPrice(row.tuitionFee);
+    const discounted = programImportPrice(row.discountedFee);
+    if (tuition !== null && discounted !== null && tuition >= discounted) {
+      row.scholarship = Number((tuition - discounted).toFixed(2));
+    }
+    return row;
+  });
 }
 
 /**

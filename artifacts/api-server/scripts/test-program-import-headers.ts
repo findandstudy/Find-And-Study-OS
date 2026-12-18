@@ -302,3 +302,29 @@ it("keeps full-program quotes scoped by period, price validity and viewer", asyn
   const expired = programWithCurrentPublicFees(dto, new Date("2026-07-01T00:00:00Z"));
   assert.equal(expired.fullProgramTuitionFee, null);
 });
+
+describe("normalizeProgramImportRows — scholarship fallback", () => {
+  it("derives a cent-rounded amount from both imported fees when scholarship is blank or omitted", () => {
+    const fees = { "Tuition Fee": "6125.75", "Discounted Fee": "4170.20" };
+    const rows = [fees, { ...fees, Scholarship: "" }, { ...fees, Scholarship: " " }, { ...fees, Scholarship: null }];
+    assert.deepEqual(normalizeProgramImportRows(rows).map(row => row.scholarship), [1955.55, 1955.55, 1955.55, 1955.55]);
+  });
+
+  it("retains an entered amount and explicit zero", () => {
+    const fees = { tuitionFee: 6000, discountedFee: 4000 };
+    const rows = [{ ...fees, scholarship: "750.25" }, { ...fees, scholarship: 0 }];
+    assert.deepEqual(normalizeProgramImportRows(rows).map(row => row.scholarship), ["750.25", 0]);
+  });
+
+  it("distinguishes zero, missing and unusable fees", () => {
+    const rows = [
+      { tuitionFee: 1500, discountedFee: 0 },
+      { tuitionFee: 1500, discountedFee: 1500 },
+      { tuitionFee: 1500, discountedFee: "" },
+      { tuitionFee: null, discountedFee: 0 },
+      { tuitionFee: 1000, discountedFee: 1500 },
+      { tuitionFee: 1500, discountedFee: "invalid" },
+    ];
+    assert.deepEqual(normalizeProgramImportRows(rows).map(row => row.scholarship), [1500, 0, undefined, undefined, undefined, undefined]);
+  });
+});
