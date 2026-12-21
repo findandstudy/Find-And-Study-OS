@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./blog-reading-tools": "./src/blogReadingTools.ts",
     "./student-services": "./src/studentServices.ts",
     "./exams": "./src/exams.ts",
     "./grades": "./src/grades.ts",

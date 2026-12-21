@@ -1,4 +1,4 @@
-import { BLOG_NON_CHAPTER, blogChapterLinks } from "@workspace/api-zod";
+import { BLOG_NON_CHAPTER, blogChapterLinks } from "@workspace/api-zod/blog-reading-tools";
 import { isValidLanguage, type Language } from "@/lib/i18n/index";
 
 export type ImportedPageLanguage = Language | "az";
