@@ -24,6 +24,7 @@ from legacy_university_profiles import CATALOGUE_KEY, match_universities, profil
 from legacy_catalogue_profiles import catalogue_copy, catalogue_scope, read_location_keys
 from legacy_editorial_profiles import clean_editorial_body, editorial_metadata
 from legacy_priority_editorial import prepare_priority_article, select_priority_articles
+from legacy_priority_layout import redesign_reading_article
 from legacy_public_evidence import ProgrammeSources, enrich_document, read_reviews
 
 
@@ -455,14 +456,16 @@ def apply_reading_layout(document, payload, dist: Path):
             cover.set("decoding", "async")
 
     head = document.find("head")
+    redesigned = redesign_reading_article(root, payload)
     banners = {PAGE_BANNER, READING_BANNER, "/api/settings/branding/logo?variant=header"}
     for link in head.xpath('link[@rel="modulepreload"] | link[@rel="preload" and @as="image"]'):
         if application_asset(link) or link.get("href") in banners:
             head.remove(link)
-    add(head, "link", rel="preload", href=READING_BANNER, media="(max-width: 767px)",
-        **{"as": "image", "fetchpriority": "high"})
-    add(head, "link", rel="preload", href=PAGE_BANNER, media="(min-width: 768px)",
-        **{"as": "image", "fetchpriority": "high"})
+    if not redesigned:
+        add(head, "link", rel="preload", href=READING_BANNER, media="(max-width: 767px)",
+            **{"as": "image", "fetchpriority": "high"})
+        add(head, "link", rel="preload", href=PAGE_BANNER, media="(min-width: 768px)",
+            **{"as": "image", "fetchpriority": "high"})
     for entry in head.xpath('script[@type="module"]'):
         entry.set("fetchpriority", "low")
     return True

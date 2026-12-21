@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 const { chromium } = createRequire(new URL("../../api-server/package.json", import.meta.url))("playwright-core");
 const archive = path.resolve(process.argv[2]);
 const group = process.argv[3] ?? "all";
-assert.ok(["all", "core", "resources", "universities"].includes(group), `Unknown browser test group: ${group}`);
+assert.ok(["all", "core", "resources", "universities", "priority"].includes(group), `Unknown browser test group: ${group}`);
 const dist = path.resolve(fileURLToPath(new URL("../dist/public/", import.meta.url)));
 const { routes } = JSON.parse(await readFile(path.join(archive, "routes.json"), "utf8"));
 const origin = "https://staging.findandstudy.com";
@@ -138,6 +138,41 @@ try {
     assert.deepEqual(errors, []);
     console.log("PASS mobile imported", relative);
     await page.close();
+  }
+
+  if (group === "all" || group === "priority") {
+    const redesigned = [];
+    for (const [relative, entry] of Object.entries(routes)) {
+      if (entry.kind !== "page") continue;
+      const document = await readFile(path.join(archive, entry.file), "utf8");
+      if (document.includes("data-reading-treatment=")) redesigned.push(relative);
+    }
+    assert.equal(redesigned.length, 20);
+
+    for (const relative of redesigned) {
+      const { page, errors } = await openPage(relative, 1440);
+      await page.locator(".public-site-header").waitFor();
+      const hero = page.locator(".priority-reading-feature");
+      const jump = page.locator(".priority-reading-jump");
+      const article = page.locator(".priority-article-content");
+      assert.equal(await hero.locator("h1").count(), 1);
+      assert.ok(await hero.locator(".priority-article-intro p").isVisible());
+      assert.ok(await article.isVisible());
+      const anchors = await jump.locator("a").evaluateAll(links => links.map(link => link.getAttribute("href")));
+      assert.ok(anchors.length > 0 && anchors.length <= 4);
+      assert.equal(new Set(anchors).size, anchors.length);
+      for (const anchor of anchors) {
+        assert.equal(await page.locator(`[id="${anchor.slice(1)}"]`).count(), 1);
+      }
+      await assertFits(page);
+      await page.setViewportSize({ width: 390, height: 800 });
+      await assertFits(page);
+      await jump.locator("a").first().click();
+      assert.equal(new URL(page.url()).hash, anchors[0]);
+      assert.deepEqual(errors, []);
+      console.log("PASS priority 1440+390", relative);
+      await page.close();
+    }
   }
 } finally {
   await browser.close();
