@@ -26,6 +26,7 @@ async function openPage(relative, width) {
     if (url.origin !== origin) return route.abort();
     if (url.pathname.startsWith("/api/")) {
       if (url.pathname === "/api/auth/me") return route.fulfill({ status: 401, json: {} });
+      if (url.pathname === "/api/public/web/content-links") return route.fulfill({ json: { links: [] } });
       if (url.pathname.startsWith("/api/public/catalog/universities/")) {
         return route.fulfill({ status: 404, json: { error: "Synthetic catalogue entry not found" } });
       }
