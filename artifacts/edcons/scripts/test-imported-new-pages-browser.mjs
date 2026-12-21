@@ -161,6 +161,22 @@ try {
       const hero = page.locator(".priority-reading-feature");
       const jump = page.locator(".priority-reading-jump");
       const article = page.locator(".priority-article-content");
+      const outlineLinks = await page.locator(".priority-article-outline a").evaluateAll(
+        links => links.map(link => ({ href: link.getAttribute("href"), title: link.textContent.trim() })),
+      );
+      assert.ok(outlineLinks.length <= 6, `Too many outline links on ${relative}`);
+      assert.equal(new Set(outlineLinks.map(link => link.title.toLowerCase())).size, outlineLinks.length);
+      for (const link of outlineLinks) {
+        assert.equal(await article.locator(`[id="${link.href.slice(1)}"]`).count(), 1);
+      }
+      if (relative === "/tr/kampus-elcisi/") {
+        assert.deepEqual(outlineLinks.map(link => link.href),
+          [2, 6, 14, 17, 22, 23].map(index => `#guide-section-${index}`));
+      }
+      if (/^\/(az|en|fr)\/yos\/$/.test(relative)) {
+        assert.equal(outlineLinks.length, 6);
+        assert.ok(outlineLinks.every(link => !/^(Turkish|English|German|French|Russian|Arabic)$/i.test(link.title)));
+      }
       assert.equal(await hero.locator("h1").count(), 1);
       assert.ok(await hero.locator(".priority-article-intro p").isVisible());
       assert.ok(await article.isVisible());

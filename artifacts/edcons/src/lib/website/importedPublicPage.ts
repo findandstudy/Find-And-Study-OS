@@ -77,6 +77,7 @@ export type ImportedArticleReading = {
   intro: string;
   contentsLabel: string;
   sections: { id: string; title: string }[];
+  outline?: { id: string; title: string }[];
 };
 
 export type ImportedPublicPage = {
@@ -172,6 +173,37 @@ function readArticleReading(value: unknown): ImportedArticleReading | undefined 
   return { intro, contentsLabel, sections: items };
 }
 
+function uniqueReadingTopics(topics: { id: string; title: string }[]) {
+  const ids = new Set<string>();
+  const titles = new Set<string>();
+  return topics.filter(({ id, title }) => {
+    const normalized = title.normalize("NFKC").toLowerCase();
+    if (!/^[\p{L}\p{N}_:.-]{1,120}$/u.test(id) || !title || ids.has(id) || titles.has(normalized)) return false;
+    ids.add(id);
+    titles.add(normalized);
+    return true;
+  }).slice(0, 6);
+}
+
+export function importedChapterOutline(content: ParentNode) {
+  return uniqueReadingTopics(Array.from(content.querySelectorAll("h2[id]"))
+    .filter(heading => !heading.closest(
+      "aside, details, figure, li, nav, [hidden], [aria-hidden='true'], [data-reading-card], .blog-html-card, .blog-html-faq",
+    ))
+    .map(heading => ({ id: heading.id, title: (heading.textContent ?? "").trim().replace(/\s+/g, " ") })));
+}
+
+function readReadingOutline(content: Element) {
+  const grid = content.closest(".priority-article-grid[data-reading-outline-reviewed]");
+  if (!grid) return importedChapterOutline(content);
+  const headingIds = new Set(Array.from(content.querySelectorAll("h2[id], h3[id]"), heading => heading.id));
+  const links = grid.querySelectorAll(":scope > aside .priority-article-outline a[href^='#']");
+  return uniqueReadingTopics(Array.from(links, link => ({
+    id: link.getAttribute("href")?.slice(1) ?? "",
+    title: (link.textContent ?? "").trim(),
+  })).filter(topic => headingIds.has(topic.id)));
+}
+
 function readUniversityProfile(value: unknown, name: string): ImportedUniversityProfile | undefined {
   if (!value || typeof value !== "object") return undefined;
   const { overview, campus, education, catalogueKey, showOverview } = value as Record<string, unknown>;
@@ -243,6 +275,7 @@ export function readImportedPublicPage(): ImportedPublicPage | null {
       ? { slug, links: readEditorialLinks(data.service.links, 24), intro: readArchiveIntro(data.service.intro) } : undefined;
     const priorityArticle = ["guide", "blog", "service", "page"].includes(data.kind)
       ? readArticleReading(data.priorityArticle) : undefined;
+    if (priorityArticle) priorityArticle.outline = readReadingOutline(main);
     const directory = data.kind === "directory" ? readDirectory(data.directory) : undefined;
     const seoIssues = readSeoIssues(data.seoIssues);
     const seo = seoIssues && Number.isSafeInteger(data.wordCount) && data.wordCount >= 0 ? {

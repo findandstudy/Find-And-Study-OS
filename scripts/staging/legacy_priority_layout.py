@@ -44,6 +44,92 @@ CAMPUS_GROUPS = (
     ("testimonials", (24, 25, 26)),
 )
 
+OUTLINE_INDEXES = {
+    "/tr/kampus-elcisi/": (2, 6, 14, 17, 22, 23),
+    "/en/yos/": (1, 2, 3, 6, 7, 8),
+    "/az/yos/": (1, 2, 3, 6, 7, 8),
+    "/fr/yos/": (1, 2, 3, 6, 7, 8),
+    "/ar/student-visa-and-acceptance-letter/": (3, 4, 5, 6, 7, 8),
+    "/az/student-visa-and-acceptance-letter/": (3, 4, 5, 6, 7, 8),
+    "/en/student-visa-and-acceptance-letter/": (3, 4, 5, 6, 7, 8),
+    "/fr/student-visa-and-acceptance-letter/": (3, 4, 5, 6, 7, 8),
+    "/tr/student-visa-and-acceptance-letter/": (3, 4, 5, 6, 7, 8),
+    "/become-an-agent/": (1, 8, 9, 10, 14),
+    "/az/service/equivalency-application/": (1, 2, 3, 4, 5),
+    "/ru/service/equivalency-application/": (2, 3, 4, 5, 6),
+    "/en/study-in-turkey-2027-preview/": (3, 4, 5, 6, 8, 10),
+    "/study-in-turkey-from-pakistan/": (3, 4, 5, 6, 7, 9),
+    "/cheapest-universities-in-turkey/": (2, 3, 4, 5, 6, 7),
+}
+OUTLINE_CARD_CLASSES = {"blog-html-card", "blog-html-faq", "priority-article-faq"}
+
+
+def is_chapter_heading(heading, article):
+    if "hidden" in heading.attrib or heading.get("aria-hidden") == "true":
+        return False
+    for ancestor in heading.iterancestors():
+        if ancestor is article:
+            return True
+        if (ancestor.tag in {"aside", "details", "figure", "li", "nav"}
+            or "data-reading-card" in ancestor.attrib or "hidden" in ancestor.attrib
+            or ancestor.get("aria-hidden") == "true"
+            or OUTLINE_CARD_CLASSES.intersection(ancestor.get("class", "").split())):
+            return False
+    return False
+
+
+def reading_outline(article, sections, path):
+    headings = {node.get("id"): node for node in article.xpath(".//h2[@id] | .//h3[@id]")}
+    reviewed = OUTLINE_INDEXES.get(path)
+    if reviewed and max(reviewed) <= len(sections):
+        candidates = [sections[index - 1]["id"] for index in reviewed]
+    else:
+        candidates = [identifier for identifier, heading in headings.items() if heading.tag == "h2"]
+    outline = []
+    names = set()
+    for identifier in candidates:
+        heading = headings.get(identifier)
+        if heading is None or not is_chapter_heading(heading, article):
+            continue
+        title = clean(heading.text_content(), 200)
+        if title and title.casefold() not in names:
+            names.add(title.casefold())
+            outline.append((identifier, title))
+        if len(outline) == 6:
+            break
+    return outline if len(outline) >= 2 else []
+
+
+def refresh_reading_outline(root, payload):
+    reading = payload.get("priorityArticle")
+    if not reading:
+        return
+    grid, = root.xpath('.//div[@class="priority-article-grid"]')
+    article, = grid.xpath('./article[@class="priority-article-content"]')
+    grid.set("data-reading-outline-reviewed", "")
+    topics = reading_outline(article, reading["sections"], payload["path"])
+    for outline in grid.xpath('./aside/details[@class="priority-article-outline"]'):
+        outline.drop_tree()
+    rails = grid.xpath('./aside[@class="priority-article-rail"]')
+    if topics:
+        if rails:
+            rail = rails[0]
+        else:
+            rail = etree.Element("aside", {"class": "priority-article-rail"})
+            grid.insert(grid.index(article), rail)
+        outline = etree.Element("details", {"class": "priority-article-outline", "open": ""})
+        rail.insert(0, outline)
+        label = reading["contentsLabel"]
+        etree.SubElement(outline, "summary").text = label
+        nav = etree.SubElement(outline, "nav", {"aria-label": label})
+        listing = etree.SubElement(nav, "ul")
+        for identifier, title in topics:
+            etree.SubElement(etree.SubElement(listing, "li"), "a", href="#" + identifier).text = title
+        grid.set("data-rail", "true")
+    elif rails and not len(rails[0]):
+        rails[0].drop_tree()
+        grid.set("data-rail", "false")
+
 
 def mark_card_group(headings, section_numbers, kind):
     targets = [headings[number] for number in section_numbers]

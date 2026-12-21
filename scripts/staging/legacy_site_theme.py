@@ -24,7 +24,7 @@ from legacy_university_profiles import CATALOGUE_KEY, match_universities, profil
 from legacy_catalogue_profiles import catalogue_copy, catalogue_scope, read_location_keys
 from legacy_editorial_profiles import clean_editorial_body, editorial_metadata
 from legacy_priority_editorial import prepare_priority_article, select_priority_articles
-from legacy_priority_layout import redesign_reading_article, style_reading_body
+from legacy_priority_layout import redesign_reading_article, refresh_reading_outline, style_reading_body
 from legacy_public_evidence import ProgrammeSources, enrich_document, read_reviews
 
 
@@ -597,6 +597,7 @@ def refresh_evidence(source: Path, dist: Path, output: Path, review_file: Path |
             apply_imported_metadata(document, payload)
         if optimize_reading or roots[0].get("data-imported-reading-layout") == "true":
             stats["readingLayouts"] += apply_reading_layout(document, payload, dist)
+        refresh_reading_outline(roots[0], payload)
         stats["pages"] += 1
         data = html.tostring(document, encoding="utf-8", method="html", doctype="<!DOCTYPE html>")
         route["file"] = seal(output, "pages", "html", data)
@@ -734,7 +735,9 @@ def build(source: Path, dist: Path, inventory: Path, output: Path, university_ma
         issues = checks[path]
         payload.update({"seoIssues": issues, "wordCount": rendered_seo[path].words})
         apply_reading_layout(document, payload, dist)
-        style_imported_layout(document.xpath('//*[@id="root"]')[0], kind)
+        root, = document.xpath('//*[@id="root"]')
+        style_imported_layout(root, kind)
+        refresh_reading_outline(root, payload)
         add(document.find("body"), "script", json_for_html(payload),
             id="staging-imported-page", type="application/json", nonce=NONCE)
         data = html.tostring(document, encoding="utf-8", method="html", doctype="<!DOCTYPE html>")

@@ -43,7 +43,7 @@ export function ImportedPriorityArticle({ page, reading, worksheetSlot }: {
   const blogPath = page.articleDirectory ?? localePath("/blog");
   const related = page.service?.links.filter(item => item.path !== window.location.pathname) ?? [];
   const { body, csv } = blogReadingTools(sanitizePublicHtmlContent(page.contentHtml), true);
-  const outline = reading.sections.length > 1 ? reading.sections : [];
+  const outline = reading.outline && reading.outline.length > 1 ? reading.outline : [];
   const labels = blogReadingLabels[page.locale] ?? blogReadingLabels.en!;
   const displayCover = cover && failedCover !== cover.src ? cover : undefined;
   const hasRail = Boolean(displayCover || outline.length);
