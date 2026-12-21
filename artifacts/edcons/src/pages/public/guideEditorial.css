@@ -158,13 +158,35 @@
 .guide-html .blog-html-cta {
   padding: clamp(1.5rem, 4vw, 2.75rem);
   border-radius: 1.5rem;
-  background: linear-gradient(135deg, #07162f, #123a82);
-  color: #fff;
+  background: #123a82 linear-gradient(135deg, #07162f, #123a82);
 }
 .guide-html h2,.guide-html h3 { scroll-margin-top: 7rem; }
 .guide-contents a:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
-.guide-html .blog-html-cta h2,
-.guide-html .blog-html-cta p { color: inherit; }
+
+/* The banner foreground also applies to rich text styled by prose defaults. */
+.guide-html :is(.blog-html-cta, [data-reading-chapter="action"]) {
+  --guide-banner-ink: #fff;
+  color: var(--guide-banner-ink);
+  overflow-wrap: anywhere;
+}
+.guide-html :is(.blog-html-cta, [data-reading-chapter="action"]) :is(
+  h2, h3, h4, p, li, a, strong, b, em, i, span, small
+) {
+  color: var(--guide-banner-ink);
+}
+.guide-html :is(.blog-html-cta, [data-reading-chapter="action"]) :is(
+  .blog-html-button, .priority-reading-body-action
+) {
+  --guide-banner-ink: #0b2456;
+  background-color: #fff;
+  min-block-size: 44px;
+  max-inline-size: 100%;
+  align-items: center;
+}
+.guide-html :is(.blog-html-cta, [data-reading-chapter="action"]) a:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 3px;
+}
 .guide-html .blog-html-button {
   display: inline-flex;
   margin-top: .75rem;

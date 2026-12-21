@@ -8,7 +8,7 @@ const requireApi = createRequire(new URL("../../api-server/package.json", import
 const { chromium } = requireApi("playwright-core");
 const archive = path.resolve(process.argv[2]);
 const group = process.argv[3] ?? "all";
-assert.ok(["all", "core", "resources", "universities", "priority", "outlines"].includes(group), `Unknown browser test group: ${group}`);
+assert.ok(["all", "core", "resources", "universities", "priority", "outlines", "banners"].includes(group), `Unknown browser test group: ${group}`);
 const dist = path.resolve(fileURLToPath(new URL("../dist/public/", import.meta.url)));
 const { routes } = JSON.parse(await readFile(path.join(archive, "routes.json"), "utf8"));
 const origin = "https://staging.findandstudy.com";
@@ -53,7 +53,64 @@ async function assertFits(page) {
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 2), "Unexpected horizontal overflow");
 }
 
+async function readingBannerContrast(banner) {
+  return banner.evaluate(panel => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 1;
+    const context = canvas.getContext("2d");
+    const luminance = color => {
+      context.clearRect(0, 0, 1, 1);
+      context.fillStyle = color;
+      context.fillRect(0, 0, 1, 1);
+      const [r, g, b] = Array.from(context.getImageData(0, 0, 1, 1).data.slice(0, 3), value => {
+        const channel = value / 255;
+        return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const panelLuminance = luminance(getComputedStyle(panel).backgroundColor);
+    const textNodes = document.createTreeWalker(panel, NodeFilter.SHOW_TEXT);
+    const ratios = [];
+    while (textNodes.nextNode()) {
+      const text = textNodes.currentNode;
+      if (!text.nodeValue.trim()) continue;
+      const element = text.parentElement;
+      const button = element.closest(".blog-html-button, .priority-reading-body-action");
+      const background = button ? luminance(getComputedStyle(button).backgroundColor) : panelLuminance;
+      const foreground = luminance(getComputedStyle(element).color);
+      ratios.push((Math.max(background, foreground) + 0.05) / (Math.min(background, foreground) + 0.05));
+    }
+    return Math.min(...ratios);
+  });
+}
+
 try {
+  if (group === "all" || group === "banners") {
+    for (const width of [1440, 390]) {
+      const { page, errors } = await openPage("/tr/kampus-elcisi/", width);
+      const existing = page.locator('.guide-html [data-reading-chapter="action"]');
+      await existing.waitFor();
+      assert.ok(await existing.locator("strong").count(), "Expected the original bold banner description");
+      assert.ok(await readingBannerContrast(existing) >= 4.5, "Campus ambassador banner text contrast");
+      await page.locator(".priority-article-content .guide-html").evaluate(prose => {
+        const banner = document.createElement("section");
+        banner.className = "blog-html-cta";
+        banner.innerHTML = '<h2>Apply</h2><p><strong>Important</strong> <em>application details</em></p>' +
+          '<a href="#guide-section-2">Read more</a><a class="blog-html-button" href="#guide-section-2"><strong>Get started</strong></a>';
+        prose.append(banner);
+      });
+      const generated = page.locator(".blog-html-cta");
+      assert.ok(await readingBannerContrast(generated) >= 4.5, "Generated guide banner text contrast");
+      for (const banner of [existing, generated]) {
+        const button = banner.locator(".blog-html-button, .priority-reading-body-action");
+        assert.ok((await button.boundingBox())?.height >= 44, "Banner button must remain easy to tap");
+      }
+      await assertFits(page);
+      assert.deepEqual(errors, []);
+      console.log("PASS banners", width, "campus and generated guide");
+      await page.close();
+    }
+  }
   if (group === "outlines") {
     const { JSDOM } = requireApi("jsdom");
     let checked = 0;
