@@ -164,6 +164,10 @@ try {
       for (const anchor of anchors) {
         assert.equal(await page.locator(`[id="${anchor.slice(1)}"]`).count(), 1);
       }
+      if (relative === "/tr/kampus-elcisi/") {
+        const steps = article.locator('[data-reading-cards="steps"]');
+        assert.equal(await steps.evaluate(el => getComputedStyle(el).gridTemplateColumns.split(" ").length), 2);
+      }
       await assertFits(page);
       await page.setViewportSize({ width: 390, height: 800 });
       await assertFits(page);

@@ -6,7 +6,7 @@
   --reading-block-radius: 1rem;
 }
 
-:is(.imported-layout, .priority-article[data-reading-treatment]) .guide-html :is(
+:is(.imported-layout, .priority-article[data-reading-treatment]) .guide-html :where(
   [data-reading-cards], .blog-html-grid:has(> .blog-html-card)
 ) {
   display: grid;
@@ -39,6 +39,10 @@
 
 .priority-article[data-reading-treatment] .guide-html [data-reading-card] p {
   margin-block: 0 .5rem;
+}
+
+.priority-article[data-reading-treatment] .guide-html [data-reading-card] figure:has(> i:only-child:empty) {
+  margin: 0;
 }
 
 .priority-article[data-reading-treatment] .guide-html [data-reading-card] :is(ul, ol) {
