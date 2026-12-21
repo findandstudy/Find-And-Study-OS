@@ -181,15 +181,16 @@ export function CmsBlock({ block, index, variables, preview = false, serviceArti
   const home=String(resolved.content.sectionPreset||"").startsWith("home-");
   const collection=about&&["team_grid","office_list"].includes(resolved.blockType)&&resolved.content.dataMode==="live";
   const service=SERVICE_PRESET_VARIANTS.has(variant);
-  const body=<div className="cms-editorial-block" data-section-preset={resolved.content.sectionPreset?String(resolved.content.sectionPreset):about||service?variant:undefined} data-cms-block={resolved.blockType} data-cms-index={index} style={blockStyle(resolved)}>{variant==="contact-workspace"?<ContactWorkspaceSection content={resolved.content} preview={preview}/>:variant==="contact-map"?<ContactMapSection content={resolved.content} preview={preview}/>:service?<ServiceEditorialSection variant={variant} content={resolved.content} articleHtml={serviceArticleHtml}/>:customAbout?<ReusableEditorialSection variant={variant} content={resolved.content} preview={preview}/>:about?<div className="about-reference">{collection?<EditorialCollectionBody block={resolved} index={index}/>:<Block block={resolved} index={index}/>}</div>:home?<HomePresetBody block={resolved} index={index}/>:<Block block={resolved} index={index} />}</div>;
+  const showFaqBrand = variables?.pageSlug !== "home";
+  const body=<div className="cms-editorial-block" data-section-preset={resolved.content.sectionPreset?String(resolved.content.sectionPreset):about||service?variant:undefined} data-cms-block={resolved.blockType} data-cms-index={index} style={blockStyle(resolved)}>{variant==="contact-workspace"?<ContactWorkspaceSection content={resolved.content} preview={preview}/>:variant==="contact-map"?<ContactMapSection content={resolved.content} preview={preview}/>:service?<ServiceEditorialSection variant={variant} content={resolved.content} articleHtml={serviceArticleHtml}/>:customAbout?<ReusableEditorialSection variant={variant} content={resolved.content} preview={preview}/>:about?<div className="about-reference">{collection?<EditorialCollectionBody block={resolved} index={index}/>:<Block block={resolved} index={index} showFaqBrand={showFaqBrand}/>}</div>:home?<HomePresetBody block={resolved} index={index} showFaqBrand={showFaqBrand}/>:<Block block={resolved} index={index} showFaqBrand={showFaqBrand} />}</div>;
   return String(resolved.content.sectionPreset||"").startsWith("home-")?<div className="home-future-page cms-reusable-home">{body}</div>:body;
 }
-function HomePresetBody({block,index}:{block:PageBlock;index:number}) {
+function HomePresetBody({block,index,showFaqBrand}:{block:PageBlock;index:number;showFaqBrand:boolean}) {
   const {lang}=useI18n();const live=block.content.dataMode==="live";
   const destinations=useQuery<HomeDestination[]>({queryKey:["home-featured-destinations",lang],queryFn:()=>customFetch(`/api/public/destinations?locale=${encodeURIComponent(lang)}`,{cache:"no-store"}),enabled:live,staleTime:30000,refetchOnWindowFocus:"always",retry:false});
   const universities=useQuery<{data:HomeUniversity[]}>({queryKey:["home-featured-universities"],queryFn:()=>customFetch("/api/public/home-universities"),enabled:live&&block.blockType==="logo_grid",staleTime:300000,retry:false});
   const enriched=live?hydrateManagedHomeUniversities(hydrateManagedHomeDestinations([{...block,isVisible:true}],destinations.data||[]),universities.data?.data||[],destinations.data||[],lang)[0]:block;
-  return <Block block={enriched} index={index}/>;
+  return <Block block={enriched} index={index} showFaqBrand={showFaqBrand}/>;
 }
 function EditorialCollectionBody({block,index}:{block:PageBlock;index:number}) {
   const {lang}=useI18n();
@@ -360,7 +361,7 @@ function UniversityCountrySlider({ content }: { content: Record<string, unknown>
   );
 }
 
-export function Block({ block, index }: { block: PageBlock; index: number }) {
+export function Block({ block, index, showFaqBrand = true }: { block: PageBlock; index: number; showFaqBrand?: boolean }) {
   const { lang: uiLanguage } = useUiLanguage();
   const content = block.content;
   switch (block.blockType) {
@@ -604,7 +605,7 @@ export function Block({ block, index }: { block: PageBlock; index: number }) {
     case "cta_banner":
       return <section className="home-future-cta mx-auto my-12 max-w-6xl overflow-hidden rounded-[2rem] px-6 py-16 text-center"><Sparkles className="mx-auto mb-6 h-7 w-7" /><h2 className="text-3xl font-bold md:text-5xl">{text(content.title, 500)}</h2><p className="mx-auto mt-5 max-w-2xl text-lg">{text(content.subtitle)}</p><div className="cms-action-row mt-9 flex flex-wrap justify-center gap-3"><ActionLink href={content.ctaUrl} label={content.ctaLabel} secondary /><ActionLink href={content.secondaryUrl} label={content.secondaryLabel} secondary /></div></section>;
     case "faq":
-      return <section className="cms-inner-faq mx-auto max-w-6xl px-4 py-14"><div className="cms-inner-faq-intro"><p className="cms-inner-faq-kicker">Find And Study</p><h2 className="text-3xl font-bold">{text(content.title, 500)}</h2>{content.subtitle ? <p className="mt-3 text-muted-foreground">{text(content.subtitle)}</p> : null}<div className="cms-inner-faq-brand home-faq-brand"><span><img src="/api/settings/branding/logo?variant=header" alt="Find And Study" loading="lazy" /></span></div></div><div className="cms-inner-faq-list home-faq-list">{items(content.items, 50).map((item, index) => <details key={index}><summary className="cursor-pointer font-semibold"><span>{text(item.question, 500)}</span><i aria-hidden="true">+</i></summary><p className="mt-3 text-muted-foreground">{text(item.answer, 4_000)}</p></details>)}</div></section>;
+      return <section className="cms-inner-faq mx-auto max-w-6xl px-4 py-14"><div className="cms-inner-faq-intro"><p className="cms-inner-faq-kicker">Find And Study</p><h2 className="text-3xl font-bold">{text(content.title, 500)}</h2>{content.subtitle ? <p className="mt-3 text-muted-foreground">{text(content.subtitle)}</p> : null}{showFaqBrand ? <div className="cms-inner-faq-brand home-faq-brand"><span><img src="/api/settings/branding/logo?variant=header" alt="Find And Study" loading="lazy" /></span></div> : null}</div><div className="cms-inner-faq-list home-faq-list">{items(content.items, 50).map((item, index) => <details key={index}><summary className="cursor-pointer font-semibold"><span>{text(item.question, 500)}</span><i aria-hidden="true">+</i></summary><p className="mt-3 text-muted-foreground">{text(item.answer, 4_000)}</p></details>)}</div></section>;
     case "team_grid": {
       const members = items(content.members);
       if (!members.length) return null;

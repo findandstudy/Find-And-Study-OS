@@ -594,6 +594,7 @@
 .home-future-page .home-proof-stories article { min-height: 270px; }
 .home-future-page .home-support-team { padding-block: 72px !important; }
 .home-future-page [data-cms-block="faq"] { padding-block: 72px !important; }
+.public-cms-page.home-future-page [data-cms-block="faq"] { min-height: 0; }
 .home-future-page [data-cms-block="faq"] > section::before { min-height: 360px; }
 .home-future-page .home-university-wall { padding-block: 72px 76px !important; }
 .home-future-page .home-journal-section { padding-block: 68px 72px !important; }

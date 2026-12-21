@@ -68,12 +68,12 @@ try {
     assert.ok(await items.count() > 1);
     assert.ok(await faq.evaluate((el, isMobile) => {
       const intro = el.querySelector(".cms-inner-faq-intro");
-      const brand = intro.querySelector(".home-faq-brand");
+      if (el.querySelector(".home-faq-brand, img")) return false;
       const list = el.querySelector(".home-faq-list");
-      const a = intro.getBoundingClientRect(), b = list.getBoundingClientRect(), c = brand.getBoundingClientRect();
-      return a.width > 0 && b.width > 0 && c.height > 0 &&
+      const a = intro.getBoundingClientRect(), b = list.getBoundingClientRect();
+      return a.width > 0 && b.width > 0 && getComputedStyle(el).minHeight === "0px" &&
         (isMobile ? a.bottom <= b.top : a.right <= b.left);
-    }, width <= 760), "FAQ introduction and cards must not overlap");
+    }, width <= 760), "FAQ must omit the branding panel, reserve no fixed height, and keep its intro and cards apart");
     for (const item of await items.all()) {
       const question = item.locator("summary");
       const answer = item.locator("p");
