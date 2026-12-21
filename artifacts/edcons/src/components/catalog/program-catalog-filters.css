@@ -1,0 +1,23 @@
+.catalog-program-filter-grid > :first-child {
+  grid-column: span 2 / span 2;
+}
+
+.catalog-program-filter-search {
+  flex-basis: 100%;
+}
+
+@media (min-width: 40rem) {
+  .catalog-program-filter-grid > :first-child {
+    grid-column: span 1 / span 1;
+  }
+
+  .catalog-program-filter-search {
+    flex-basis: 16rem;
+  }
+}
+
+@media (min-width: 80rem) {
+  .catalog-program-filter-grid {
+    grid-template-columns: 1.45fr repeat(4, minmax(0, 1fr));
+  }
+}

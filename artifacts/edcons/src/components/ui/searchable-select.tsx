@@ -14,6 +14,7 @@ interface SearchableSelectProps {
   options: SearchableOption[];
   filterOptions?: (options: SearchableOption[], search: string) => SearchableOption[];
   placeholder: string;
+  ariaLabel?: string;
   searchPlaceholder?: string;
   emptyMessage?: string;
   className?: string;
@@ -35,6 +36,7 @@ export function SearchableSelect({
   options,
   filterOptions,
   placeholder,
+  ariaLabel,
   searchPlaceholder = "Search...",
   emptyMessage = "No results",
   className = "",
@@ -57,6 +59,7 @@ export function SearchableSelect({
   const ref = useRef<HTMLDivElement>(null);
   const popRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
   // Resolve portal target once on mount.
   // Inside a Radix Dialog we portal INTO the dialog content div (not body) so
@@ -136,6 +139,19 @@ export function SearchableSelect({
     };
   }, [open, portalTarget, wrapLabel, minDropdownWidth]);
 
+  useEffect(() => {
+    if (!open || !ariaLabel) return;
+    function escape(event: KeyboardEvent) {
+      if (event.key !== "Escape" || !(event.target instanceof Node)) return;
+      if (!ref.current?.contains(event.target) && !popRef.current?.contains(event.target)) return;
+      event.preventDefault();
+      setOpen(false);
+      triggerRef.current?.focus();
+    }
+    document.addEventListener("keydown", escape);
+    return () => document.removeEventListener("keydown", escape);
+  }, [open, ariaLabel]);
+
   // Reset search when dropdown closes.
   useEffect(() => {
     if (!open) setSearch("");
@@ -145,12 +161,15 @@ export function SearchableSelect({
   // We use a ref + setTimeout instead of autoFocus so it fires every time the
   // dropdown re-opens, not only on the first mount.
   useEffect(() => {
-    if (open && searchable && options.length > 6) {
-      const id = setTimeout(() => searchRef.current?.focus(), 0);
-      return () => clearTimeout(id);
-    }
-    return undefined;
-  }, [open, searchable, options.length]);
+    if (!open) return;
+    const hasSearch = searchable && options.length > 6;
+    if (!hasSearch && !ariaLabel) return;
+    const id = setTimeout(() => {
+      if (hasSearch) searchRef.current?.focus();
+      else popRef.current?.querySelector<HTMLButtonElement>("button")?.focus();
+    }, 0);
+    return () => clearTimeout(id);
+  }, [open, searchable, options.length, ariaLabel]);
 
   const filtered = filterOptions
     ? filterOptions(options, search)
@@ -175,6 +194,7 @@ export function SearchableSelect({
             value={search}
             onChange={e => setSearch(e.target.value)}
             placeholder={searchPlaceholder}
+            aria-label={ariaLabel ? searchPlaceholder : undefined}
             className="w-full h-8 px-2 text-sm rounded border border-input bg-background focus:outline-none focus:ring-1 focus:ring-ring"
           />
         </div>
@@ -203,7 +223,7 @@ export function SearchableSelect({
                     <button
                       key={opt.value}
                       type="button"
-                      onClick={() => { emitChange(opt.value); setOpen(false); }}
+                      onClick={() => { emitChange(opt.value); setOpen(false); if (ariaLabel) triggerRef.current?.focus(); }}
                       className={`flex items-center justify-between gap-2 w-full px-2.5 py-2 text-sm rounded-md transition-colors text-start ${
                         isSelected
                           ? "bg-primary/10 text-primary font-medium"
@@ -237,7 +257,10 @@ export function SearchableSelect({
     <div ref={ref} className={`relative ${className}`}>
       {/* ── Trigger button ───────────────────────────────────────────────── */}
       <button
+        ref={triggerRef}
         type="button"
+        aria-label={ariaLabel ? (selected ? ariaLabel + " · " + selected.label : ariaLabel) : undefined}
+        aria-expanded={ariaLabel ? open : undefined}
         disabled={disabled}
         onClick={() => !disabled && setOpen(!open)}
         className={`select-frame flex items-center justify-between w-full px-3 text-sm transition-colors ${

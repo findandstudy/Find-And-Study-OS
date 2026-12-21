@@ -1,3 +1,4 @@
+import { ProgramCatalogFilters, type ProgramFilterControl } from "@/components/catalog/ProgramCatalogFilters";
 import { fetchSelectedPrograms } from "@/lib/catalogProgramExport";
 import { FullProgramPrices } from "@/components/catalog/FullProgramPrices";
 import { fullProgramFeeFields, fullProgramFeePayload, fullProgramFeeWorkbook, type FullProgramFees } from "@/lib/programFullFees";
@@ -2449,6 +2450,7 @@ function ProgramsTab() {
   const [generatingPdf, setGeneratingPdf] = useState<"selected" | "results" | null>(null);
   const [exporting, setExporting] = useState(false);
   const [advanced, setAdvanced] = useState<CatalogFilterValues>({});
+  const advancedFiltersRef = useRef<HTMLDetailsElement>(null);
 
   const { data: unisData } = useQuery({
     queryKey: ["university-options"],
@@ -2495,7 +2497,7 @@ function ProgramsTab() {
     return appendCatalogFilters(params, advanced);
   }
 
-  const { data } = useQuery({
+  const { data, isPending, isError, refetch } = useQuery({
     queryKey: ["programs", page, dSearch, filterUni, dfName, fDegree, fLanguage, fField, fStatus, advanced],
     queryFn: () => {
       const params = programFilterParams(page, 30);
@@ -2555,6 +2557,7 @@ function ProgramsTab() {
       }
       if (sort.col === "degree") return sortCompare(a, b, "degree" as keyof Program, sort.dir);
       if (sort.col === "field") return sortCompare(a, b, "field" as keyof Program, sort.dir);
+      if (sort.col === "language") return sortCompare(a, b, "language" as keyof Program, sort.dir);
       if (sort.col === "fee") return sortCompare(a, b, "tuitionFee" as keyof Program, sort.dir);
       if (sort.col === "commission") return sortCompare(a, b, "commissionRate" as keyof Program, sort.dir);
       return sortCompare(a, b, "name" as keyof Program, sort.dir);
@@ -2975,77 +2978,105 @@ function ProgramsTab() {
     { Column: "Removed columns", Required: "", Notes: "Any document column that you delete from the sheet is left UNCHANGED on existing programs (only filled cells overwrite)." },
   ];
 
+  function resetProgramSelection() {
+    setPage(1);
+    setSelected(new Set());
+  }
+
+  function applyAdvanced(next: CatalogFilterValues) {
+    setAdvanced(next);
+    resetProgramSelection();
+  }
+
+  function clearProgramFilters() {
+    setSearch("");
+    setFName("");
+    setFilterUni("all");
+    setFDegree("");
+    setFLanguage("");
+    setFField("");
+    setFStatus("all");
+    applyAdvanced({});
+  }
+
+  const programControls = {
+    university: { key: "university", label: t("catalogPage.university"), value: filterUni, allLabel: t("catalogPage.allUniversities"),
+      options: universities.map(u => ({ value: String(u.id), label: u.name })),
+      onChange: value => { setFilterUni(value); resetProgramSelection(); } },
+    degree: { key: "degree", label: t("catalogPage.degree"), value: fDegree, allLabel: t("common.all"),
+      options: activeOpts("degree").map(value => ({ value, label: value })),
+      onChange: value => { setFDegree(value === "all" ? "" : value); resetProgramSelection(); } },
+    language: { key: "language", label: t("catalogPage.language"), value: fLanguage, allLabel: t("common.all"),
+      options: activeOpts("language").map(value => ({ value, label: value })),
+      onChange: value => { setFLanguage(value === "all" ? "" : value); resetProgramSelection(); } },
+    field: { key: "field", label: t("catalogPage.field"), value: fField, allLabel: t("common.all"),
+      options: activeOpts("field").map(value => ({ value, label: value })),
+      onChange: value => { setFField(value === "all" ? "" : value); resetProgramSelection(); } },
+    status: { key: "status", label: t("common.status"), value: fStatus, allLabel: t("common.all"),
+      options: [{ value: "active", label: t("common.active") }, { value: "inactive", label: t("common.inactive") }],
+      onChange: value => { setFStatus(value); resetProgramSelection(); } },
+  } satisfies Record<string, ProgramFilterControl>;
+  const quickFilters = Object.values(programControls);
+  const advancedFields = [
+    { key: "country", label: t("catalogPage.country"), options: destinationOptions },
+    { key: "intake", label: t("catalogPage.optIntake"), options: activeOpts("intake").map(value => ({ value, label: value })) },
+    { key: "currency", label: t("catalogPage.currency"), options: [...new Set([...activeOpts("currency"), "USD", "EUR", "GBP", "TRY", "PLN", "CAD", "AED"])].map(value => ({ value, label: value })) },
+    { key: "tuitionMin", label: label("Minimum listed tuition", "En düşük liste ücreti"), number: true, requires: "currency" },
+    { key: "tuitionMax", label: label("Maximum listed tuition", "En yüksek liste ücreti"), number: true, requires: "currency" },
+  ];
+  const chips = quickFilters.filter(control => control.value && control.value !== "all").map(control => ({
+    key: control.key,
+    label: control.label,
+    value: control.options.find(option => option.value === control.value)?.label ?? control.value,
+    onClear: () => control.onChange("all"),
+  }));
+  if (search.trim()) chips.unshift({ key: "search", label: t("common.search"), value: search.trim(),
+    onClear: () => { setSearch(""); resetProgramSelection(); } });
+  if (fName.trim()) chips.push({ key: "name", label: t("catalogPage.program"), value: fName.trim(),
+    onClear: () => { setFName(""); resetProgramSelection(); } });
+  for (const field of advancedFields) {
+    if (!advanced[field.key]) continue;
+    chips.push({
+      key: field.key, label: field.label,
+      value: field.options?.find(option => option.value === advanced[field.key])?.label
+        ?? (field.requires ? advanced[field.key] + " " + advanced[field.requires] : advanced[field.key]),
+      onClear: () => {
+        const next = { ...advanced };
+        delete next[field.key];
+        if (field.key === "currency") {
+          delete next.tuitionMin;
+          delete next.tuitionMax;
+        }
+        applyAdvanced(next);
+      },
+    });
+  }
+
+  function openFeeFilters() {
+    const panel = advancedFiltersRef.current;
+    if (!panel) return;
+    panel.open = true;
+    panel.querySelector("summary")?.focus();
+  }
+
+  function programColumnSelect(key: keyof typeof programControls) {
+    const field = programControls[key];
+    return {
+      type: "searchable-select" as const, value: field.value || "all", options: field.options,
+      label: field.label, placeholder: t("common.searchPlaceholder"), onChange: field.onChange,
+      allLabel: field.allLabel ?? t("common.all"),
+    };
+  }
+
   return (
     <>
     <div className="space-y-4">
+      <ProgramCatalogFilters search={search} onSearch={value => { setSearch(value); resetProgramSelection(); }}
+        controls={quickFilters} chips={chips} onClear={clearProgramFilters}
+        total={isPending || isError || search !== dSearch || fName !== dfName ? undefined : total}
+        advanced={<CatalogFilterPanel fields={advancedFields} values={advanced}
+          onApply={applyAdvanced} embedded detailsRef={advancedFiltersRef} />} />
       <div className={CATALOG_TOOLBAR}>
-        <div className={CATALOG_SEARCH}>
-          <Search className="absolute start-2.5 top-2.5 h-4 w-4 text-muted-foreground" aria-hidden="true" />
-          <Input
-            placeholder={t("catalogPage.searchPrograms")}
-            className="ps-8"
-            value={search}
-            onChange={e => {
-              setSearch(e.target.value);
-              setPage(1);
-              setSelected(new Set());
-            }}
-          />
-        </div>
-        <SearchableSelect
-          value={filterUni}
-          wrapItems
-          wrapLabel
-          onValueChange={v => {
-            setFilterUni(v);
-            setPage(1);
-            setSelected(new Set());
-          }}
-          placeholder={t("catalogPage.allUniversities")}
-          searchPlaceholder={t("common.searchPlaceholder")}
-          className="w-[220px]"
-          options={[
-            { value: "all", label: t("catalogPage.allUniversities") },
-            ...universities.map(u => ({
-              value: String(u.id),
-              label: u.name,
-            })),
-          ]}
-        />
-        <SearchableSelect
-          value={fDegree || "all"}
-          wrapItems
-          wrapLabel
-          onValueChange={v => {
-            setFDegree(v === "all" ? "" : v);
-            setPage(1);
-            setSelected(new Set());
-          }}
-          placeholder={t("catalogPage.degree")}
-          searchPlaceholder={t("common.searchPlaceholder")}
-          className="w-[170px]"
-          options={[
-            { value: "all", label: `${t("common.all")} · ${t("catalogPage.degree")}` },
-            ...activeOpts("degree").map(degree => ({ value: degree, label: degree })),
-          ]}
-        />
-        <SearchableSelect
-          value={fLanguage || "all"}
-          wrapItems
-          wrapLabel
-          onValueChange={v => {
-            setFLanguage(v === "all" ? "" : v);
-            setPage(1);
-            setSelected(new Set());
-          }}
-          placeholder={t("catalogPage.language")}
-          searchPlaceholder={t("common.searchPlaceholder")}
-          className="w-[170px]"
-          options={[
-            { value: "all", label: `${t("common.all")} · ${t("catalogPage.language")}` },
-            ...activeOpts("language").map(language => ({ value: language, label: language })),
-          ]}
-        />
         <BulkSelectionBar count={selected.size}>
           <Button
             variant="outline"
@@ -3108,13 +3139,6 @@ function ProgramsTab() {
         <Button onClick={() => { originalProgram.current = null; setForm({ isActive: true, currency: "USD" }); }}><Plus className="h-4 w-4 mr-2" />{t("catalogPage.addProgram")}</Button>
       </div>
 
-      <CatalogFilterPanel values={advanced} onApply={next => { setAdvanced(next); setPage(1); setSelected(new Set()); }} fields={[
-        { key: "country", label: label("Country", "Ülke"), options: destinationOptions },
-        { key: "intake", label: label("Intake", "Başlangıç dönemi"), options: activeOpts("intake").map(term => ({ value: term, label: term })) },
-        { key: "currency", label: label("Currency", "Para birimi"), options: [...new Set([...activeOpts("currency"), "USD", "EUR", "GBP", "TRY", "PLN", "CAD", "AED"])].map(code => ({ value: code, label: code })) },
-        { key: "tuitionMin", label: label("Minimum listed tuition", "En düşük liste ücreti"), number: true, requires: "currency" },
-        { key: "tuitionMax", label: label("Maximum listed tuition", "En yüksek liste ücreti"), number: true, requires: "currency" },
-      ]} />
       <TableScrollArea label={t("adminCatalog.tabPrograms")} className="rounded-lg border">
         <table className="w-full text-sm">
           <thead className="bg-muted/50">
@@ -3122,33 +3146,34 @@ function ProgramsTab() {
               <th className="px-4 py-2 w-8">
                 <RowSelectionCheckbox aria-label={t("common.selectAll")} checked={pageSelectionState(sorted.map(row => row.id), id => selected.has(id))} disabled={!sorted.length || selectingAll} onCheckedChange={toggleAll} />
               </th>
-              <ColumnHeader asTh label={t("catalogPage.program")}
+              <ColumnHeader asTh catalog label={t("catalogPage.program")}
                 sort={{ sortKey: "name", current: { key: sort.col, dir: sort.dir }, onSort: handleSort }}
-                filter={{ type: "text", value: fName, onChange: v => { setFName(v); setPage(1); setSelected(new Set()); }, placeholder: t("catalogPage.filterByName"), label: t("catalogPage.program") }} />
-              <ColumnHeader asTh label={t("catalogPage.university")}
-                sort={{ sortKey: "university", current: { key: sort.col, dir: sort.dir }, onSort: handleSort }}
-                filter={{ type: "select", value: filterUni, onChange: v => { setFilterUni(v); setPage(1); setSelected(new Set()); },
-                  options: universities.map(u => ({ value: String(u.id), label: u.name })), allLabel: t("catalogPage.allUniversities"), allValue: "all", label: t("catalogPage.university") }} />
-              <ColumnHeader asTh label={t("catalogPage.degree")}
-                sort={{ sortKey: "degree", current: { key: sort.col, dir: sort.dir }, onSort: handleSort }}
-                filter={{ type: "select", value: fDegree || "all", onChange: v => { setFDegree(v === "all" ? "" : v); setPage(1); setSelected(new Set()); },
-                  options: activeOpts("degree").map(d => ({ value: d, label: d })), allLabel: t("common.all"), label: t("catalogPage.degree") }} />
-              <ColumnHeader asTh label={t("catalogPage.field")}
-                sort={{ sortKey: "field", current: { key: sort.col, dir: sort.dir }, onSort: handleSort }}
-                filter={{ type: "select", value: fField || "all", onChange: v => { setFField(v === "all" ? "" : v); setPage(1); setSelected(new Set()); },
-                  options: activeOpts("field").map(f => ({ value: f, label: f })), allLabel: t("common.all"), label: t("catalogPage.field") }} />
-              <SortTh label={t("common.fee")} col="fee" sort={sort} onSort={handleSort} />
-              <SortTh label={t("catalogPage.commission")} col="commission" sort={sort} onSort={handleSort} />
-              <th className="px-4 py-2 text-xs font-medium text-left">{t("catalogPage.quota")}</th>
-              <ColumnHeader asTh label={t("common.status")}
-                filter={{ type: "select", value: fStatus, onChange: value => { setFStatus(value); setPage(1); setSelected(new Set()); },
-                  options: [{ value: "active", label: t("common.active") }, { value: "inactive", label: t("common.inactive") }], allLabel: t("common.all") }} />
+                filter={{ type: "text", value: fName, onChange: value => { setFName(value); resetProgramSelection(); }, placeholder: t("catalogPage.filterByName") }} />
+              {(["university", "degree", "field", "language"] as const).map(sortKey => (
+                <ColumnHeader key={sortKey} asTh catalog label={programControls[sortKey].label}
+                  sort={{ sortKey, current: { key: sort.col, dir: sort.dir }, onSort: handleSort }}
+                  filter={programColumnSelect(sortKey)} />
+              ))}
+              <ColumnHeader asTh catalog label={t("common.fee")}
+                sort={{ sortKey: "fee", current: { key: sort.col, dir: sort.dir }, onSort: handleSort }}
+                filterAction={{ active: Boolean(advanced.currency || advanced.tuitionMin || advanced.tuitionMax), onClick: openFeeFilters }} />
+              <ColumnHeader asTh catalog label={t("catalogPage.commission")}
+                sort={{ sortKey: "commission", current: { key: sort.col, dir: sort.dir }, onSort: handleSort }} />
+              <th scope="col" className="px-4 py-2 text-xs font-medium text-start">{t("catalogPage.quota")}</th>
+              <ColumnHeader asTh catalog label={t("common.status")} filter={programColumnSelect("status")} />
               <th scope="col" className="px-4 py-2 text-end text-xs font-medium text-muted-foreground">{t("common.actions")}</th>
             </tr>
           </thead>
           <tbody className="divide-y">
             {sorted.length === 0 && (
-              <tr><td colSpan={10} className="text-center py-8 text-muted-foreground">{t("catalogPage.noProgramsFound")}</td></tr>
+              <tr><td colSpan={11} className="py-8 text-center text-muted-foreground">
+                {isPending ? t("common.loading") : isError ? (
+                  <div className="space-y-2" role="alert">
+                    <p>{t("common.error")}</p>
+                    <Button variant="outline" size="sm" onClick={() => void refetch()}>{t("common.retry")}</Button>
+                  </div>
+                ) : t("catalogPage.noProgramsFound")}
+              </td></tr>
             )}
             {sorted.map(p => (
               <tr key={p.id} className={`hover:bg-muted/20 transition-colors ${selected.has(p.id) ? "bg-primary/5" : ""}`}>
@@ -3179,11 +3204,12 @@ function ProgramsTab() {
                       </button>
                     )}
                   </div>
-                  {p.language && <span className="text-xs text-muted-foreground">{p.language} {p.duration ? `· ${p.duration}` : ""}</span>}
+                  {p.duration && <span className="text-xs text-muted-foreground">{p.duration}</span>}
                 </td>
                 <td className="px-4 py-2.5 text-muted-foreground text-xs">{p.universityName ?? uniMap[p.universityId]?.name ?? `#${p.universityId}`}</td>
                 <td className="px-4 py-2.5 text-muted-foreground text-xs">{p.degree || "—"}</td>
                 <td className="px-4 py-2.5 text-muted-foreground text-xs">{p.field || "—"}</td>
+                <td className="px-4 py-2.5 text-muted-foreground text-xs">{p.language || "—"}</td>
                 <td className="px-4 py-2.5 text-xs">{p.tuitionFee == null ? "—" : `${p.tuitionFee.toLocaleString()} ${p.currency ?? ""}`.trim()}<FullProgramPrices program={p} compact /></td>
                 <td className="px-4 py-2.5 text-xs">{p.commissionRate != null ? `%${p.commissionRate}` : "—"}</td>
                 <td className="px-4 py-2.5 text-xs">

@@ -1,6 +1,6 @@
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
 import * as React from "react";
-import { ArrowDown, ArrowUp, ArrowUpDown, Filter as FilterIcon, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Filter as FilterIcon, X, Check } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -63,6 +63,8 @@ export interface ColumnHeaderProps<TKey extends string = string> {
     onSort: (k: TKey) => void;
   };
   filter?: ColumnFilterConfig;
+  catalog?: boolean;
+  filterAction?: { active: boolean; onClick: () => void };
   /** Render as raw <th> instead of shadcn <TableHead>. */
   asTh?: boolean;
   /** Extra classes for the inner clickable wrapper (rare). */
@@ -79,9 +81,11 @@ function isFilterActive(f: ColumnFilterConfig | undefined): boolean {
 }
 
 function SearchableSelectFilter({
-  filter,
+  filter, onClose, catalog,
 }: {
   filter: Extract<ColumnFilterConfig, { type: "searchable-select" }>;
+  onClose: () => void;
+  catalog?: boolean;
 }) {
   const { lang: uiLanguage } = useUiLanguage();
   const [q, setQ] = React.useState("");
@@ -100,17 +104,18 @@ function SearchableSelectFilter({
         autoFocus
         value={q}
         onChange={e => setQ(e.target.value)}
+        aria-label={filter.placeholder ?? "Search…"}
         placeholder={filter.placeholder ?? "Search…"}
         className="h-7 text-xs"
       />
-      <div className="max-h-52 overflow-y-auto rounded border border-border text-sm">
+      <div className={catalog ? "max-h-56 overflow-y-auto overscroll-contain rounded-lg border bg-muted/25 p-1 text-sm" : "max-h-52 overflow-y-auto rounded border border-border text-sm"}>
         <button
           type="button"
           className={cn(
-            "w-full text-left px-2.5 py-1.5 hover:bg-muted transition-colors",
+            catalog ? "w-full rounded-md px-2.5 py-2 text-start hover:bg-muted transition-colors" : "w-full text-start px-2.5 py-1.5 hover:bg-muted transition-colors",
             !active && "bg-primary/10 font-medium text-primary",
           )}
-          onClick={() => { filter.onChange(allValue); setQ(""); }}
+          onClick={() => { filter.onChange(allValue); setQ(""); onClose(); }}
         >
           {filter.allLabel ?? translateUi(uiLanguage, "All")}
         </button>
@@ -119,12 +124,14 @@ function SearchableSelectFilter({
             key={opt.value}
             type="button"
             className={cn(
-              "w-full text-left px-2.5 py-1.5 hover:bg-muted transition-colors",
+              catalog ? "flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-2 text-start hover:bg-muted transition-colors" : "w-full text-start px-2.5 py-1.5 hover:bg-muted transition-colors",
               filter.value === opt.value && "bg-primary/10 font-medium text-primary",
             )}
-            onClick={() => { filter.onChange(opt.value); setQ(""); }}
+            aria-pressed={filter.value === opt.value}
+            onClick={() => { filter.onChange(opt.value); setQ(""); onClose(); }}
           >
-            {opt.label}
+            <span className="min-w-0 [overflow-wrap:anywhere]">{opt.label}</span>
+            {catalog && filter.value === opt.value && <Check className="size-4 shrink-0" aria-hidden="true" />}
           </button>
         ))}
         {filtered.length === 0 && (
@@ -160,7 +167,7 @@ function MultiColumnFilter({ filter }: { filter: Extract<ColumnFilterConfig, { t
   );
 }
 
-function FilterControl({ filter, onClose }: { filter: ColumnFilterConfig; onClose: () => void }) {
+function FilterControl({ filter, onClose, catalog }: { filter: ColumnFilterConfig; onClose: () => void; catalog?: boolean }) {
   const { lang: uiLanguage } = useUiLanguage();
   const active = isFilterActive(filter);
   const allValue = filter.type === "select" ? filter.allValue ?? "all"
@@ -189,6 +196,7 @@ function FilterControl({ filter, onClose }: { filter: ColumnFilterConfig; onClos
         <Input
           autoFocus
           value={filter.value}
+          aria-label={filter.label || translateUi(uiLanguage, "Filter")}
           placeholder={filter.placeholder || "Search…"}
           className="h-8 text-sm"
           onChange={(e) => filter.onChange(e.target.value)}
@@ -199,7 +207,7 @@ function FilterControl({ filter, onClose }: { filter: ColumnFilterConfig; onClos
       ) : filter.type === "multi-select" ? (
         <MultiColumnFilter filter={filter} />
       ) : filter.type === "searchable-select" ? (
-        <SearchableSelectFilter filter={filter} />
+        <SearchableSelectFilter filter={filter} catalog={catalog} onClose={catalog ? onClose : () => {}} />
       ) : (
         <Select
           value={filter.value}
@@ -227,10 +235,10 @@ function FilterControl({ filter, onClose }: { filter: ColumnFilterConfig; onClos
 export function ColumnHeader<TKey extends string = string>(props: ColumnHeaderProps<TKey>) {
   const { lang: uiLanguage } = useUiLanguage();
   const { t } = useI18n();
-  const { label, className, align = "left", sort, filter, asTh, innerClassName } = props;
+  const { label, className, align = "left", sort, filter, asTh, innerClassName, catalog, filterAction } = props;
   const [open, setOpen] = React.useState(false);
   const sortDirection = sort?.current?.key === sort?.sortKey ? sort?.current?.dir : undefined;
-  const filterActive = isFilterActive(filter);
+  const filterActive = isFilterActive(filter) || Boolean(filterAction?.active);
   const justify = align === "right" ? "justify-end" : align === "center" ? "justify-center" : "justify-start";
 
   const sortIcon = sort ? (
@@ -241,12 +249,14 @@ export function ColumnHeader<TKey extends string = string>(props: ColumnHeaderPr
       className={cn(
         "inline-flex items-center justify-center text-muted-foreground/60 hover:text-foreground transition-colors",
         sortDirection && "text-foreground",
+        catalog && "min-h-8 gap-1.5 rounded-md px-1.5 text-start hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
       )}
       onClick={(e) => {
         e.stopPropagation();
         sort.onSort(sort.sortKey);
       }}
     >
+      {catalog && <span className="whitespace-nowrap">{label}</span>}
       {sortDirection ? (
         sortDirection === "asc" ? <ArrowUp className="w-3.5 h-3.5" /> : <ArrowDown className="w-3.5 h-3.5" />
       ) : (
@@ -263,7 +273,9 @@ export function ColumnHeader<TKey extends string = string>(props: ColumnHeaderPr
           title={t("common.filter")}
           aria-label={`${t("common.filter")} · ${label}`}
           className={cn(
-            "relative inline-flex items-center justify-center transition-colors",
+            "relative inline-flex shrink-0 items-center justify-center transition-colors",
+            catalog && "size-7 rounded-md hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            catalog && filterActive && "bg-primary/10",
             filterActive ? "text-primary" : "text-muted-foreground/60 hover:text-foreground",
           )}
           onClick={(e) => e.stopPropagation()}
@@ -277,7 +289,7 @@ export function ColumnHeader<TKey extends string = string>(props: ColumnHeaderPr
       <PopoverContent
         aria-label={filter.label || label}
         align={align === "right" ? "end" : align === "center" ? "center" : "start"}
-        className="w-64 max-w-[calc(100vw-1rem)] p-3"
+        className={cn("w-64 max-w-[calc(100vw-1rem)] p-3", catalog && "w-80 rounded-xl shadow-lg")}
         onClick={(e) => e.stopPropagation()}
         onInteractOutside={(e) => {
           const target = (e.detail as { originalEvent?: Event } | undefined)
@@ -292,16 +304,23 @@ export function ColumnHeader<TKey extends string = string>(props: ColumnHeaderPr
           }
         }}
       >
-        <FilterControl filter={{ ...filter, label: filter.label || label }} onClose={() => setOpen(false)} />
+        <FilterControl filter={{ ...filter, label: filter.label || label }} onClose={() => setOpen(false)} catalog={catalog} />
       </PopoverContent>
     </Popover>
+  ) : filterAction ? (
+    <button type="button" aria-label={t("common.filter") + " · " + label} title={t("common.filter") + " · " + label} onClick={filterAction.onClick}
+      className={cn("inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", filterActive && "bg-primary/10 text-primary")}>
+      <FilterIcon className="size-3.5" aria-hidden="true" />
+    </button>
   ) : null;
 
   const content = (
     <div className={cn("flex items-center gap-1.5 select-none", justify, innerClassName)}>
-      <span className={cn(sort && "cursor-pointer")} onClick={() => sort?.onSort(sort.sortKey)}>
-        {label}
-      </span>
+      {!(catalog && sort) && (
+        <span className={cn(sort && "cursor-pointer", catalog && "whitespace-nowrap px-1.5")} onClick={() => sort?.onSort(sort.sortKey)}>
+          {label}
+        </span>
+      )}
       {sortIcon}
       {filterIcon}
     </div>

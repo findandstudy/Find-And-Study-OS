@@ -1,5 +1,5 @@
-import { useId, useState } from "react";
-import { SlidersHorizontal } from "lucide-react";
+import { useEffect, useId, useState, type Ref } from "react";
+import { ChevronDown, SlidersHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -32,19 +32,24 @@ export function CatalogFilterSelect({ id, label, value, options, onChange }: {
   );
 }
 
-export function CatalogFilterPanel({ fields, values, onApply }: {
+export function CatalogFilterPanel({ fields, values, onApply, embedded, detailsRef }: {
   fields: Field[];
   values: CatalogFilterValues;
   onApply: (values: CatalogFilterValues) => void;
+  embedded?: boolean;
+  detailsRef?: Ref<HTMLDetailsElement>;
 }) {
   const { t, lang } = useI18n();
   const fieldId = useId();
   const [draft, setDraft] = useState(values);
   const [expanded, setExpanded] = useState(false);
+  useEffect(() => {
+    if (embedded) setDraft(values);
+  }, [embedded, values]);
   const n = Object.values(values).filter(Boolean).length;
   const label = lang === "tr" ? "Gelişmiş filtreler" : "Advanced filters";
   return (
-    <details className="rounded-lg border bg-card" open={expanded} onToggle={e => {
+    <details ref={detailsRef} className={embedded ? "border-t bg-muted/20" : "rounded-lg border bg-card"} open={expanded} onToggle={e => {
       setExpanded(e.currentTarget.open);
       if (e.currentTarget.open) setDraft(values);
     }}>
@@ -52,6 +57,7 @@ export function CatalogFilterPanel({ fields, values, onApply }: {
         <SlidersHorizontal className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
         {label}
         {n > 0 && <span className="rounded-full bg-primary/10 px-2 text-xs text-primary">{n}</span>}
+        {embedded && <ChevronDown className={"ms-auto size-4 text-muted-foreground transition-transform" + (expanded ? " rotate-180" : "")} aria-hidden="true" />}
       </summary>
       <form className="flex flex-wrap items-end gap-3 border-t px-3 py-3" onSubmit={e => {
         e.preventDefault();
