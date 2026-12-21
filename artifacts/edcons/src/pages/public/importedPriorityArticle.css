@@ -302,3 +302,26 @@
     object-position: center;
   }
 }
+
+/* Imported guides can contain a run of loose flags or inline media. Keep
+   the image proportions and the article's reading rhythm. */
+.priority-article-content .guide-html img {
+  max-block-size: 26rem;
+  object-fit: contain;
+}
+
+.priority-article-content .guide-html > img:is(:has(+ img), img + img) {
+  display: inline-block;
+  inline-size: min(25%, 8rem);
+  block-size: clamp(3rem, 10vw, 6rem);
+  margin: .35rem;
+  vertical-align: middle;
+}
+
+.priority-article-content .guide-html :is(p, li, a, th, td) { overflow-wrap: anywhere; }
+
+.priority-article-faq:not([open]) > :not(summary) { display: none; }
+
+@media (max-width: 767px) {
+  .priority-article-outline nav { max-height: min(28svh, 13rem); }
+}

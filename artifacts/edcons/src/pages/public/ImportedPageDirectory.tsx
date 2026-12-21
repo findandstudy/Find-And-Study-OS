@@ -124,16 +124,17 @@ export default function ImportedPageDirectory({ page, entries }: {
 
   function changePage(number: number) {
     setFilters((current) => ({ ...current, page: number }));
-    resultsHeading.current?.focus();
+    resultsHeading.current?.focus({ preventScroll: true });
+    resultsHeading.current?.scrollIntoView({ block: "start", behavior: "instant" });
   }
 
   const selectClass = "select-frame h-10 w-full";
   return (
     <>
       <PublicPageHeader title={page.heading} />
-      <section className="mx-auto w-full max-w-6xl space-y-5 px-4 py-8 sm:px-6 sm:py-10" aria-labelledby="directory-results">
-        <p className="text-muted-foreground">{page.description}</p>
-        <div className="grid gap-4 rounded-xl border border-border bg-card p-4 sm:grid-cols-2 sm:p-5 lg:grid-cols-[2fr_1fr_1fr_1fr]">
+      <section className="imported-directory" aria-labelledby="directory-results">
+        <p className="imported-directory-description">{page.description}</p>
+        <div className="imported-directory-filters" role="search" aria-label={copy.search}>
           <label className="space-y-1.5 text-sm font-medium sm:col-span-2 lg:col-span-1">
             <span>{copy.search}</span>
             <span className="relative block">
@@ -176,23 +177,19 @@ export default function ImportedPageDirectory({ page, entries }: {
         {visible.length === 0 ? (
           <p className="rounded-xl border border-border bg-card p-6 text-sm text-muted-foreground">{copy.empty}</p>
         ) : (
-          <ul className="divide-y divide-border rounded-xl border border-border bg-card">
+          <ul className="imported-directory-cards">
             {visible.map((entry) => (
-              <li key={entry.path} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 sm:px-5">
-                <a href={entry.path} className="group flex min-w-0 flex-[1_1_22rem] items-center justify-between gap-3 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                  <span className="min-w-0">
-                    <span lang={entry.locale} dir="auto" className="block break-words font-medium group-hover:text-primary">{entry.title}</span>
-                    <span dir="ltr" className="block truncate text-xs text-muted-foreground">{entry.displayPath}</span>
-                  </span>
-                  <span className="flex shrink-0 items-center gap-3 text-xs text-muted-foreground">
-                    <span className="hidden text-end sm:block">{categories[entry.category][locale]} · {languageName(entry.locale)}</span>
-                    <ArrowUpRight className="h-4 w-4 group-hover:text-primary" aria-hidden="true" />
-                  </span>
+              <li key={entry.path} className="imported-directory-card">
+                <a href={entry.path} className="imported-directory-card-link">
+                  <span className="imported-directory-card-meta">{categories[entry.category][locale]} · {languageName(entry.locale)}</span>
+                  <span lang={entry.locale} dir="auto" className="imported-directory-card-title">{entry.title}</span>
+                  <span dir="ltr" className="imported-directory-card-path">{entry.displayPath}</span>
+                  <ArrowUpRight className="imported-directory-card-arrow" aria-hidden="true" />
                 </a>
                 {entry.seoIssues && (
                   <a href={`${entry.path}#${seoReviewAnchor}`}
                     aria-label={`${entry.title} · ${copy.seo} · ${entry.seoIssues.length ? copy.review : copy.checks}`}
-                    className="inline-flex shrink-0 items-center gap-2 rounded-md text-xs text-muted-foreground hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                    className="imported-directory-card-seo">
                     <span aria-hidden="true">SEO</span>
                     <SeoReviewStatus issues={entry.seoIssues} locale={locale} />
                   </a>
@@ -202,7 +199,7 @@ export default function ImportedPageDirectory({ page, entries }: {
           </ul>
         )}
         {lastPage > 1 && (
-          <nav aria-label={copy.page} className="flex items-center justify-between gap-3">
+          <nav aria-label={copy.page} className="imported-directory-pagination">
             <Button variant="outline" disabled={currentPage === 1} onClick={() => changePage(currentPage - 1)}>{copy.previous}</Button>
             <span className="text-center text-sm text-muted-foreground">{copy.page} {currentPage} / {lastPage}</span>
             <Button variant="outline" disabled={currentPage === lastPage} onClick={() => changePage(currentPage + 1)}>{copy.next}</Button>

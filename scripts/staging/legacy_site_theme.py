@@ -525,6 +525,15 @@ def application_asset(node):
             and bool(ASSET.fullmatch(node.get("href", ""))))
 
 
+def style_directory_fallback(root):
+    main, = root.xpath("./main[@id='main-content']")
+    listing, = main.xpath(".//*[@data-imported-content]/ul")
+    main.set("class", "imported-directory imported-directory--fallback")
+    listing.set("class", "imported-directory-cards")
+    for item in listing:
+        item.set("class", "imported-directory-card")
+
+
 def refresh_evidence(source: Path, dist: Path, output: Path, review_file: Path | None, technical_seo=False,
                      optimize_reading=False):
     """Refresh a themed bundle without changing its routes, alternates or index policy."""
@@ -572,6 +581,8 @@ def refresh_evidence(source: Path, dist: Path, output: Path, review_file: Path |
         for node in shell_assets:
             head.append(deepcopy(node))
         roots[0].attrib.pop("data-public-render-shell-root", None)
+        if payload.get("kind") == "directory":
+            style_directory_fallback(roots[0])
         if programme_sources and enrich_document(document, payload, reviews.get(path), programme_sources):
             stats[payload["kind"]] += 1
         if technical_seo:
@@ -614,6 +625,7 @@ def compose_directory(template, locale: str, entries: list[dict]) -> bytes:
     listing = add(fallback, "ul")
     for entry in entries[:24]:
         add(add(listing, "li"), "a", entry["title"], href=entry["path"])
+    style_directory_fallback(root)
     payload = {"version": 1, "path": path, "kind": "directory", "locale": locale, "description": description,
                "alternates": DIRECTORY_PATHS, "directory": entries}
     apply_imported_metadata(document, payload)
