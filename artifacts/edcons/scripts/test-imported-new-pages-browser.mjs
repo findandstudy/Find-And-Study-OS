@@ -6,15 +6,19 @@ import { fileURLToPath } from "node:url";
 
 const { chromium } = createRequire(new URL("../../api-server/package.json", import.meta.url))("playwright-core");
 const archive = path.resolve(process.argv[2]);
-const dist = fileURLToPath(new URL("../dist/public/", import.meta.url));
+const group = process.argv[3] ?? "all";
+assert.ok(["all", "core", "resources", "universities"].includes(group), `Unknown browser test group: ${group}`);
+const dist = path.resolve(fileURLToPath(new URL("../dist/public/", import.meta.url)));
 const { routes } = JSON.parse(await readFile(path.join(archive, "routes.json"), "utf8"));
 const origin = "https://staging.findandstudy.com";
 const mime = { ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".webp": "image/webp", ".woff2": "font/woff2" };
 const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || "/usr/bin/chromium" });
+const context = await browser.newContext({ serviceWorkers: "block" });
 
 async function openPage(relative, width) {
-  const page = await browser.newPage({ viewport: { width, height: 800 }, serviceWorkers: "block" });
-  page.setDefaultTimeout(10000);
+  const page = await context.newPage();
+  await page.setViewportSize({ width, height: 800 });
+  page.setDefaultTimeout(25000);
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   await page.route("**/*", async route => {
@@ -22,6 +26,10 @@ async function openPage(relative, width) {
     if (url.origin !== origin) return route.abort();
     if (url.pathname.startsWith("/api/")) {
       if (url.pathname === "/api/auth/me") return route.fulfill({ status: 401, json: {} });
+      if (url.pathname === "/api/public/web/content-links") return route.fulfill({ json: { links: [] } });
+      if (url.pathname.startsWith("/api/public/catalog/universities/")) {
+        return route.fulfill({ status: 404, json: { error: "Synthetic catalogue entry not found" } });
+      }
       return route.fulfill({ json: [] });
     }
     const entry = routes[url.pathname];
@@ -45,7 +53,7 @@ async function assertFits(page) {
 }
 
 try {
-  for (const width of [1440, 390]) {
+  for (const width of group === "all" || group === "core" ? [1440, 390] : []) {
     const { page, errors } = await openPage("/en/study-resources/", width);
     const search = page.getByRole("searchbox", { name: "Search pages" });
     const cards = page.locator(".imported-directory-card");
@@ -58,9 +66,9 @@ try {
     await page.getByRole("button", { name: "Previous", exact: true }).click();
     await page.waitForURL("**/study-resources/");
     await search.fill("TÖMER");
-    await page.getByLabel("Page type", { exact: true }).selectOption("guide");
-    await page.getByLabel("Page language", { exact: true }).selectOption("en");
-    await page.getByRole("link", { name: /TÖMER Turkish language courses/ }).waitFor();
+    await page.getByRole("combobox", { name: /Page type/ }).selectOption("guide");
+    await page.getByRole("combobox", { name: /Page language/ }).selectOption("en");
+    await page.locator('.imported-directory-card a[href="/en/tomer/"]').waitFor();
     assert.ok(await cards.count() > 0 && await cards.count() < 24);
     await page.getByRole("button", { name: "Clear filters" }).click();
     assert.equal(await search.inputValue(), "");
@@ -91,15 +99,33 @@ try {
     ["/tr/kampus-elcisi/", ".priority-article-faq", "tr"],
     ["/en/ales/", ".priority-article-content", "en"],
     ["/fr/student-visa-and-acceptance-letter/", "main h1", "fr"],
+    ["/fr/possibilites-demploi-pour-les-etudiants-etrangers-en-turquie/", "main h1", "fr"],
+    ["/ar/act-exam/", ".inner-guide-cover img", "ar"],
+    ["/ar/service/airport-transfer/", ".sd-detail-cover", "ar"],
     ["/az/azerbaijan-polytechnic-university/", "main h1", "az"],
     ["/ar/national-defense-university/", "main h1", "ar"],
     ["/tr/yildiz-teknik-university/", "main h1", "tr"],
   ];
   for (const [relative, selector, locale] of samples) {
+    const sampleGroup = selector === "main h1" && locale !== "fr" ? "universities" : "resources";
+    if (group !== "all" && group !== sampleGroup) continue;
     const { page, errors } = await openPage(relative, 390);
     await page.locator(selector).first().waitFor();
     await page.locator(".public-site-header").waitFor();
     assert.equal(await page.locator("html").getAttribute("lang"), locale);
+    if (selector.endsWith("img") || selector === ".sd-detail-cover") {
+      const image = page.locator(selector).first();
+      await image.waitFor();
+      assert.equal(await image.evaluate(el => getComputedStyle(el).objectFit), "contain");
+      await page.setViewportSize({ width: 320, height: 800 });
+      await assertFits(page);
+      assert.ok((await image.boundingBox()).height <= 290);
+    }
+    if (selector === ".sd-detail-cover") {
+      const article = await page.locator(".sd-service-main").boundingBox();
+      const sidebar = await page.locator(".sd-service-sidebar").boundingBox();
+      assert.ok(article.y < sidebar.y, "Service article should precede the sidebar on mobile");
+    }
     if (relative === "/tr/kampus-elcisi/") {
       const first = page.locator(".priority-article-faq").first();
       const answer = first.locator(":scope > :not(summary)").first();

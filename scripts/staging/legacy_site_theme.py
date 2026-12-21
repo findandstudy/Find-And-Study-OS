@@ -583,6 +583,8 @@ def refresh_evidence(source: Path, dist: Path, output: Path, review_file: Path |
         roots[0].attrib.pop("data-public-render-shell-root", None)
         if payload.get("kind") == "directory":
             style_directory_fallback(roots[0])
+        else:
+            style_imported_layout(roots[0], payload["kind"])
         if programme_sources and enrich_document(document, payload, reviews.get(path), programme_sources):
             stats[payload["kind"]] += 1
         if technical_seo:
@@ -600,6 +602,16 @@ def refresh_evidence(source: Path, dist: Path, output: Path, review_file: Path |
         "catalogueRequests": len(programme_sources.rows) if programme_sources else 0,
         "catalogueDate": programme_sources.observed_on if programme_sources else None,
     }, ensure_ascii=False), flush=True)
+
+
+def style_imported_layout(root, kind):
+    if kind not in {"university", "guide", "service"}:
+        return
+    classes = root.get("class", "").split()
+    for name in ("imported-layout", f"imported-layout--{kind}"):
+        if name not in classes:
+            classes.append(name)
+    root.set("class", " ".join(classes))
 
 
 def compose_directory(template, locale: str, entries: list[dict]) -> bytes:
@@ -716,6 +728,7 @@ def build(source: Path, dist: Path, inventory: Path, output: Path, university_ma
         issues = checks[path]
         payload.update({"seoIssues": issues, "wordCount": rendered_seo[path].words})
         apply_reading_layout(document, payload, dist)
+        style_imported_layout(document.xpath('//*[@id="root"]')[0], kind)
         add(document.find("body"), "script", json_for_html(payload),
             id="staging-imported-page", type="application/json", nonce=NONCE)
         data = html.tostring(document, encoding="utf-8", method="html", doctype="<!DOCTYPE html>")

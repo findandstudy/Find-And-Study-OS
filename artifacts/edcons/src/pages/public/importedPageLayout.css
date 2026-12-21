@@ -1,0 +1,161 @@
+/* The archive also applies this scope before the application loads. */
+.imported-layout :is(h1, h2, h3, p, li, dd, summary, .guide-html a) {
+  overflow-wrap: anywhere;
+}
+
+.imported-layout :is(.inner-guide-article, .sd-service-main, .sd-service-sidebar, .detail-hero-content) {
+  min-inline-size: 0;
+}
+
+.imported-layout .public-page-header {
+  min-height: clamp(200px, 29vw, 310px);
+  padding-block: clamp(36px, 5vw, 70px) !important;
+}
+
+.imported-layout .public-page-header h1 {
+  font-size: clamp(30px, 4.2vw, 56px) !important;
+  margin-block-start: 14px !important;
+}
+
+.imported-layout .public-page-header nav,
+.imported-layout .public-page-header nav > span {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+}
+
+.imported-layout .public-page-header nav > span > a {
+  min-inline-size: 0;
+}
+
+.imported-layout .inner-guide-stage {
+  padding-block: clamp(20px, 4vw, 50px) clamp(36px, 6vw, 74px);
+}
+
+.imported-layout .inner-guide-cover {
+  block-size: auto;
+  margin: 0 auto clamp(16px, 3vw, 28px);
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.imported-layout :is(.inner-guide-cover img, .sd-detail-cover) {
+  display: block;
+  inline-size: auto;
+  block-size: auto;
+  max-inline-size: 100%;
+  max-block-size: min(420px, 52svh, 76vw);
+  margin-inline: auto;
+  border-radius: clamp(12px, 2vw, 22px);
+  object-fit: contain;
+  aspect-ratio: auto;
+}
+
+.imported-layout .guide-html :is(img, video, iframe) {
+  display: block;
+  max-inline-size: 100%;
+  max-block-size: min(420px, 54svh, 90vw);
+  margin-inline: auto;
+}
+
+.imported-layout .guide-html :is(img, video) {
+  inline-size: auto;
+  block-size: auto;
+  object-fit: contain;
+}
+
+.imported-layout .guide-html > img:is(:has(+ img), img + img) {
+  max-block-size: min(96px, 26vw);
+}
+
+.imported-layout .guide-html iframe {
+  inline-size: min(100%, 720px);
+  block-size: auto;
+  aspect-ratio: 16 / 9;
+}
+
+.imported-layout .guide-html :is(figure, pre, .blog-html-table-wrap) {
+  max-inline-size: 100%;
+}
+
+.imported-layout .guide-html :is(pre, .blog-html-table-wrap) {
+  overflow-x: auto;
+}
+
+.imported-layout .inner-guide-article {
+  padding: clamp(16px, 4vw, 48px);
+}
+
+.imported-layout .inner-guide-article .guide-html :is(h2, h3) {
+  margin-block-start: clamp(1.2em, 3vw, 1.75em);
+}
+
+.imported-layout .guide-contents {
+  max-block-size: min(48svh, 27rem);
+  overflow-y: auto;
+}
+
+.imported-layout--university .detail-university .detail-hero-main {
+  min-height: 0;
+  padding-block: clamp(24px, 4vw, 54px);
+  gap: clamp(16px, 3vw, 36px);
+}
+
+.imported-layout--university .detail-university .detail-hero h1 {
+  max-inline-size: 23ch;
+  font-size: clamp(28px, 4.4vw, 58px);
+  line-height: 1.1;
+}
+
+.imported-layout--university .detail-university .detail-identity .detail-card-identity {
+  inline-size: clamp(60px, 7.5vw, 108px);
+  block-size: clamp(60px, 7.5vw, 108px);
+}
+
+.imported-layout--university .detail-university .detail-hero-card {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.imported-layout--university .detail-university .detail-hero-card .detail-actions > * {
+  white-space: normal;
+  max-inline-size: 100%;
+  text-align: center;
+}
+
+.imported-layout--service .sd-service-detail {
+  padding-block: clamp(20px, 4vw, 56px);
+}
+
+.imported-layout--service .sd-detail-grid {
+  grid-template-areas: "sidebar article";
+}
+
+.imported-layout--service .sd-service-main { grid-area: article; }
+.imported-layout--service .sd-service-sidebar { grid-area: sidebar; }
+.imported-layout--service .sd-sidebar-logo { margin-block-end: 22px; }
+
+.imported-layout--service .sd-service-main .sd-detail-lead {
+  margin-block: clamp(14px, 2.5vw, 26px) !important;
+}
+
+@media (max-width: 1024px) {
+  .imported-layout--service .sd-detail-grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "article" "sidebar";
+  }
+
+  .imported-layout--service .sd-service-sidebar { position: static; }
+}
+
+@media (max-width: 640px) {
+  .imported-layout .inner-guide-stage { width: calc(100% - 28px); }
+  .imported-layout .inner-guide-article .guide-html { font-size: 1rem; line-height: 1.7; }
+  .imported-layout .guide-contents { max-block-size: min(34svh, 16rem); }
+
+  .imported-layout .guide-html > table {
+    display: block;
+    max-inline-size: 100%;
+    overflow-x: auto;
+  }
+}
