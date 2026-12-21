@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
+import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 
 const require = createRequire(import.meta.url);
 const xlsx = require("xlsx");
@@ -45,6 +46,13 @@ async function verify(selection, viewport, checkScholarship = false) {
     if (url.pathname === "/api/settings/client") data = { companyName: "Fictional" };
     if (url.pathname === "/api/notification-preferences") data = { preferences: { popup: false } };
     if (url.pathname === "/api/universities/options") data = { data: [{ id: 7, name: longUniversity }] };
+    if (url.pathname === "/api/catalog-options") data = { grouped: {
+      degree: [{ value: "Bachelor", isActive: true }],
+      field: [{ value: "Business", isActive: true }],
+      language: [{ value: "English", isActive: true }],
+    } };
+    const programDetail = request.method() === "GET" && url.pathname.match(/^\/api\/programs\/(\d+)$/);
+    if (programDetail) data = programs.find(row => row.id === Number(programDetail[1])) ?? {};
     if (url.pathname === "/api/countries") data = { data: [{ id: 1, name: longCountry }], meta: { total: 1 } };
     if (checkScholarship && url.pathname === "/api/programs/11" && request.method() === "PATCH") {
       const { tuitionFee, discountedFee, scholarship, quota } = request.postDataJSON();
@@ -184,15 +192,26 @@ async function verify(selection, viewport, checkScholarship = false) {
           return rect.left >= 0 && rect.right <= document.documentElement.clientWidth;
         }), true);
       }
-      await page.getByRole("button", { name: "All Universities", exact: true }).click();
+      const toolbar = page.getByTestId("program-catalog-filters");
+      await toolbar.getByRole("button", { name: "University · All Universities", exact: true }).click();
       const universityOption = page.getByRole("button", { name: longUniversity, exact: true });
       await universityOption.waitFor();
       await assertInsideViewport(universityOption);
       await assertWrapped(universityOption.locator("span").first());
       await universityOption.click();
-      await assertWrapped(page.getByRole("button", { name: longUniversity, exact: true }).locator("span").first());
+      await assertWrapped(toolbar.getByRole("button", { name: "University · " + longUniversity, exact: true }).locator("span").first());
+      await page.getByRole("button", { name: "Filter · Language", exact: true }).click();
+      await Promise.all([
+        page.waitForResponse(response => new URL(response.url()).searchParams.get("language") === "English"),
+        page.getByRole("dialog", { name: "Language", exact: true }).getByRole("button", { name: "English", exact: true }).click(),
+      ]);
+      assert.equal(await toolbar.getByRole("button", { name: "Language · English", exact: true }).isVisible(), true);
+      const applied = toolbar.getByRole("button", { name: "Clear filters · Language · English", exact: true });
+      await applied.click();
+      await page.getByRole("button", { name: "Filter · Fee", exact: true }).click();
+      assert.equal(await toolbar.locator("details").getAttribute("open"), "");
+      assert.equal(await toolbar.getByRole("spinbutton").first().isDisabled(), true);
 
-      await page.getByText("Advanced filters", { exact: true }).click();
       const country = page.getByRole("combobox", { name: "Country", exact: true });
       await country.press("Space");
       const countryOption = page.getByRole("option", { name: longCountry, exact: true });
@@ -207,8 +226,10 @@ async function verify(selection, viewport, checkScholarship = false) {
         page.waitForResponse(response => new URL(response.url()).searchParams.get("country") === longCountry),
         page.getByRole("button", { name: "Apply filters", exact: true }).click(),
       ]);
-      await page.getByRole("button", { name: "Clear filters", exact: true }).click();
+      await toolbar.locator("form").getByRole("button", { name: "Clear filters", exact: true }).click();
       assert.equal((await country.innerText()).trim(), "All");
+      await toolbar.getByTestId("program-clear-filters").click();
+      assert.equal(await toolbar.getByTestId("program-clear-filters").isVisible(), false);
       await page.getByRole("tab", { name: "Options", exact: true }).click();
       await page.getByText("Advanced filters", { exact: true }).click();
       const order = page.getByRole("combobox", { name: "Order", exact: true });
@@ -228,6 +249,22 @@ async function verify(selection, viewport, checkScholarship = false) {
     assert.deepEqual(data.map(row => [row.Program, row["Full Service Fee"]]), selection.map(row => [row.name, row.fullProgramServiceFee]));
     assert.deepEqual(exportRequests, [[["ids", selection.map(row => row.id).join(",")], ["limit", String(selection.length)]]]);
     console.log("PASS unfiltered selected XLSX:", selection.length, "rows, one scoped request");
+    const [proposal] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByRole("button", { name: "Download selected PDF (" + selection.length + ")", exact: true }).click(),
+    ]);
+    const pdfTask = getDocument({ data: new Uint8Array(await readFile(await proposal.path())), useSystemFonts: true });
+    try {
+      const pdf = await pdfTask.promise;
+      const pages = [];
+      for (let index = 1; index <= pdf.numPages; index++) {
+        const content = await (await pdf.getPage(index)).getTextContent();
+        pages.push(content.items.map(item => item.str || "").join(" "));
+      }
+      const exported = pages.join(" ");
+      for (const program of programs) assert.equal(exported.includes(program.name), selection.includes(program), program.name);
+    } finally { await pdfTask.destroy(); }
+    console.log("PASS selected proposal PDF:", selection.length, "rows");
   } catch (error) {
     const details = page.getByRole("button", { name: "Technical details" });
     if (await details.isVisible()) await details.click();
