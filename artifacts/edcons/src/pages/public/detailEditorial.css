@@ -926,8 +926,8 @@
 .detail-actions > a, .detail-actions > button, .detail-action { min-height: 48px; display: inline-flex; align-items: center; justify-content: center; gap: 9px; padding: 12px 19px; border: 1px solid transparent; border-radius: 999px; background: var(--detail-navy); color: #fff; font-size: 13.5px; font-weight: 800; line-height: 1.5; text-align: center; transition: transform .2s ease, box-shadow .2s ease, border-color .2s ease, background-color .2s ease, color .2s ease; }
 .detail-actions > a:hover, .detail-actions > button:not(:disabled):hover, .detail-action:hover { transform: translateY(-2px); box-shadow: 0 14px 34px rgba(3,12,25,.14); filter: brightness(.96); }
 .detail-actions > a:focus-visible, .detail-actions > button:focus-visible, .detail-action:focus-visible { outline: 3px solid color-mix(in srgb, var(--detail-accent) 42%, transparent); outline-offset: 3px; }
-.detail-actions > .is-secondary { background: var(--detail-white); color: var(--detail-ink); border-color: var(--detail-line); }
-.detail-actions > .is-secondary:hover { border-color: var(--detail-accent); color: var(--detail-accent); }
+.detail-actions > .is-secondary { background: var(--detail-white); color: var(--detail-navy); border-color: var(--detail-line); }
+.detail-actions > .is-secondary:hover { border-color: var(--detail-accent); }
 .detail-programs-footer-actions > a { border-radius: 999px; transition: transform .2s ease, box-shadow .2s ease, border-color .2s ease; }
 .detail-programs-footer-actions > a:hover { transform: translateY(-2px); box-shadow: 0 14px 34px rgba(3,12,25,.14); }
 .detail-actions > button:disabled { cursor: not-allowed; background: #657286; color: white; }
@@ -1234,8 +1234,6 @@
 [dir="rtl"] .detail-card-arrow, [dir="rtl"] .detail-actions svg:last-child { transform: scaleX(-1); }
 .dark .public-detail { --detail-ink: #edf2fc; --detail-muted: #a9b9d1; --detail-paper: #141f30; --detail-sand: #101a29; --detail-sky: #1d2c46; --detail-line: #30405a; --detail-accent: #a3c2ff; --detail-shadow: 0 8px 28px #0002; }
 .dark .detail-hero.is-destination, .dark .detail-hero.is-city { background: linear-gradient(120deg, #12223c, #152033); }
-.dark .detail-actions > a, .dark .detail-action { color: #122448; }
-.dark .detail-actions > .is-secondary { color: var(--detail-ink); }
 .dark .detail-provenance.is-verified { color: #8ae3b3; }
 .dark .detail-card-identity.is-city { background: #203c39; color: #a2dace; }
 .dark .detail-card-identity.is-program { background: #302e4e; color: #cbc0ff; }

@@ -110,6 +110,31 @@ try {
       console.log("PASS banners", width, "campus and generated guide");
       await page.close();
     }
+    for (const relative of ["/tr/yildiz-teknik-university/", "/ar/national-defense-university/"]) {
+      const { page, errors } = await openPage(relative, 1440);
+      const hero = page.locator(".detail-university .detail-hero-card .detail-actions");
+      await hero.waitFor({ state: "attached" });
+      await page.addStyleTag({ content: ".detail-actions a { transition: none !important; }" });
+      for (const width of [1440, 390, 320]) {
+        await page.setViewportSize({ width, height: 800 });
+        for (const dark of [false, true]) {
+          await page.evaluate(value => document.documentElement.classList.toggle("dark", value), dark);
+          // The imported university falls back to the advisor link when no catalogue payload exists.
+          const actions = await page.locator(".detail-hero-card .detail-actions a:visible, .detail-mobile-actions .detail-actions a:visible").all();
+          assert.ok(actions.length > 0, relative);
+          for (const action of actions) {
+            const ratio = await readingBannerContrast(action);
+            assert.ok(ratio >= 4.5, `${relative} ${width} dark=${dark}: ${ratio.toFixed(2)}`);
+            const box = await action.boundingBox();
+            assert.ok(box && box.height >= 44 && box.x >= -2 && box.x + box.width <= width + 2, relative);
+          }
+          await assertFits(page);
+        }
+      }
+      assert.deepEqual(errors, []);
+      console.log("PASS shared detail CTA light/dark 1440+390+320", relative);
+      await page.close();
+    }
   }
   if (group === "outlines") {
     const { JSDOM } = requireApi("jsdom");
