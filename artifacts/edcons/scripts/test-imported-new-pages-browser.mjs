@@ -4,10 +4,11 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const { chromium } = createRequire(new URL("../../api-server/package.json", import.meta.url))("playwright-core");
+const requireApi = createRequire(new URL("../../api-server/package.json", import.meta.url));
+const { chromium } = requireApi("playwright-core");
 const archive = path.resolve(process.argv[2]);
 const group = process.argv[3] ?? "all";
-assert.ok(["all", "core", "resources", "universities", "priority"].includes(group), `Unknown browser test group: ${group}`);
+assert.ok(["all", "core", "resources", "universities", "priority", "outlines"].includes(group), `Unknown browser test group: ${group}`);
 const dist = path.resolve(fileURLToPath(new URL("../dist/public/", import.meta.url)));
 const { routes } = JSON.parse(await readFile(path.join(archive, "routes.json"), "utf8"));
 const origin = "https://staging.findandstudy.com";
@@ -53,6 +54,44 @@ async function assertFits(page) {
 }
 
 try {
+  if (group === "outlines") {
+    const { JSDOM } = requireApi("jsdom");
+    let checked = 0;
+    for (const [relative, entry] of Object.entries(routes)) {
+      if (entry.kind !== "page") continue;
+      const content = await readFile(path.join(archive, entry.file), "utf8");
+      const marker = content.match(/<script\b[^>]*\bid="staging-imported-page"[^>]*>([\s\S]*?)<\/script>/)?.[1];
+      if (!marker) continue;
+      const data = JSON.parse(marker);
+      if (data.priorityArticle || !["guide", "blog"].includes(data.kind)) continue;
+      const { window } = new JSDOM(content);
+      const h2Count = window.document.querySelectorAll("[data-imported-content] h2").length;
+      window.close();
+      if (h2Count < 2) continue;
+      for (const width of [1440, 390]) {
+        const { page, errors } = await openPage(relative, width);
+        await page.locator(".inner-guide-article .guide-html:not([data-imported-content])").first().waitFor();
+        const links = await page.locator(".guide-contents a").evaluateAll(items => items.map(link => {
+          const id = link.getAttribute("href").slice(1);
+          const target = document.getElementById(id);
+          return { title: link.textContent, tag: target?.tagName, position: Array.from(document.querySelectorAll(".guide-html h2")).indexOf(target) + 1 };
+        }));
+        assert.ok(links.length === 0 || (links.length >= 2 && links.length <= 6), relative);
+        assert.equal(new Set(links.map(item => item.title.normalize("NFKC").toLowerCase())).size, links.length, relative);
+        assert.ok(links.every(item => item.tag === "H2" && item.position > 0), relative);
+        if (relative.endsWith("/kampus-elcisi/")) {
+          assert.deepEqual(links.map(item => item.position), [2, 3, 11, 14, 15, 16], relative);
+        }
+        await assertFits(page);
+        assert.deepEqual(errors, []);
+        checked++;
+        console.log("PASS outline", width, relative, links.length);
+        await page.close();
+      }
+    }
+    assert.ok(checked >= 28, "Expected remaining guide and blog pages in the candidate archive");
+    console.log("PASS additional outline viewports", checked);
+  }
   for (const width of group === "all" || group === "core" ? [1440, 390] : []) {
     const { page, errors } = await openPage("/en/study-resources/?seo=pass", width);
     const search = page.getByRole("searchbox", { name: "Search pages" });

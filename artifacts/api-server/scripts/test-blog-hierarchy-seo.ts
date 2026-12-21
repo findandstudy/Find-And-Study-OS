@@ -11,6 +11,8 @@ import { bindBlogInternalLinks, blogLinkedReferences, blogLinkBindings, resolveB
 import { blogGuideVisual } from '../src/lib/blogGuideVisual';
 import { blogPresentation, blogCategoryTrail, blogCategoryPath, blogEditorialSchema, readBlogEditorial, blogArticleStructuredData } from "@workspace/api-zod";
 import { renderPublicCatalogHtml } from "../src/lib/publicCatalogRenderContract";
+import { parseBlogAiDraft } from "../src/lib/blogAiDraft";
+import { JSDOM } from "jsdom";
 
 const categories = [
   { id: 1, parentId: null, name: "TEST Study", slug: "test-study" },
@@ -172,6 +174,36 @@ test("archived article outlines keep heading fragments and avoid collisions", ()
   const tools = blogReadingTools('<h2 id="başvuru">Başvuru</h2><h2>Belgeler</h2><h3 id="guide-section-2">Takvim</h3>', true);
   assert.deepEqual(tools.outline.map(item => item.id), ["başvuru", "guide-section-2-section", "guide-section-2"]);
   assert.match(tools.body, /<h2 id="başvuru">/);
+});
+
+test("AI draft and public outline keep reviewer names and cards outside the main chapters", () => {
+  const bodyHtml = '<h2>Documents</h2><p>' + 'Prepare the required records before applying. '.repeat(8) + '</p>' +
+    '<div class="blog-html-card"><h2 id="card">Document checklist</h2></div>' +
+    '<h2>Riley Example</h2><blockquote><h3>Sam Example</h3><p>Example quote.</p></blockquote>' +
+    '<details><summary>Question</summary><h2>Answer heading</h2></details>' +
+    '<section hidden><h2>Hidden chapter</h2></section><h3>Optional form</h3>' +
+    '<h2>Timeline</h2><h2>TIMELINE</h2>';
+  const draft = parseBlogAiDraft(JSON.stringify({
+    title: "Test application guide", bodyHtml, editorial: { reviewerName: "Riley Example" },
+  }), [], []);
+  assert.match(draft.bodyHtml, /<h3 id="card">Document checklist<\/h3>/);
+  assert.match(draft.bodyHtml, /<p>Riley Example<\/p>/);
+  assert.match(draft.bodyHtml, /<blockquote><p>Sam Example<\/p>/);
+
+  const rendered = renderPublicCatalogHtml({ indexHtml: '<html><head></head><body><div id="root"></div></body></html>',
+    siteUrl: "https://example.test", nonce: "test", model: {
+      kind: "article_detail", locale: "en", canonicalPath: "/en/guides/test-1", title: "TEST", description: "Test",
+      indexable: false, alternatePaths: {}, relatedArticles: [],
+      social: { robotsFollow: true, ogTitle: null, ogDescription: null, ogImageUrl: null, twitterTitle: null, twitterDescription: null, twitterImageUrl: null },
+      article: { id: 1, title: "TEST", body: bodyHtml, editorial: draft.editorial,
+        excerpt: null, publishedAt: "2026-11-29T00:00:00Z", updatedAt: "2026-11-29T00:00:00Z", readTime: 1 },
+    },
+  });
+  const { window } = new JSDOM(rendered);
+  const links = Array.from(window.document.querySelectorAll<HTMLAnchorElement>(".guide-contents a"));
+  assert.deepEqual(links.map(link => link.textContent), ["Documents", "Timeline"]);
+  assert.ok(links.every(link => window.document.getElementById(link.hash.slice(1))?.tagName === "H2"));
+  window.close();
 });
 
 test('SSR preserves semantic headings, table cells and crawlable anchors while stripping executable markup',()=>{

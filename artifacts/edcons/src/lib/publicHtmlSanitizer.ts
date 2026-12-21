@@ -40,7 +40,7 @@ export function sanitizePublicHtmlContent(value: unknown): string {
     ALLOWED_ATTR: [
       "href", "src", "alt", "title", "class", "id", "width", "height", "loading",
       "colspan", "rowspan", "scope", "open", "aria-label", "aria-labelledby",
-      "aria-describedby", "datetime",
+      "aria-describedby", "aria-hidden", "hidden", "datetime",
     ],
     ALLOWED_URI_REGEXP: /^(?:https?:|mailto:|tel:|\/|#)/i,
     FORBID_TAGS: ["script", "style", "iframe", "object", "embed", "form", "input", "button", "textarea", "select", "option", "svg", "math"],

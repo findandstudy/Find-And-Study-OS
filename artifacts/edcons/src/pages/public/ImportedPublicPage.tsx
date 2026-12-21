@@ -51,7 +51,7 @@ export default function ImportedPublicPage({ page }: { page: Page }) {
   } else if (kind === "guide" || kind === "blog") {
     content = <GuideArticle article={{
       title: heading, excerpt: description, body: page.contentHtml, imageUrl: cover?.src, imageAlt: cover?.alt, readTime: null,
-    }} archive={{ action, directory: page.articleDirectory }} />;
+    }} archive={{ path: page.path, action, directory: page.articleDirectory }} />;
   } else if (kind === "blog-index" && page.blogIndex) {
     content = <BlogDirectory archive={{ ...page.blogIndex, heading }} />;
   } else if (kind === "service" && page.service) {

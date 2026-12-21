@@ -1,3 +1,4 @@
+import { BLOG_NON_CHAPTER, blogChapterLinks } from "@workspace/api-zod";
 import { isValidLanguage, type Language } from "@/lib/i18n/index";
 
 export type ImportedPageLanguage = Language | "az";
@@ -81,6 +82,7 @@ export type ImportedArticleReading = {
 };
 
 export type ImportedPublicPage = {
+  path: string;
   locale: ImportedPageLanguage;
   kind: ArchivedKind | "directory";
   heading: string;
@@ -173,32 +175,29 @@ function readArticleReading(value: unknown): ImportedArticleReading | undefined 
   return { intro, contentsLabel, sections: items };
 }
 
-function uniqueReadingTopics(topics: { id: string; title: string }[]) {
-  const ids = new Set<string>();
-  const titles = new Set<string>();
-  return topics.filter(({ id, title }) => {
-    const normalized = title.normalize("NFKC").toLowerCase();
-    if (!/^[\p{L}\p{N}_:.-]{1,120}$/u.test(id) || !title || ids.has(id) || titles.has(normalized)) return false;
-    ids.add(id);
-    titles.add(normalized);
-    return true;
-  }).slice(0, 6);
-}
+// Four archival editions use H2 for every card. The reviewed order applies
+// only to these editions and their current eighteen-heading structure.
+const CAMPUS_ARCHIVE_PATHS = new Set([
+  "/kampus-elcisi/", "/ar/kampus-elcisi/", "/fr/kampus-elcisi/", "/ru/kampus-elcisi/",
+]);
 
-export function importedChapterOutline(content: ParentNode) {
-  return uniqueReadingTopics(Array.from(content.querySelectorAll("h2[id]"))
-    .filter(heading => !heading.closest(
-      "aside, details, figure, li, nav, [hidden], [aria-hidden='true'], [data-reading-card], .blog-html-card, .blog-html-faq",
-    ))
-    .map(heading => ({ id: heading.id, title: (heading.textContent ?? "").trim().replace(/\s+/g, " ") })));
+export function articleChapterOutline(content: ParentNode, archivePath?: string, excludeTitles: readonly string[] = []) {
+  const headings = Array.from(content.querySelectorAll<HTMLHeadingElement>("h2"));
+  let candidates = headings;
+  if (archivePath && CAMPUS_ARCHIVE_PATHS.has(archivePath)) {
+    candidates = headings.length === 18 ? [2, 3, 11, 14, 15, 16].map(position => headings[position - 1]!) : [];
+  }
+  return blogChapterLinks(candidates
+    .filter(heading => !heading.closest(BLOG_NON_CHAPTER))
+    .map(heading => ({ id: heading.id, title: heading.textContent ?? "" })), excludeTitles);
 }
 
 function readReadingOutline(content: Element) {
   const grid = content.closest(".priority-article-grid[data-reading-outline-reviewed]");
-  if (!grid) return importedChapterOutline(content);
+  if (!grid) return articleChapterOutline(content);
   const headingIds = new Set(Array.from(content.querySelectorAll("h2[id], h3[id]"), heading => heading.id));
   const links = grid.querySelectorAll(":scope > aside .priority-article-outline a[href^='#']");
-  return uniqueReadingTopics(Array.from(links, link => ({
+  return blogChapterLinks(Array.from(links, link => ({
     id: link.getAttribute("href")?.slice(1) ?? "",
     title: (link.textContent ?? "").trim(),
   })).filter(topic => headingIds.has(topic.id)));
@@ -283,6 +282,7 @@ export function readImportedPublicPage(): ImportedPublicPage | null {
       canonical: document.querySelector('link[rel="canonical"]')?.getAttribute("href") ?? "",
     } : undefined;
     return {
+      path,
       locale: isPageLanguage(data.displayLocale) ? data.displayLocale : data.locale,
       kind: data.kind,
       heading,

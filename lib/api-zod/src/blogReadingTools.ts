@@ -1,3 +1,28 @@
+export const BLOG_NON_CHAPTER = [
+  "aside", "blockquote", "cite", "details", "figure", "footer", "li", "nav", "table",
+  "[hidden]", "[aria-hidden='true']", "[data-reading-card]", "[data-reading-cards]",
+  ".blog-html-card", ".blog-html-grid", ".blog-html-timeline", ".blog-html-faq", ".blog-html-cta",
+  ".priority-article-faq", ".priority-article-faq-item",
+].join(", ");
+
+const outlineLabel = (title: string) => title.trim().replace(/\s+/g, " ");
+const outlineKey = (title: string) => outlineLabel(title).normalize("NFKC").toLowerCase();
+
+export function blogChapterLinks(topics: ReadonlyArray<{ id: string; title: string }>, excludeTitles: readonly string[] = []) {
+  const ids = new Set<string>();
+  const titles = new Set(excludeTitles.map(outlineKey));
+  const links: Array<{ id: string; title: string }> = [];
+  for (const { id, title } of topics) {
+    const key = outlineKey(title);
+    if (!/^[\p{L}\p{N}_:.-]{1,120}$/u.test(id) || !key || ids.has(id) || titles.has(key)) continue;
+    ids.add(id);
+    titles.add(key);
+    links.push({ id, title: outlineLabel(title) });
+    if (links.length === 6) break;
+  }
+  return links.length >= 2 ? links : [];
+}
+
 /** Pure, bounded projection shared by server HTML, React and public downloads.
  * Operates on sanitized HTML; it never treats extracted text as markup. */
 export function blogReadingTools(html: string, preserveHeadingIds = false) {

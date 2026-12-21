@@ -1,4 +1,4 @@
-import { blogPresentation, blogReadingTools, blogReadingLabels } from "@workspace/api-zod";
+import { BLOG_NON_CHAPTER, blogChapterLinks, blogPresentation, blogReadingTools, blogReadingLabels } from "@workspace/api-zod";
 import { contentNetworkTitles } from "@workspace/api-zod";
 import { blogArticleStructuredData } from "@workspace/api-zod";
 import { buildOrganizationSchema, CORPORATE_FACTS } from "@workspace/corporate-facts";
@@ -1193,6 +1193,12 @@ function renderArticleDetail(model: Extract<PublicCatalogRenderModel, { kind: "a
   const article = model.article;
   const presentation = blogPresentation(article.body, article.editorial);
   const reading = blogReadingTools(sanitizePublicHtmlSection(presentation.body));
+  const { window } = new JSDOM(reading.body);
+  const outline = blogChapterLinks(Array.from(window.document.body.querySelectorAll("h2[id]"))
+    .filter(heading => !heading.closest(BLOG_NON_CHAPTER))
+    .map(heading => ({ id: heading.id, title: heading.textContent ?? "" })),
+    [article.authorName ?? "", article.editorial?.reviewerName ?? ""]);
+  window.close();
   const labels=blogReadingLabels[model.locale]!;
   const worksheet=`/api/public/web/guides/${encodeURIComponent(model.canonicalPath.split('/').pop()!)}/worksheet.csv?locale=${encodeURIComponent(model.locale)}`;
   const related = model.relatedArticles.length > 0
@@ -1209,7 +1215,7 @@ function renderArticleDetail(model: Extract<PublicCatalogRenderModel, { kind: "a
       ${article.imageUrl && safePublicImageUrl(article.imageUrl) ? `<img src="${escapeHtml(article.imageUrl)}" alt="${escapeHtml(article.editorial?.imageAlt || article.title)}" width="1200" height="675" fetchpriority="high" class="mt-6 aspect-video w-full rounded-2xl object-cover" />` : ""}
       ${article.authorName ? `<p>${escapeHtml(article.authorName)}</p>` : ""}
       ${article.editorial?.shortAnswer ? `<p class="mt-6 text-lg">${escapeHtml(article.editorial.shortAnswer)}</p>` : ""}
-      ${reading.outline.length>=3 ? `<nav aria-label="${escapeHtml(labels.contents)}" class="guide-contents mt-7 rounded-2xl border p-5"><strong>${escapeHtml(labels.contents)}</strong><ul>${reading.outline.map(item=>`<li><a href="#${item.id}">${escapeHtml(item.title)}</a></li>`).join('')}</ul></nav>` : ''}
+      ${outline.length ? `<nav aria-label="${escapeHtml(labels.contents)}" class="guide-contents mt-7 rounded-2xl border p-5"><strong>${escapeHtml(labels.contents)}</strong><ul>${outline.map(item=>`<li><a href="#${item.id}">${escapeHtml(item.title)}</a></li>`).join('')}</ul></nav>` : ''}
       ${reading.csv ? `<a href="${escapeHtml(worksheet)}" download class="mt-5 inline-flex rounded-full border px-5 py-2.5">${escapeHtml(labels.download)}</a>` : ''}
       <div class="guide-html mt-10 leading-7">${reading.body}</div>
       ${presentation.faq.length ? `<section class="mt-8">${presentation.faq.map(item => `<details><summary>${escapeHtml(item.question)}</summary><p>${escapeHtml(item.answer)}</p></details>`).join("")}</section>` : ""}
@@ -1262,7 +1268,7 @@ const PUBLIC_HTML_SECTION_TAGS = new Set([
 ]);
 const PUBLIC_HTML_SECTION_ATTRS = new Set([
   "href", "src", "alt", "title", "class", "id", "width", "height", "loading", "colspan", "rowspan", "scope", "open",
-  "aria-label", "aria-labelledby", "aria-describedby",
+  "aria-label", "aria-labelledby", "aria-describedby", "aria-hidden", "hidden",
 ]);
 const PUBLIC_HTML_SECTION_FORBIDDEN = new Set([
   "script", "style", "iframe", "object", "embed", "form", "input", "button", "textarea", "select", "option", "svg", "math",

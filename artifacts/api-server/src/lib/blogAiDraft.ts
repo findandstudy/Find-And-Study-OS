@@ -1,7 +1,7 @@
 import { safeOutboundRequest } from "./safeOutboundRequest";
 import { JSDOM } from 'jsdom';
 import { createHash } from 'node:crypto';
-import { blogPresentation, readBlogEditorial, type BlogEditorial } from "@workspace/api-zod";
+import { BLOG_NON_CHAPTER, blogPresentation, readBlogEditorial, type BlogEditorial } from "@workspace/api-zod";
 
 export const BLOG_AI_LIMITS = {
   maxSources: 4,
@@ -212,12 +212,26 @@ export function parseBlogAiDraft(raw: string, allowedCategories: string[], allow
   const excerpt = cleanString(value.excerpt, 320);
   const metaTitle = cleanString(value.metaTitle, 60) || title.slice(0, 60);
   const metaDescription = cleanString(value.metaDescription, 160) || excerpt.slice(0, 160);
+  const editorial = readBlogEditorial(value.editorial);
+  const { window } = new JSDOM(blogPresentation(bodyHtml).body);
+  const label = (text: string) => text.trim().replace(/\s+/g, " ").normalize("NFKC").toLowerCase();
+  const reviewer = label(editorial?.reviewerName ?? "");
+  for (const heading of window.document.body.querySelectorAll("h2, h3")) {
+    const attribution = (reviewer && label(heading.textContent ?? "") === reviewer) || heading.closest("blockquote, cite");
+    if (!attribution && (heading.tagName !== "H2" || !heading.closest(BLOG_NON_CHAPTER))) continue;
+    const replacement = window.document.createElement(attribution ? "p" : "h3");
+    for (const attribute of heading.attributes) replacement.setAttribute(attribute.name, attribute.value);
+    replacement.append(...heading.childNodes);
+    heading.replaceWith(replacement);
+  }
+  const body = window.document.body.innerHTML;
+  window.close();
   return {
-    editorial: readBlogEditorial(value.editorial),
+    editorial,
     title,
     slug: safeBlogSlug(value.slug, title),
     excerpt,
-    bodyHtml: blogPresentation(bodyHtml).body,
+    bodyHtml: body,
     metaTitle,
     metaDescription,
     ogTitle: cleanString(value.ogTitle, 180) || metaTitle,

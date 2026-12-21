@@ -13,7 +13,7 @@ import { SITE_NAME, SITE_URL, useJsonLd } from "@/hooks/use-json-ld";
 import { useSeo } from "@/hooks/use-seo";
 import type { Language } from "@/lib/i18n";
 import { sanitizePublicHtmlContent } from "@/lib/publicHtmlSanitizer";
-import { importedChapterOutline } from "@/lib/website/importedPublicPage";
+import { articleChapterOutline } from "@/lib/website/importedPublicPage";
 import "./guideEditorial.css";
 import "./innerPagesVistara.css";
 
@@ -131,16 +131,15 @@ export default function GuideDetail({ routeKey }: { routeKey: string }) {
 export function GuideArticle({ article, worksheetHref, archive }: {
   article: GuideArticleData;
   worksheetHref?: string;
-  archive?: { action?: { href: string; label: string }; directory?: string };
+  archive?: { path: string; action?: { href: string; label: string }; directory?: string };
 }) {
   const { t, lang, localePath } = useI18n();
   const blogLabel = t("blog.badge") === "blog.badge" ? "Blog" : t("blog.badge");
   const directory = archive?.directory ?? localePath("/blog");
   const presentation = blogPresentation(article.body, article.editorial);
   const reading = blogReadingTools(sanitizePublicHtmlContent(presentation.body), Boolean(archive));
-  const outline = archive
-    ? importedChapterOutline(new DOMParser().parseFromString(reading.body, "text/html"))
-    : reading.outline;
+  const outline = articleChapterOutline(new DOMParser().parseFromString(reading.body, "text/html"), archive?.path,
+    [article.authorName ?? "", article.editorial?.reviewerName ?? ""]);
   const labels = blogReadingLabels[lang] ?? blogReadingLabels.en!;
   const hasDetails = article.authorName || article.publishedAt || article.readTime;
   const csvHref = reading.csv && (worksheetHref ?? (archive ? `data:text/csv;charset=utf-8,${encodeURIComponent(reading.csv)}` : undefined));
@@ -158,7 +157,7 @@ export function GuideArticle({ article, worksheetHref, archive }: {
           </div> : null}
           {article.editorial?.shortAnswer ? <p className="mb-6 text-lg leading-8">{article.editorial.shortAnswer}</p> : null}
           {!article.editorial?.shortAnswer && article.excerpt ? <p className="inner-guide-lead">{article.excerpt}</p> : null}
-          {outline.length >= 3 ? <nav aria-label={labels.contents} className="guide-contents mb-6 rounded-2xl border bg-secondary/30 p-5">
+          {outline.length ? <nav aria-label={labels.contents} className="guide-contents mb-6 rounded-2xl border bg-secondary/30 p-5">
             <strong>{labels.contents}</strong>
             <ul className="mt-3 grid gap-2 sm:grid-cols-2">{outline.map(item => <li key={item.id}>
               <a className="text-sm underline-offset-4 hover:text-primary hover:underline" href={`#${item.id}`}>{item.title}</a>

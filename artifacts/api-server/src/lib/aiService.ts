@@ -123,7 +123,7 @@ const PROMPTS: Record<string, (context: string) => string> = {
   generateOGText: (ctx) => `Generate Open Graph title and description for social sharing about: ${ctx}. Return as JSON: {"title":"...","description":"..."}`,
   generateExcerpt: (ctx) => `Generate a blog post excerpt (max 200 chars) for: ${ctx}. Return only the excerpt.`,
   generateAltText: (ctx) => `Generate descriptive alt text for an image related to: ${ctx}. Return only the alt text.`,
-  generateBlogOutline: (ctx) => `Generate a blog post outline with 5-7 sections for: ${ctx}. Return as JSON array of section titles: ["...","..."]`,
+  generateBlogOutline: (ctx) => `Generate a blog post outline with up to six substantive main topics for: ${ctx}. Exclude contributor and reviewer names, individual cards, steps, FAQ questions and calls to action. Return as JSON array of section titles: ["...","..."]`,
   generateBlogPost: (ctx) => `Create one complete, publication-ready education consultancy article from the editorial brief and source evidence below.
 
 ${editorialPurpose('article')}
@@ -136,6 +136,7 @@ Return ONLY valid JSON with this exact shape:
 Requirements:
 - bodyHtml must be a substantial semantic HTML article, not Markdown.
 - Use h2/h3, p, ul/ol, strong and links. You may use the approved classes blog-html-section, blog-html-section--surface, blog-html-grid, blog-html-card, blog-html-timeline, blog-html-table, blog-html-faq and blog-html-cta.
+- Use h2 only for substantive main topics, with at most six h2 headings. Use h3 for card titles and steps under their parent topic. Use cite or plain text for testimonial attributions; never make a person’s name a heading. Keep calls to action and individual FAQ questions out of the heading hierarchy.
 - No scripts, inline styles, iframes, forms, embeds or fabricated calls to action.
 - Keep metaTitle at most 60 characters and metaDescription at most 160 characters.
 - Choose a natural focus keyword and related phrases from the article's actual topic. Write an evidence-based short answer that stands alone. Include at most five useful question-answer pairs supported by the supplied evidence. Leave faq empty when the evidence does not support useful answers. Do not invent an image description when no image is supplied. Never invent a reviewer or review date.
@@ -471,6 +472,7 @@ ACCURACY AND SAFETY:
 - When a section requests cards, steps or questions, derive every item from the verified evidence allocated to that section. The body introduces the section; the structured items must add distinct source-backed details rather than splitting or repeating the same paragraph.
 - Every section body is required and must contain meaningful source-backed copy. For cards, steps and questions, write a 1–2 sentence introduction of at least 50 characters before the structured items; never return an empty body.
 - Do not return a generic template card such as "compare options", "check requirements" or "contact support" unless its body also states the concrete verified fact that makes the advice relevant on this exact page.
+- Give each top-level title a main topic. Keep cards, steps and FAQ questions in their assigned arrays, and keep personal names in attribution text. Do not use an item title or attribution as a section title.
 - Respect MIN_ITEMS and MAX_ITEMS from PAGE_PLAN. Keep item titles concise and decision-led. A card or step body must explain why the verified point matters to a student. FAQ answers must directly answer their question.
 - MIN_CHARACTERS and MAX_CHARACTERS apply to the combined introduction plus every structured item title/body or question/answer in that section. Keep each item concise enough for the combined section to remain inside that range.
 - Never put catalogue counters into generated cards, steps or questions. Live catalogue components own changing counts, prices, intakes and availability unless the section is the authoritative live component itself.
