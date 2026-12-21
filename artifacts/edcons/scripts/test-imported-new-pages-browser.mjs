@@ -167,6 +167,21 @@ try {
       await assertFits(page);
       await page.setViewportSize({ width: 390, height: 800 });
       await assertFits(page);
+      if (relative === "/tr/kampus-elcisi/") {
+        const bodyCards = article.locator("[data-reading-card]");
+        assert.equal(await bodyCards.count(), 18);
+        const steps = article.locator('[data-reading-cards="steps"]');
+        assert.equal(await steps.locator(":scope > li").count(), 4);
+        assert.equal(await steps.evaluate(el => getComputedStyle(el).gridTemplateColumns.split(" ").length), 1);
+        const faq = article.locator(".priority-article-faq").first();
+        assert.equal(await faq.getAttribute("open"), null);
+        const answer = faq.locator(":scope > :not(summary)").first();
+        assert.equal(await answer.isVisible(), false);
+        await faq.locator("summary").click();
+        assert.equal(await answer.isVisible(), true);
+        assert.equal(await article.locator(".priority-reading-body-action").getAttribute("href"),
+          await hero.locator(".priority-article-action").getAttribute("href"));
+      }
       await jump.locator("a").first().click();
       assert.equal(new URL(page.url()).hash, anchors[0]);
       assert.deepEqual(errors, []);
