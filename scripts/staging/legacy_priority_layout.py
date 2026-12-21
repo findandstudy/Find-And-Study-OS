@@ -35,6 +35,61 @@ JUMP_LABEL = {
 
 CAMPUS_COUNTER_LABELS = {"Aktif Kampüs Elçisi", "Üniversite", "Yardım Edilen Öğrenci", "Ülke"}
 
+CAMPUS_GROUPS = (
+    ("highlights", (3, 4, 5)),
+    ("benefits", (7, 8, 9)),
+    ("benefits", (10, 11, 12)),
+    ("requirements", (15, 16)),
+    ("steps", (18, 19, 20, 21)),
+    ("testimonials", (24, 25, 26)),
+)
+
+
+def mark_card_group(headings, section_numbers, kind):
+    targets = [headings[number] for number in section_numbers]
+    for parent in targets[0].iterancestors():
+        cards = [child for child in parent if any(heading in child.iter() for heading in targets)]
+        if len(cards) != len(targets):
+            continue
+        if len(parent) != len(cards):
+            positions = [parent.index(card) for card in cards]
+            if parent.tag != "div" or positions != list(range(positions[0], positions[0] + len(cards))):
+                continue
+            group = etree.Element("div")
+            parent.insert(positions[0], group)
+            for card in cards:
+                group.append(card)
+            parent = group
+        parent.set("data-reading-cards", kind)
+        for card in cards:
+            card.set("data-reading-card", "")
+        return
+    raise ValueError(f"Could not identify the campus {kind} cards")
+
+
+def style_reading_body(root, path):
+    if path != "/tr/kampus-elcisi/":
+        return
+    article, = root.xpath('.//article[@class="priority-article-content"]')
+    headings = {int(node.get("id").rsplit("-", 1)[-1]): node
+                for node in article.xpath('.//*[starts-with(@id,"guide-section-")]')
+                if node.get("id").rsplit("-", 1)[-1].isdigit()}
+    for kind, numbers in CAMPUS_GROUPS:
+        mark_card_group(headings, numbers, kind)
+    for number, kind in ((2, "overview"), (14, "heading"), (17, "heading"), (22, "faq"), (23, "quotes"), (28, "action")):
+        section = next(headings[number].iterancestors("section"))
+        section.set("data-reading-chapter", kind)
+    faq = next(headings[22].iterancestors("section"))
+    for disclosure in faq.xpath('.//details[@class="priority-article-faq"]'):
+        disclosure.attrib.pop("open", None)
+    action = next(headings[28].iterancestors("section"))
+    if not action.xpath('.//a[@class="priority-reading-body-action"]'):
+        main_action, = root.xpath('.//div[@class="priority-article-intro"]/a')
+        etree.SubElement(action, "a", {
+            "class": "priority-reading-body-action",
+            "href": main_action.get("href"),
+        }).text = clean(main_action.text_content())
+
 
 def hide_uninitialised_campus_counters(article):
     for counter in article.xpath('.//div[count(*)=3 and count(span)=3]'):

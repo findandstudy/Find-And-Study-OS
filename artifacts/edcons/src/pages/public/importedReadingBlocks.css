@@ -1,0 +1,178 @@
+:is(.imported-layout, .priority-article[data-reading-treatment]) .guide-html {
+  --reading-block-line: var(--priority-line, #dce5ee);
+  --reading-block-soft: var(--reading-surface, #eef4fb);
+  --reading-block-accent: var(--reading-accent, #2753a1);
+  --reading-block-ink: var(--priority-ink, #172744);
+  --reading-block-radius: 1rem;
+}
+
+:is(.imported-layout, .priority-article[data-reading-treatment]) .guide-html :is(
+  [data-reading-cards], .blog-html-grid:has(> .blog-html-card)
+) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 205px), 1fr));
+  align-items: stretch;
+  gap: .9rem;
+  margin-block: .85rem 1.45rem;
+}
+
+:is(.imported-layout, .priority-article[data-reading-treatment]) .guide-html :is(
+  [data-reading-card], .blog-html-grid > .blog-html-card
+) {
+  min-inline-size: 0;
+  margin: 0;
+  padding: clamp(.9rem, 2vw, 1.35rem);
+  border: 1px solid var(--reading-block-line);
+  border-radius: var(--reading-block-radius);
+  background: #fff;
+  box-shadow: 0 6px 20px rgb(18 42 77 / 5%);
+}
+
+.priority-article[data-reading-treatment] .guide-html [data-reading-card] :is(h2, h3, h4) {
+  margin: 0 0 .55rem;
+  padding: 0;
+  border: 0;
+  color: var(--reading-block-ink);
+  font-size: clamp(1rem, 2vw, 1.25rem);
+  line-height: 1.35;
+}
+
+.priority-article[data-reading-treatment] .guide-html [data-reading-card] p {
+  margin-block: 0 .5rem;
+}
+
+.priority-article[data-reading-treatment] .guide-html [data-reading-card] :is(ul, ol) {
+  margin-block: .6rem 0;
+  padding-inline-start: 1.15rem;
+}
+
+.priority-article[data-reading-treatment] .guide-html [data-reading-card] :is(ul, ol) > li::marker {
+  color: var(--reading-block-accent);
+}
+
+.priority-article[data-reading-treatment] .guide-html :is(
+  [data-reading-cards="requirements"], [data-reading-cards="steps"]
+) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.priority-article[data-reading-treatment] .guide-html [data-reading-cards="requirements"] > [data-reading-card] {
+  background: var(--reading-block-soft);
+}
+
+.priority-article[data-reading-treatment] .guide-html [data-reading-cards="steps"] {
+  padding: 0;
+  list-style: none;
+}
+
+.priority-article[data-reading-treatment] .guide-html [data-reading-cards="steps"] > [data-reading-card] {
+  border-block-start: 3px solid var(--reading-block-accent);
+}
+
+.priority-article[data-reading-treatment] .guide-html [data-reading-cards="steps"] h3 > span {
+  display: block;
+  margin-block-end: .35rem;
+  color: var(--reading-block-accent);
+  font-size: .8rem;
+}
+
+.priority-article[data-reading-treatment] .guide-html [data-reading-cards="testimonials"] img {
+  inline-size: 52px;
+  block-size: 52px;
+  margin: .85rem 0 .55rem;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.priority-article[data-reading-treatment] .guide-html [data-reading-chapter] {
+  margin-block: clamp(1.2rem, 3vw, 2.3rem);
+}
+
+.priority-article[data-reading-treatment] .guide-html [data-reading-chapter="faq"] {
+  padding: clamp(.8rem, 2.4vw, 1.4rem);
+  border-radius: var(--reading-block-radius);
+  background: var(--reading-block-soft);
+}
+
+:is(.imported-layout, .priority-article[data-reading-treatment]) .guide-html :is(
+  details.priority-article-faq, .blog-html-faq details
+) {
+  margin-block: .6rem;
+  padding: 0;
+  border: 1px solid var(--reading-block-line);
+  border-radius: .85rem;
+  background: #fff;
+}
+
+:is(.imported-layout, .priority-article[data-reading-treatment]) .guide-html :is(
+  details.priority-article-faq, .blog-html-faq details
+) > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .7rem;
+  min-block-size: 44px;
+  padding: .8rem .95rem;
+  color: var(--reading-block-ink);
+  list-style: none;
+}
+
+:is(.imported-layout, .priority-article[data-reading-treatment]) .guide-html :is(
+  details.priority-article-faq, .blog-html-faq details
+) > summary::-webkit-details-marker { display: none; }
+
+:is(.imported-layout, .priority-article[data-reading-treatment]) .guide-html :is(
+  details.priority-article-faq, .blog-html-faq details
+) > summary::after {
+  content: "+";
+  flex: none;
+  color: var(--reading-block-accent);
+  font-size: 1.35rem;
+  line-height: 1;
+}
+
+:is(.imported-layout, .priority-article[data-reading-treatment]) .guide-html :is(
+  details.priority-article-faq, .blog-html-faq details
+)[open] > summary::after { content: "−"; }
+
+:is(.imported-layout, .priority-article[data-reading-treatment]) .guide-html :is(
+  details.priority-article-faq, .blog-html-faq details
+)[open] > :not(summary) {
+  margin-inline: .95rem;
+  margin-block-end: .85rem;
+}
+
+.priority-article[data-reading-treatment] .guide-html [data-reading-chapter="action"] {
+  padding: clamp(1.1rem, 4vw, 2rem);
+  border-radius: 1.2rem;
+  background: var(--reading-deep, #172744);
+  color: #fff;
+}
+
+.priority-article[data-reading-treatment] .guide-html [data-reading-chapter="action"] :is(h2, p) {
+  margin-block-start: 0;
+  padding-block-start: 0;
+  border: 0;
+  color: inherit;
+}
+
+.priority-article[data-reading-treatment] .guide-html .priority-reading-body-action {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 44px;
+  margin-block-start: .8rem;
+  padding-inline: 1rem;
+  border-radius: 999px;
+  background: #fff;
+  color: var(--reading-deep, #172744);
+  text-decoration: none;
+  font-weight: 700;
+}
+
+@media (max-width: 580px) {
+  .priority-article[data-reading-treatment] .guide-html :is(
+    [data-reading-cards="requirements"], [data-reading-cards="steps"]
+  ) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

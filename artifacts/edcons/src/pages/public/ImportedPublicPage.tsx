@@ -12,6 +12,7 @@ import { ImportedUniversityDetail } from "./UniversityDetail";
 import "./innerPagesVistara.css";
 import "./importedPageDirectory.css";
 import "./importedPageLayout.css";
+import "./importedReadingBlocks.css";
 
 const CountryDetail = lazy(() => import("./CountryDetail"));
 const CityDetail = lazy(() => import("./CityDetail"));

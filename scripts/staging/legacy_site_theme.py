@@ -24,7 +24,7 @@ from legacy_university_profiles import CATALOGUE_KEY, match_universities, profil
 from legacy_catalogue_profiles import catalogue_copy, catalogue_scope, read_location_keys
 from legacy_editorial_profiles import clean_editorial_body, editorial_metadata
 from legacy_priority_editorial import prepare_priority_article, select_priority_articles
-from legacy_priority_layout import redesign_reading_article
+from legacy_priority_layout import redesign_reading_article, style_reading_body
 from legacy_public_evidence import ProgrammeSources, enrich_document, read_reviews
 
 
@@ -457,6 +457,8 @@ def apply_reading_layout(document, payload, dist: Path):
 
     head = document.find("head")
     redesigned = redesign_reading_article(root, payload)
+    if redesigned:
+        style_reading_body(root, payload["path"])
     banners = {PAGE_BANNER, READING_BANNER, "/api/settings/branding/logo?variant=header"}
     for link in head.xpath('link[@rel="modulepreload"] | link[@rel="preload" and @as="image"]'):
         if application_asset(link) or link.get("href") in banners:
