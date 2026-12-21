@@ -8,8 +8,7 @@ export function readImportedReadingSlots() {
   const header = root?.querySelector<HTMLElement>("[data-imported-reading-header]");
   const footer = root?.querySelector<HTMLElement>("[data-imported-reading-footer]");
   const worksheet = root?.querySelector<HTMLElement>("[data-imported-reading-worksheet]");
-  const seo = root?.querySelector<HTMLElement>("[data-imported-reading-seo]");
-  return header && footer && worksheet && seo ? { header, footer, worksheet, seo } : null;
+  return header && footer && worksheet ? { header, footer, worksheet } : null;
 }
 
 const archivedKinds = ["university", "program", "destination", "city", "blog", "blog-index", "guide", "service", "page"] as const;

@@ -54,10 +54,15 @@ async function assertFits(page) {
 
 try {
   for (const width of group === "all" || group === "core" ? [1440, 390] : []) {
-    const { page, errors } = await openPage("/en/study-resources/", width);
+    const { page, errors } = await openPage("/en/study-resources/?seo=pass", width);
     const search = page.getByRole("searchbox", { name: "Search pages" });
     const cards = page.locator(".imported-directory-card");
     await search.waitFor();
+    await page.waitForURL("**/study-resources/");
+    assert.ok(await page.locator(".imported-directory-featured a").count() >= 2);
+    assert.equal(await page.getByRole("combobox").count(), 2);
+    assert.equal(await page.getByText(/Checks passed|SEO status/i).count(), 0);
+    assert.equal(await page.locator('a[href*="#seo-quality"]').count(), 0);
     assert.equal(await cards.count(), 24);
     const cols = await page.locator(".imported-directory-cards").evaluate(e => getComputedStyle(e).gridTemplateColumns.split(" ").length);
     assert.equal(cols, width < 580 ? 1 : 3);
@@ -66,6 +71,7 @@ try {
     await page.getByRole("button", { name: "Previous", exact: true }).click();
     await page.waitForURL("**/study-resources/");
     await search.fill("TÖMER");
+    assert.equal(await page.locator(".imported-directory-featured").count(), 0);
     await page.getByRole("combobox", { name: /Page type/ }).selectOption("guide");
     await page.getByRole("combobox", { name: /Page language/ }).selectOption("en");
     await page.locator('.imported-directory-card a[href="/en/tomer/"]').waitFor();
@@ -158,6 +164,10 @@ try {
       assert.equal(await hero.locator("h1").count(), 1);
       assert.ok(await hero.locator(".priority-article-intro p").isVisible());
       assert.ok(await article.isVisible());
+      assert.equal(await page.locator("#seo-quality").count(), 0);
+      assert.equal(await page.locator('[data-imported-reading-seo]').count(), 0);
+      assert.match(await page.locator('meta[name="robots"]').getAttribute("content"), /noindex/);
+      assert.equal(await page.locator('link[rel="canonical"]').count(), 1);
       const anchors = await jump.locator("a").evaluateAll(links => links.map(link => link.getAttribute("href")));
       assert.ok(anchors.length > 0 && anchors.length <= 4);
       assert.equal(new Set(anchors).size, anchors.length);

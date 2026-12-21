@@ -92,6 +92,34 @@
   margin-block: clamp(1.2rem, 3vw, 2.3rem);
 }
 
+.priority-article[data-reading-treatment] .guide-html [data-reading-chapter="overview"] {
+  padding: clamp(1rem, 3vw, 1.75rem);
+  border-radius: 1.2rem;
+  background: var(--reading-block-soft);
+}
+
+.priority-article[data-reading-treatment] .guide-html [data-reading-chapter="heading"] h2,
+.priority-article[data-reading-treatment] .guide-html [data-reading-chapter="quotes"] h2 {
+  padding: 0;
+  border: 0;
+  margin: 0 0 .55rem;
+  background: transparent;
+  color: var(--reading-block-ink);
+  font-size: clamp(1.45rem, 3.1vw, 2.05rem);
+  letter-spacing: -.03em;
+}
+
+.priority-article[data-reading-treatment] .guide-html :is(
+  [data-reading-cards="highlights"], [data-reading-cards="benefits"]
+) > [data-reading-card] {
+  background: linear-gradient(180deg, var(--reading-block-soft), #fff 55%);
+  border-block-start: 2px solid var(--reading-block-accent);
+}
+
+.priority-article[data-reading-treatment] .guide-html [data-reading-cards="testimonials"] > [data-reading-card] {
+  background: var(--reading-block-soft);
+}
+
 .priority-article[data-reading-treatment] .guide-html [data-reading-chapter="faq"] {
   padding: clamp(.8rem, 2.4vw, 1.4rem);
   border-radius: var(--reading-block-radius);

@@ -447,7 +447,6 @@ def apply_reading_layout(document, payload, dist: Path):
         add(crumbs, "span", heading.text_content(), **{"aria-current": "page"})
 
         add(article, "div", **{"data-imported-reading-worksheet": ""})
-        add(root.find("main"), "div", **{"data-imported-reading-seo": ""})
         add(root, "div", **{"data-imported-reading-footer": ""})
         for cover in root.xpath('.//figure[@class="priority-article-cover"]/img'):
             cover.set("width", "480")
@@ -459,6 +458,8 @@ def apply_reading_layout(document, payload, dist: Path):
     redesigned = redesign_reading_article(root, payload)
     if redesigned:
         style_reading_body(root, payload["path"])
+    for audit_slot in root.xpath('.//*[@data-imported-reading-seo]'):
+        audit_slot.drop_tree()
     banners = {PAGE_BANNER, READING_BANNER, "/api/settings/branding/logo?variant=header"}
     for link in head.xpath('link[@rel="modulepreload"] | link[@rel="preload" and @as="image"]'):
         if application_asset(link) or link.get("href") in banners:
@@ -622,8 +623,8 @@ def style_imported_layout(root, kind):
 def compose_directory(template, locale: str, entries: list[dict]) -> bytes:
     path = DIRECTORY_PATHS[locale]
     heading, description = {
-        "en": ("New Pages", "Find imported pages and review their SEO checks."),
-        "tr": ("Yeni Sayfalar", "Taşınan sayfaları bulun ve SEO kontrollerini inceleyin."),
+        "en": ("New Pages", "Find universities, programmes and practical guides for your next step."),
+        "tr": ("Yeni Sayfalar", "Üniversiteleri, programları ve başvuru sürecinde işinize yarayacak rehberleri keşfedin."),
     }[locale]
     document = deepcopy(template)
     document.set("lang", locale)

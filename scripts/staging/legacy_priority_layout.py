@@ -76,7 +76,10 @@ def style_reading_body(root, path):
                 if node.get("id").rsplit("-", 1)[-1].isdigit()}
     for kind, numbers in CAMPUS_GROUPS:
         mark_card_group(headings, numbers, kind)
-    for number, kind in ((2, "overview"), (14, "heading"), (17, "heading"), (22, "faq"), (23, "quotes"), (28, "action")):
+    for number, kind in (
+        (2, "overview"), (6, "heading"), (14, "heading"), (17, "heading"),
+        (22, "faq"), (23, "quotes"), (28, "action"),
+    ):
         section = next(headings[number].iterancestors("section"))
         section.set("data-reading-chapter", kind)
     faq = next(headings[22].iterancestors("section"))

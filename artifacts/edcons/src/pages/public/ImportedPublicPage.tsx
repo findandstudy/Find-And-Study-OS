@@ -1,12 +1,10 @@
 import { lazy, useEffect } from "react";
-import { createPortal } from "react-dom";
 import { ArrowUpRight } from "lucide-react";
 import { PublicLayout } from "@/components/layout/PublicLayout";
 import { Button } from "@/components/ui/button";
 import { sanitizePublicHtmlContent } from "@/lib/publicHtmlSanitizer";
 import { readImportedReadingSlots, type ImportedPublicPage as Page } from "@/lib/website/importedPublicPage";
 import { PublicPageHeader } from "./PublicPageHeader";
-import { ImportedPageSeo } from "./ImportedPageSeo";
 import { ImportedPriorityArticle } from "./ImportedPriorityArticle";
 import { ImportedUniversityDetail } from "./UniversityDetail";
 import "./innerPagesVistara.css";
@@ -80,7 +78,6 @@ export default function ImportedPublicPage({ page }: { page: Page }) {
       {kind === "university" || kind === "guide" || kind === "service"
         ? <div className={`imported-layout imported-layout--${kind}`}>{content}</div>
         : content}
-      {readingSlots ? createPortal(<ImportedPageSeo page={page} />, readingSlots.seo) : <ImportedPageSeo page={page} />}
     </PublicLayout>
   );
 }

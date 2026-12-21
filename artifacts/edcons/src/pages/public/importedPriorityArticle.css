@@ -342,10 +342,10 @@
 }
 
 .priority-article[data-reading-treatment="outreach"] {
-  --reading-accent: #77412b;
-  --reading-surface: #fff2e8;
-  --reading-deep: #36243a;
-  --reading-highlight: #83452e;
+  --reading-accent: #1d55b8;
+  --reading-surface: #eaf2ff;
+  --reading-deep: #102144;
+  --reading-highlight: #2453a0;
 }
 
 .priority-article[data-reading-treatment="cost"],
@@ -358,14 +358,15 @@
 
 .priority-reading-feature {
   color: white;
-  background: linear-gradient(128deg, var(--reading-deep) 20%, var(--reading-highlight));
+  background: radial-gradient(ellipse at 82% 10%, rgb(255 255 255 / 12%), transparent 52%),
+    linear-gradient(120deg, var(--reading-deep) 23%, var(--reading-highlight));
 }
 
 .priority-reading-feature-inner {
   display: grid;
   align-items: center;
   gap: clamp(18px, 4vw, 56px);
-  width: min(1140px, calc(100% - 2 * var(--reading-gutter)));
+  width: min(1200px, calc(100% - 2 * var(--reading-gutter)));
   margin-inline: auto;
   padding-block: clamp(24px, 5vw, 65px);
 }
@@ -439,8 +440,14 @@
 }
 
 .priority-reading-jump {
-  width: min(1140px, calc(100% - 2 * var(--reading-gutter)));
-  margin: clamp(20px, 4vw, 40px) auto 0;
+  position: relative;
+  width: min(1200px, calc(100% - 2 * var(--reading-gutter)));
+  margin: clamp(14px, 2.5vw, 26px) auto 0;
+  padding: clamp(.75rem, 2vw, 1.15rem);
+  border: 1px solid var(--priority-line);
+  border-radius: 1.15rem;
+  background: #fff;
+  box-shadow: var(--priority-shadow);
 }
 
 .priority-reading-jump h2 {
@@ -468,14 +475,14 @@
   border: 1px solid var(--priority-line);
   border-inline-start: 3px solid var(--reading-accent);
   border-radius: .8rem;
-  background: #fff;
+  background: var(--reading-surface);
   color: var(--reading-deep);
   font-weight: 650;
   overflow-wrap: anywhere;
 }
 
 .priority-reading-jump a:hover {
-  background: var(--reading-surface);
+  border-color: var(--reading-accent);
 }
 
 .priority-reading-step {
@@ -497,6 +504,8 @@
 
 .priority-article[data-reading-treatment] .priority-article-grid[data-rail="true"] {
   grid-template-areas: "content rail" "related rail";
+  grid-template-columns: minmax(0, 1fr) minmax(200px, 245px);
+  width: min(1200px, calc(100% - 2 * var(--reading-gutter)));
 }
 
 .priority-article[data-reading-treatment] .priority-article-content {
@@ -538,6 +547,9 @@
 }
 
 @media (max-width: 767px) {
+  .priority-article[data-reading-treatment] .priority-article-grid[data-rail="true"] {
+    width: calc(100% - 28px);
+  }
   .priority-reading-feature[data-cover="true"] .priority-reading-feature-inner {
     grid-template-columns: minmax(0, 1fr);
   }

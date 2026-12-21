@@ -4,7 +4,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { LANGUAGE_META } from "@/lib/i18n/index";
 import type { ImportedDirectoryEntry, ImportedPageLanguage, ImportedPublicPage } from "@/lib/website/importedPublicPage";
-import { SeoReviewStatus, seoReviewAnchor } from "./ImportedPageSeo";
 import { PublicPageHeader } from "./PublicPageHeader";
 
 const categories = {
@@ -24,19 +23,31 @@ const labels = {
     type: "Page type", allTypes: "All page types", language: "Page language", allLanguages: "All languages",
     result: "page found", results: "pages found", reset: "Clear filters",
     empty: "No pages match your filters.", previous: "Previous", next: "Next", page: "Page",
-    seo: "SEO status", allSeo: "All SEO statuses", checks: "Checks passed", review: "Needs review",
+    intro: "Find universities, programmes and practical guides for your next step.",
+    featured: "Start with these guides",
   },
   tr: {
     search: "Sayfa ara", searchHint: "Başlık, eski veya yeni adres",
     type: "Sayfa türü", allTypes: "Tüm sayfa türleri", language: "Sayfa dili", allLanguages: "Tüm diller",
     result: "sayfa bulundu", results: "sayfa bulundu", reset: "Filtreleri temizle",
     empty: "Filtrelere uyan sayfa bulunamadı.", previous: "Önceki", next: "Sonraki", page: "Sayfa",
-    seo: "SEO durumu", allSeo: "Tüm SEO durumları", checks: "Kontroller geçti", review: "İnceleme gerekli",
+    intro: "Üniversiteleri, programları ve başvuru sürecinde işinize yarayacak rehberleri keşfedin.",
+    featured: "Öne çıkan rehberler",
   },
 };
 
 const pageSize = 24;
-const emptyFilters = { query: "", category: "", language: "", seo: "", page: 1 };
+const emptyFilters = { query: "", category: "", language: "", page: 1 };
+const featuredPaths = {
+  en: ["/en/yos/", "/en/student-visa-and-acceptance-letter/", "/cheapest-universities-in-turkey/"],
+  tr: ["/tr/kampus-elcisi/", "/tr/student-visa-and-acceptance-letter/",
+    "/istanbul-aydin-universitesi-2026-2027-uluslararasi-ogrenci-basvuru-rehberi/"],
+};
+const featuredImages = [
+  "/images/about-reference/about-image.jpg",
+  "/images/student-services/translation-notary.png",
+  "/images/about-reference/about-image-1.jpg",
+];
 
 function languageName(language: ImportedPageLanguage) {
   return language === "az" ? "Azərbaycan dili" : LANGUAGE_META[language].nativeName;
@@ -77,20 +88,17 @@ export default function ImportedPageDirectory({ page, entries }: {
   const rows = useMemo(() => entries.map((entry) => ({
     ...entry,
     category: entry.kind === "blog-index" ? "blog" as const : entry.kind,
-    displayPath: decodePath(entry.path),
     searchText: normalizeSearch(`${entry.title} ${decodePath(entry.path)} ${decodePath(entry.originalPath ?? "")}`),
   })), [entries]);
   const [filters, setFilters] = useState(() => {
     const params = new URLSearchParams(window.location.search);
     const category = params.get("type") ?? "";
     const language = params.get("lang") ?? "";
-    const seo = params.get("seo");
     const number = Number(params.get("page"));
     return {
       query: (params.get("q") ?? "").slice(0, 300),
       category: Object.hasOwn(categories, category) ? category : "",
       language: languages.some((code) => code === language) ? language : "",
-      seo: seo === "pass" || seo === "review" ? seo : "",
       page: Number.isSafeInteger(number) && number > 0 ? number : 1,
     };
   });
@@ -99,26 +107,31 @@ export default function ImportedPageDirectory({ page, entries }: {
     return rows.filter((entry) =>
       (!filters.category || filters.category === entry.category)
       && (!filters.language || filters.language === entry.locale)
-      && (!filters.seo || (entry.seoIssues && filters.seo === (entry.seoIssues.length ? "review" : "pass")))
       && terms.every((term) => entry.searchText.includes(term)));
-  }, [rows, filters.query, filters.category, filters.language, filters.seo]);
+  }, [rows, filters.query, filters.category, filters.language]);
   const lastPage = Math.max(1, Math.ceil(filtered.length / pageSize));
   const currentPage = Math.min(filters.page, lastPage);
   const visible = filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+  const hasFilters = Boolean(filters.query || filters.category || filters.language);
+  const featured = featuredPaths[locale].flatMap((path, index) => {
+    const entry = rows.find(row => row.path === path);
+    return entry ? [{ entry, image: featuredImages[index] }] : [];
+  });
 
   useEffect(() => {
     const url = new URL(window.location.href);
     for (const [key, value] of Object.entries({
-      q: filters.query, type: filters.category, lang: filters.language, seo: filters.seo,
+      q: filters.query, type: filters.category, lang: filters.language,
       page: currentPage > 1 ? String(currentPage) : "",
     })) {
       if (value) url.searchParams.set(key, value);
       else url.searchParams.delete(key);
     }
+    url.searchParams.delete("seo");
     if (url.href !== window.location.href) window.history.replaceState(window.history.state, "", url);
-  }, [filters.query, filters.category, filters.language, filters.seo, currentPage]);
+  }, [filters.query, filters.category, filters.language, currentPage]);
 
-  function changeFilter(key: "query" | "category" | "language" | "seo", value: string) {
+  function changeFilter(key: "query" | "category" | "language", value: string) {
     setFilters((current) => ({ ...current, [key]: value, page: 1 }));
   }
 
@@ -130,10 +143,10 @@ export default function ImportedPageDirectory({ page, entries }: {
 
   const selectClass = "select-frame h-10 w-full";
   return (
-    <>
-      <PublicPageHeader title={page.heading} />
+    <div className="imported-directory-page">
+      <PublicPageHeader title={page.heading} backgroundImage="/images/about-reference/page-banner-reading-v1.webp" />
       <section className="imported-directory" aria-labelledby="directory-results">
-        <p className="imported-directory-description">{page.description}</p>
+        <p className="imported-directory-description">{copy.intro}</p>
         <div className="imported-directory-filters" role="search" aria-label={copy.search}>
           <label className="space-y-1.5 text-sm font-medium sm:col-span-2 lg:col-span-1">
             <span>{copy.search}</span>
@@ -157,20 +170,28 @@ export default function ImportedPageDirectory({ page, entries }: {
               {languages.map((language) => <option key={language} value={language}>{languageName(language)}</option>)}
             </select>
           </label>
-          <label className="space-y-1.5 text-sm font-medium">
-            <span>{copy.seo}</span>
-            <select className={selectClass} value={filters.seo} onChange={(event) => changeFilter("seo", event.target.value)}>
-              <option value="">{copy.allSeo}</option>
-              <option value="pass">{copy.checks}</option>
-              <option value="review">{copy.review}</option>
-            </select>
-          </label>
         </div>
+        {!hasFilters && currentPage === 1 && featured.length > 0 && (
+          <section className="imported-directory-featured" aria-labelledby="directory-featured">
+            <h2 id="directory-featured">{copy.featured}</h2>
+            <ul>
+              {featured.map(({ entry, image }) => (
+                <li key={entry.path}>
+                  <a href={entry.path}>
+                    <img src={image} alt="" width="420" height="190" loading="lazy" decoding="async" />
+                    <span lang={entry.locale} dir="auto">{entry.title}</span>
+                    <ArrowUpRight aria-hidden="true" />
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 id="directory-results" ref={resultsHeading} tabIndex={-1} className="scroll-mt-24 font-semibold">
             <span role="status">{filtered.length.toLocaleString(locale)} {filtered.length === 1 ? copy.result : copy.results}</span>
           </h2>
-          {(filters.query || filters.category || filters.language || filters.seo) && (
+          {hasFilters && (
             <Button variant="ghost" size="sm" onClick={() => setFilters(emptyFilters)}>{copy.reset}</Button>
           )}
         </div>
@@ -183,17 +204,8 @@ export default function ImportedPageDirectory({ page, entries }: {
                 <a href={entry.path} className="imported-directory-card-link">
                   <span className="imported-directory-card-meta">{categories[entry.category][locale]} · {languageName(entry.locale)}</span>
                   <span lang={entry.locale} dir="auto" className="imported-directory-card-title">{entry.title}</span>
-                  <span dir="ltr" className="imported-directory-card-path">{entry.displayPath}</span>
                   <ArrowUpRight className="imported-directory-card-arrow" aria-hidden="true" />
                 </a>
-                {entry.seoIssues && (
-                  <a href={`${entry.path}#${seoReviewAnchor}`}
-                    aria-label={`${entry.title} · ${copy.seo} · ${entry.seoIssues.length ? copy.review : copy.checks}`}
-                    className="imported-directory-card-seo">
-                    <span aria-hidden="true">SEO</span>
-                    <SeoReviewStatus issues={entry.seoIssues} locale={locale} />
-                  </a>
-                )}
               </li>
             ))}
           </ul>
@@ -206,6 +218,6 @@ export default function ImportedPageDirectory({ page, entries }: {
           </nav>
         )}
       </section>
-    </>
+    </div>
   );
 }
