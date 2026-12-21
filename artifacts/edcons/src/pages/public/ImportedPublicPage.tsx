@@ -11,6 +11,7 @@ import { ImportedPriorityArticle } from "./ImportedPriorityArticle";
 import { ImportedUniversityDetail } from "./UniversityDetail";
 import "./innerPagesVistara.css";
 import "./importedPageDirectory.css";
+import "./importedPageLayout.css";
 
 const CountryDetail = lazy(() => import("./CountryDetail"));
 const CityDetail = lazy(() => import("./CityDetail"));
@@ -75,7 +76,9 @@ export default function ImportedPublicPage({ page }: { page: Page }) {
 
   return (
     <PublicLayout pageLanguages={page.alternates} pageLanguage={page.locale} slots={readingSlots ?? undefined}>
-      {content}
+      {kind === "university" || kind === "guide" || kind === "service"
+        ? <div className={`imported-layout imported-layout--${kind}`}>{content}</div>
+        : content}
       {readingSlots ? createPortal(<ImportedPageSeo page={page} />, readingSlots.seo) : <ImportedPageSeo page={page} />}
     </PublicLayout>
   );

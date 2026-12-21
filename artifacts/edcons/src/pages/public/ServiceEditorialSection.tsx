@@ -43,9 +43,7 @@ export function ServiceEditorialSection({variant,content:c,articleHtml}:{variant
  if(variant!=="service-detail")return null;
  const gallery=rows(c.gallery);
  const menu = rows(c.menuItems);
- return (
-   <section className="sd-service-detail sd-design">
-     <div className="sd-container sd-detail-grid">
+ const sidebar = (
        <aside className="sd-service-sidebar">
          {menu.length ? <nav aria-label={s(c.sidebarTitle)}>
            <h2>{s(c.sidebarTitle)}</h2>
@@ -65,6 +63,11 @@ export function ServiceEditorialSection({variant,content:c,articleHtml}:{variant
            </div>
          </div>
        </aside>
+ );
+ return (
+   <section className="sd-service-detail sd-design">
+     <div className="sd-container sd-detail-grid">
+       {articleHtml === undefined && sidebar}
        <div className="sd-service-main">
          <Image src={c.imageUrl} alt={c.altText || c.title} className="sd-detail-cover" />
          {c.intro ? <p className="sd-detail-lead">{s(c.intro)}</p> : null}
@@ -83,6 +86,7 @@ export function ServiceEditorialSection({variant,content:c,articleHtml}:{variant
            {Boolean(c.externalLabel) && <Action href={c.externalUrl}>{s(c.externalLabel)}</Action>}
          </div>
        </div>
+       {articleHtml !== undefined && sidebar}
      </div>
    </section>
  );
