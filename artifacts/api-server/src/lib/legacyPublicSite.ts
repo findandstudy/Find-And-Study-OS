@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { isAbsolute, join, relative } from "node:path";
+import { JSDOM } from "jsdom";
 import { publicCatalogCsp } from "./publicCatalogRenderContract";
 
 type FileRoute = { kind: "page" | "asset" | "sitemap" | "style"; file: string; type: string };
@@ -32,6 +33,58 @@ function canonicalLookup(value: string): string | null {
     }).join("/");
   } catch {
     return null;
+  }
+}
+
+function stagingGuideLink(value: unknown): string | undefined {
+  if (typeof value !== "string" || !/^(?:\/|https?:\/\/)/i.test(value)) return;
+  try {
+    const url = new URL(value, `https://${stagingHost}`);
+    if (!["https:", "http:"].includes(url.protocol) || url.username || url.password || url.port
+      || ![stagingHost, productionHost, "findandstudy.com"].includes(url.hostname)) return;
+    const target = stagingGuideSuccessors.get(url.pathname.endsWith("/") ? url.pathname : url.pathname + "/");
+    return target && target + url.search + url.hash;
+  } catch {
+    return;
+  }
+}
+
+function rewriteStagingGuideLinks(html: string, frontendEntry: string | undefined): string {
+  if (!/\/en\/(?:yos|ales)\b/.test(html)) return html;
+  const dom = new JSDOM(html);
+  try {
+    const document = dom.window.document;
+    for (const anchor of document.querySelectorAll("a[href]")) {
+      const target = stagingGuideLink(anchor.getAttribute("href"));
+      if (target) anchor.setAttribute("href", target);
+    }
+    for (const alternate of document.querySelectorAll('link[rel="alternate"][hreflang][href]')) {
+      // The new English editorial guides are not reciprocal translations of these archive pages.
+      if (stagingGuideLink(alternate.getAttribute("href"))) alternate.remove();
+    }
+    const marker = document.getElementById("staging-imported-page");
+    if (marker?.textContent) {
+      const payload = JSON.parse(marker.textContent);
+      const english = stagingGuideLink(payload.alternates?.en);
+      if (english) payload.alternates.en = english;
+      if (Array.isArray(payload.directory)) {
+        for (const entry of payload.directory) {
+          const target = stagingGuideLink(entry?.path);
+          if (target) {
+            entry.originalPath ??= entry.path;
+            entry.path = target;
+          }
+        }
+        if (frontendEntry && payload.kind === "directory") {
+          const entry = document.querySelector('script[type="module"][src^="/assets/index-"]');
+          entry?.setAttribute("src", frontendEntry);
+        }
+      }
+      marker.textContent = JSON.stringify(payload).replaceAll("<", "\\u003c");
+    }
+    return dom.serialize();
+  } finally {
+    dom.window.close();
   }
 }
 
@@ -113,6 +166,7 @@ export function createLegacyPublicSite(options: {
   directory?: string;
   mode?: string;
   robotsMode: string;
+  frontendEntry?: unknown;
 }): RequestHandler {
   if (!options.directory) return (_req, _res, next) => next();
   const themed = options.mode === "staging-themed-additions";
@@ -121,6 +175,8 @@ export function createLegacyPublicSite(options: {
   const published = options.mode === "published" && options.robotsMode === "published";
   if (!staged && !published) throw new Error("legacy snapshot activation mode was not explicitly authorized");
   const routes = loadRoutes(options.directory, additionsOnly, themed);
+  const frontendEntry = typeof options.frontendEntry === "string" && /^assets\/index-[\w-]+\.js$/.test(options.frontendEntry)
+    ? "/" + options.frontendEntry : undefined;
   const hostname = staged ? stagingHost : productionHost;
   return (req, res, next) => {
     if (req.hostname !== hostname || (req.method !== "GET" && req.method !== "HEAD")) return next();
@@ -167,7 +223,7 @@ export function createLegacyPublicSite(options: {
           throw new Error("invalid themed staging page");
         }
         const nonce = randomBytes(18).toString("base64");
-        const document = html.replaceAll("__FAS_LEGACY_PAGE_NONCE__", nonce);
+        const document = rewriteStagingGuideLinks(html, frontendEntry).replaceAll("__FAS_LEGACY_PAGE_NONCE__", nonce);
         res.set({
           "Content-Security-Policy": publicCatalogCsp(nonce),
           "Server-Timing": `archive-render;dur=${(performance.now() - startedAt).toFixed(1)}`,

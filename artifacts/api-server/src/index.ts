@@ -267,10 +267,12 @@ function serveStaticFrontend() {
     return;
   }
 
+  const publicAssetManifest = readPublicAssetManifest(distPath);
   app.use(createLegacyPublicSite({
     directory: process.env.LEGACY_PUBLIC_SITE_DIRECTORY,
     mode: process.env.LEGACY_PUBLIC_SITE_MODE,
     robotsMode: publicWebRobotsConfig.mode,
+    frontendEntry: publicAssetManifest["index.html"]?.file,
   }));
   app.get(
     ["/sitemap.xml", "/sitemaps/:sitemapFile"],
@@ -372,7 +374,6 @@ function serveStaticFrontend() {
 
   const indexPath = path.join(distPath, "index.html");
   const indexHtml = fs.readFileSync(indexPath, "utf8");
-  const publicAssetManifest = readPublicAssetManifest(distPath);
   const configuredSiteUrl = resolvePublicRenderOrigin({
     releaseId: process.env.RELEASE_ID,
     appBaseUrl: process.env.APP_BASE_URL || process.env.BASE_URL,

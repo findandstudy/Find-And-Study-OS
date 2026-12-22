@@ -39,7 +39,7 @@ const labels = {
 const pageSize = 24;
 const emptyFilters = { query: "", category: "", language: "", page: 1 };
 const featuredPaths = {
-  en: ["/en/yos/", "/en/student-visa-and-acceptance-letter/", "/cheapest-universities-in-turkey/"],
+  en: ["/yos-eng/", "/en/student-visa-and-acceptance-letter/", "/cheapest-universities-in-turkey/"],
   tr: ["/tr/kampus-elcisi/", "/tr/student-visa-and-acceptance-letter/",
     "/istanbul-aydin-universitesi-2026-2027-uluslararasi-ogrenci-basvuru-rehberi/"],
 };
@@ -114,7 +114,7 @@ export default function ImportedPageDirectory({ page, entries }: {
   const visible = filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize);
   const hasFilters = Boolean(filters.query || filters.category || filters.language);
   const featured = featuredPaths[locale].flatMap((path, index) => {
-    const entry = rows.find(row => row.path === path);
+    const entry = rows.find(row => row.path === path || row.originalPath === path);
     return entry ? [{ entry, image: featuredImages[index] }] : [];
   });
 

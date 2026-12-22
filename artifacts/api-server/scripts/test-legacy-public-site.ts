@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { request as httpRequest, type Server } from "node:http";
 import { createLegacyPublicSite } from "../src/lib/legacyPublicSite";
+import { JSDOM } from "jsdom";
 
 const staging = "staging.findandstudy.com";
 const production = "www.findandstudy.com";
@@ -203,6 +204,50 @@ test("staging retires the two superseded English exam guides and keeps the full 
       assert.equal((await request(url, old, {}, production)).status, 404);
     }
     assert.equal((await request(url, visa)).status, 200);
+  } finally {
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("staging directory and language links go directly to the surviving exam guides", async () => {
+  const old = "/en/yos/";
+  const target = "/en/guides/tr-yos-guide-international-students-14";
+  const path = "/en/study-resources/";
+  const html = `<!doctype html><html><head>
+    <link rel="canonical" href="https://${staging}${path}">
+    <link rel="alternate" hreflang="en" href="https://${staging}${old}">
+    <link rel="alternate" hreflang="x-default" href="https://${staging}${old}">
+    <link rel="alternate" hreflang="tr" href="https://${staging}/tr/yos/">
+    <script type="module" src="/assets/index-previous.js"></script>
+    </head><body><a href="${old}">TR-YÖS</a><a href="https://example.test${old}">External</a>
+    <script id="staging-imported-page" type="application/json" nonce="__FAS_LEGACY_PAGE_NONCE__">
+    {"kind":"directory","alternates":{"en":"${old}","tr":"/tr/yos/"},"directory":[{"path":"${old}"}]}
+    </script></body></html>`;
+  const dir = bundle({ [path]: page(), [old]: page() }, html);
+  const app = express();
+  app.use(createLegacyPublicSite({ directory: dir, mode: "staging-themed-additions", robotsMode: "disallow", frontendEntry: "assets/index-current.js" }));
+  const server = app.listen(0, "127.0.0.1");
+  try {
+    await new Promise<void>(resolve => server.once("listening", resolve));
+    const response = await request(address(server), path);
+    assert.equal(response.status, 200);
+    const dom = new JSDOM(await response.text());
+    const document = dom.window.document;
+    try {
+      assert.deepEqual([...document.querySelectorAll("a")].map(link => link.getAttribute("href")),
+        [target, "https://example.test" + old]);
+      assert.equal(document.querySelector('link[rel="canonical"]')?.getAttribute("href"), "https://" + staging + path);
+      assert.equal(document.querySelector('script[type="module"]')?.getAttribute("src"), "/assets/index-current.js");
+      assert.deepEqual([...document.querySelectorAll('link[rel="alternate"]')].map(link => link.getAttribute("hreflang")), ["tr"]);
+      const marker = document.getElementById("staging-imported-page")!;
+      assert.match(marker.getAttribute("nonce") ?? "", /^[A-Za-z0-9+/]+$/);
+      assert.deepEqual(JSON.parse(marker.textContent ?? ""), {
+        kind: "directory", alternates: { en: target, tr: "/tr/yos/" }, directory: [{ path: target, originalPath: old }],
+      });
+    } finally {
+      dom.window.close();
+    }
   } finally {
     await new Promise<void>(resolve => server.close(() => resolve()));
     rmSync(dir, { recursive: true, force: true });

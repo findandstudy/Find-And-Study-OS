@@ -19,8 +19,8 @@
       "risk": "medium",
       "owner": "Platform Engineering",
       "externalPilot": "quarantine",
-      "reviewSha256": "788cbe2039fe40fb7f66eef1b67f44298eeee816778b73131c94b776f34821b4",
-      "note": "Boot DDL and seed calls are unreachable behind the migration-authority guard. Active general and weather schedulers own separate connection locks and drain pending starts on loss. Staging only."
+      "reviewSha256": "e4e2e92774639558158d7ebbfd0f147882621d3cd5632268385aa4be5b142275",
+      "note": "Boot DDL and seed calls are unreachable behind the migration-authority guard. Active general and weather schedulers own separate connection locks and drain pending starts on loss. The legacy frontend entry comes from the existing read-only Vite manifest and is scoped to the themed staging archive. No writer or startup authority changed."
     },
     {
       "path": "artifacts/api-server/src/lib/agencyStaff.ts",
