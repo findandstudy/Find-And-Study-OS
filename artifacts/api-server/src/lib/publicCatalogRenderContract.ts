@@ -1212,10 +1212,10 @@ function renderArticleDetail(model: Extract<PublicCatalogRenderModel, { kind: "a
         <p class="mt-3 text-sm text-muted-foreground"><time datetime="${escapeHtml(article.publishedAt)}">${escapeHtml(article.publishedAt.slice(0, 10))}</time>${article.readTime ? ` · ${article.readTime} min` : ""}</p>
         ${!article.editorial?.shortAnswer && article.excerpt ? `<p class="mt-5 text-lg text-muted-foreground">${escapeHtml(article.excerpt)}</p>` : ""}
       </header>
-      ${article.imageUrl && safePublicImageUrl(article.imageUrl) ? `<img src="${escapeHtml(article.imageUrl)}" alt="${escapeHtml(article.editorial?.imageAlt || article.title)}" width="1200" height="675" fetchpriority="high" class="mt-6 aspect-video w-full rounded-2xl object-cover" />` : ""}
       ${article.authorName ? `<p>${escapeHtml(article.authorName)}</p>` : ""}
       ${article.editorial?.shortAnswer ? `<p class="mt-6 text-lg">${escapeHtml(article.editorial.shortAnswer)}</p>` : ""}
-      ${outline.length ? `<nav aria-label="${escapeHtml(labels.contents)}" class="guide-contents mt-7 rounded-2xl border p-5"><strong>${escapeHtml(labels.contents)}</strong><ul>${outline.map(item=>`<li><a href="#${item.id}">${escapeHtml(item.title)}</a></li>`).join('')}</ul></nav>` : ''}
+      ${article.imageUrl && safePublicImageUrl(article.imageUrl) ? `<img src="${escapeHtml(article.imageUrl)}" alt="${escapeHtml(article.editorial?.imageAlt || article.title)}" width="1200" height="675" fetchpriority="high" class="mt-6 h-auto w-full rounded-2xl" />` : ""}
+      ${outline.length ? `<details class="guide-contents mt-7 rounded-2xl border p-5"><summary>${escapeHtml(labels.contents)}</summary><ul>${outline.map(item=>`<li><a href="#${item.id}">${escapeHtml(item.title)}</a></li>`).join('')}</ul></details>` : ''}
       ${reading.csv ? `<a href="${escapeHtml(worksheet)}" download class="mt-5 inline-flex rounded-full border px-5 py-2.5">${escapeHtml(labels.download)}</a>` : ''}
       <div class="guide-html mt-10 leading-7">${reading.body}</div>
       ${presentation.faq.length ? `<section class="mt-8">${presentation.faq.map(item => `<details><summary>${escapeHtml(item.question)}</summary><p>${escapeHtml(item.answer)}</p></details>`).join("")}</section>` : ""}

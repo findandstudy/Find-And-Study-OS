@@ -66,7 +66,10 @@ export function blogReadingTools(html: string, preserveHeadingIds = false) {
   }
   // Excel/Sheets formula injection, including whitespace/control-character prefixes.
   const cell=(value:string)=>'"'+(/^[\s\u0000-\u001f]*[=+@-]/.test(value)?"'"+value:value).replace(/"/g,'""')+'"';
-  return {body,outline,rows,csv:rows.length?'\uFEFF'+rows.map(row=>row.map(cell).join(',')).join('\r\n')+'\r\n':null};
+  const scrollableBody = body.replace(/<\/?table\b(?:"[^"]*"|'[^']*'|[^"'<>])*>/gi, tag =>
+    tag.startsWith("</") ? `${tag}</div>` : `<div class="guide-table-scroll" tabindex="0">${tag}`,
+  );
+  return {body:scrollableBody,outline,rows,csv:rows.length?'\uFEFF'+rows.map(row=>row.map(cell).join(',')).join('\r\n')+'\r\n':null};
 }
 
 // Same supported languages as the public content network. No English fallback flash.

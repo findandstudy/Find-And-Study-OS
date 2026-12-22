@@ -4,7 +4,7 @@ import { blogArticleStructuredData, type BlogEditorial } from "@workspace/api-zo
 import { PublicPageHeader } from "./PublicPageHeader";
 import { useEffect, useState } from "react";
 import { customFetch } from "@workspace/api-client-react";
-import { ArrowLeft, ArrowUpRight, BookOpen } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, BookOpen, Download } from "lucide-react";
 import { Link } from "wouter";
 
 import { Button } from "@/components/ui/button";
@@ -142,34 +142,49 @@ export function GuideArticle({ article, worksheetHref, archive }: {
     [article.authorName ?? "", article.editorial?.reviewerName ?? ""]);
   const labels = blogReadingLabels[lang] ?? blogReadingLabels.en!;
   const hasDetails = article.authorName || article.publishedAt || article.readTime;
+  const hasIntroduction = Boolean(hasDetails || article.editorial?.shortAnswer || article.excerpt);
   const csvHref = reading.csv && (worksheetHref ?? (archive ? `data:text/csv;charset=utf-8,${encodeURIComponent(reading.csv)}` : undefined));
+  const cover = article.imageUrl ? <figure className="inner-guide-cover">
+    <img src={article.imageUrl} alt={article.imageAlt || article.editorial?.imageAlt || article.title} width={1200} height={675} fetchPriority="high" />
+  </figure> : null;
+  const introduction = <>
+    {hasDetails ? <div className="guide-story-meta">
+      {article.authorName ? <span>{article.authorName}</span> : null}
+      {article.publishedAt ? <time dateTime={article.publishedAt}>{new Date(article.publishedAt).toLocaleDateString(lang)}</time> : null}
+      {article.readTime ? <span>{article.readTime} {t("blog.minRead")}</span> : null}
+    </div> : null}
+    {article.editorial?.shortAnswer || article.excerpt ? <p className="guide-story-deck">{article.editorial?.shortAnswer || article.excerpt}</p> : null}
+  </>;
+  const chapterLinks = <ul>{outline.map(item => <li key={item.id}>
+    <a href={`#${item.id}`}>{item.title}</a>
+  </li>)}</ul>;
   return (
-    <main className="inner-guide-page">
+    <main className={archive ? "inner-guide-page" : "inner-guide-page guide-story"}>
       <PublicPageHeader title={article.title} parents={[{ title: blogLabel, url: directory },
         ...(article.categories ?? []).map(item => ({ title: item.name, url: item.canonicalPath }))]} />
       <div className="inner-guide-stage">
-        {article.imageUrl ? <figure className="inner-guide-cover"><img src={article.imageUrl} alt={article.imageAlt || article.editorial?.imageAlt || article.title} width={1200} height={675} fetchPriority="high" /></figure> : null}
-        <article className="inner-guide-article">
-          {hasDetails ? <div className="mb-5 flex flex-wrap gap-4 text-sm text-muted-foreground">
-            {article.authorName ? <span>{article.authorName}</span> : null}
-            {article.publishedAt ? <time dateTime={article.publishedAt}>{new Date(article.publishedAt).toLocaleDateString(lang)}</time> : null}
-            {article.readTime ? <span>{article.readTime} {t("blog.minRead")}</span> : null}
+        {archive ? cover : (hasIntroduction || cover) ?
+          <div className={cover && hasIntroduction ? "guide-story-overview guide-story-overview--media" : "guide-story-overview"}>
+            {hasIntroduction ? <div>{introduction}</div> : null}
+            {cover}
           </div> : null}
-          {article.editorial?.shortAnswer ? <p className="mb-6 text-lg leading-8">{article.editorial.shortAnswer}</p> : null}
-          {!article.editorial?.shortAnswer && article.excerpt ? <p className="inner-guide-lead">{article.excerpt}</p> : null}
-          {outline.length ? <nav aria-label={labels.contents} className="guide-contents mb-6 rounded-2xl border bg-secondary/30 p-5">
-            <strong>{labels.contents}</strong>
-            <ul className="mt-3 grid gap-2 sm:grid-cols-2">{outline.map(item => <li key={item.id}>
-              <a className="text-sm underline-offset-4 hover:text-primary hover:underline" href={`#${item.id}`}>{item.title}</a>
-            </li>)}</ul>
+        <div className={!archive && outline.length ? "guide-story-layout" : undefined}>
+          {!archive && outline.length ? <nav aria-label={labels.contents} className="guide-contents guide-story-rail">
+            <strong>{labels.contents}</strong>{chapterLinks}
           </nav> : null}
-          {csvHref ? <a className="mb-6 inline-flex rounded-full border px-5 py-2.5 text-sm font-semibold transition-colors hover:bg-secondary focus-visible:outline focus-visible:outline-2" href={csvHref} download={archive ? "guide-worksheet.csv" : true}>{labels.download}</a> : null}
+        <article className="inner-guide-article">
+          {archive ? introduction : null}
+          {outline.length ? <details className={archive ? "guide-contents guide-story-index guide-story-index--archive" : "guide-contents guide-story-index"}>
+            <summary>{labels.contents}</summary>{chapterLinks}
+          </details> : null}
+          {csvHref ? <a className="guide-story-worksheet" href={csvHref} download={archive ? "guide-worksheet.csv" : true}><Download size={17} aria-hidden="true" />{labels.download}</a> : null}
           <div className="guide-html prose prose-slate max-w-none dark:prose-invert" dangerouslySetInnerHTML={{ __html: reading.body }} />
           {presentation.faq.length ? <section className="mt-8 space-y-3">{presentation.faq.map(item => <details key={item.question} className="rounded-xl border p-4"><summary className="cursor-pointer font-semibold">{item.question}</summary><p className="mt-3 whitespace-pre-line leading-7">{item.answer}</p></details>)}</section> : null}
-          {presentation.sourceUrls.length ? <ul className="mt-8 space-y-2">{presentation.sourceUrls.map(url => <li key={url}><a href={url} rel="noopener noreferrer" className="break-all text-primary underline">{article.editorial?.sourceLabels?.[url] || url}</a></li>)}</ul> : null}
+          {presentation.sourceUrls.length ? <ul className="guide-story-sources">{presentation.sourceUrls.map(url => <li key={url}><a href={url} rel="noopener noreferrer">{article.editorial?.sourceLabels?.[url] || url}</a></li>)}</ul> : null}
           {article.editorial?.reviewerName ? <p className="mt-6 text-sm text-muted-foreground">{article.editorial.reviewerName}{article.editorial.reviewedOn ? " · " + article.editorial.reviewedOn : ""}</p> : null}
           {archive?.action ? <Button asChild className="mt-8 rounded-full"><a href={archive.action.href}>{archive.action.label}<ArrowUpRight aria-hidden="true" /></a></Button> : null}
         </article>
+        </div>
         {archive ? <a href={directory} className="inner-guide-back"><ArrowLeft aria-hidden="true" />{blogLabel}</a> : <>
           <ContentLinks />
           <Link href={directory} className="inner-guide-back"><ArrowLeft aria-hidden="true" />{blogLabel}</Link>

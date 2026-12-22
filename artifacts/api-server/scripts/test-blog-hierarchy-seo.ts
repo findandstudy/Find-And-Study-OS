@@ -155,6 +155,12 @@ test('translations inherit reference identities without copying English FAQ or r
 test('source extraction prioritizes main evidence and preserves hard fetch/text ceilings',()=>{
   const text=blogSourceText('<nav>Unrelated marketing</nav><main><nav>Other courses</nav><h1>Application documents</h1><p>Provide a transcript.</p><footer>Unrelated footer</footer></main>');
   assert.match(text,/Provide a transcript/);assert.doesNotMatch(text,/Other courses|Unrelated/);
+  const feeEvidence = blogSourceText(
+    '<main><h2>2027 undergraduate intake</h2><table><caption>Annual fees</caption><tr><th>Programme</th><th>Language</th><th>Fee</th></tr><tr><td>Economics</td><td></td><td>1,500 EUR</td></tr></table></main>',
+    true,
+  );
+  assert.match(feeEvidence, /## 2027 undergraduate intake\nAnnual fees/);
+  assert.match(feeEvidence, /Programme \| Language \| Fee\nEconomics \| \| 1,500 EUR/);
   assert.ok(blogSourceText('<main>'+ 'word '.repeat(20000)+'</main>').length<=32000);
   assert.equal(BLOG_AI_LIMITS.maxSources,4);assert.equal(BLOG_AI_LIMITS.maxSourceBytes,1048576);
 });
@@ -164,6 +170,11 @@ test('reading outline and downloadable table retain Unicode, CSV escaping and bo
   assert.equal(tools.outline.length,3);assert.equal(new Set(tools.outline.map(row=>row.id)).size,3);
   assert.equal(tools.outline[0]?.title,'İstanbul & study');assert.match(tools.body,/id="guide-section-1"/);assert.doesNotMatch(tools.body,/id="old"/);
   assert.ok(tools.csv?.startsWith('\uFEFF'));assert.ok(tools.csv?.includes('"\'=WEBSERVICE(""x"")"'));assert.ok(tools.csv?.includes('"\'+SUM(1)"'));assert.ok(tools.csv?.includes('"a,b"'));
+  const { window } = new JSDOM(tools.body);
+  const table = window.document.querySelector('.guide-table-scroll[tabindex="0"] > table');
+  assert.equal(table?.querySelector("caption")?.textContent, "Documents");
+  assert.equal(table?.querySelectorAll("tr").length, 3);
+  window.close();
   assert.equal(blogReadingTools('<p>No working aid</p>').csv,null);
   assert.equal(blogReadingTools('<ul><li>One</li><li>Two</li><li>Three</li></ul>').rows.length,3);
   assert.ok(blogReadingTools('<table>'+Array(140).fill('<tr><td>one</td><td>two</td></tr>').join('')+'</table>').rows.length<=100);

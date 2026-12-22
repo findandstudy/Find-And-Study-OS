@@ -74,9 +74,11 @@ export function blogSourceText(html: string, preserveSectionHeadings = false): s
     .replace(/<!--[\s\S]*?-->/g, " ")
     .replace(/<(script|style|noscript|svg|template)[^>]*>[\s\S]*?<\/\1>/gi, " ")
     .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<\/(p|div|section|article|li|h[1-6]|tr)>/gi, "\n")
+    .replace(/<\/t[dh]>\s*(?=<t[dh]\b)/gi, " | ")
+    .replace(/<\/(p|div|section|article|li|h[1-6]|caption|tr)>/gi, "\n")
     .replace(/<[^>]+>/g, " "))
     .replace(/[ \t]+/g, " ")
+    .replace(/[ \t]*\n[ \t]*/g, "\n")
     .replace(/\n\s*\n+/g, "\n")
     .trim()
     .slice(0, BLOG_AI_LIMITS.maxSourceText);
@@ -121,7 +123,7 @@ export async function readBlogAiSource(rawUrl: string, options?: { preserveSecti
 export async function readBlogAiSources(urls: string[]): Promise<BlogAiSource[]> {
   const unique = [...new Set(urls.map(value => value.trim()).filter(Boolean))].slice(0, BLOG_AI_LIMITS.maxSources);
   return Promise.all(unique.map(async url => {
-    try { return await readBlogAiSource(url); }
+    try { return await readBlogAiSource(url, { preserveSectionHeadings: true }); }
     catch (error) {
       return { url, title: "", description: "", imageUrl: null, text: "", warning: error instanceof Error ? error.message : "source_unavailable" };
     }

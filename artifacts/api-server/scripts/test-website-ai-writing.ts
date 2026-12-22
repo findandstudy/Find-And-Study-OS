@@ -27,6 +27,25 @@ const base = {
   allowedVariables: ["university.name"],
 };
 
+test("sourced blog generation sends evidence-based title, structure and scope rules in one writing request", async () => {
+  const models: string[] = [];
+  const draft = JSON.stringify({ title: "Study routes and programme fees" });
+  const restore = mockOpenAi(prompt => {
+    assert.match(prompt, /narrow the title, excerpt, metadata and body/);
+    assert.match(prompt, /Never fill blank table cells with guesses/);
+    assert.match(prompt, /Do not claim to have read a page absent from SOURCE_EVIDENCE/);
+    assert.match(prompt, /do not replace the promised facts with a generic worksheet/i);
+    assert.match(prompt, /SOURCE_EVIDENCE=\[\]/);
+    return draft;
+  }, models);
+  try {
+    const service = new AiContentService({ provider: "openai", apiKey: "test", model: "fictional-writing-model" });
+    const result = await service.generate({ action: "generateBlogPost", context: "SOURCE_EVIDENCE=[]", locale: "en" });
+    assert.equal(result, draft);
+    assert.deepEqual(models, ["fictional-writing-model"]);
+  } finally { restore(); }
+});
+
 test("field-aware AI writing preserves variables, verified URLs and HTML structure", async () => {
   const restore = mockOpenAi(prompt => {
     const current = prompt.split("CURRENT_TEXT:\n")[1].split("\n\nEXTRA_INSTRUCTION:")[0];
