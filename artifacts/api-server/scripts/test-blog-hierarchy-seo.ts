@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { AiContentService } from '../src/lib/aiService';
 import { blogPublicationDate } from "../src/lib/blogPublicationDate";
 import { selectContentLinks, contentNetworkTitles, type ContentNode } from '@workspace/api-zod';
 import { readLocalizedBlogEditorial } from '@workspace/api-zod';
@@ -19,6 +20,22 @@ const categories = [
   { id: 2, parentId: 1, name: "TEST Applications", slug: "test-applications" },
   { id: 3, parentId: 2, name: "TEST Documents", slug: "test-documents" },
 ];
+
+test("new AI guide requests distinguish existing intent and use verified contextual links", async (t) => {
+  const context = 'INTERNAL_LINK_CANDIDATES=[{"title":"Exam overview","canonicalPath":"/en/guides/exam-overview-1"}]\n'
+    + 'SOURCE_EVIDENCE=[{"url":"https://example.test/exam-registration"}]';
+  const provider = t.mock.method(globalThis, "fetch", async (_url, request) => {
+    const { input } = JSON.parse(String(request?.body)) as { input: string };
+    assert.match(input, /candidate covers the same broad topic.+distinct reader task/);
+    assert.match(input, /exact official portal or current instructions.+SOURCE_EVIDENCE/);
+    assert.match(input, /approved internal candidate.+descriptive link in the relevant paragraph/);
+    assert.ok(input.endsWith(context));
+    return Response.json({ output_text: "synthetic-draft" });
+  });
+  const service = new AiContentService({ provider: "openai", apiKey: "synthetic-test-key" });
+  assert.equal(await service.generate({ action: "generateBlogPost", context, locale: "en" }), "synthetic-draft");
+  assert.equal(provider.mock.callCount(), 1);
+});
 
 test("publication writes preserve JSON dates and reject invalid dates before SQL", () => {
   assert.equal(blogPublicationDate("2026-11-29T06:17:00.000Z")?.toISOString(), "2026-11-29T06:17:00.000Z");
