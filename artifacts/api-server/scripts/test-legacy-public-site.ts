@@ -175,6 +175,40 @@ test("themed additions use the native script policy and remain staging-only", as
   }
 });
 
+test("staging retires the two superseded English exam guides and keeps the full visa process", async () => {
+  const redirects = [
+    ["/en/yos/", "/en/guides/tr-yos-guide-international-students-14"],
+    ["/en/ales/", "/en/guides/ales-guide-international-graduate-applicants-turkiye-15"],
+  ] as const;
+  const visa = "/en/student-visa-and-acceptance-letter/";
+  const html = '<div id="root">Archived guide</div><script id="staging-imported-page" nonce="__FAS_LEGACY_PAGE_NONCE__"></script>';
+  const dir = bundle(Object.fromEntries([...redirects.map(([old]) => [old, page()]), [visa, page()]]), html);
+  const app = express();
+  app.use(createLegacyPublicSite({ directory: dir, mode: "staging-themed-additions", robotsMode: "disallow" }));
+  for (const [, target] of redirects) app.get(target, (_req, res) => res.send("Current guide"));
+  const server = app.listen(0, "127.0.0.1");
+  try {
+    await new Promise<void>(resolve => server.once("listening", resolve));
+    const url = address(server);
+    for (const [old, target] of redirects) {
+      const get = await request(url, old + "?utm_source=archive&session=private");
+      assert.equal(get.status, 301);
+      assert.equal(get.headers.get("location"), target + "?utm_source=archive");
+      assert.match(get.headers.get("x-robots-tag") ?? "", /noindex/);
+      const head = await request(url, old, { method: "HEAD" });
+      assert.equal(head.status, 301);
+      assert.equal(head.headers.get("location"), target);
+      assert.equal((await request(url, target)).status, 200);
+      assert.equal((await request(url, old, { method: "POST" })).status, 404);
+      assert.equal((await request(url, old, {}, production)).status, 404);
+    }
+    assert.equal((await request(url, visa)).status, 200);
+  } finally {
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("a themed alias must be an available path pointing directly to a page in the same snapshot", () => {
   const alias = (target: string) => ({ kind: "redirect", target });
   for (const routes of [

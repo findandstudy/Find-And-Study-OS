@@ -15,6 +15,10 @@ const allowedAssetTypes = new Set([
   "image/vnd.microsoft.icon", "image/svg+xml", "application/pdf",
 ]);
 const nativeRedirectTargets = new Set(["/en/contact", "/en/programs", "/en/agency/apply", "/en/login"]);
+const stagingGuideSuccessors = new Map([
+  ["/en/yos/", "/en/guides/tr-yos-guide-international-students-14"],
+  ["/en/ales/", "/en/guides/ales-guide-international-graduate-applicants-turkiye-15"],
+]);
 const fileTypes = { page: "text/html", sitemap: "application/xml", style: "text/css" } as const;
 
 function canonicalLookup(value: string): string | null {
@@ -122,7 +126,9 @@ export function createLegacyPublicSite(options: {
     if (req.hostname !== hostname || (req.method !== "GET" && req.method !== "HEAD")) return next();
     const key = canonicalLookup(req.path);
     if (!key) return next();
-    const route = routes.get(key);
+    const archived = routes.get(key);
+    const successor = themed && archived?.kind === "page" ? stagingGuideSuccessors.get(key) : undefined;
+    const route: Route | undefined = successor ? { kind: "redirect", target: successor } : archived;
     if (!route) {
       if (additionsOnly || !key.startsWith("/wp-content/")) return next();
       res.status(404).set("X-Robots-Tag", "noindex").type("text/plain").send("Not found");
