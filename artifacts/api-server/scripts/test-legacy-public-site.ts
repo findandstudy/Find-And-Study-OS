@@ -12,11 +12,11 @@ const staging = "staging.findandstudy.com";
 const production = "www.findandstudy.com";
 const file = "pages/" + "a".repeat(64) + ".html";
 
-function bundle(routes: Record<string, unknown>, html = '<!doctype html><html lang="tr"><h1>Programme</h1></html>') {
+function bundle(routes: Record<string, unknown>, html = '<!doctype html><html lang="tr"><h1>Programme</h1></html>', drafts?: unknown) {
   const directory = mkdtempSync(join(tmpdir(), "legacy-site-staging-"));
   mkdirSync(join(directory, "pages"));
   writeFileSync(join(directory, file), html);
-  writeFileSync(join(directory, "routes.json"), JSON.stringify({ version: 1, inventoryCount: 1, routes }));
+  writeFileSync(join(directory, "routes.json"), JSON.stringify({ version: 1, inventoryCount: 1, routes, drafts }));
   return directory;
 }
 
@@ -42,6 +42,35 @@ function request(url: string, path: string, options?: RequestInit, host = stagin
     req.end();
   });
 }
+
+test("staging drafts block direct addresses and aliases without changing retained routes", async () => {
+  const html = '<script id="staging-imported-page" nonce="__FAS_LEGACY_PAGE_NONCE__">{}</script>';
+  const directory = bundle({
+    "/archive/": page(), "/keep/": page(),
+    "/old-archive/": { kind: "redirect", target: "/archive/" },
+  }, html, ["/archive/"]);
+  const app = express();
+  app.use(createLegacyPublicSite({ directory, mode: "staging-themed-additions", robotsMode: "disallow" }));
+  app.use((_req, res) => { res.send("native"); });
+  const server = app.listen(0, "127.0.0.1");
+  try {
+    await new Promise<void>(resolve => server.once("listening", resolve));
+    const url = address(server);
+    for (const path of ["/archive/", "/archive", "/old-archive/?utm_source=test"]) {
+      const result = await request(url, path);
+      assert.equal(result.status, 404);
+      assert.match(result.headers.get("x-robots-tag") ?? "", /noindex/);
+      assert.equal(await result.text(), "Not found");
+    }
+    assert.equal((await request(url, "/archive/", { method: "HEAD" })).status, 404);
+    assert.equal((await request(url, "/keep/")).status, 200);
+    assert.equal(await (await request(url, "/archive/", {}, production)).text(), "native");
+    assert.throws(() => createLegacyPublicSite({ directory, mode: "published", robotsMode: "published" }), /draft/);
+  } finally {
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
 
 test("legacy content is served on the original address, with single-hop 301s on staging only", async () => {
   const dirs = bundle({

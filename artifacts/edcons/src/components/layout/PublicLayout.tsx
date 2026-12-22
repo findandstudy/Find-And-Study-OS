@@ -14,7 +14,7 @@ import { prefetchPublicDetailForLanguage } from "@/pages/public/publicDetailQuer
 import { CountryFlag } from "@/components/CountryFlag";
 import { CookieBanner } from "@/components/CookieBanner";
 import { STUDENT_SERVICES, serviceCopy, servicePath } from "@/lib/website/studentServices";
-import { isStagingPublicSite, type ImportedPageLanguage, type ImportedPageLanguages } from "@/lib/website/importedPublicPage";
+import type { ImportedPageLanguage, ImportedPageLanguages } from "@/lib/website/importedPublicPage";
 
 function languageOption(code: ImportedPageLanguage) {
   return code === "az"
@@ -88,10 +88,6 @@ export function PublicLayout({ children, pageLanguages, pageLanguage, slots }: {
     : SUPPORTED_LANGUAGES;
 
   const serviceLocale = lang === 'tr' ? 'tr' : 'en';
-  const stagingDirectory = isStagingPublicSite() ? {
-    href: `/${serviceLocale}/study-resources/`,
-    label: serviceLocale === "tr" ? "Yeni Sayfalar" : "New Pages",
-  } : null;
   const navLinks: {href:string;label:string;children?:{href:string;label:string}[]}[] = [
     { href: localePath("/"), label: t("nav.home") },
     { href: localePath("/about"), label: t("nav.about") },
@@ -200,10 +196,6 @@ export function PublicLayout({ children, pageLanguages, pageLanguage, slots }: {
                 )}
               </div>
             ))}
-            {stagingDirectory && (
-              <a href={stagingDirectory.href} aria-current={publicPath === stagingDirectory.href ? "page" : undefined}
-                onClick={closeMobileMenu} className={mobileLinkClass}>{stagingDirectory.label}</a>
-            )}
             <div className="mt-2 border-t pt-2">
               <button type="button" className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 py-2 text-start hover:bg-secondary"
                 aria-expanded={mobileSection === "languages"} aria-controls="mobile-languages"
@@ -306,12 +298,6 @@ export function PublicLayout({ children, pageLanguages, pageLanguage, slots }: {
                 {link.label}
               </Link>
             ))}
-            {stagingDirectory && (
-              <a href={stagingDirectory.href} aria-current={publicPath === stagingDirectory.href ? "page" : undefined}
-                className="whitespace-nowrap hover:text-primary transition-colors aria-[current=page]:text-primary">
-                {stagingDirectory.label}
-              </a>
-            )}
           </nav>
 
           <div className="flex shrink-0 items-center gap-2">

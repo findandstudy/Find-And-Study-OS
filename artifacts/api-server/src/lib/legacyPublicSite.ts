@@ -126,12 +126,12 @@ function canAddToStaging(path: string, kind: unknown): boolean {
   return !/^\/(?:[a-z]{2}\/)?(?:about|agency(?:-application)?|blog|cities|contact|countries|destinations|guides|login|programs|register|services|universities|university-onboarding(?:-setup)?|legacy-site|wp-content|sitemap(?:_index)?\.xml|sitemaps|robots\.txt)(?:\/|$)/i.test(path);
 }
 
-function loadRoutes(path: string, additionsOnly: boolean, themed: boolean): Map<string, Route> {
+function loadRoutes(path: string, additionsOnly: boolean, themed: boolean) {
   if (!isAbsolute(path)) throw new Error("legacy snapshot directory must be absolute");
   const root = realpathSync(path);
   const file = join(root, "routes.json");
   if (statSync(file).size > 16_000_000) throw new Error("legacy route manifest exceeds byte budget");
-  const parsed = JSON.parse(readFileSync(file, "utf8")) as { version?: number; inventoryCount?: number; routes?: unknown };
+  const parsed = JSON.parse(readFileSync(file, "utf8")) as { version?: number; inventoryCount?: number; routes?: unknown; drafts?: unknown };
   if (parsed.version !== 1 || typeof parsed.inventoryCount !== "number" || parsed.inventoryCount < 1
     || !parsed.routes || typeof parsed.routes !== "object" || Array.isArray(parsed.routes)) {
     throw new Error("legacy route manifest version or shape");
@@ -159,7 +159,22 @@ function loadRoutes(path: string, additionsOnly: boolean, themed: boolean): Map<
     const target = routes.get(canonicalLookup(route.target)!);
     if (target?.kind !== "page" && (themed || target?.kind !== "asset")) throw new Error("legacy redirect does not terminate at served content");
   }
-  return routes;
+  const drafts = new Set<string>();
+  if (parsed.drafts !== undefined) {
+    if (!themed || !Array.isArray(parsed.drafts) || parsed.drafts.length > routes.size) {
+      throw new Error("invalid staging draft list");
+    }
+    for (const key of parsed.drafts) {
+      if (typeof key !== "string" || routes.get(key)?.kind !== "page" || drafts.has(key)) {
+        throw new Error("invalid staging draft route");
+      }
+      drafts.add(key);
+    }
+    for (const [key, route] of routes) {
+      if (route.kind === "redirect" && drafts.has(route.target)) drafts.add(key);
+    }
+  }
+  return { routes, drafts };
 }
 
 export function createLegacyPublicSite(options: {
@@ -174,7 +189,7 @@ export function createLegacyPublicSite(options: {
   const staged = options.mode === "staging" || additionsOnly;
   const published = options.mode === "published" && options.robotsMode === "published";
   if (!staged && !published) throw new Error("legacy snapshot activation mode was not explicitly authorized");
-  const routes = loadRoutes(options.directory, additionsOnly, themed);
+  const { routes, drafts } = loadRoutes(options.directory, additionsOnly, themed);
   const frontendEntry = typeof options.frontendEntry === "string" && /^assets\/index-[\w-]+\.js$/.test(options.frontendEntry)
     ? "/" + options.frontendEntry : undefined;
   const hostname = staged ? stagingHost : productionHost;
@@ -182,6 +197,11 @@ export function createLegacyPublicSite(options: {
     if (req.hostname !== hostname || (req.method !== "GET" && req.method !== "HEAD")) return next();
     const key = canonicalLookup(req.path);
     if (!key) return next();
+    if (drafts.has(key) || drafts.has(key + "/")) {
+      res.status(404).set({ "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow" })
+        .type("text/plain").send("Not found");
+      return;
+    }
     const archived = routes.get(key);
     const successor = themed && archived?.kind === "page" ? stagingGuideSuccessors.get(key) : undefined;
     const route: Route | undefined = successor ? { kind: "redirect", target: successor } : archived;
