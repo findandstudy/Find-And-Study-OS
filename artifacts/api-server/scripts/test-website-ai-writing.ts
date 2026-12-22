@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { AiContentService } from "../src/lib/aiService";
+import { readWebsiteAiSettings, websiteAiModelOverride } from "../src/lib/websiteAiContentPolicy";
 
-function mockOpenAi(result: string | ((prompt: string) => string)) {
+function mockOpenAi(result: string | ((prompt: string) => string), models?: string[]) {
   const original = globalThis.fetch;
   globalThis.fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
-    const body = JSON.parse(String(init?.body)) as { input: string };
+    const body = JSON.parse(String(init?.body)) as { input: string; model: string };
+    models?.push(body.model);
     const prompt = body.input;
     const content = typeof result === "function" ? result(prompt) : result;
     return new Response(JSON.stringify({ output: [{ content: [{ type: "output_text", text: content }] }] }), { status: 200, headers: { "Content-Type": "application/json" } });
@@ -197,4 +199,22 @@ test("structured section length is evaluated across its introduction and cards",
     assert.equal(result.highlights.body, body);
     assert.deepEqual(result.highlights.cards, cards);
   } finally { restore(); }
+});
+
+test("the writing and translation models reach the respective fake provider requests", async () => {
+  const settings = readWebsiteAiSettings({
+    aiContentTranslation: { provider: "openai", writingModelOverride: "fixture-writer", translationModelOverride: "fixture-translator" },
+  });
+  const requestedModels: string[] = [];
+  const restore = mockOpenAi(prompt => prompt.includes("Translate every JSON string value")
+    ? JSON.stringify({ intro: "Bonjour tout le monde" }) : "A synthetic introduction", requestedModels);
+  try {
+    const writing = new AiContentService({ provider: "openai", apiKey: "test", model: websiteAiModelOverride(settings, "writing") });
+    const translation = new AiContentService({ provider: "openai", apiKey: "test", model: websiteAiModelOverride(settings, "translation") });
+    assert.equal(await writing.writeText({ ...base, action: "generate", format: "plain", currentText: "" }), "A synthetic introduction");
+    assert.deepEqual(await translation.translateTextMap({ sourceLocale: "en", targetLocale: "fr", texts: { intro: "Hello everyone" } }), { intro: "Bonjour tout le monde" });
+    assert.deepEqual(requestedModels, ["fixture-writer", "fixture-translator"]);
+  } finally {
+    restore();
+  }
 });

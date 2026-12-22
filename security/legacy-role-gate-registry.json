@@ -1445,7 +1445,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/website.ts",
-      "sha256": "9d445e88a2a534b5743950dde2c1699adc66aa46bd2eee26afb329860dd6a18e",
+      "sha256": "91e873a5d91ce8898590bbff154629f517c893691845274cd28c0e70ee604a21",
       "routeRegistrations": 53,
       "requireAuth": 3,
       "requireRole": 2,
@@ -1456,7 +1456,7 @@
       "publicRouteCandidates": 51,
       "enforcement": "corridor_migrated",
       "owner": "Platform Engineering",
-      "note": "Generic authoring protects metadata, revisions and submission evidence. Reads scope linked submissions. Public forms admit configured fields and webhook delivery requires live mode. Staging only."
+      "note": "Generic authoring protects metadata, revisions and submission evidence. Reads scope linked submissions. Public forms admit configured fields and webhook delivery requires live mode. Staging only. The local model-selection review confirms that route registrations, middleware and direct human policy-write checks match the baseline. See WEBSITE_AI_MODEL_SELECTION_REVIEW.md."
     },
     {
       "path": "artifacts/api-server/src/routes/workPipelines.ts",

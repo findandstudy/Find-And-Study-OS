@@ -8,7 +8,7 @@ import { auditLogsTable, db, integrationsTable, pool, settingsTable, websiteTran
 import { and, eq, gte, inArray, sql } from "drizzle-orm";
 import { decryptConfig, isEncrypted } from "./encryption";
 import { AiContentService } from "./aiService";
-import { readWebsiteAiSettings, type WebsiteAiContentSettings } from "./websiteAiContentPolicy";
+import { readWebsiteAiSettings, websiteQueuedTranslationModelOverride, type WebsiteAiContentSettings } from "./websiteAiContentPolicy";
 import { regenerateDetailContentDraft } from "./websiteDetailRegeneration";
 import { publishDetailContentDraft, readDetailContentDraft } from "./websiteDetailContent";
 import { invalidatePublicCatalogRenderCache } from "./publicCatalogRenderReadModel";
@@ -21,19 +21,23 @@ async function settingsAndProvider(job?: Claimed, forceFallback = false) {
   const settings = readWebsiteAiSettings(row?.featureFlags);
   const rows = await db.select().from(integrationsTable).where(inArray(integrationsTable.key, ["openai", "claude"]));
   const preferred = job?.provider === "anthropic" ? "claude" : job?.provider === "openai" ? "openai" : settings.provider;
+  const usesCurrentProviderPolicy = settings.provider === "auto" || preferred === settings.provider;
+  if (forceFallback && (!settings.enabled || !settings.fallbackModel || settings.fallbackModel === job?.model || !usesCurrentProviderPolicy)) {
+    return { settings, service: null, provider: null, model: null };
+  }
   const keys = preferred === "openai" ? ["openai"] : preferred === "claude" ? ["claude"] : ["openai", "claude"];
   const canaryBucket = job
     ? Number.parseInt(crypto.createHash("sha256").update(`${job.id}:${job.kind}:${job.entityId}:${job.locale}`).digest("hex").slice(0, 8), 16) % 100
     : 100;
-  const configuredModel = !job?.model && settings.candidateModel && canaryBucket < settings.candidateTrafficPercent
-    ? settings.candidateModel
-    : settings.modelOverride;
+  const configuredModel = usesCurrentProviderPolicy
+    ? websiteQueuedTranslationModelOverride(settings, job?.model, canaryBucket, forceFallback)
+    : job?.model;
   for (const key of keys) {
     const integration = rows.find(item => item.key === key && item.isEnabled);
     if (!integration) continue;
     const config = decryptConfig(integration.config as Record<string, string>);
     if (!config.apiKey || isEncrypted(config.apiKey)) continue;
-    const model = forceFallback && settings.fallbackModel ? settings.fallbackModel : job?.model || configuredModel || config.model || undefined;
+    const model = configuredModel || config.model || undefined;
     return { settings, service: new AiContentService({ provider: key === "openai" ? "openai" : "anthropic", apiKey: config.apiKey, model, temperature: settings.temperature, guidance: settings.editorialGuidance || undefined, qualityMode: settings.qualityMode }), provider: key === "openai" ? "openai" : "anthropic", model: model || "provider-default" };
   }
   return { settings, service: null, provider: null, model: null };
@@ -247,7 +251,7 @@ export async function processWebsiteTranslation(job: Claimed, workerId: string) 
     if (result.status === "preserved" || result.error === "SOURCE_NOT_FOUND") providerCalls = 0;
     const fallbackEligible = result.status === "failed" && ["UNAVAILABLE", "INVALID_GENERATED_CONTENT"].includes(result.error || "");
     if (fallbackEligible && resolved.settings.fallbackModel && resolved.model !== resolved.settings.fallbackModel) {
-      resolved = await settingsAndProvider(job, true);
+      resolved = await settingsAndProvider({ ...job, provider: resolved.provider, model: resolved.model }, true);
       if (!resolved.service) throw new Error(result.error || "GENERATION_FAILED");
       await bindProvider(job, resolved, true);
       providerCalls += 1;

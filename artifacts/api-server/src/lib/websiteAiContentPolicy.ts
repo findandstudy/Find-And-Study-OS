@@ -5,6 +5,8 @@ export type WebsiteAiContentSettings = {
   enabled: boolean;
   provider: "auto" | "openai" | "claude";
   modelOverride: string;
+  writingModelOverride: string;
+  translationModelOverride: string;
   candidateModel: string;
   candidateTrafficPercent: number;
   fallbackModel: string;
@@ -29,6 +31,8 @@ export const DEFAULT_WEBSITE_AI_SETTINGS: WebsiteAiContentSettings = {
   enabled: true,
   provider: "auto",
   modelOverride: "",
+  writingModelOverride: "",
+  translationModelOverride: "",
   candidateModel: "",
   candidateTrafficPercent: 0,
   fallbackModel: "",
@@ -52,6 +56,24 @@ export const DEFAULT_WEBSITE_AI_SETTINGS: WebsiteAiContentSettings = {
 const integer = (value: unknown, min: number, max: number, fallback: number) =>
   Number.isInteger(value) && Number(value) >= min && Number(value) <= max ? Number(value) : fallback;
 
+const modelId = (value: unknown): string =>
+  typeof value === "string" && /^[A-Za-z0-9._:/-]{0,120}$/.test(value) ? value : "";
+
+export type WebsiteAiOperation = "writing" | "translation";
+
+export function websiteAiModelOverride(settings: WebsiteAiContentSettings, operation?: WebsiteAiOperation): string {
+  const override = operation === "writing" ? settings.writingModelOverride
+    : operation === "translation" ? settings.translationModelOverride : "";
+  return (settings.provider !== "auto" && override) || settings.modelOverride;
+}
+
+export function websiteQueuedTranslationModelOverride(settings: WebsiteAiContentSettings, jobModel: string | null | undefined, canaryBucket: number, forceFallback: boolean): string {
+  if (forceFallback && settings.fallbackModel) return settings.fallbackModel;
+  if (jobModel) return jobModel;
+  if (settings.candidateModel && canaryBucket < settings.candidateTrafficPercent) return settings.candidateModel;
+  return websiteAiModelOverride(settings, "translation");
+}
+
 export function readWebsiteAiSettings(featureFlags: unknown): WebsiteAiContentSettings {
   const flags = featureFlags && typeof featureFlags === "object" && !Array.isArray(featureFlags) ? featureFlags as Record<string, unknown> : {};
   const raw = flags.aiContentTranslation && typeof flags.aiContentTranslation === "object" && !Array.isArray(flags.aiContentTranslation)
@@ -63,7 +85,9 @@ export function readWebsiteAiSettings(featureFlags: unknown): WebsiteAiContentSe
   return {
     enabled: raw.enabled !== false,
     provider,
-    modelOverride: typeof raw.modelOverride === "string" && /^[A-Za-z0-9._:/-]{0,120}$/.test(raw.modelOverride) ? raw.modelOverride : "",
+    modelOverride: modelId(raw.modelOverride),
+    writingModelOverride: modelId(raw.writingModelOverride),
+    translationModelOverride: modelId(raw.translationModelOverride),
     candidateModel: typeof raw.candidateModel === "string" && /^[A-Za-z0-9._:/-]{0,120}$/.test(raw.candidateModel) ? raw.candidateModel : "",
     candidateTrafficPercent: integer(raw.candidateTrafficPercent, 0, 25, 0),
     fallbackModel: typeof raw.fallbackModel === "string" && /^[A-Za-z0-9._:/-]{0,120}$/.test(raw.fallbackModel) ? raw.fallbackModel : "",

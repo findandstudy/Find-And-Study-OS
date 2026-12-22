@@ -88,7 +88,7 @@ import { findWebsiteSourceTemplate } from "@workspace/api-zod/website-source-pag
 import { BLOG_AI_LIMITS, parseBlogAiDraft, readBlogAiSources, bindBlogInternalLinks, blogLinkedReferences, blogLinkBindings } from "../lib/blogAiDraft";
 import { regenerateDetailContentDraft } from "../lib/websiteDetailRegeneration";
 import { decryptConfig, isEncrypted } from "../lib/encryption";
-import { DEFAULT_WEBSITE_AI_SETTINGS, mergeWebsiteAiSettings, parseWebsiteAiSettings, readWebsiteAiSettings } from "../lib/websiteAiContentPolicy";
+import { DEFAULT_WEBSITE_AI_SETTINGS, mergeWebsiteAiSettings, parseWebsiteAiSettings, readWebsiteAiSettings, websiteAiModelOverride, type WebsiteAiOperation } from "../lib/websiteAiContentPolicy";
 import { applyGeneratedSeoFields, buildWebsiteSeoDraft, enrichWebsiteTranslationSeo } from "../lib/websiteSeoDraft";
 import { publicWebDiscoveryConfigFromEnvironment } from "../lib/publicWebDiscoveryReadModel";
 import { readWebsiteSeoTechnicalPolicy } from "../lib/websiteSeoTechnicalPolicyStore";
@@ -295,12 +295,16 @@ router.post("/website/catalog-pages/reapply", crmAction("catalog.edit"), ...admi
       return;
     }
     await reserveDirectWebsiteBudget(req, policy, "reapply", { requests: reservedRequests, estimatedTokens: reservedTokens });
-    const ai = aiConfig ? new (await import("../lib/aiService")).AiContentService(aiConfig) : null;
+    const { AiContentService } = await import("../lib/aiService");
+    const writingAi = aiConfig && locales.includes("en") && mode === "regenerate"
+      ? new AiContentService({ ...aiConfig, model: websiteAiModelOverride(policy, "writing") || aiConfig.model }) : null;
+    const translationAi = aiConfig && locales.some(locale => locale !== "en")
+      ? new AiContentService({ ...aiConfig, model: websiteAiModelOverride(policy, "translation") || aiConfig.model }) : null;
     const layoutKind = (kind === "country" ? "destination" : kind) as "destination" | "city" | "university" | "program";
     const results = [];
     for (const sourceId of sourceIds) for (const locale of locales) {
       await db.transaction(tx => lockWebsiteAdmin(tx, req.user!.id, req));
-      results.push(await regenerateDetailContentDraft({ authority: { request: req }, kind: layoutKind, entityId: sourceId, locale, actorId: req.user!.id, ai, mode }));
+      results.push(await regenerateDetailContentDraft({ authority: { request: req }, kind: layoutKind, entityId: sourceId, locale, actorId: req.user!.id, ai: locale === "en" ? writingAi : translationAi, mode }));
     }
     invalidatePublishedDetailLayout(layoutKind);
     const evicted = invalidatePublicCatalogRenderCache({ detailTemplate: layoutKind });
@@ -2034,7 +2038,7 @@ router.put("/website/pages/:id/seo", crmAction("catalog.edit"), ...adminOnly, as
   }
 });
 
-async function resolveAiIntegration(policy = DEFAULT_WEBSITE_AI_SETTINGS): Promise<{ provider: "openai" | "anthropic"; apiKey: string; model?: string; temperature?: number; guidance?: string; qualityMode?: "fast" | "balanced" | "premium" } | null> {
+async function resolveAiIntegration(policy = DEFAULT_WEBSITE_AI_SETTINGS, operation?: WebsiteAiOperation): Promise<{ provider: "openai" | "anthropic"; apiKey: string; model?: string; temperature?: number; guidance?: string; qualityMode?: "fast" | "balanced" | "premium" } | null> {
   const integrations = await db.select().from(integrationsTable)
     .where(inArray(integrationsTable.key, ["openai", "claude"]));
   // Provider selection is deterministic while a dedicated content-AI selector
@@ -2052,7 +2056,7 @@ async function resolveAiIntegration(policy = DEFAULT_WEBSITE_AI_SETTINGS): Promi
     return {
       provider: integ.key === "openai" ? "openai" : "anthropic",
       apiKey: config.apiKey,
-      model: policy.modelOverride || config.model || undefined,
+      model: websiteAiModelOverride(policy, operation) || config.model || undefined,
       temperature: policy.temperature,
       guidance: policy.editorialGuidance || undefined,
       qualityMode: policy.qualityMode,
@@ -2061,7 +2065,7 @@ async function resolveAiIntegration(policy = DEFAULT_WEBSITE_AI_SETTINGS): Promi
   return null;
 }
 
-async function inspectAiIntegration(policy = DEFAULT_WEBSITE_AI_SETTINGS): Promise<{
+async function inspectAiIntegration(policy = DEFAULT_WEBSITE_AI_SETTINGS, operation?: WebsiteAiOperation): Promise<{
   configured: boolean;
   reason: "ready" | "policy_disabled" | "provider_disabled" | "credential_missing" | "credential_reset_required";
   config: Awaited<ReturnType<typeof resolveAiIntegration>>;
@@ -2079,7 +2083,7 @@ async function inspectAiIntegration(policy = DEFAULT_WEBSITE_AI_SETTINGS): Promi
     if (isEncrypted(decrypted.apiKey)) return { configured: false, reason: "credential_reset_required", config: null };
     if (!decrypted.apiKey) missing = true;
   }
-  const config = await resolveAiIntegration(policy);
+  const config = await resolveAiIntegration(policy, operation);
   return config
     ? { configured: true, reason: "ready", config }
     : { configured: false, reason: missing ? "credential_missing" : "provider_disabled", config: null };
@@ -2097,7 +2101,7 @@ router.post("/website/ai/generate", crmAction("catalog.edit"), ...adminOnly, asy
   try {
     const policy = await loadWebsiteAiSettings();
     if (!policy.enabled || !policy.allowedKinds.includes("managed")) return void res.status(403).json({ error: "AI writing is disabled for managed pages" });
-    const status = await inspectAiIntegration(policy);
+    const status = await inspectAiIntegration(policy, "writing");
     const aiConfig = status.config;
     if (!aiConfig) {
       return void res.status(409).json({ error: "AI_PROVIDER_UNAVAILABLE", message: aiIntegrationMessage(status.reason), settingsPath: "/admin/settings?tab=integrations#ai-provider-integrations" });
@@ -2131,7 +2135,7 @@ router.post("/website/ai/translate", crmAction("catalog.edit"), ...adminOnly, as
   try {
     const policy = await loadWebsiteAiSettings();
     if (!policy.enabled) return void res.status(403).json({ error: "AI content features are disabled" });
-    const status = await inspectAiIntegration(policy);
+    const status = await inspectAiIntegration(policy, "translation");
     const aiConfig = status.config;
     if (!aiConfig) return void res.status(409).json({ error: "AI_PROVIDER_UNAVAILABLE", message: aiIntegrationMessage(status.reason), settingsPath: "/admin/settings?tab=integrations#ai-provider-integrations" });
     const sourceLocale = typeof req.body?.sourceLocale === "string" && /^[a-z]{2,5}$/i.test(req.body.sourceLocale) ? req.body.sourceLocale.toLowerCase() : "";
@@ -2177,7 +2181,7 @@ router.post("/website/ai/write", crmAction("catalog.edit"), ...adminOnly, async 
   try {
     const policy = await loadWebsiteAiSettings();
     if (!policy.enabled || !policy.allowedKinds.includes("managed")) return void res.status(403).json({ error: "AI writing is disabled for managed pages" });
-    const status = await inspectAiIntegration(policy);
+    const status = await inspectAiIntegration(policy, "writing");
     const aiConfig = status.config;
     if (!aiConfig) return void res.status(409).json({ error: "AI_PROVIDER_UNAVAILABLE", message: aiIntegrationMessage(status.reason), settingsPath: "/admin/settings?tab=integrations#ai-provider-integrations" });
     const action = ["generate", "improve", "shorten", "expand"].includes(req.body?.action) ? req.body.action : "";
@@ -2219,7 +2223,7 @@ router.post("/website/ai/generate-blog-post", crmAction("catalog.edit"), ...admi
   try {
     const policy = await loadWebsiteAiSettings();
     if (!policy.enabled || !policy.allowedKinds.includes("blog")) return void res.status(403).json({ error: "AI writing is disabled for blog pages" });
-    const status = await inspectAiIntegration(policy);
+    const status = await inspectAiIntegration(policy, "writing");
     const aiConfig = status.config;
     if (!aiConfig) {
       return void res.status(409).json({ error: "AI_PROVIDER_UNAVAILABLE", message: aiIntegrationMessage(status.reason), settingsPath: "/admin/settings?tab=integrations#ai-provider-integrations" });
