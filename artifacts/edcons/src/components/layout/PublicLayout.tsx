@@ -1,5 +1,5 @@
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
-import { type ComponentProps, ReactNode, useState, useRef, useEffect, useId, startTransition } from "react";
+import { type ComponentProps, ReactNode, useState, useRef, useEffect, useLayoutEffect, useId, startTransition } from "react";
 import { createPortal } from "react-dom";
 import * as Dialog from "@radix-ui/react-dialog";
 import { Link, useLocation } from "wouter";
@@ -50,24 +50,55 @@ function HeaderSubLinks({ links, currentPath, onNavigate, onDestination, directo
 }) {
   const [openBranch, setOpenBranch] = useState<string | null>(null);
   const [search, setSearch] = useState("");
-  const [side, setSide] = useState<"start" | "end">("end");
+  const [placement, setPlacement] = useState<{ top: number; side: "start" | "end" }>({ top: 0, side: "end" });
   const listRef = useRef<HTMLUListElement>(null);
+  const rowRef = useRef<HTMLLIElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
   const controls = useId();
   const visibleLinks = directory && search.trim() ? links.filter(link => matchHeaderDestination(link, search)) : links;
   const selected = visibleLinks.find(link => link.key === openBranch);
+
+  useLayoutEffect(() => {
+    if (!selected?.key) return;
+    const list = listRef.current;
+    const row = rowRef.current;
+    const panel = panelRef.current;
+    const dropdown = panel?.offsetParent;
+    if (!list || !row || !panel || !dropdown) return;
+
+    const positionPanel = () => {
+      const listBounds = list.getBoundingClientRect();
+      const rowBounds = row.getBoundingClientRect();
+      if (rowBounds.bottom <= listBounds.top || rowBounds.top >= listBounds.bottom) {
+        setOpenBranch(null);
+        return;
+      }
+      const viewport = document.documentElement;
+      const rtl = getComputedStyle(list).direction === "rtl";
+      const spareAtEnd = rtl ? listBounds.left : viewport.clientWidth - listBounds.right;
+      const spareAtStart = rtl ? viewport.clientWidth - listBounds.right : listBounds.left;
+      const side = spareAtEnd < panel.offsetWidth && spareAtStart > spareAtEnd ? "start" : "end";
+      const dropdownTop = dropdown.getBoundingClientRect().top;
+      const bottomLimit = Math.max(dropdownTop, viewport.clientHeight - panel.offsetHeight - 8);
+      const top = Math.min(Math.max(rowBounds.top, listBounds.top), bottomLimit) - dropdownTop;
+      setPlacement(current => current.top === top && current.side === side ? current : { top, side });
+    };
+
+    positionPanel();
+    list.addEventListener("scroll", positionPanel, { passive: true });
+    window.addEventListener("resize", positionPanel);
+    window.addEventListener("scroll", positionPanel, { passive: true });
+    return () => {
+      list.removeEventListener("scroll", positionPanel);
+      window.removeEventListener("resize", positionPanel);
+      window.removeEventListener("scroll", positionPanel);
+    };
+  }, [selected?.key]);
 
   function openDestination(link: HeaderLink, toggle = false) {
     if (onDestination) {
       onDestination(link);
       return;
-    }
-    const list = listRef.current;
-    if (list) {
-      const bounds = list.getBoundingClientRect();
-      const rtl = getComputedStyle(list).direction === "rtl";
-      const spareAtEnd = rtl ? bounds.left : document.documentElement.clientWidth - bounds.right;
-      const spareAtStart = rtl ? document.documentElement.clientWidth - bounds.right : bounds.left;
-      setSide(spareAtEnd < bounds.width + 8 && spareAtStart > spareAtEnd ? "start" : "end");
     }
     setOpenBranch(current => toggle && current === link.key ? null : link.key);
   }
@@ -91,7 +122,7 @@ function HeaderSubLinks({ links, currentPath, onNavigate, onDestination, directo
           const hasChildren = Boolean(link.children?.length);
           const expanded = openBranch === link.key;
           return (
-            <li key={link.key} className={`flex items-center gap-0.5 rounded-xl transition-colors ${expanded ? "bg-primary/10 text-primary" : "hover:bg-muted"}`}
+            <li key={link.key} ref={expanded ? rowRef : undefined} className={`flex items-center gap-0.5 rounded-xl transition-colors ${expanded ? "bg-primary/10 text-primary" : "hover:bg-muted"}`}
               onPointerEnter={hasChildren && !onDestination ? event => {
                 if (event.pointerType === "mouse") openDestination(link);
               } : undefined}>
@@ -126,7 +157,8 @@ function HeaderSubLinks({ links, currentPath, onNavigate, onDestination, directo
         <p className="px-4 pb-3 text-sm text-muted-foreground" role="status">{directory.status ?? directory.emptyLabel}</p>
       )}
       {!!selected?.children?.length && (
-        <div className={`absolute top-0 w-72 ${side === "end" ? "start-full ps-2" : "end-full pe-2"}`}>
+        <div ref={panelRef} style={{ top: placement.top }}
+          className={`absolute w-72 ${placement.side === "end" ? "start-full ps-2" : "end-full pe-2"}`}>
           <section id={controls} aria-label={selected.label} className="overflow-hidden rounded-2xl border border-border bg-card shadow-xl">
             <div className="border-b border-border bg-primary/5 px-4 py-3 text-sm font-semibold text-foreground">{selected.label}</div>
             <HeaderSubLinks links={selected.children} currentPath={currentPath} onNavigate={onNavigate} />
