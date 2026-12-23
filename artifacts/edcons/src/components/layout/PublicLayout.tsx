@@ -7,13 +7,15 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useI18n } from "@/hooks/use-i18n";
 import { useTheme } from "@/contexts/ThemeContext";
 import { Button } from "@/components/ui/button";
-import { GraduationCap, Menu, X, ChevronDown, ChevronRight, ArrowLeft, Mail, Phone, MapPin, LoaderCircle, Clock3 } from "lucide-react";
+import { GraduationCap, Menu, X, ChevronDown, ChevronRight, ArrowLeft, ArrowUpRight, Search, Globe2, Mail, Phone, MapPin, LoaderCircle, Clock3 } from "lucide-react";
 import { SUPPORTED_LANGUAGES, LANGUAGE_META, LANGUAGE_COUNTRY_CODES, type Language } from "@/lib/i18n/index";
 import { loadCriticalPublicLanguage } from "@/lib/i18n/context";
 import { prefetchPublicDetailForLanguage } from "@/pages/public/publicDetailQuery";
 import { CountryFlag } from "@/components/CountryFlag";
 import { CookieBanner } from "@/components/CookieBanner";
 import { STUDENT_SERVICES, serviceCopy, servicePath } from "@/lib/website/studentServices";
+import type { PublicCountryItem } from "@/lib/website/countryDirectory";
+import { headerCountryIndex, isHeaderDestinationGroup, matchHeaderDestination, mergeHeaderDestinations, type HeaderLink } from "@/lib/website/headerDestinations";
 import type { ImportedPageLanguage, ImportedPageLanguages } from "@/lib/website/importedPublicPage";
 
 function languageOption(code: ImportedPageLanguage) {
@@ -22,7 +24,7 @@ function languageOption(code: ImportedPageLanguage) {
     : { nativeName: LANGUAGE_META[code].nativeName, country: LANGUAGE_COUNTRY_CODES[code] };
 }
 
-type HeaderLink = { key: string; href: string; label: string; target?: string; children?: HeaderLink[] };
+type HeaderDirectory = { searchLabel: string; emptyLabel: string; status?: string };
 type HeaderItem = {
   id: number; href: string; label: string; target: string; localizedPage: boolean;
   localizations: Record<string, { label?: string; url?: string }>;
@@ -39,17 +41,20 @@ function HeaderAnchor({ href, target, ...props }: ComponentProps<"a"> & { href: 
   return <a href={href} target={target} rel={target === "_blank" ? "noopener noreferrer" : undefined} {...props} />;
 }
 
-function HeaderSubLinks({ links, currentPath, onNavigate, onDestination }: {
+function HeaderSubLinks({ links, currentPath, onNavigate, onDestination, directory }: {
   links: HeaderLink[];
   currentPath: string;
   onNavigate: () => void;
   onDestination?: (link: HeaderLink) => void;
+  directory?: HeaderDirectory;
 }) {
   const [openBranch, setOpenBranch] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
   const [side, setSide] = useState<"start" | "end">("end");
   const listRef = useRef<HTMLUListElement>(null);
   const controls = useId();
-  const selected = links.find(link => link.key === openBranch);
+  const visibleLinks = directory && search.trim() ? links.filter(link => matchHeaderDestination(link, search)) : links;
+  const selected = visibleLinks.find(link => link.key === openBranch);
 
   function openDestination(link: HeaderLink, toggle = false) {
     if (onDestination) {
@@ -69,19 +74,41 @@ function HeaderSubLinks({ links, currentPath, onNavigate, onDestination }: {
 
   return (
     <>
-      <ul ref={listRef} className={onDestination ? "" : "max-h-[calc(100dvh-8rem)] overflow-y-auto p-2"}>
-        {links.map(link => {
+      {directory && (
+        <div className="rounded-t-2xl border-b border-border/65 bg-muted/30 p-3">
+          <label className="flex min-h-10 items-center gap-2.5 rounded-xl border border-border/75 bg-background px-3 shadow-sm focus-within:border-primary">
+            <Search className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <input aria-label={directory.searchLabel} className="w-full min-w-0 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
+              type="search" placeholder={directory.searchLabel} value={search}
+              onChange={event => { setSearch(event.target.value); setOpenBranch(null); }} />
+          </label>
+        </div>
+      )}
+      <ul ref={listRef} className={directory
+        ? "max-h-[min(22rem,calc(100dvh-13rem))] space-y-0.5 overflow-y-auto overscroll-contain p-2"
+        : onDestination ? "" : "max-h-[calc(100dvh-9rem)] overflow-y-auto p-2"}>
+        {visibleLinks.map(link => {
           const hasChildren = Boolean(link.children?.length);
           const expanded = openBranch === link.key;
           return (
-            <li key={link.key} className="flex items-center gap-1"
+            <li key={link.key} className={`flex items-center gap-0.5 rounded-xl transition-colors ${expanded ? "bg-primary/10 text-primary" : "hover:bg-muted/65"}`}
               onPointerEnter={hasChildren && !onDestination ? event => {
                 if (event.pointerType === "mouse") openDestination(link);
               } : undefined}>
               <HeaderAnchor href={link.href} target={link.target} onClick={onNavigate}
                 aria-current={currentPath === link.href ? "page" : undefined}
-                className={`block min-h-11 min-w-0 flex-1 break-words rounded-lg px-3 py-3 text-sm text-foreground hover:bg-primary/5 hover:text-primary focus-visible:bg-primary/5 aria-[current=page]:text-primary ${hasChildren ? "font-semibold" : ""}`}>
-                {link.label}
+                className={`flex min-h-11 min-w-0 flex-1 items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm text-foreground hover:text-primary focus-visible:bg-primary/5 aria-[current=page]:text-primary ${hasChildren ? "font-semibold" : ""}`}>
+                {link.countryCode ? (
+                  <span className="grid h-7 w-8 shrink-0 place-items-center rounded-lg border border-border/65 bg-background">
+                    <CountryFlag code={link.countryCode} alt="" hideOnError />
+                  </span>
+                ) : directory && headerCountryIndex.test(link.href) ? (
+                  <span className="grid h-7 w-8 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
+                    <Globe2 className="h-4 w-4" aria-hidden="true" />
+                  </span>
+                ) : null}
+                <span className="min-w-0 flex-1 break-words">{link.label}</span>
+                {!hasChildren && !directory && !onDestination && <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />}
               </HeaderAnchor>
               {hasChildren && (
                 <Button type="button" variant={expanded ? "secondary" : "ghost"} size="icon" className="h-11 w-11 shrink-0"
@@ -95,15 +122,32 @@ function HeaderSubLinks({ links, currentPath, onNavigate, onDestination }: {
           );
         })}
       </ul>
+      {directory && (directory.status || !visibleLinks.length) && (
+        <p className="px-4 pb-3 text-sm text-muted-foreground" role="status">{directory.status ?? directory.emptyLabel}</p>
+      )}
       {!!selected?.children?.length && (
-        <div className={`absolute top-0 w-64 ${side === "end" ? "start-full ps-2" : "end-full pe-2"}`}>
-          <section id={controls} aria-label={selected.label} className="rounded-xl border bg-card shadow-xl">
+        <div className={`absolute top-0 w-72 ${side === "end" ? "start-full ps-2" : "end-full pe-2"}`}>
+          <section id={controls} aria-label={selected.label} className="overflow-hidden rounded-2xl border border-border/75 bg-card shadow-2xl shadow-slate-950/15">
+            <div className="border-b border-border/65 bg-primary/5 px-4 py-3 text-sm font-semibold text-foreground">{selected.label}</div>
             <HeaderSubLinks links={selected.children} currentPath={currentPath} onNavigate={onNavigate} />
           </section>
         </div>
       )}
     </>
   );
+}
+
+function useHeaderDirectory(baseUrl: string, locale: string, enabled: boolean) {
+  return useQuery<PublicCountryItem[]>({
+    queryKey: ["public-active-countries", locale], enabled, staleTime: 60_000, retry: 1,
+    queryFn: async ({ signal }) => {
+      const response = await fetch(`${baseUrl}/api/public/destinations?scope=active&locale=${encodeURIComponent(locale)}`, {
+        credentials: "omit", signal,
+      });
+      if (!response.ok) throw new Error("Destinations unavailable");
+      return response.json();
+    },
+  });
 }
 
 export function PublicLayout({ children, pageLanguages, pageLanguage, slots }: {
@@ -214,8 +258,27 @@ export function PublicLayout({ children, pageLanguages, pageLanguage, slots }: {
       children: item.children?.map(renderItem),
     };
   }
+  const destinationGroup = navigation?.items.find(isHeaderDestinationGroup);
+  const destinationGroupKey = destinationGroup && String(destinationGroup.id);
+  const directoryOpen = Boolean(destinationGroupKey && (desktopSection === destinationGroupKey ||
+    (mobileOpen && mobileSection === destinationGroupKey)));
+  const activeCountries = useHeaderDirectory(BASE_URL, currentLanguage, directoryOpen);
+  const needsEnglish = currentLanguage !== "en" && Boolean(activeCountries.data?.some(item => !item.canonicalPath));
+  const englishCountries = useHeaderDirectory(BASE_URL, "en", directoryOpen && needsEnglish);
+  const destinationDirectory: HeaderDirectory = {
+    searchLabel: t("countries.searchCountries"),
+    emptyLabel: t("countries.noDestinations"),
+    status: activeCountries.isError ? t("common.error") : activeCountries.isFetching ? t("common.loading") : undefined,
+  };
   const navLinks: HeaderLink[] = navigation?.configured
-    ? navigation.items.map(renderItem)
+    ? navigation.items.map(item => {
+        const link = renderItem(item);
+        if (item.id === destinationGroup?.id && activeCountries.data) {
+          return { ...link, children: mergeHeaderDestinations(link.children ?? [], activeCountries.data,
+            currentLanguage === "en" ? [] : englishCountries.data ?? [], currentLanguage) };
+        }
+        return link;
+      })
     : [...defaults.slice(0, -1), { ...services, children: serviceLinks }, ...defaults.slice(-1)];
 
   async function handleLangSwitch(newLang: ImportedPageLanguage) {
@@ -322,6 +385,7 @@ export function PublicLayout({ children, pageLanguages, pageLanguage, slots }: {
                 {!!link.children?.length && (
                   <div id={`mobile-nav-${link.key}`} hidden={mobileSection !== link.key} className="ms-4 border-s ps-2">
                     {mobileSection === link.key && <HeaderSubLinks links={link.children} currentPath={publicPath}
+                      directory={link.key === destinationGroupKey ? destinationDirectory : undefined}
                       onNavigate={closeMobileMenu} onDestination={destination => {
                         destinationTrigger.current = destination.label;
                         setMobileDestination(destination);
@@ -431,8 +495,10 @@ export function PublicLayout({ children, pageLanguages, pageLanguage, slots }: {
                     onClick={() => setDesktopSection(open => open === link.key ? null : link.key)}><ChevronDown className="h-3.5 w-3.5" /></button>
                 </div>
                 {desktopSection === link.key && (
-                  <div id={`desktop-nav-${link.key}`} className="absolute start-0 top-full z-[110] w-64 rounded-xl border bg-card shadow-xl">
-                    <HeaderSubLinks links={link.children} currentPath={publicPath} onNavigate={() => setDesktopSection(null)} />
+                  <div id={`desktop-nav-${link.key}`} className="absolute start-0 top-full z-[110] w-72 rounded-2xl border border-border/75 bg-card shadow-2xl shadow-slate-950/15">
+                    <HeaderSubLinks links={link.children} currentPath={publicPath}
+                      directory={link.key === destinationGroupKey ? destinationDirectory : undefined}
+                      onNavigate={() => setDesktopSection(null)} />
                   </div>
                 )}
               </div>
