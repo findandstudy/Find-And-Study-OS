@@ -1,5 +1,5 @@
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
-import { type ComponentProps, ReactNode, useState, useRef, useEffect, startTransition } from "react";
+import { type ComponentProps, ReactNode, useState, useRef, useEffect, useId, startTransition } from "react";
 import { createPortal } from "react-dom";
 import * as Dialog from "@radix-ui/react-dialog";
 import { Link, useLocation } from "wouter";
@@ -45,20 +45,38 @@ function HeaderSubLinks({ links, currentPath, onNavigate, nested = false }: {
   onNavigate: () => void;
   nested?: boolean;
 }) {
+  const [openBranch, setOpenBranch] = useState<string | null>(null);
+  const controlsPrefix = useId();
   return (
     <ul className={nested ? "mb-1 ms-3 border-s ps-2" : ""}>
-      {links.map(link => (
-        <li key={link.key}>
-          <HeaderAnchor href={link.href} target={link.target} onClick={onNavigate}
-            aria-current={currentPath === link.href ? "page" : undefined}
-            className={`flex min-h-11 items-center rounded-lg px-3 py-2 text-sm text-foreground hover:bg-primary/5 hover:text-primary focus-visible:bg-primary/5 aria-[current=page]:text-primary ${link.children?.length ? "font-semibold" : ""}`}>
-            {link.label}
-          </HeaderAnchor>
-          {!!link.children?.length && (
-            <HeaderSubLinks links={link.children} currentPath={currentPath} onNavigate={onNavigate} nested />
-          )}
-        </li>
-      ))}
+      {links.map(link => {
+        const hasChildren = Boolean(link.children?.length);
+        const expanded = openBranch === link.key;
+        const controls = `${controlsPrefix}-${link.key}`;
+        return (
+          <li key={link.key}>
+            <div className="flex items-center gap-1">
+              <HeaderAnchor href={link.href} target={link.target} onClick={onNavigate}
+                aria-current={currentPath === link.href ? "page" : undefined}
+                className={`flex min-h-11 min-w-0 flex-1 items-center break-words rounded-lg px-3 py-2 text-sm text-foreground hover:bg-primary/5 hover:text-primary focus-visible:bg-primary/5 aria-[current=page]:text-primary ${hasChildren ? "font-semibold" : ""}`}>
+                {link.label}
+              </HeaderAnchor>
+              {hasChildren && (
+                <Button type="button" variant="ghost" size="icon" className="h-11 w-11 shrink-0"
+                  aria-label={link.label} aria-expanded={expanded} aria-controls={controls}
+                  onClick={() => setOpenBranch(current => current === link.key ? null : link.key)}>
+                  <ChevronDown aria-hidden="true" className={expanded ? "rotate-180" : ""} />
+                </Button>
+              )}
+            </div>
+            {link.children?.length ? (
+              <div id={controls} hidden={!expanded}>
+                {expanded && <HeaderSubLinks links={link.children} currentPath={currentPath} onNavigate={onNavigate} nested />}
+              </div>
+            ) : null}
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -248,7 +266,7 @@ export function PublicLayout({ children, pageLanguages, pageLanguage, slots }: {
                 </div>
                 {!!link.children?.length && (
                   <div id={`mobile-nav-${link.key}`} hidden={mobileSection !== link.key} className="ms-4 border-s ps-2">
-                    <HeaderSubLinks links={link.children} currentPath={publicPath} onNavigate={closeMobileMenu} />
+                    {mobileSection === link.key && <HeaderSubLinks links={link.children} currentPath={publicPath} onNavigate={closeMobileMenu} />}
                   </div>
                 )}
               </div>
