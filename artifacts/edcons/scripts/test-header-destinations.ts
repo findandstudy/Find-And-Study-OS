@@ -44,3 +44,16 @@ test("country search handles accents, codes and route slugs", () => {
   for (const query of ["Turkiye", "turkey", "TR"]) assert.equal(matchHeaderDestination(link, query), true);
   assert.equal(matchHeaderDestination(link, "france"), false);
 });
+
+test("known locale gaps use stable country labels and preserve English route fallback", () => {
+  const active = [country("US", "United States", ""), country("CA", "Canada", "/ne/countries/canada")];
+  const english = [country("US", "United States", "/en/countries/united-states")];
+  for (const [locale, expected] of [
+    ["ne", "संयुक्त राज्य"], ["tg", "Иёлоти Муттаҳида"], ["uz", "Amerika Qo‘shma Shtatlari"],
+  ]) {
+    const result = mergeHeaderDestinations([], active, english, locale);
+    const link = result.find(item => item.countryCode === "US");
+    assert.equal(link?.label, expected);
+    assert.equal(link?.href, "/en/countries/united-states");
+  }
+});

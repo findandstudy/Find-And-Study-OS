@@ -41,12 +41,13 @@ function HeaderAnchor({ href, target, ...props }: ComponentProps<"a"> & { href: 
   return <a href={href} target={target} rel={target === "_blank" ? "noopener noreferrer" : undefined} {...props} />;
 }
 
-function HeaderSubLinks({ links, currentPath, onNavigate, onDestination, directory }: {
+function HeaderSubLinks({ links, currentPath, onNavigate, onDestination, directory, locale }: {
   links: HeaderLink[];
   currentPath: string;
   onNavigate: () => void;
   onDestination?: (link: HeaderLink) => void;
   directory?: HeaderDirectory;
+  locale: string;
 }) {
   const [openBranch, setOpenBranch] = useState<string | null>(null);
   const [search, setSearch] = useState("");
@@ -121,6 +122,8 @@ function HeaderSubLinks({ links, currentPath, onNavigate, onDestination, directo
         {visibleLinks.map(link => {
           const hasChildren = Boolean(link.children?.length);
           const expanded = openBranch === link.key;
+          const linkLocale = /^\/([a-z]{2})(?:\/|$)/.exec(link.href)?.[1];
+          const alternateLocale = linkLocale && linkLocale !== locale ? linkLocale : undefined;
           return (
             <li key={link.key} ref={expanded ? rowRef : undefined} className={`flex items-center gap-0.5 rounded-xl transition-colors ${expanded ? "bg-primary/10 text-primary" : "hover:bg-muted"}`}
               onPointerEnter={!onDestination ? event => {
@@ -128,7 +131,7 @@ function HeaderSubLinks({ links, currentPath, onNavigate, onDestination, directo
                 if (hasChildren) openDestination(link);
                 else setOpenBranch(null);
               } : undefined}>
-              <HeaderAnchor href={link.href} target={link.target} onClick={onNavigate}
+              <HeaderAnchor href={link.href} target={link.target} onClick={onNavigate} hrefLang={alternateLocale}
                 aria-current={currentPath === link.href ? "page" : undefined}
                 className={`flex min-h-11 min-w-0 flex-1 items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm text-foreground hover:text-primary focus-visible:bg-primary/5 aria-[current=page]:text-primary ${hasChildren ? "font-semibold" : ""}`}>
                 {link.countryCode ? (
@@ -141,6 +144,9 @@ function HeaderSubLinks({ links, currentPath, onNavigate, onDestination, directo
                   </span>
                 ) : null}
                 <span className="min-w-0 flex-1 break-words">{link.label}</span>
+                {alternateLocale && (
+                  <span aria-hidden="true" className="shrink-0 text-xs text-muted-foreground">{alternateLocale.toUpperCase()}</span>
+                )}
                 {!hasChildren && !directory && !onDestination && <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />}
               </HeaderAnchor>
               {hasChildren && (
@@ -163,7 +169,7 @@ function HeaderSubLinks({ links, currentPath, onNavigate, onDestination, directo
           className={`absolute w-72 ${placement.side === "end" ? "start-full ps-2" : "end-full pe-2"}`}>
           <section id={controls} aria-label={selected.label} className="overflow-hidden rounded-2xl border border-border bg-card shadow-xl">
             <div className="border-b border-border bg-primary/5 px-4 py-3 text-sm font-semibold text-foreground">{selected.label}</div>
-            <HeaderSubLinks links={selected.children} currentPath={currentPath} onNavigate={onNavigate} />
+            <HeaderSubLinks links={selected.children} locale={locale} currentPath={currentPath} onNavigate={onNavigate} />
           </section>
         </div>
       )}
@@ -396,7 +402,7 @@ export function PublicLayout({ children, pageLanguages, pageLanguage, slots }: {
                   onClick={closeMobileMenu} className={`${mobileLinkClass} mt-2 font-semibold`}>
                   {mobileDestination.label}
                 </HeaderAnchor>
-                <HeaderSubLinks links={mobileDestination.children ?? []} currentPath={publicPath}
+                <HeaderSubLinks links={mobileDestination.children ?? []} locale={currentLanguage} currentPath={publicPath}
                   onNavigate={closeMobileMenu} onDestination={setMobileDestination} />
               </div>
             ) : <>
@@ -418,7 +424,7 @@ export function PublicLayout({ children, pageLanguages, pageLanguage, slots }: {
                 </div>
                 {!!link.children?.length && (
                   <div id={`mobile-nav-${link.key}`} hidden={mobileSection !== link.key} className="ms-4 border-s ps-2">
-                    {mobileSection === link.key && <HeaderSubLinks links={link.children} currentPath={publicPath}
+                    {mobileSection === link.key && <HeaderSubLinks links={link.children} locale={currentLanguage} currentPath={publicPath}
                       directory={link.key === destinationGroupKey ? destinationDirectory : undefined}
                       onNavigate={closeMobileMenu} onDestination={destination => {
                         destinationTrigger.current = destination.label;
@@ -530,7 +536,7 @@ export function PublicLayout({ children, pageLanguages, pageLanguage, slots }: {
                 </div>
                 {desktopSection === link.key && (
                   <div id={`desktop-nav-${link.key}`} className="absolute start-0 top-full z-[110] w-72 rounded-2xl border border-border bg-card shadow-xl">
-                    <HeaderSubLinks links={link.children} currentPath={publicPath}
+                    <HeaderSubLinks links={link.children} locale={currentLanguage} currentPath={publicPath}
                       directory={link.key === destinationGroupKey ? destinationDirectory : undefined}
                       onNavigate={() => setDesktopSection(null)} />
                   </div>

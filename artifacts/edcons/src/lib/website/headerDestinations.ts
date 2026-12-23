@@ -1,4 +1,9 @@
 import type { PublicCountryItem } from "./countryDirectory";
+import countryNames from "./headerCountryNames.json";
+
+// Browser ICU bundles vary by version and OS. Keep the catalog labels for
+// affected locales independent of the visitor's browser language.
+const catalogCountryNames: Record<string, Record<string, string>> = countryNames;
 
 export type HeaderLink = {
   key: string;
@@ -30,7 +35,7 @@ export function mergeHeaderDestinations(
   }));
   const directory = configured.filter(link => headerCountryIndex.test(link.href));
   const manual = configured.filter(link => !headerCountryIndex.test(link.href) && !countryPage.test(link.href));
-  const localNames = new Intl.DisplayNames([locale], { type: "region", fallback: "none" });
+  const localNames = new Intl.DisplayNames([locale, "en"], { type: "region", fallback: "none" });
   const destinations = new Map<string, HeaderLink>();
   for (const item of active) {
     const code = item.countryCode?.toUpperCase();
@@ -38,7 +43,9 @@ export function mergeHeaderDestinations(
     const href = localizedCountryPage.test(item.canonicalPath) ? item.canonicalPath : fallback;
     const slug = href && localizedCountryPage.test(href) ? countryPage.exec(href)?.[1] : undefined;
     if (!href || !slug || destinations.has(slug)) continue;
-    const label = code && /^[A-Z]{2}$/.test(code) ? localNames.of(code) ?? item.name : item.name;
+    const label = code && /^[A-Z]{2}$/.test(code)
+      ? catalogCountryNames[locale]?.[code] ?? localNames.of(code) ?? item.name
+      : item.name;
     const configuredLink = configuredBySlug.get(slug);
     destinations.set(slug, {
       key: `country-${slug}`,
