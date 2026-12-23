@@ -1445,7 +1445,7 @@
     },
     {
       "path": "artifacts/api-server/src/routes/website.ts",
-      "sha256": "cf0c7faa47a728e94ce4b689b34dcf94b82416e5f38f5baabfebb71f87379b8a",
+      "sha256": "31e1386dacbe731b8653cfc1d259fd2737355f34764584b3a305e69e230cd9b6",
       "routeRegistrations": 55,
       "requireAuth": 3,
       "requireRole": 2,
@@ -1456,7 +1456,7 @@
       "publicRouteCandidates": 53,
       "enforcement": "corridor_migrated",
       "owner": "Platform Engineering",
-      "note": "Generic authoring protects metadata, revisions and submission evidence. Reads scope linked submissions. Public forms admit configured fields and webhook delivery requires live mode. Staging only. The local model-selection review confirms that route registrations, middleware and direct human policy-write checks match the baseline. See WEBSITE_AI_MODEL_SELECTION_REVIEW.md. Header navigation projects visible links and published page references on the first-party public hosts only. Authoring and sibling reordering use catalog.edit, website-admin roles and locked current write authority; move locks the menu and updates only its siblings. Translation and retired-link input is bounded and checked. External pilot remains quarantined."
+      "note": "Generic authoring protects metadata, revisions and submission evidence. Reads scope linked submissions. Public forms admit configured fields and webhook delivery requires live mode. Staging only. The local model-selection review confirms that route registrations, middleware and direct human policy-write checks match the baseline. See WEBSITE_AI_MODEL_SELECTION_REVIEW.md. Header navigation projects visible links and published page references on the first-party public hosts only. Authoring and sibling reordering use catalog.edit, website-admin roles and locked current write authority; move locks the menu and updates only its siblings. Translation and retired-link input is bounded and checked. External pilot remains quarantined. Three-level projection is read-only: existing host, visibility and published-page gates remain in place; an excluded parent is never projected with its descendants."
     },
     {
       "path": "artifacts/api-server/src/routes/workPipelines.ts",

@@ -93,7 +93,7 @@ import { applyGeneratedSeoFields, buildWebsiteSeoDraft, enrichWebsiteTranslation
 import { publicWebDiscoveryConfigFromEnvironment } from "../lib/publicWebDiscoveryReadModel";
 import { readWebsiteSeoTechnicalPolicy } from "../lib/websiteSeoTechnicalPolicyStore";
 import { validateWebsiteSeoOverride } from "../lib/websiteSeoTechnicalPolicy";
-import { navigationHref, navigationLocalizations } from "../lib/websiteHeaderNavigation";
+import { navigationHref, navigationLocalizations, projectHeaderNavigation } from "../lib/websiteHeaderNavigation";
 
 const router = Router();
 router.use("/website/detail-content", detailContentRouter);
@@ -689,25 +689,7 @@ router.get("/public/website/header-navigation", async (req, res): Promise<void> 
       .where(and(eq(menu.slug, "header-main"), eq(menu.location, "header")))
       .orderBy(asc(item.sortOrder), asc(item.id)).limit(256);
     if (!rows.length) { res.json({ configured: false, items: [] }); return; }
-    const byParent = new Map<number | null, typeof rows>();
-    for (const row of rows) {
-      if (!row.active || row.id === null || !row.label || (row.pageId !== null && !row.pageSlug)) continue;
-      const siblings = byParent.get(row.parentId) ?? [];
-      siblings.push(row);
-      byParent.set(row.parentId, siblings);
-    }
-    function project(row: typeof rows[number]) {
-      const pagePath = row.pageSlug === "home" ? "/" : row.pageSlug && `/${row.pageSlug}`;
-      const href = navigationHref(pagePath ?? row.url);
-      if (!href) return [];
-      return [{
-        id: row.id, label: row.label?.trim().slice(0, 120), href,
-        localizedPage: Boolean(row.pageSlug), target: row.target === "_blank" ? "_blank" : "_self",
-        localizations: navigationLocalizations(row.localizations) ?? {},
-      }];
-    }
-    res.json({ configured: true, items: (byParent.get(null) ?? []).flatMap(row =>
-      project(row).map(link => ({ ...link, children: (byParent.get(row.id) ?? []).flatMap(project) }))) });
+    res.json({ configured: true, items: projectHeaderNavigation(rows) });
   } catch {
     res.status(503).json({ error: "Header navigation unavailable" });
   }

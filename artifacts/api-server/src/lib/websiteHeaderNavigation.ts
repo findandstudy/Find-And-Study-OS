@@ -29,3 +29,40 @@ export function navigationLocalizations(value: unknown) {
   }
   return Object.fromEntries(entries);
 }
+
+type HeaderRow = {
+  active: boolean; id: number | null; parentId: number | null;
+  label: string | null; url: string | null; pageId: number | null;
+  pageSlug: string | null; target: string | null; localizations: unknown;
+};
+
+type PublicHeaderItem = {
+  id: number; label: string; href: string; localizedPage: boolean; target: string;
+  localizations: NonNullable<ReturnType<typeof navigationLocalizations>>;
+  children: PublicHeaderItem[];
+};
+
+export function projectHeaderNavigation(rows: readonly HeaderRow[]): PublicHeaderItem[] {
+  const byParent = new Map<number | null, HeaderRow[]>();
+  for (const row of rows) {
+    if (!row.active || row.id === null || !row.label?.trim() || (row.pageId !== null && !row.pageSlug)) continue;
+    const siblings = byParent.get(row.parentId) ?? [];
+    siblings.push(row);
+    byParent.set(row.parentId, siblings);
+  }
+  function children(parent: number | null, depth: number): PublicHeaderItem[] {
+    if (depth > 3) return [];
+    return (byParent.get(parent) ?? []).flatMap(row => {
+      const pagePath = row.pageSlug === "home" ? "/" : row.pageSlug && `/${row.pageSlug}`;
+      const href = navigationHref(pagePath ?? row.url);
+      if (!href || row.id === null || !row.label) return [];
+      return [{
+        id: row.id, label: row.label.trim().slice(0, 120), href,
+        localizedPage: Boolean(row.pageSlug), target: row.target === "_blank" ? "_blank" : "_self",
+        localizations: navigationLocalizations(row.localizations) ?? {},
+        children: children(row.id, depth + 1),
+      }];
+    });
+  }
+  return children(null, 1);
+}

@@ -22,12 +22,13 @@ function languageOption(code: ImportedPageLanguage) {
     : { nativeName: LANGUAGE_META[code].nativeName, country: LANGUAGE_COUNTRY_CODES[code] };
 }
 
-type HeaderLink = { key: string; href: string; label: string; target?: string };
+type HeaderLink = { key: string; href: string; label: string; target?: string; children?: HeaderLink[] };
 type HeaderItem = {
   id: number; href: string; label: string; target: string; localizedPage: boolean;
   localizations: Record<string, { label?: string; url?: string }>;
+  children?: HeaderItem[];
 };
-type HeaderNavigation = { configured: boolean; items: (HeaderItem & { children: HeaderItem[] })[] };
+type HeaderNavigation = { configured: boolean; items: HeaderItem[] };
 const generalLinks = [
   ["/", "Home", "nav.home"], ["/about", "About Us", "nav.about"], ["/countries", "Countries", "nav.countries"],
   ["/programs", "Programs", "nav.programs"], ["/blog", "Blog", "nav.blog"], ["/contact", "Contact", "nav.contact"],
@@ -36,6 +37,30 @@ const generalLinks = [
 function HeaderAnchor({ href, target, ...props }: ComponentProps<"a"> & { href: string }) {
   if (href.startsWith("/") && target !== "_blank") return <Link href={href} {...props} />;
   return <a href={href} target={target} rel={target === "_blank" ? "noopener noreferrer" : undefined} {...props} />;
+}
+
+function HeaderSubLinks({ links, currentPath, onNavigate, nested = false }: {
+  links: HeaderLink[];
+  currentPath: string;
+  onNavigate: () => void;
+  nested?: boolean;
+}) {
+  return (
+    <ul className={nested ? "mb-1 ms-3 border-s ps-2" : ""}>
+      {links.map(link => (
+        <li key={link.key}>
+          <HeaderAnchor href={link.href} target={link.target} onClick={onNavigate}
+            aria-current={currentPath === link.href ? "page" : undefined}
+            className={`flex min-h-11 items-center rounded-lg px-3 py-2 text-sm text-foreground hover:bg-primary/5 hover:text-primary focus-visible:bg-primary/5 aria-[current=page]:text-primary ${link.children?.length ? "font-semibold" : ""}`}>
+            {link.label}
+          </HeaderAnchor>
+          {!!link.children?.length && (
+            <HeaderSubLinks links={link.children} currentPath={currentPath} onNavigate={onNavigate} nested />
+          )}
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 export function PublicLayout({ children, pageLanguages, pageLanguage, slots }: {
@@ -129,10 +154,11 @@ export function PublicLayout({ children, pageLanguages, pageLanguage, slots }: {
       href: copy?.url || builtIn?.href || (item.localizedPage ? localePath(item.href) : item.href),
       label: copy?.label || (builtIn?.english === item.label ? builtIn.label : item.label),
       target: item.target,
+      children: item.children?.map(renderItem),
     };
   }
-  const navLinks: (HeaderLink & { children?: HeaderLink[] })[] = navigation?.configured
-    ? navigation.items.map(item => ({ ...renderItem(item), children: item.children.map(renderItem) }))
+  const navLinks: HeaderLink[] = navigation?.configured
+    ? navigation.items.map(renderItem)
     : [...defaults.slice(0, -1), { ...services, children: serviceLinks }, ...defaults.slice(-1)];
 
   async function handleLangSwitch(newLang: ImportedPageLanguage) {
@@ -222,13 +248,7 @@ export function PublicLayout({ children, pageLanguages, pageLanguage, slots }: {
                 </div>
                 {!!link.children?.length && (
                   <div id={`mobile-nav-${link.key}`} hidden={mobileSection !== link.key} className="ms-4 border-s ps-2">
-                    {link.children.map(child => (
-                      <HeaderAnchor key={child.key} href={child.href} target={child.target} onClick={closeMobileMenu}
-                        aria-current={publicPath === child.href ? "page" : undefined}
-                        className="flex min-h-11 items-center rounded-lg px-3 py-2 text-sm hover:bg-secondary aria-[current=page]:text-primary">
-                        {child.label}
-                      </HeaderAnchor>
-                    ))}
+                    <HeaderSubLinks links={link.children} currentPath={publicPath} onNavigate={closeMobileMenu} />
                   </div>
                 )}
               </div>
@@ -329,12 +349,12 @@ export function PublicLayout({ children, pageLanguages, pageLanguage, slots }: {
               <div key={link.key} className="relative py-3" onMouseEnter={() => setDesktopSection(link.key)} onMouseLeave={() => setDesktopSection(null)} onKeyDown={event => { if (event.key === "Escape") setDesktopSection(null); }}>
                 <div className="flex items-center gap-1">
                   <HeaderAnchor href={link.href} target={link.target} onClick={() => setDesktopSection(null)} className="hover:text-primary transition-colors">{link.label}</HeaderAnchor>
-                  <button type="button" aria-label={link.label} aria-expanded={desktopSection === link.key}
+                  <button type="button" aria-label={link.label} aria-expanded={desktopSection === link.key} aria-controls={`desktop-nav-${link.key}`}
                     onClick={() => setDesktopSection(open => open === link.key ? null : link.key)}><ChevronDown className="h-3.5 w-3.5" /></button>
                 </div>
                 {desktopSection === link.key && (
-                  <div className="absolute start-0 top-full z-[110] min-w-[250px] rounded-xl border bg-card p-2 shadow-xl">
-                    {link.children.map(child => <HeaderAnchor key={child.key} href={child.href} target={child.target} className="block rounded-lg px-4 py-3 text-sm text-foreground transition-colors hover:bg-primary/5 hover:text-primary focus-visible:bg-primary/5" onClick={() => setDesktopSection(null)}>{child.label}</HeaderAnchor>)}
+                  <div id={`desktop-nav-${link.key}`} className="absolute start-0 top-full z-[110] max-h-[calc(100dvh-7rem)] min-w-[250px] max-w-[min(22rem,90vw)] overflow-y-auto rounded-xl border bg-card p-2 shadow-xl">
+                    <HeaderSubLinks links={link.children} currentPath={publicPath} onNavigate={() => setDesktopSection(null)} />
                   </div>
                 )}
               </div>

@@ -251,13 +251,24 @@ export default function WebsiteNavigation() {
   const topItems = items.filter(i => !i.parentId).sort((a, b) => a.sortOrder - b.sortOrder);
   const childItems = (parentId: number) => items.filter(i => i.parentId === parentId).sort((a, b) => a.sortOrder - b.sortOrder);
 
+  const itemById = new Map(items.map(item => [item.id, item]));
+  const selectableParents = items.filter(item => {
+    const visited = new Set<number>();
+    let ancestor: NavItem | undefined = item;
+    while (ancestor) {
+      if (ancestor.id === editItem?.id || visited.has(ancestor.id)) return false;
+      visited.add(ancestor.id);
+      ancestor = ancestor.parentId === null ? undefined : itemById.get(ancestor.parentId);
+    }
+    return visited.size <= 2 || String(item.id) === form.parentId;
+  });
+
   function renderItem(item: NavItem, depth: number = 0) {
     const children = childItems(item.id);
     const pageTitle = getPageTitle(item.pageId);
     return (
-      <>
       <div key={item.id}>
-        <div className={`flex items-center gap-3 py-2.5 px-4 border-b border-border/30 hover:bg-secondary/30 transition-colors ${depth > 0 ? "pl-12 bg-muted/20" : ""}`}>
+        <div className={`flex items-center gap-3 py-2.5 px-4 border-b border-border/30 hover:bg-secondary/30 transition-colors ${depth > 0 ? "bg-muted/20" : ""}`} style={{ paddingInlineStart: 16 + Math.min(depth, 3) * 20 }}>
           <GripVertical className="w-4 h-4 text-muted-foreground/40 shrink-0" />
           {depth > 0 && <ChevronRight className="w-3.5 h-3.5 text-muted-foreground/50 shrink-0" />}
           <div className="flex-1 min-w-0">
@@ -281,7 +292,6 @@ export default function WebsiteNavigation() {
         </div>
         {children.map(c => renderItem(c, depth + 1))}
       </div>
-      </>
     );
   }
 
@@ -431,8 +441,8 @@ export default function WebsiteNavigation() {
                 <SelectTrigger className="rounded-xl"><SelectValue placeholder={translateUi(uiLanguage, "None (top-level)")} /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="__none__">{translateUi(uiLanguage, "None (top-level)")}</SelectItem>
-                  {items.filter(i => !i.parentId && i.id !== editItem?.id).map(i => (
-                    <SelectItem key={i.id} value={String(i.id)}>{i.label}</SelectItem>
+                  {selectableParents.map(i => (
+                    <SelectItem key={i.id} value={String(i.id)}>{i.parentId === null ? i.label : `${itemById.get(i.parentId)?.label ?? ""} › ${i.label}`}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>
