@@ -75,8 +75,8 @@ function HeaderSubLinks({ links, currentPath, onNavigate, onDestination, directo
   return (
     <>
       {directory && (
-        <div className="rounded-t-2xl border-b border-border/65 bg-muted/30 p-3">
-          <label className="flex min-h-10 items-center gap-2.5 rounded-xl border border-border/75 bg-background px-3 shadow-sm focus-within:border-primary">
+        <div className="rounded-t-2xl border-b border-border bg-muted/30 p-3">
+          <label className="flex min-h-10 items-center gap-2.5 rounded-xl border border-border bg-background px-3 shadow-sm focus-within:border-primary">
             <Search className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
             <input aria-label={directory.searchLabel} className="w-full min-w-0 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
               type="search" placeholder={directory.searchLabel} value={search}
@@ -85,13 +85,13 @@ function HeaderSubLinks({ links, currentPath, onNavigate, onDestination, directo
         </div>
       )}
       <ul ref={listRef} className={directory
-        ? "max-h-[min(22rem,calc(100dvh-13rem))] space-y-0.5 overflow-y-auto overscroll-contain p-2"
-        : onDestination ? "" : "max-h-[calc(100dvh-9rem)] overflow-y-auto p-2"}>
+        ? "max-h-80 space-y-0.5 overflow-y-auto overscroll-contain p-2"
+        : onDestination ? "" : "max-h-[calc(100dvh-8rem)] overflow-y-auto p-2"}>
         {visibleLinks.map(link => {
           const hasChildren = Boolean(link.children?.length);
           const expanded = openBranch === link.key;
           return (
-            <li key={link.key} className={`flex items-center gap-0.5 rounded-xl transition-colors ${expanded ? "bg-primary/10 text-primary" : "hover:bg-muted/65"}`}
+            <li key={link.key} className={`flex items-center gap-0.5 rounded-xl transition-colors ${expanded ? "bg-primary/10 text-primary" : "hover:bg-muted"}`}
               onPointerEnter={hasChildren && !onDestination ? event => {
                 if (event.pointerType === "mouse") openDestination(link);
               } : undefined}>
@@ -99,7 +99,7 @@ function HeaderSubLinks({ links, currentPath, onNavigate, onDestination, directo
                 aria-current={currentPath === link.href ? "page" : undefined}
                 className={`flex min-h-11 min-w-0 flex-1 items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm text-foreground hover:text-primary focus-visible:bg-primary/5 aria-[current=page]:text-primary ${hasChildren ? "font-semibold" : ""}`}>
                 {link.countryCode ? (
-                  <span className="grid h-7 w-8 shrink-0 place-items-center rounded-lg border border-border/65 bg-background">
+                  <span className="grid h-7 w-8 shrink-0 place-items-center rounded-lg border border-border bg-background">
                     <CountryFlag code={link.countryCode} alt="" hideOnError />
                   </span>
                 ) : directory && headerCountryIndex.test(link.href) ? (
@@ -127,8 +127,8 @@ function HeaderSubLinks({ links, currentPath, onNavigate, onDestination, directo
       )}
       {!!selected?.children?.length && (
         <div className={`absolute top-0 w-72 ${side === "end" ? "start-full ps-2" : "end-full pe-2"}`}>
-          <section id={controls} aria-label={selected.label} className="overflow-hidden rounded-2xl border border-border/75 bg-card shadow-2xl shadow-slate-950/15">
-            <div className="border-b border-border/65 bg-primary/5 px-4 py-3 text-sm font-semibold text-foreground">{selected.label}</div>
+          <section id={controls} aria-label={selected.label} className="overflow-hidden rounded-2xl border border-border bg-card shadow-xl">
+            <div className="border-b border-border bg-primary/5 px-4 py-3 text-sm font-semibold text-foreground">{selected.label}</div>
             <HeaderSubLinks links={selected.children} currentPath={currentPath} onNavigate={onNavigate} />
           </section>
         </div>
@@ -495,7 +495,7 @@ export function PublicLayout({ children, pageLanguages, pageLanguage, slots }: {
                     onClick={() => setDesktopSection(open => open === link.key ? null : link.key)}><ChevronDown className="h-3.5 w-3.5" /></button>
                 </div>
                 {desktopSection === link.key && (
-                  <div id={`desktop-nav-${link.key}`} className="absolute start-0 top-full z-[110] w-72 rounded-2xl border border-border/75 bg-card shadow-2xl shadow-slate-950/15">
+                  <div id={`desktop-nav-${link.key}`} className="absolute start-0 top-full z-[110] w-72 rounded-2xl border border-border bg-card shadow-xl">
                     <HeaderSubLinks links={link.children} currentPath={publicPath}
                       directory={link.key === destinationGroupKey ? destinationDirectory : undefined}
                       onNavigate={() => setDesktopSection(null)} />
