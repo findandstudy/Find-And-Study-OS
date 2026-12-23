@@ -177,7 +177,7 @@ export function PublicLayout({ children, pageLanguages, pageLanguage, slots }: {
       setMobileOpen(open);
       setMobileSection(null);
       setLangOpen(false);
-      setServicesOpen(false);
+      setDesktopSection(null);
     }}>
       <Dialog.Trigger asChild>
         <Button variant="ghost" size="icon" className="h-11 w-11 xl:hidden" aria-label={translateUi(uiLanguage, "Open menu", "Menüyü aç")}>
