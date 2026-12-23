@@ -123,8 +123,10 @@ function HeaderSubLinks({ links, currentPath, onNavigate, onDestination, directo
           const expanded = openBranch === link.key;
           return (
             <li key={link.key} ref={expanded ? rowRef : undefined} className={`flex items-center gap-0.5 rounded-xl transition-colors ${expanded ? "bg-primary/10 text-primary" : "hover:bg-muted"}`}
-              onPointerEnter={hasChildren && !onDestination ? event => {
-                if (event.pointerType === "mouse") openDestination(link);
+              onPointerEnter={!onDestination ? event => {
+                if (event.pointerType !== "mouse") return;
+                if (hasChildren) openDestination(link);
+                else setOpenBranch(null);
               } : undefined}>
               <HeaderAnchor href={link.href} target={link.target} onClick={onNavigate}
                 aria-current={currentPath === link.href ? "page" : undefined}
