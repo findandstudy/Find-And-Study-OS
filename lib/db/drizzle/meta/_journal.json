@@ -1296,6 +1296,13 @@
       "when": 1797033600010,
       "tag": "0184_program_full_fees",
       "breakpoints": true
+    },
+    {
+      "idx": 185,
+      "version": "7",
+      "when": 1797033600011,
+      "tag": "0185_header_navigation_localizations",
+      "breakpoints": true
     }
   ]
 }

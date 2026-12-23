@@ -2388,8 +2388,8 @@
       "risk": "medium",
       "owner": "Catalog & Content",
       "externalPilot": "quarantine",
-      "reviewSha256": "91e873a5d91ce8898590bbff154629f517c893691845274cd28c0e70ee604a21",
-      "note": "Generic authoring protects metadata, revisions and submission evidence. Reads scope linked submissions. Public forms admit configured fields and webhook delivery requires live mode. Staging only. The local model-selection review retains direct Super Admin policy writes, catalog.edit, actor locking, quota and draft review. See WEBSITE_AI_MODEL_SELECTION_REVIEW.md."
+      "reviewSha256": "cf0c7faa47a728e94ce4b689b34dcf94b82416e5f38f5baabfebb71f87379b8a",
+      "note": "Generic authoring protects metadata, revisions and submission evidence. Reads scope linked submissions. Public forms admit configured fields and webhook delivery requires live mode. Staging only. The local model-selection review retains direct Super Admin policy writes, catalog.edit, actor locking, quota and draft review. See WEBSITE_AI_MODEL_SELECTION_REVIEW.md. Header navigation projects visible links and published page references on the first-party public hosts only. Authoring and sibling reordering use catalog.edit, website-admin roles and locked current write authority; move locks the menu and updates only its siblings. Translation and retired-link input is bounded and checked. External pilot remains quarantined."
     },
     {
       "path": "artifacts/api-server/src/routes/workPipelines.ts",

@@ -1,6 +1,7 @@
 import { useAppDialogs } from "@/components/AppDialogsProvider";
 import { AdminPageDescription, AdminPageTitle, AdminTabsList } from "@/components/layout/AdminPage";
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
+import { LANGUAGE_META, SUPPORTED_LANGUAGES } from "@/lib/i18n/index";
 import { useState, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { customFetch } from "@workspace/api-client-react";
@@ -32,6 +33,7 @@ interface NavItem {
   id: number;
   menuId: number;
   label: string;
+  localizations?: Localizations;
   url: string | null;
   pageId: number | null;
   parentId: number | null;
@@ -53,6 +55,7 @@ interface WebsitePage {
 interface NavItemPayload {
   menuId: number;
   label: string;
+  localizations?: Localizations;
   url: string | null;
   pageId: number | null;
   target: string;
@@ -64,6 +67,7 @@ interface NavItemPayload {
 
 interface ItemFormData {
   label: string;
+  localizations: Localizations;
   linkType: "url" | "page";
   url: string;
   pageId: string;
@@ -73,6 +77,8 @@ interface ItemFormData {
   isVisible: boolean;
   parentId: string;
 }
+
+type Localizations = Record<string, { label?: string; url?: string }>;
 
 const DEFAULT_MENUS = [
   { name: "Header Main Menu", slug: "header-main", location: "header" },
@@ -87,8 +93,9 @@ export default function WebsiteNavigation() {
   const [activeMenuId, setActiveMenuId] = useState<string>("");
   const [itemDialog, setItemDialog] = useState(false);
   const [editItem, setEditItem] = useState<NavItem | null>(null);
+  const [locale, setLocale] = useState("tr");
   const [form, setForm] = useState<ItemFormData>({
-    label: "", linkType: "url", url: "", pageId: "", target: "_self",
+    label: "", localizations: {}, linkType: "url", url: "", pageId: "", target: "_self",
     iconClass: "", sortOrder: "0", isVisible: true, parentId: "",
   });
 
@@ -101,6 +108,7 @@ export default function WebsiteNavigation() {
     queryKey: ["website-pages"],
     queryFn: () => customFetch("/api/website/pages"),
   });
+  const isHeader = menus.some(menu => String(menu.id) === activeMenuId && menu.slug === "header-main" && menu.location === "header");
 
   const seedMut = useMutation({
     mutationFn: async () => {
@@ -145,9 +153,10 @@ export default function WebsiteNavigation() {
   });
 
   const reorderMut = useMutation({
-    mutationFn: ({ id, newOrder }: { id: number; newOrder: number }) =>
-      customFetch(`/api/website/navigation-items/${id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sortOrder: newOrder }) }),
+    mutationFn: ({ id, direction }: { id: number; direction: "up" | "down" }) =>
+      customFetch(`/api/website/navigation-items/${id}/move`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ direction }) }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["nav-items", activeMenuId] }),
+    onError: (e: Error) => toast({ title: translateUi(uiLanguage, "Error"), description: e.message, variant: "destructive" }),
   });
 
   const toggleVisMut = useMutation({
@@ -158,18 +167,21 @@ export default function WebsiteNavigation() {
 
   function openNew() {
     setEditItem(null);
+    setLocale("tr");
     setForm({
-      label: "", linkType: "url", url: "", pageId: "", target: "_self",
-      iconClass: "", sortOrder: String(items.length), isVisible: true, parentId: "",
+      label: "", localizations: {}, linkType: "url", url: "", pageId: "", target: "_self",
+      iconClass: "", sortOrder: String(Math.max(0, ...items.map(item => item.sortOrder)) + 10), isVisible: true, parentId: "",
     });
     setItemDialog(true);
   }
 
   function openEdit(item: NavItem) {
     setEditItem(item);
+    setLocale("tr");
     const isPage = !!item.pageId;
     setForm({
       label: item.label,
+      localizations: item.localizations ?? {},
       linkType: isPage ? "page" : "url",
       url: item.url ?? "",
       pageId: item.pageId ? String(item.pageId) : "",
@@ -195,10 +207,20 @@ export default function WebsiteNavigation() {
     }
 
     const pageIdVal = form.linkType === "page" && form.pageId ? parseInt(form.pageId) : null;
+    if (isHeader && !urlVal && !pageIdVal) {
+      toast({ title: translateUi(uiLanguage, "Choose a link or page", "Bağlantı veya sayfa seç"), variant: "destructive" });
+      return;
+    }
+    const localizations = Object.fromEntries(Object.entries(form.localizations).flatMap(([language, copy]) => {
+      const label = copy.label?.trim();
+      const url = copy.url?.trim();
+      return label || url ? [[language, { ...(label && { label }), ...(url && { url }) }]] : [];
+    }));
 
     const payload: NavItemPayload = {
       menuId: parseInt(activeMenuId),
       label: form.label.trim(),
+      ...(isHeader && { localizations }),
       url: urlVal || null,
       pageId: pageIdVal,
       target: form.target,
@@ -212,13 +234,12 @@ export default function WebsiteNavigation() {
   }
 
   function moveItem(item: NavItem, direction: "up" | "down") {
-    const sorted = [...items].sort((a, b) => a.sortOrder - b.sortOrder);
+    const sorted = items.filter(sibling => sibling.parentId === item.parentId)
+      .sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id);
     const idx = sorted.findIndex(i => i.id === item.id);
     const swapIdx = direction === "up" ? idx - 1 : idx + 1;
     if (swapIdx < 0 || swapIdx >= sorted.length) return;
-    const other = sorted[swapIdx];
-    reorderMut.mutate({ id: item.id, newOrder: other.sortOrder });
-    reorderMut.mutate({ id: other.id, newOrder: item.sortOrder });
+    reorderMut.mutate({ id: item.id, direction });
   }
 
   function getPageTitle(pageId: number | null): string | null {
@@ -249,12 +270,12 @@ export default function WebsiteNavigation() {
             {item.url && <p className="text-xs text-muted-foreground truncate">{item.url}</p>}
           </div>
           <div className="flex items-center gap-1 shrink-0">
-            <Button size="icon" variant="ghost" className="w-7 h-7" onClick={() => moveItem(item, "up")} disabled={reorderMut.isPending}><ArrowUp className="w-3 h-3" /></Button>
-            <Button size="icon" variant="ghost" className="w-7 h-7" onClick={() => moveItem(item, "down")} disabled={reorderMut.isPending}><ArrowDown className="w-3 h-3" /></Button>
-            <Button size="icon" variant="ghost" className="w-7 h-7" onClick={() => toggleVisMut.mutate({ id: item.id, isVisible: !item.isVisible })}>
+            <Button aria-label={translateUi(uiLanguage, "Move up", "Yukarı taşı")} size="icon" variant="ghost" className="w-7 h-7" onClick={() => moveItem(item, "up")} disabled={reorderMut.isPending}><ArrowUp className="w-3 h-3" /></Button>
+            <Button aria-label={translateUi(uiLanguage, "Move down", "Aşağı taşı")} size="icon" variant="ghost" className="w-7 h-7" onClick={() => moveItem(item, "down")} disabled={reorderMut.isPending}><ArrowDown className="w-3 h-3" /></Button>
+            <Button aria-label={item.isVisible ? translateUi(uiLanguage, "Hide item", "Öğeyi gizle") : translateUi(uiLanguage, "Show item", "Öğeyi göster")} size="icon" variant="ghost" className="w-7 h-7" onClick={() => toggleVisMut.mutate({ id: item.id, isVisible: !item.isVisible })}>
               {item.isVisible ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5 text-muted-foreground" />}
             </Button>
-            <Button size="icon" variant="ghost" className="w-7 h-7" onClick={() => openEdit(item)}><Edit className="w-3.5 h-3.5" /></Button>
+            <Button aria-label={translateUi(uiLanguage, "Edit item", "Öğeyi düzenle")} size="icon" variant="ghost" className="w-7 h-7" onClick={() => openEdit(item)}><Edit className="w-3.5 h-3.5" /></Button>
             <Button size="icon" variant="ghost" className="w-7 h-7 text-destructive" onClick={async () => { if ((await confirmAction("Delete this item?", { destructive: true }))) deleteMut.mutate(item.id); }}><Trash2 className="w-3.5 h-3.5" /></Button>
           </div>
         </div>
@@ -362,6 +383,28 @@ export default function WebsiteNavigation() {
               </div>
             )}
 
+            {isHeader && (
+              <fieldset className="space-y-3 rounded-xl border p-3">
+                <legend className="px-1 text-sm font-medium">{translateUi(uiLanguage, "Translations", "Çeviriler")}</legend>
+                <Select value={locale} onValueChange={setLocale}>
+                  <SelectTrigger aria-label={translateUi(uiLanguage, "Translation language", "Çeviri dili")}><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {SUPPORTED_LANGUAGES.map(code => <SelectItem key={code} value={code}>{LANGUAGE_META[code].nativeName}</SelectItem>)}
+                    <SelectItem value="az">Azərbaycan dili</SelectItem>
+                  </SelectContent>
+                </Select>
+                <div className="space-y-1.5">
+                  <Label htmlFor="header-localized-label">{translateUi(uiLanguage, "Translated label", "Çevrilmiş menü adı")}</Label>
+                  <Input id="header-localized-label" maxLength={120} value={form.localizations[locale]?.label ?? ""}
+                    onChange={e => { const label = e.target.value; setForm(f => ({ ...f, localizations: { ...f.localizations, [locale]: { ...f.localizations[locale], label } } })); }} />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="header-localized-url">{translateUi(uiLanguage, "Link for this language (optional)", "Dile özel bağlantı (isteğe bağlı)")}</Label>
+                  <Input id="header-localized-url" maxLength={2048} value={form.localizations[locale]?.url ?? ""}
+                    onChange={e => { const url = e.target.value; setForm(f => ({ ...f, localizations: { ...f.localizations, [locale]: { ...f.localizations[locale], url } } })); }} />
+                </div>
+              </fieldset>
+            )}
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-1.5">
                 <Label>{translateUi(uiLanguage, "Open In")}</Label>

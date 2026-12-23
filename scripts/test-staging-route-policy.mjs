@@ -118,6 +118,7 @@ const separate = {
   ],
   "website": [
     "get /website/pages/:slug",
+    "get /public/website/header-navigation",
     "get /public/website-forms/:slug/check",
     "post /public/website-forms/:slug/submit"
   ]

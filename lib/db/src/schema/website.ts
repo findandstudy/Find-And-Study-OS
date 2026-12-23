@@ -76,6 +76,7 @@ export const websiteNavigationItemsTable = pgTable("website_navigation_items", {
   id: serial("id").primaryKey(),
   menuId: integer("menu_id").notNull().references(() => websiteNavigationMenusTable.id, { onDelete: "cascade" }),
   label: text("label").notNull(),
+  localizations: jsonb("localizations").$type<Record<string, { label?: string; url?: string }>>().notNull().default({}),
   url: text("url"),
   pageId: integer("page_id").references(() => websitePagesTable.id, { onDelete: "set null" }),
   parentId: integer("parent_id"),

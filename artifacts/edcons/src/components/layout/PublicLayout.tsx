@@ -1,9 +1,9 @@
 import { translateUi, useUiLanguage } from "@/lib/ui-localization";
-import { ReactNode, useState, useRef, useEffect, startTransition } from "react";
+import { type ComponentProps, ReactNode, useState, useRef, useEffect, startTransition } from "react";
 import { createPortal } from "react-dom";
 import * as Dialog from "@radix-ui/react-dialog";
 import { Link, useLocation } from "wouter";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useI18n } from "@/hooks/use-i18n";
 import { useTheme } from "@/contexts/ThemeContext";
 import { Button } from "@/components/ui/button";
@@ -22,6 +22,22 @@ function languageOption(code: ImportedPageLanguage) {
     : { nativeName: LANGUAGE_META[code].nativeName, country: LANGUAGE_COUNTRY_CODES[code] };
 }
 
+type HeaderLink = { key: string; href: string; label: string; target?: string };
+type HeaderItem = {
+  id: number; href: string; label: string; target: string; localizedPage: boolean;
+  localizations: Record<string, { label?: string; url?: string }>;
+};
+type HeaderNavigation = { configured: boolean; items: (HeaderItem & { children: HeaderItem[] })[] };
+const generalLinks = [
+  ["/", "Home", "nav.home"], ["/about", "About Us", "nav.about"], ["/countries", "Countries", "nav.countries"],
+  ["/programs", "Programs", "nav.programs"], ["/blog", "Blog", "nav.blog"], ["/contact", "Contact", "nav.contact"],
+] as const;
+
+function HeaderAnchor({ href, target, ...props }: ComponentProps<"a"> & { href: string }) {
+  if (href.startsWith("/") && target !== "_blank") return <Link href={href} {...props} />;
+  return <a href={href} target={target} rel={target === "_blank" ? "noopener noreferrer" : undefined} {...props} />;
+}
+
 export function PublicLayout({ children, pageLanguages, pageLanguage, slots }: {
   children: ReactNode;
   pageLanguages?: ImportedPageLanguages;
@@ -35,12 +51,12 @@ export function PublicLayout({ children, pageLanguages, pageLanguage, slots }: {
   const queryClient = useQueryClient();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [langOpen, setLangOpen] = useState(false);
-  const [servicesOpen, setServicesOpen] = useState(false);
+  const [desktopSection, setDesktopSection] = useState<string | null>(null);
   const [switchingTo, setSwitchingTo] = useState<Language | null>(null);
   const [langSwitchFailed, setLangSwitchFailed] = useState(false);
   const [headerLogoFailed, setHeaderLogoFailed] = useState(false);
   const langRef = useRef<HTMLDivElement>(null);
-  const [mobileSection, setMobileSection] = useState<"services" | "languages" | null>(null);
+  const [mobileSection, setMobileSection] = useState<string | null>(null);
   const closeMobileMenu = () => setMobileOpen(false);
   const mobileLinkClass = "flex min-h-11 flex-1 items-center rounded-lg px-3 py-3 font-medium hover:bg-secondary aria-[current=page]:bg-primary/10 aria-[current=page]:text-primary";
 
@@ -88,15 +104,36 @@ export function PublicLayout({ children, pageLanguages, pageLanguage, slots }: {
     : SUPPORTED_LANGUAGES;
 
   const serviceLocale = lang === 'tr' ? 'tr' : 'en';
-  const navLinks: {href:string;label:string;children?:{href:string;label:string}[]}[] = [
-    { href: localePath("/"), label: t("nav.home") },
-    { href: localePath("/about"), label: t("nav.about") },
-    { href: localePath("/countries"), label: t("nav.countries") },
-    { href: localePath("/programs"), label: t("nav.programs") },
-    { href: localePath("/blog"), label: t("nav.blog") },
-    { href: servicePath("services",serviceLocale), label: translateUi(lang, "Services", "Hizmetler"), children:STUDENT_SERVICES.map(service=>({href:servicePath(service.slug,serviceLocale),label:serviceCopy(service,serviceLocale).name})) },
-    { href: localePath("/contact"), label: t("nav.contact") },
-  ];
+  const servicesLabel = translateUi(lang, "Services", "Hizmetler");
+  const defaults = generalLinks.map(([path, english, key]) => ({ path, english, href: localePath(path), label: t(key), key: path }));
+  const serviceLinks = STUDENT_SERVICES.map(service => ({
+    path: servicePath(service.slug, "en").slice(3), english: service.en.name,
+    href: servicePath(service.slug, serviceLocale), label: serviceCopy(service, serviceLocale).name, key: service.slug,
+  }));
+  const services = { path: "/services", english: "Services", href: servicePath("services", serviceLocale), label: servicesLabel, key: "/services" };
+  const defaultByPath = new Map([...defaults, ...serviceLinks, services].map(link => [link.path, link]));
+  const { data: navigation } = useQuery<HeaderNavigation>({
+    queryKey: ["public-header-navigation", BASE_URL],
+    queryFn: async ({ signal }) => {
+      const response = await fetch(`${BASE_URL}/api/public/website/header-navigation`, { credentials: "omit", signal });
+      if (!response.ok) throw new Error("Header navigation unavailable");
+      return response.json();
+    },
+    retry: false,
+  });
+  function renderItem(item: HeaderItem): HeaderLink {
+    const copy = item.localizations[currentLanguage];
+    const builtIn = defaultByPath.get(item.href);
+    return {
+      key: String(item.id),
+      href: copy?.url || builtIn?.href || (item.localizedPage ? localePath(item.href) : item.href),
+      label: copy?.label || (builtIn?.english === item.label ? builtIn.label : item.label),
+      target: item.target,
+    };
+  }
+  const navLinks: (HeaderLink & { children?: HeaderLink[] })[] = navigation?.configured
+    ? navigation.items.map(item => ({ ...renderItem(item), children: item.children.map(renderItem) }))
+    : [...defaults.slice(0, -1), { ...services, children: serviceLinks }, ...defaults.slice(-1)];
 
   async function handleLangSwitch(newLang: ImportedPageLanguage) {
     if (newLang === currentLanguage || switchingTo) {
@@ -168,29 +205,29 @@ export function PublicLayout({ children, pageLanguages, pageLanguage, slots }: {
           <nav aria-label={translateUi(uiLanguage, "Main navigation", "Ana menü")}
             className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3">
             {navLinks.map((link) => (
-              <div key={link.href}>
+              <div key={link.key}>
                 <div className="flex items-center gap-1">
-                  <Link href={link.href} onClick={closeMobileMenu} className={mobileLinkClass}
+                  <HeaderAnchor href={link.href} target={link.target} onClick={closeMobileMenu} className={mobileLinkClass}
                     aria-current={publicPath === link.href ? "page" : undefined}>
                     {link.label}
-                  </Link>
-                  {link.children && (
+                  </HeaderAnchor>
+                  {!!link.children?.length && (
                     <Button variant="ghost" size="icon" className="h-11 w-11 shrink-0"
-                      aria-label={translateUi(lang, "Service options", "Hizmet seçenekleri")}
-                      aria-expanded={mobileSection === "services"} aria-controls="mobile-services"
-                      onClick={() => setMobileSection(mobileSection === "services" ? null : "services")}>
-                      <ChevronDown aria-hidden="true" className={mobileSection === "services" ? "rotate-180" : ""} />
+                      aria-label={link.label}
+                      aria-expanded={mobileSection === link.key} aria-controls={`mobile-nav-${link.key}`}
+                      onClick={() => setMobileSection(mobileSection === link.key ? null : link.key)}>
+                      <ChevronDown aria-hidden="true" className={mobileSection === link.key ? "rotate-180" : ""} />
                     </Button>
                   )}
                 </div>
-                {link.children && (
-                  <div id="mobile-services" hidden={mobileSection !== "services"} className="ms-4 border-s ps-2">
+                {!!link.children?.length && (
+                  <div id={`mobile-nav-${link.key}`} hidden={mobileSection !== link.key} className="ms-4 border-s ps-2">
                     {link.children.map(child => (
-                      <Link key={child.href} href={child.href} onClick={closeMobileMenu}
+                      <HeaderAnchor key={child.key} href={child.href} target={child.target} onClick={closeMobileMenu}
                         aria-current={publicPath === child.href ? "page" : undefined}
                         className="flex min-h-11 items-center rounded-lg px-3 py-2 text-sm hover:bg-secondary aria-[current=page]:text-primary">
                         {child.label}
-                      </Link>
+                      </HeaderAnchor>
                     ))}
                   </div>
                 )}
@@ -288,15 +325,23 @@ export function PublicLayout({ children, pageLanguages, pageLanguage, slots }: {
           </Link>
 
           <nav aria-label={translateUi(uiLanguage, "Main navigation")} className="hidden xl:flex items-center gap-6 font-medium text-sm text-muted-foreground">
-            {navLinks.map((link) => link.children ? (
-              <div key={link.href} className="relative py-3" onMouseEnter={()=>setServicesOpen(true)} onMouseLeave={()=>setServicesOpen(false)} onKeyDown={event=>{if(event.key==="Escape")setServicesOpen(false);}}>
-                <div className="flex items-center gap-1"><Link href={link.href} onClick={()=>setServicesOpen(false)} className="hover:text-primary transition-colors">{link.label}</Link><button type="button" aria-label={translateUi(lang, "Service options", "Hizmet seçenekleri")} aria-expanded={servicesOpen} onClick={()=>setServicesOpen(!servicesOpen)}><ChevronDown className="h-3.5 w-3.5"/></button></div>
-                {servicesOpen&&<div className="absolute start-0 top-full z-[110] min-w-[250px] rounded-xl border bg-card p-2 shadow-xl">{link.children.map(child=><Link key={child.href} href={child.href} className="block rounded-lg px-4 py-3 text-sm text-foreground transition-colors hover:bg-primary/5 hover:text-primary focus-visible:bg-primary/5" onClick={()=>setServicesOpen(false)}>{child.label}</Link>)}</div>}
+            {navLinks.map((link) => link.children?.length ? (
+              <div key={link.key} className="relative py-3" onMouseEnter={() => setDesktopSection(link.key)} onMouseLeave={() => setDesktopSection(null)} onKeyDown={event => { if (event.key === "Escape") setDesktopSection(null); }}>
+                <div className="flex items-center gap-1">
+                  <HeaderAnchor href={link.href} target={link.target} onClick={() => setDesktopSection(null)} className="hover:text-primary transition-colors">{link.label}</HeaderAnchor>
+                  <button type="button" aria-label={link.label} aria-expanded={desktopSection === link.key}
+                    onClick={() => setDesktopSection(open => open === link.key ? null : link.key)}><ChevronDown className="h-3.5 w-3.5" /></button>
+                </div>
+                {desktopSection === link.key && (
+                  <div className="absolute start-0 top-full z-[110] min-w-[250px] rounded-xl border bg-card p-2 shadow-xl">
+                    {link.children.map(child => <HeaderAnchor key={child.key} href={child.href} target={child.target} className="block rounded-lg px-4 py-3 text-sm text-foreground transition-colors hover:bg-primary/5 hover:text-primary focus-visible:bg-primary/5" onClick={() => setDesktopSection(null)}>{child.label}</HeaderAnchor>)}
+                  </div>
+                )}
               </div>
             ) : (
-              <Link key={link.href} href={link.href} className="hover:text-primary transition-colors">
+              <HeaderAnchor key={link.key} href={link.href} target={link.target} className="hover:text-primary transition-colors">
                 {link.label}
-              </Link>
+              </HeaderAnchor>
             ))}
           </nav>
 

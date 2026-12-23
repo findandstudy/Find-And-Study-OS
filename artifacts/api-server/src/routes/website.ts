@@ -11,7 +11,7 @@ import { publicFormLimiter } from "../lib/limiters";
 import { allowStagingEditorialSelfReview } from "../lib/websiteEditorialReview";
 import { getClientIp } from "../lib/clientIp";
 import { db } from "@workspace/db";
-import { eq, asc, desc, inArray, and, ne, gte } from "drizzle-orm";
+import { eq, asc, desc, inArray, and, ne, gte, isNull } from "drizzle-orm";
 import type { AnyPgTable, AnyPgColumn } from "drizzle-orm/pg-core";
 import {
   websitePagesTable,
@@ -93,6 +93,7 @@ import { applyGeneratedSeoFields, buildWebsiteSeoDraft, enrichWebsiteTranslation
 import { publicWebDiscoveryConfigFromEnvironment } from "../lib/publicWebDiscoveryReadModel";
 import { readWebsiteSeoTechnicalPolicy } from "../lib/websiteSeoTechnicalPolicyStore";
 import { validateWebsiteSeoOverride } from "../lib/websiteSeoTechnicalPolicy";
+import { navigationHref, navigationLocalizations } from "../lib/websiteHeaderNavigation";
 
 const router = Router();
 router.use("/website/detail-content", detailContentRouter);
@@ -473,6 +474,14 @@ function editableValues(table: AnyPgTable, req: Request, create: boolean) {
     "approvedBy", "approvedAt", "tenantId", "branchId", "__proto__", "constructor", "prototype"]);
   const values = Object.fromEntries(Object.entries(req.body).filter(([key]) => !excluded.has(key)));
   if (!Object.keys(values).length) return null;
+  if (table === websiteNavigationItemsTable) {
+    if (typeof values.url === "string" && !navigationHref(values.url)) return null;
+    if ("localizations" in values) {
+      const localizations = navigationLocalizations(values.localizations);
+      if (!localizations) return null;
+      values.localizations = localizations;
+    }
+  }
   if (table === websitePagesTable || table === websiteBlogPostsTable) {
     values.status = "draft";
     values.publishedAt = null;
@@ -628,6 +637,81 @@ registerCrud("/website/page-versions", websitePageVersionsTable, websitePageVers
 registerCrud("/website/page-blocks", websitePageBlocksTable, websitePageBlocksTable.id, websitePageBlocksTable.sortOrder);
 registerCrud("/website/navigation-menus", websiteNavigationMenusTable, websiteNavigationMenusTable.id);
 registerCrud("/website/navigation-items", websiteNavigationItemsTable, websiteNavigationItemsTable.id, websiteNavigationItemsTable.sortOrder);
+router.post("/website/navigation-items/:id/move", crmAction("catalog.edit"), ...adminOnly, async (req, res): Promise<void> => {
+  const id = Number(req.params.id);
+  const direction: unknown = req.body?.direction;
+  if (!Number.isSafeInteger(id) || id <= 0 || (direction !== "up" && direction !== "down")) {
+    res.sendStatus(400);
+    return;
+  }
+  const item = websiteNavigationItemsTable, menu = websiteNavigationMenusTable;
+  try {
+    const found = await db.transaction(async tx => {
+      await lockWriteActor(tx, req, ["catalog.edit"]);
+      const [current] = await tx.select({ menuId: item.menuId }).from(item).where(eq(item.id, id));
+      if (!current) return false;
+      await tx.select({ id: menu.id }).from(menu).where(eq(menu.id, current.menuId)).for("update");
+      const [fresh] = await tx.select({ parentId: item.parentId }).from(item)
+        .where(and(eq(item.id, id), eq(item.menuId, current.menuId)));
+      if (!fresh) return false;
+      const siblings = await tx.select({ id: item.id, sortOrder: item.sortOrder }).from(item)
+        .where(and(eq(item.menuId, current.menuId), fresh.parentId === null ? isNull(item.parentId) : eq(item.parentId, fresh.parentId)))
+        .orderBy(asc(item.sortOrder), asc(item.id)).for("update");
+      const index = siblings.findIndex(row => row.id === id);
+      const adjacent = index + (direction === "up" ? -1 : 1);
+      if (index < 0 || adjacent < 0 || adjacent >= siblings.length) return true;
+      [siblings[index], siblings[adjacent]] = [siblings[adjacent]!, siblings[index]!];
+      const positions = siblings.map((row, i) => ({ id: row.id, order: (i + 1) * 10 })).filter((row, i) => row.order !== siblings[i]?.sortOrder);
+      const cases = sql.join(positions.map(row => sql`when ${row.id} then ${row.order}::integer`), sql` `);
+      if (positions.length) await tx.update(item).set({ sortOrder: sql`case ${item.id} ${cases} else ${item.sortOrder} end` })
+        .where(and(eq(item.menuId, current.menuId), inArray(item.id, positions.map(row => row.id))));
+      return true;
+    });
+    res.sendStatus(found ? 204 : 404);
+  } catch (error) {
+    if (error instanceof WriteAuthorityChanged) throw error;
+    res.status(500).json({ error: "WEBSITE_OPERATION_FAILED" });
+  }
+});
+router.get("/public/website/header-navigation", async (req, res): Promise<void> => {
+  res.setHeader("Cache-Control", "no-store");
+  if (!["staging.findandstudy.com", "findandstudy.com", "www.findandstudy.com"].includes(req.hostname)) {
+    res.sendStatus(404);
+    return;
+  }
+  const menu = websiteNavigationMenusTable, item = websiteNavigationItemsTable, page = websitePagesTable;
+  try {
+    const rows = await db.select({
+      active: menu.isActive, id: item.id, parentId: item.parentId, label: item.label, url: item.url,
+      pageId: item.pageId, pageSlug: page.slug, target: item.target, localizations: item.localizations,
+    }).from(menu).leftJoin(item, and(eq(item.menuId, menu.id), eq(item.isVisible, true)))
+      .leftJoin(page, and(eq(page.id, item.pageId), eq(page.status, "published")))
+      .where(and(eq(menu.slug, "header-main"), eq(menu.location, "header")))
+      .orderBy(asc(item.sortOrder), asc(item.id)).limit(256);
+    if (!rows.length) { res.json({ configured: false, items: [] }); return; }
+    const byParent = new Map<number | null, typeof rows>();
+    for (const row of rows) {
+      if (!row.active || row.id === null || !row.label || (row.pageId !== null && !row.pageSlug)) continue;
+      const siblings = byParent.get(row.parentId) ?? [];
+      siblings.push(row);
+      byParent.set(row.parentId, siblings);
+    }
+    function project(row: typeof rows[number]) {
+      const pagePath = row.pageSlug === "home" ? "/" : row.pageSlug && `/${row.pageSlug}`;
+      const href = navigationHref(pagePath ?? row.url);
+      if (!href) return [];
+      return [{
+        id: row.id, label: row.label?.trim().slice(0, 120), href,
+        localizedPage: Boolean(row.pageSlug), target: row.target === "_blank" ? "_blank" : "_self",
+        localizations: navigationLocalizations(row.localizations) ?? {},
+      }];
+    }
+    res.json({ configured: true, items: (byParent.get(null) ?? []).flatMap(row =>
+      project(row).map(link => ({ ...link, children: (byParent.get(row.id) ?? []).flatMap(project) }))) });
+  } catch {
+    res.status(503).json({ error: "Header navigation unavailable" });
+  }
+});
 registerCrud("/website/theme-tokens", websiteThemeTokensTable, websiteThemeTokensTable.id);
 registerCrud("/website/global-components", websiteGlobalComponentsTable, websiteGlobalComponentsTable.id);
 registerCrud("/website/forms", websiteFormsTable, websiteFormsTable.id);
