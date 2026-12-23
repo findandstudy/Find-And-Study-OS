@@ -7,7 +7,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useI18n } from "@/hooks/use-i18n";
 import { useTheme } from "@/contexts/ThemeContext";
 import { Button } from "@/components/ui/button";
-import { GraduationCap, Menu, X, ChevronDown, Mail, Phone, MapPin, LoaderCircle, Clock3 } from "lucide-react";
+import { GraduationCap, Menu, X, ChevronDown, ChevronRight, ArrowLeft, Mail, Phone, MapPin, LoaderCircle, Clock3 } from "lucide-react";
 import { SUPPORTED_LANGUAGES, LANGUAGE_META, LANGUAGE_COUNTRY_CODES, type Language } from "@/lib/i18n/index";
 import { loadCriticalPublicLanguage } from "@/lib/i18n/context";
 import { prefetchPublicDetailForLanguage } from "@/pages/public/publicDetailQuery";
@@ -39,45 +39,67 @@ function HeaderAnchor({ href, target, ...props }: ComponentProps<"a"> & { href: 
   return <a href={href} target={target} rel={target === "_blank" ? "noopener noreferrer" : undefined} {...props} />;
 }
 
-function HeaderSubLinks({ links, currentPath, onNavigate, nested = false }: {
+function HeaderSubLinks({ links, currentPath, onNavigate, onDestination }: {
   links: HeaderLink[];
   currentPath: string;
   onNavigate: () => void;
-  nested?: boolean;
+  onDestination?: (link: HeaderLink) => void;
 }) {
   const [openBranch, setOpenBranch] = useState<string | null>(null);
-  const controlsPrefix = useId();
+  const [side, setSide] = useState<"start" | "end">("end");
+  const listRef = useRef<HTMLUListElement>(null);
+  const controls = useId();
+  const selected = links.find(link => link.key === openBranch);
+
+  function openDestination(link: HeaderLink) {
+    if (onDestination) {
+      onDestination(link);
+      return;
+    }
+    const list = listRef.current;
+    if (list) {
+      const bounds = list.getBoundingClientRect();
+      const rtl = getComputedStyle(list).direction === "rtl";
+      const spareAtEnd = rtl ? bounds.left : document.documentElement.clientWidth - bounds.right;
+      const spareAtStart = rtl ? document.documentElement.clientWidth - bounds.right : bounds.left;
+      setSide(spareAtEnd < bounds.width + 8 && spareAtStart > spareAtEnd ? "start" : "end");
+    }
+    setOpenBranch(current => current === link.key ? null : link.key);
+  }
+
   return (
-    <ul className={nested ? "mb-1 ms-3 border-s ps-2" : ""}>
-      {links.map(link => {
-        const hasChildren = Boolean(link.children?.length);
-        const expanded = openBranch === link.key;
-        const controls = `${controlsPrefix}-${link.key}`;
-        return (
-          <li key={link.key}>
-            <div className="flex items-center gap-1">
+    <>
+      <ul ref={listRef} className={onDestination ? "" : "max-h-[calc(100dvh-8rem)] overflow-y-auto p-2"}>
+        {links.map(link => {
+          const hasChildren = Boolean(link.children?.length);
+          const expanded = openBranch === link.key;
+          return (
+            <li key={link.key} className="flex items-center gap-1">
               <HeaderAnchor href={link.href} target={link.target} onClick={onNavigate}
                 aria-current={currentPath === link.href ? "page" : undefined}
-                className={`flex min-h-11 min-w-0 flex-1 items-center break-words rounded-lg px-3 py-2 text-sm text-foreground hover:bg-primary/5 hover:text-primary focus-visible:bg-primary/5 aria-[current=page]:text-primary ${hasChildren ? "font-semibold" : ""}`}>
+                className={`block min-h-11 min-w-0 flex-1 break-words rounded-lg px-3 py-3 text-sm text-foreground hover:bg-primary/5 hover:text-primary focus-visible:bg-primary/5 aria-[current=page]:text-primary ${hasChildren ? "font-semibold" : ""}`}>
                 {link.label}
               </HeaderAnchor>
               {hasChildren && (
-                <Button type="button" variant="ghost" size="icon" className="h-11 w-11 shrink-0"
-                  aria-label={link.label} aria-expanded={expanded} aria-controls={controls}
-                  onClick={() => setOpenBranch(current => current === link.key ? null : link.key)}>
-                  <ChevronDown aria-hidden="true" className={expanded ? "rotate-180" : ""} />
+                <Button type="button" variant={expanded ? "secondary" : "ghost"} size="icon" className="h-11 w-11 shrink-0"
+                  aria-label={link.label} aria-expanded={onDestination ? undefined : expanded}
+                  aria-controls={!onDestination && expanded ? controls : undefined}
+                  onClick={() => openDestination(link)}>
+                  <ChevronRight aria-hidden="true" className="rtl:rotate-180" />
                 </Button>
               )}
-            </div>
-            {link.children?.length ? (
-              <div id={controls} hidden={!expanded}>
-                {expanded && <HeaderSubLinks links={link.children} currentPath={currentPath} onNavigate={onNavigate} nested />}
-              </div>
-            ) : null}
-          </li>
-        );
-      })}
-    </ul>
+            </li>
+          );
+        })}
+      </ul>
+      {!!selected?.children?.length && (
+        <div className={`absolute top-0 w-64 ${side === "end" ? "start-full ps-2" : "end-full pe-2"}`}>
+          <section id={controls} aria-label={selected.label} className="rounded-xl border bg-card shadow-xl">
+            <HeaderSubLinks links={selected.children} currentPath={currentPath} onNavigate={onNavigate} />
+          </section>
+        </div>
+      )}
+    </>
   );
 }
 
@@ -100,6 +122,20 @@ export function PublicLayout({ children, pageLanguages, pageLanguage, slots }: {
   const [headerLogoFailed, setHeaderLogoFailed] = useState(false);
   const langRef = useRef<HTMLDivElement>(null);
   const [mobileSection, setMobileSection] = useState<string | null>(null);
+  const [mobileDestination, setMobileDestination] = useState<HeaderLink | null>(null);
+  const destinationBack = useRef<HTMLButtonElement>(null);
+  const destinationTrigger = useRef<string | null>(null);
+  const mobileNav = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (mobileDestination) {
+      destinationBack.current?.focus();
+    } else if (destinationTrigger.current) {
+      const trigger = [...(mobileNav.current?.querySelectorAll("button") ?? [])]
+        .find(button => button.getAttribute("aria-label") === destinationTrigger.current);
+      trigger?.focus();
+      destinationTrigger.current = null;
+    }
+  }, [mobileDestination]);
   const closeMobileMenu = () => setMobileOpen(false);
   const mobileLinkClass = "flex min-h-11 flex-1 items-center rounded-lg px-3 py-3 font-medium hover:bg-secondary aria-[current=page]:bg-primary/10 aria-[current=page]:text-primary";
 
@@ -220,6 +256,8 @@ export function PublicLayout({ children, pageLanguages, pageLanguage, slots }: {
     <Dialog.Root open={mobileOpen} onOpenChange={(open) => {
       setMobileOpen(open);
       setMobileSection(null);
+      setMobileDestination(null);
+      destinationTrigger.current = null;
       setLangOpen(false);
       setDesktopSection(null);
     }}>
@@ -246,8 +284,22 @@ export function PublicLayout({ children, pageLanguages, pageLanguage, slots }: {
               </Button>
             </Dialog.Close>
           </div>
-          <nav aria-label={translateUi(uiLanguage, "Main navigation", "Ana menü")}
+          <nav ref={mobileNav} aria-label={translateUi(uiLanguage, "Main navigation", "Ana menü")}
             className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3">
+            {mobileDestination ? (
+              <div>
+                <Button ref={destinationBack} type="button" variant="ghost" onClick={() => setMobileDestination(null)}>
+                  <ArrowLeft aria-hidden="true" className="rtl:rotate-180" />
+                  {translateUi(uiLanguage, "Back", "Geri")}
+                </Button>
+                <HeaderAnchor href={mobileDestination.href} target={mobileDestination.target}
+                  onClick={closeMobileMenu} className={`${mobileLinkClass} mt-2 font-semibold`}>
+                  {mobileDestination.label}
+                </HeaderAnchor>
+                <HeaderSubLinks links={mobileDestination.children ?? []} currentPath={publicPath}
+                  onNavigate={closeMobileMenu} onDestination={setMobileDestination} />
+              </div>
+            ) : <>
             {navLinks.map((link) => (
               <div key={link.key}>
                 <div className="flex items-center gap-1">
@@ -266,7 +318,11 @@ export function PublicLayout({ children, pageLanguages, pageLanguage, slots }: {
                 </div>
                 {!!link.children?.length && (
                   <div id={`mobile-nav-${link.key}`} hidden={mobileSection !== link.key} className="ms-4 border-s ps-2">
-                    {mobileSection === link.key && <HeaderSubLinks links={link.children} currentPath={publicPath} onNavigate={closeMobileMenu} />}
+                    {mobileSection === link.key && <HeaderSubLinks links={link.children} currentPath={publicPath}
+                      onNavigate={closeMobileMenu} onDestination={destination => {
+                        destinationTrigger.current = destination.label;
+                        setMobileDestination(destination);
+                      }} />}
                   </div>
                 )}
               </div>
@@ -298,6 +354,7 @@ export function PublicLayout({ children, pageLanguages, pageLanguage, slots }: {
                 {langSwitchFailed && <p role="alert" className="p-2 text-sm text-destructive">{t("common.error")}</p>}
               </div>
             </div>
+            </>}
           </nav>
           <div className="shrink-0 border-t p-4">
             <Button asChild className="min-h-11 w-full rounded-full">
@@ -371,7 +428,7 @@ export function PublicLayout({ children, pageLanguages, pageLanguage, slots }: {
                     onClick={() => setDesktopSection(open => open === link.key ? null : link.key)}><ChevronDown className="h-3.5 w-3.5" /></button>
                 </div>
                 {desktopSection === link.key && (
-                  <div id={`desktop-nav-${link.key}`} className="absolute start-0 top-full z-[110] max-h-[calc(100dvh-7rem)] min-w-[250px] max-w-[min(22rem,90vw)] overflow-y-auto rounded-xl border bg-card p-2 shadow-xl">
+                  <div id={`desktop-nav-${link.key}`} className="absolute start-0 top-full z-[110] w-64 rounded-xl border bg-card shadow-xl">
                     <HeaderSubLinks links={link.children} currentPath={publicPath} onNavigate={() => setDesktopSection(null)} />
                   </div>
                 )}
