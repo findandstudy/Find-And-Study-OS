@@ -51,7 +51,7 @@ function HeaderSubLinks({ links, currentPath, onNavigate, onDestination }: {
   const controls = useId();
   const selected = links.find(link => link.key === openBranch);
 
-  function openDestination(link: HeaderLink) {
+  function openDestination(link: HeaderLink, toggle = false) {
     if (onDestination) {
       onDestination(link);
       return;
@@ -64,7 +64,7 @@ function HeaderSubLinks({ links, currentPath, onNavigate, onDestination }: {
       const spareAtStart = rtl ? document.documentElement.clientWidth - bounds.right : bounds.left;
       setSide(spareAtEnd < bounds.width + 8 && spareAtStart > spareAtEnd ? "start" : "end");
     }
-    setOpenBranch(current => current === link.key ? null : link.key);
+    setOpenBranch(current => toggle && current === link.key ? null : link.key);
   }
 
   return (
@@ -74,7 +74,10 @@ function HeaderSubLinks({ links, currentPath, onNavigate, onDestination }: {
           const hasChildren = Boolean(link.children?.length);
           const expanded = openBranch === link.key;
           return (
-            <li key={link.key} className="flex items-center gap-1">
+            <li key={link.key} className="flex items-center gap-1"
+              onPointerEnter={hasChildren && !onDestination ? event => {
+                if (event.pointerType === "mouse") openDestination(link);
+              } : undefined}>
               <HeaderAnchor href={link.href} target={link.target} onClick={onNavigate}
                 aria-current={currentPath === link.href ? "page" : undefined}
                 className={`block min-h-11 min-w-0 flex-1 break-words rounded-lg px-3 py-3 text-sm text-foreground hover:bg-primary/5 hover:text-primary focus-visible:bg-primary/5 aria-[current=page]:text-primary ${hasChildren ? "font-semibold" : ""}`}>
@@ -84,7 +87,7 @@ function HeaderSubLinks({ links, currentPath, onNavigate, onDestination }: {
                 <Button type="button" variant={expanded ? "secondary" : "ghost"} size="icon" className="h-11 w-11 shrink-0"
                   aria-label={link.label} aria-expanded={onDestination ? undefined : expanded}
                   aria-controls={!onDestination && expanded ? controls : undefined}
-                  onClick={() => openDestination(link)}>
+                  onClick={() => openDestination(link, true)}>
                   <ChevronRight aria-hidden="true" className="rtl:rotate-180" />
                 </Button>
               )}
